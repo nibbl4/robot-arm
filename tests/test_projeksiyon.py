@@ -326,3 +326,92 @@ def _koyu_lekenin_merkezi(
         float((maske * u_izgara).sum() / maske.sum()),
         float((maske * v_izgara).sum() / maske.sum()),
     )
+
+
+# --- mercek distorsiyonu -------------------------------------------------
+#
+# Simülasyonun kamerası ideal, katsayıları sıfır. Gerçek mercekte sıfır
+# olmayacak ve düzeltme yapılmazsa hata bütçeyi tek başına yer (PROJE.md §3).
+# Buradaki testler modelin gerçek kameraya HAZIR olduğunu sınar; simülasyon
+# sayılarının değişmediğini ise sıfır katsayı testi güvenceye alır.
+
+# Sıradan bir USB kameranın mertebesi. Uydurma değil: k1 = -0.10'da kare
+# köşesindeki kayma analitik olarak 30.1 piksel çıkıyor, ölçülen 29.8.
+_TIPIK_DISTORSIYON = (-0.10, 0.02, 0.001, -0.001, 0.0)
+
+# Ölçülen en kötü gidiş-dönüş hatası _TIPIK_DISTORSIYON ile 0.00065 piksel
+# (görüntü boyunca 16x12 ızgara). Eşik bunun ~15 katı: ters çevrim
+# cv2.undistortPoints ile iteratiftir, kapalı form değildir.
+_DISTORSIYONLU_GIDIS_DONUS_ESIGI_PIKSEL = 0.01
+
+
+def _ic_parametreler(distorsiyon) -> "object":
+    """Sahneden bağımsız, elle kurulmuş kamera — katsayı serbestçe değişsin."""
+    from driver.camera import IcParametreler
+
+    return IcParametreler(
+        fx=461.0, fy=461.0, cx=320.0, cy=240.0,
+        genislik=640, yukseklik=480, distorsiyon=distorsiyon,
+    )
+
+
+def test_distorsiyon_sifirken_ideal_pinhole() -> None:
+    """Katsayılar sıfırken ışın, ideal pinhole formülünün ta kendisidir.
+
+    Simülasyonun bütün ölçümleri buna dayanıyor: distorsiyon düzeltmesi
+    eklendiğinde sim sayıları kaymamalıydı ve kaymadı. Bu test o güvenceyi
+    kalıcı kılar.
+    """
+    ic = _ic_parametreler((0.0,) * 5)
+    for u, v in ((320.0, 240.0), (0.0, 0.0), (639.0, 479.0), (123.4, 456.7)):
+        beklenen = np.array([(u - ic.cx) / ic.fx, (v - ic.cy) / ic.fy, 1.0])
+        beklenen /= np.linalg.norm(beklenen)
+        assert np.allclose(projeksiyon.piksel_isini(ic, (u, v)), beklenen, atol=1e-15)
+
+
+def test_distorsiyon_isini_gercekten_kaydiriyor() -> None:
+    """Düzeltme sessizce atlanmıyor — büyüklüğü sabitlenir.
+
+    Bu test gidiş-dönüş testinin kör noktasını kapatır: iki fonksiyon da
+    distorsiyonu yok sayarsa gidiş-dönüş yine kusursuz çıkar ve hata
+    fark edilmez. Burada ölçülen şey mutlak kaymadır.
+    """
+    ideal = _ic_parametreler((0.0,) * 5)
+    bozuk = _ic_parametreler((-0.10, 0.0, 0.0, 0.0, 0.0))
+
+    # Optik merkezde radyal distorsiyon tanımı gereği sıfırdır.
+    merkez_farki = projeksiyon.aci_farki_rad(
+        projeksiyon.piksel_isini(ideal, (ideal.cx, ideal.cy)),
+        projeksiyon.piksel_isini(bozuk, (bozuk.cx, bozuk.cy)),
+    )
+    assert merkez_farki < 1e-12
+
+    # Köşede ölçülen: 47.1 mrad. Mertebesi sabitlenir; tam değer cv2'nin
+    # ters çevrim toleransına bağlıdır.
+    kose_farki = projeksiyon.aci_farki_rad(
+        projeksiyon.piksel_isini(ideal, (639.0, 479.0)),
+        projeksiyon.piksel_isini(bozuk, (639.0, 479.0)),
+    )
+    assert 0.040 < kose_farki < 0.055, f"kose sapmasi {kose_farki * 1000:.1f} mrad"
+
+
+def test_distorsiyonlu_gidis_donus_ayni_noktayi_verir() -> None:
+    """Sıfır olmayan katsayılarla ileri ve ters model aynı kamerayı anlatıyor.
+
+    Bugüne kadarki gidiş-dönüş testi distorsiyona kördü: katsayı verilse de
+    geçmeye devam ederdi, çünkü model onları hiç kullanmıyordu.
+    """
+    ic = _ic_parametreler(_TIPIK_DISTORSIYON)
+    kamera_pozu_dunyada = Poz.rpy_den([0.0, 0.0, 0.40], [math.pi, 0.0, 0.0])
+    duzlem_z = 0.0
+
+    en_kotu = 0.0
+    for u in range(0, ic.genislik, 40):
+        for v in range(0, ic.yukseklik, 40):
+            nokta = projeksiyon.duzleme_dusur(ic, kamera_pozu_dunyada, (u, v), duzlem_z)
+            geri = projeksiyon.piksele_dusur(ic, kamera_pozu_dunyada, nokta)
+            en_kotu = max(en_kotu, math.dist((u, v), geri))
+
+    assert en_kotu < _DISTORSIYONLU_GIDIS_DONUS_ESIGI_PIKSEL, (
+        f"en kotu gidis-donus {en_kotu:.5f} piksel"
+    )
