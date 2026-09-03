@@ -20,6 +20,7 @@ import random
 from dataclasses import dataclass
 from typing import Any, Optional
 
+import numpy as np
 import pybullet as pb
 from pybullet_utils import bullet_client
 
@@ -308,3 +309,138 @@ class ParcaSahnesi:
         (vision/projeksiyon.py). Ayardan türetilir, kodda sabit değildir.
         """
         return self._merkez_yuksekligi_m() + self._govde_kalinligi_m() / 2.0
+
+
+class SatrancTahtasi:
+    """Kalibrasyon hedefini simülasyona koyar — yalnız simülasyonda.
+
+    Gerçek hücrede operatör basılı bir tahtayı masaya koyar; orada bu işin
+    yazılım karşılığı yoktur. `app/kalibrasyon_ic.py` iki ortamda da aynı
+    kodu koşar: kareyi alır, köşeleri bulur, cv2.calibrateCamera'ya verir.
+    Değişen tek şey tahtanın nereden geldiğidir.
+
+    Tahta beyaz bir taban ve üstüne oturan koyu karelerden üretilir. Doku
+    dosyası kullanılmaz: prosedürel üretim, kare boyutunun ayar dosyasındaki
+    METRE değeriyle birebir aynı olmasını garanti eder. Doku kullanılsaydı
+    gerçek kare boyutu dokunun ölçeğine bağlı kalırdı ve kalibrasyonun
+    referans uzunluğu sessizce yanlış olabilirdi — kalibrasyonda ölçek
+    hatası doğrudan mesafe hatasıdır.
+    """
+
+    def __init__(
+        self,
+        kalibrasyon_cfg: dict[str, Any],
+        istemci: bullet_client.BulletClient,
+    ) -> None:
+        self._cfg = kalibrasyon_cfg
+        self._istemci = istemci
+        self._kimlik: Optional[int] = None
+
+        ic_kose = ayarlar.al(kalibrasyon_cfg, "ic_kose")
+        self._ic_kose = (int(ic_kose[0]), int(ic_kose[1]))
+        self._kare_m = float(ayarlar.al(kalibrasyon_cfg, "kare_m"))
+        # İç köşe sayısı kare sayısının bir eksiğidir: 9x6 iç köşe = 10x7 kare.
+        self._kare_sayisi = (self._ic_kose[0] + 1, self._ic_kose[1] + 1)
+
+    # --- arayüz ----------------------------------------------------------
+
+    def ic_kose(self) -> tuple[int, int]:
+        """cv2.findChessboardCorners'ın beklediği (sutun, satir) iç köşe sayısı."""
+        return self._ic_kose
+
+    def kare_m(self) -> float:
+        return self._kare_m
+
+    def nesne_noktalari(self) -> np.ndarray:
+        """İç köşelerin tahta çerçevesindeki 3B konumları (z = 0).
+
+        cv2.calibrateCamera'nın beklediği düzen: satır satır, (0,0) köşesinden
+        başlayarak. Bu sıralama findChessboardCorners'ın döndürdüğü sırayla
+        eşleşmek zorundadır; ikisi ayrışırsa kalibrasyon sessizce yanlış
+        çıkar ve hata piksel değil metre mertebesinde olur.
+        """
+        sutun, satir = self._ic_kose
+        noktalar = np.zeros((sutun * satir, 3), dtype=np.float32)
+        noktalar[:, :2] = np.mgrid[0:sutun, 0:satir].T.reshape(-1, 2)
+        return noktalar * self._kare_m
+
+    def yerlestir(self, poz_dunyada: Poz) -> Poz:
+        """Tahtayı sahneye koyar. Yeniden çağrılırsa öncekini kaldırır."""
+        self.kaldir()
+
+        gen = self._kare_sayisi[0] * self._kare_m
+        yuk = self._kare_sayisi[1] * self._kare_m
+        kalinlik = float(ayarlar.al(self._cfg, "taban_kalinligi_m"))
+
+        taban = self._istemci.createVisualShape(
+            pb.GEOM_BOX,
+            halfExtents=[gen / 2.0, yuk / 2.0, kalinlik / 2.0],
+            rgbaColor=ayarlar.al(self._cfg, "acik_renk_rgba"),
+        )
+        gorseller, konumlar = self._kare_gorselleri(gen, yuk, kalinlik)
+
+        self._kimlik = self._istemci.createMultiBody(
+            baseMass=0.0,
+            baseCollisionShapeIndex=-1,
+            baseVisualShapeIndex=taban,
+            basePosition=poz_dunyada.konum_m,
+            baseOrientation=poz_dunyada.yonelim_quat,
+            linkMasses=[0.0] * len(gorseller),
+            linkCollisionShapeIndices=[-1] * len(gorseller),
+            linkVisualShapeIndices=gorseller,
+            linkPositions=konumlar,
+            linkOrientations=[(0.0, 0.0, 0.0, 1.0)] * len(gorseller),
+            linkInertialFramePositions=[(0.0, 0.0, 0.0)] * len(gorseller),
+            linkInertialFrameOrientations=[(0.0, 0.0, 0.0, 1.0)] * len(gorseller),
+            linkParentIndices=[0] * len(gorseller),
+            linkJointTypes=[pb.JOINT_FIXED] * len(gorseller),
+            linkJointAxis=[(0.0, 0.0, 0.0)] * len(gorseller),
+        )
+        loglama.olay(
+            _kayitci,
+            "kalibrasyon_hedefi_konuldu",
+            ic_kose=list(self._ic_kose),
+            kare_m=self._kare_m,
+            konum_m=poz_dunyada.konum_m,
+        )
+        return poz_dunyada
+
+    def kaldir(self) -> None:
+        if self._kimlik is not None:
+            self._istemci.removeBody(self._kimlik)
+            self._kimlik = None
+
+    # --- üretim ----------------------------------------------------------
+
+    def _kare_gorselleri(
+        self, gen: float, yuk: float, kalinlik: float
+    ) -> tuple[list[int], list[tuple[float, float, float]]]:
+        """Koyu kareler tabanın üstüne, satranç düzeninde oturur."""
+        koyu_renk = ayarlar.al(self._cfg, "koyu_renk_rgba")
+        kabartma = float(ayarlar.al(self._cfg, "kare_kabartmasi_m"))
+
+        gorseller: list[int] = []
+        konumlar: list[tuple[float, float, float]] = []
+        for sutun in range(self._kare_sayisi[0]):
+            for satir in range(self._kare_sayisi[1]):
+                if (sutun + satir) % 2 == 0:
+                    continue
+                gorseller.append(
+                    self._istemci.createVisualShape(
+                        pb.GEOM_BOX,
+                        halfExtents=[
+                            self._kare_m / 2.0,
+                            self._kare_m / 2.0,
+                            kabartma / 2.0,
+                        ],
+                        rgbaColor=koyu_renk,
+                    )
+                )
+                konumlar.append(
+                    (
+                        (sutun + 0.5) * self._kare_m - gen / 2.0,
+                        (satir + 0.5) * self._kare_m - yuk / 2.0,
+                        (kalinlik + kabartma) / 2.0,
+                    )
+                )
+        return gorseller, konumlar

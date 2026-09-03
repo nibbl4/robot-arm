@@ -16,6 +16,7 @@ dönüşüm" demektir. İkisi aynı şeydir; bu modülün tamamı bu okumaya day
 
 from __future__ import annotations
 
+import math
 from typing import Sequence
 
 import numpy as np
@@ -89,6 +90,52 @@ def donme_matrisi(poz: Poz) -> np.ndarray:
             [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
         ],
         dtype=np.float64,
+    )
+
+
+def matristen(donme: np.ndarray, konum_m: Sequence[float]) -> Poz:
+    """3x3 dönme matrisi ve konumdan Poz kurar — donme_matrisi'nin tersi.
+
+    Kalibrasyon dünyasının çıktısı matristir (cv2.Rodrigues, cv2.solvePnP,
+    cv2.calibrateHandEye hep matris ya da rotasyon vektörü döndürür); bu
+    projenin dili ise Poz'dur. Çevrimi tek yerde yapmak, her kalibrasyon
+    aracının kendi kuaterniyon matematiğini yazmasını önler.
+
+    Shepperd yöntemi: dört köşegen adayından en büyüğü seçilir. Doğrudan
+    formül, matrisin izi negatife yaklaştığında sıfıra bölünmeye gider.
+    """
+    matris = np.asarray(donme, dtype=np.float64).reshape(3, 3)
+    iz = float(np.trace(matris))
+
+    if iz > 0.0:
+        olcek = math.sqrt(iz + 1.0) * 2.0
+        w = 0.25 * olcek
+        x = (matris[2, 1] - matris[1, 2]) / olcek
+        y = (matris[0, 2] - matris[2, 0]) / olcek
+        z = (matris[1, 0] - matris[0, 1]) / olcek
+    elif matris[0, 0] > matris[1, 1] and matris[0, 0] > matris[2, 2]:
+        olcek = math.sqrt(1.0 + matris[0, 0] - matris[1, 1] - matris[2, 2]) * 2.0
+        w = (matris[2, 1] - matris[1, 2]) / olcek
+        x = 0.25 * olcek
+        y = (matris[0, 1] + matris[1, 0]) / olcek
+        z = (matris[0, 2] + matris[2, 0]) / olcek
+    elif matris[1, 1] > matris[2, 2]:
+        olcek = math.sqrt(1.0 + matris[1, 1] - matris[0, 0] - matris[2, 2]) * 2.0
+        w = (matris[0, 2] - matris[2, 0]) / olcek
+        x = (matris[0, 1] + matris[1, 0]) / olcek
+        y = 0.25 * olcek
+        z = (matris[1, 2] + matris[2, 1]) / olcek
+    else:
+        olcek = math.sqrt(1.0 + matris[2, 2] - matris[0, 0] - matris[1, 1]) * 2.0
+        w = (matris[1, 0] - matris[0, 1]) / olcek
+        x = (matris[0, 2] + matris[2, 0]) / olcek
+        y = (matris[1, 2] + matris[2, 1]) / olcek
+        z = 0.25 * olcek
+
+    norm = math.sqrt(x * x + y * y + z * z + w * w)
+    return Poz(
+        konum_m=(float(konum_m[0]), float(konum_m[1]), float(konum_m[2])),
+        yonelim_quat=(x / norm, y / norm, z / norm, w / norm),
     )
 
 

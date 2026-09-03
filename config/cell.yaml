@@ -144,6 +144,68 @@ kamera:
   olusturucu: tiny
   derinlik_ver: true
 
+# Kalibrasyon (PROJE.md §9). Gerçek hücrede operatör basılı bir satranç
+# tahtasını masaya koyar; simülasyonda sim/sahne.py prosedürel üretir.
+# app/kalibrasyon_ic.py iki ortamda da AYNI kodu koşar.
+kalibrasyon:
+  ic:
+    # cv2.findChessboardCorners'ın beklediği İÇ KÖŞE sayısı (sutun, satir).
+    # Kare sayısı bunun bir fazlasıdır: 9x6 iç köşe = 10x7 kare.
+    # Asimetrik seçilir (9 != 6): kare bir tahtanın 90 derece dönmüş hâli
+    # ayırt edilemez ve köşe sırası koşudan koşuya değişebilir.
+    ic_kose: [9, 6]
+
+    # Tek karenin kenarı. Kalibrasyonun TEK referans uzunluğu budur; yanlışsa
+    # bütün ölçek yanlış olur. Gerçek tahtada basılan değer buraya yazılır ve
+    # kumpasla doğrulanır — yazıcılar %1-2 ölçek hatası yapabilir.
+    kare_m: 0.025
+
+    # Tahtanın masadaki yeri. Tarama pozlarının baktığı bölgeye konur.
+    poz_dunyada:
+      konum_m: [0.56, 0.0, 0.302]
+      rpy_rad: [0.0, 0.0, 0.0]
+
+    # Sahne görünümü (yalnız simülasyon).
+    taban_kalinligi_m: 0.004
+    kare_kabartmasi_m: 0.0002
+    acik_renk_rgba: [0.95, 0.95, 0.95, 1.0]
+    koyu_renk_rgba: [0.05, 0.05, 0.05, 1.0]
+
+    # Kameranın tahtayı göreceği pozlar. Kalibrasyon KÖTÜ ŞARTLANMIŞ bir
+    # problemdir: bütün kareler aynı mesafeden ve dik alınırsa odak uzaklığı
+    # ile mesafe birbirine karışır, çözüm ayrışmaz. Bu yüzden hem yükseklik
+    # hem eğim değiştirilir.
+    pozlar:
+      sayi: 24
+      yukseklik_araligi_m: [0.24, 0.42]   # tahtanın ÜSTÜNDEN mesafe
+      yanal_kayma_m: 0.10                 # tahta merkezinden yatay sapma
+      egim_araligi_rad: [0.0, 0.45]       # kameranın dikeyden sapması
+      rastgele_tohumu: 20260904
+
+    # Distorsiyon modeli. ÖLÇÜLDÜ: k3 serbest bırakılınca yüksek dereceli
+    # terim köşe gürültüsünü emiyor ve katsayılar şişiyor — simülasyonda
+    # gerçek distorsiyon SIFIR olmasına rağmen |k|max 0.29 çıktı. k3 sabit
+    # tutulunca 0.028'e iniyor. Geniş açılı lens takılırsa yeniden değerlendirilir.
+    model:
+      k3_sabit: true
+      # Teğetsel distorsiyon sensör-lens eğikliğinden gelir ve GERÇEKTİR;
+      # simülasyonda sıfır diye sıfırlamak, aracı gerçek kamerada kör eder.
+      teget_sifir: false
+
+    # Kabul eşikleri. ÖLÇÜLDÜKTEN sonra dolduruldu — ölçüm günlüğü:
+    #   24 poz / 16 kare, k3 sabit: fx hata %0.052, cx hata 0.98 px, |k|max 0.028
+    #   60 poz / 46 kare, k3 sabit: fx hata %0.165, cx hata 0.76 px, |k|max 0.003
+    # Köşe gürültü tabanı 0.374 piksel (iç parametreler gerçeğe sabitlenip
+    # ölçüldü); bu taban oluşturucunun kenar kırıklığından gelir ve
+    # çözünürlük 4 katına çıkarılınca değişmiyor. Eşikler ölçülenin
+    # birkaç katı: amaç "iyi mi" demek değil, bozulmayı yakalamak.
+    esikler:
+      azami_odak_hatasi_yuzde: 0.5
+      azami_asal_nokta_hatasi_piksel: 3.0
+      azami_uydurma_distorsiyonu: 0.10
+      azami_artik_piksel: 0.6
+      asgari_kare: 10
+
 demo:
   pencere_adi: sanal kamera
   cikis_tuslari: [q, esc]

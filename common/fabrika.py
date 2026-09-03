@@ -18,7 +18,7 @@ from driver.camera import Camera
 from vision.detector import Detector
 
 if TYPE_CHECKING:  # yalnız tip denetimi için; çalışırken pybullet yüklenmez
-    from sim.sahne import ParcaSahnesi
+    from sim.sahne import ParcaSahnesi, SatrancTahtasi
 
 _TIP_SIM = "sim"
 _TIP_PLAKA_OPENCV = "plaka_opencv"
@@ -56,13 +56,37 @@ def parca_sahnesi_yap(
         return None
 
     from sim.pybullet_driver import PyBulletDriver
-    from sim.sahne import ParcaSahnesi
+    from sim.sahne import ParcaSahnesi, SatrancTahtasi
 
     if not isinstance(kol, PyBulletDriver):
         raise SurucuHatasi("parca sahnesi ayni simulasyonu paylasan bir sim surucusu ister")
 
     parca_cfg = ayarlar.yukle(ayarlar.al(hucre_cfg, "hucre.parca.tanim_dosyasi"))
     return ParcaSahnesi(parca_cfg, kol.istemci())
+
+
+def kalibrasyon_hedefi_yap(
+    hucre_cfg: dict[str, Any],
+    kol: RobotDriver,
+) -> Optional["SatrancTahtasi"]:
+    """Kalibrasyon tahtasını sahneye koyan nesneyi kurar — yalnız simülasyonda.
+
+    Gerçek hücrede tahtayı operatör masaya koyar ve None döner; kalibrasyon
+    aracı iki ortamda da aynı kodu koşar, yalnız tahtanın nereden geldiği
+    değişir (parca_sahnesi_yap ile aynı kalıp).
+    """
+    if str(ayarlar.al(hucre_cfg, "surucu.tip")) != _TIP_SIM:
+        return None
+
+    from sim.pybullet_driver import PyBulletDriver
+    from sim.sahne import SatrancTahtasi
+
+    if not isinstance(kol, PyBulletDriver):
+        raise SurucuHatasi(
+            "kalibrasyon hedefi ayni simulasyonu paylasan bir sim surucusu ister"
+        )
+
+    return SatrancTahtasi(ayarlar.al(hucre_cfg, "kalibrasyon.ic"), kol.istemci())
 
 
 def kamera_yap(
