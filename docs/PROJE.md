@@ -1,0 +1,662 @@
+# Robot Kol Projesi — Ekip El Kitabı
+
+> Bu dosya projenin tek referans noktasıdır. Depoda `docs/PROJE.md` olarak durur.
+> Bir karar değiştiğinde önce burası güncellenir, sonra kod yazılır.
+> Ekibe yeni katılan biri bu dosyayı baştan sona okuyup çalışmaya başlayabilmelidir.
+
+| | |
+|---|---|
+| **Başlangıç** | (tarih yazın) |
+| **Hedef bitiş** | (başlangıç + 9 ay) |
+| **Depo** | (GitHub linki) |
+| **Son güncelleme** | (tarih) |
+
+---
+
+## 1. Neden bu projeyi yapıyoruz
+
+Amacımız robot kol yapmak değil. Robot kol araç.
+
+**Asıl amaç:** Sanayide pahalı mekanik donanımı — fikstür, konumlama sistemleri, hassas kol, ayrı ölçme istasyonu — yazılımla ikame eden bir yetenek geliştirmek ve bunu tekrar tekrar satılabilir bir yazılım çekirdeğine dönüştürmek.
+
+Müşteriye söyleyeceğimiz cümle:
+
+> **"Aynı işi daha ucuz donanımla yapıyoruz, farkı yazılım kapatıyor."**
+
+Bu tezin somut karşılıkları:
+
+| Klasik çözüm | Bizim çözümümüz |
+|---|---|
+| Her parça için özel fikstür | Kamera ile konum tespiti |
+| Kuvvet-tork sensörü | Motor akımı + yaylı uç |
+| Pahalı, yüksek hassasiyetli kol | Ucuz kol + görsel geri besleme |
+| Ayrı ölçme istasyonu | Hücre içinde kontrol |
+| Ürün değişince entegratör çağırmak | Ustabaşının 10 dakikada tanıtması |
+
+Bu proje bu tezin ispatıdır.
+
+### Projeden çıkacak üç şey
+
+1. **Ekip yetkinliği** — beş mühendisin gerçek bir robotik sistemi uçtan uca kurmuş olması: kinematik, kalibrasyon, görüntü işleme, gerçek zamanlı gömülü, entegrasyon.
+2. **Yeniden kullanılabilir yazılım çekirdeği** — donanımdan bağımsız, ayar dosyasıyla yeni işe uyarlanabilir.
+3. **İspat** — çalışan bir hücre, ölçülmüş sayılar, video. Müşteriye, hibeye, yatırımcıya gösterilecek şey.
+
+---
+
+## 2. Ne yapıyoruz — bitmiş ürün tanımı
+
+Üzerinde delikler bulunan bir plaka masaya **gelişigüzel** konur. Elle. Yamuk, kaydırılmış, her seferinde farklı yerde.
+
+Sistem şunu yapar:
+
+1. Plakanın konumunu ve açısını kamera ile bulur
+2. Üzerindeki delikleri tespit eder
+3. Her deliği sınıflandırır: boş / dolu / hatalı
+4. Boş delikleri sıraya dizer
+5. Kol sırayla her deliğin üstüne gider, iner, temas eder, kalkar
+6. Her inişte merkezden sapmayı ölçüp kaydeder
+7. Ekranda gösterir: bulunan delik sayısı, işlenen, atlanan ve sebebi, ortalama sapma, çevrim süresi
+8. Operatör yeni bir plaka tipini 10 dakika içinde tanıtabilir
+
+**Vida fiilen sıkılmaz.** Sıkma dışındaki her şey gerçektir.
+
+### Neden vida sıkmıyoruz
+
+Sattığımız yetenek sıkma değil. Tornavida, tork kontrolü, vida besleyici — bunlar çözülmüş, satın alınabilir şeyler. Kimsenin çözemediği kısım **fikstürsüz, her seferinde farklı duran parçada deliği bulup üstüne hatasız gitmek**. Demomuz bunu gösteriyor. Ayrıca sıkma olmadığı için demo sonsuz tekrarlanabilir: sarf malzeme yok, parça bozulmuyor, fuarda sekiz saat döner.
+
+### Kapsam
+
+**Kapsam içi:** 5 eksenli, 3D baskı gövdeli kol. Görüntü işleme ile parça ve delik tespiti, kalibrasyon, hareket kontrolü, operatör arayüzü, simülasyon ortamı.
+
+**Kapsam dışı:** Gerçek vida sıkma ve tork kontrolü, vida besleme, yapıştırıcı uygulama, CE sertifikasyonu, seri üretim.
+
+**Sonraki fazlara bırakılanlar:** Tornavida ucu, bilek ekseni ilavesi, farklı uç elemanlar, gerçek müşteri hücresine aktarım.
+
+> **Kapsam kuralı:** Bu listenin dışında hiçbir şey yapılmaz. "Şunu da ekleyelim" bu tür projelerin katilidir. Yeni fikir çıkarsa Bölüm 14'teki fikir defterine yazılır, bu faza alınmaz.
+
+---
+
+## 3. Başarı ölçütleri
+
+### Birincil ölçüt
+
+**Uç indiğinde delik merkezinden sapma** — 100 denemenin ortalaması ve en kötü değeri, milimetre cinsinden, ölçülmüş veriyle.
+
+Bu sayıyı gözle "tuttu galiba" diye değil, ölçerek üretiyoruz. "Simülasyonda mükemmel çalışıyor" cümlesi kimseye bir şey söylemez; "100 denemede ortalama 0.6 mm, en kötü 1.4 mm" cümlesi her şeyi söyler.
+
+#### Ölçülen: tespit sapması (simülasyon)
+
+Nihai ölçüt uç indiğinde oluşan sapmadır ve iki bileşenden gelir: **tespit
+hatası** ile **kol doğruluğu**. Bugün ölçülen yalnız birincisidir; ikincisi
+gerçek kol gelince Faz 7'de eklenecek. Hata bütçesi: 12 mm delik ve ~6 mm pim
+toplam 3.0 mm radyal boşluk bırakır, bu boşluk iki bileşen arasında paylaşılır.
+
+| Tarih | Koşul | Ortalama | Medyan | En kötü | Kaçırılan | Yanlış sınıf. |
+|---|---|---|---|---|---|---|
+| 2026-08-22 | Uçta kamera, 3 tarama pozu, 100 tur / 600 delik | **0.082 mm** | 0.069 mm | **0.393 mm** | 0 | 0 |
+| 2026-08-22 | Aynı koşu, **modele oturtulmuş** delik konumu | **0.039 mm** | — | **0.121 mm** | 0 | 0 |
+
+İkinci satır model eşleştirmesinin kazancıdır: delik konumu tek tespitin
+gürültüsünden değil, bütün deliklerden en küçük karelerle çözülen parça
+pozundan türetilir. Rastgele hata ~√n azalır (6 delik → 2.4 kat; ölçülen
+2.1 kat ortalamada, 3.2 kat en kötüde).
+
+#### Ölçülen: UÇ İNDİĞİNDE SAPMA — birincil ölçüt
+
+Kol artık hedeflere fiilen gidiyor (`app/senaryo.py`). §3'ün birincil ölçütü
+ilk kez uçtan uca ölçüldü: **100 tur, 300 iniş, sıfır başarısızlık.**
+
+| Tarih | Ölçü | Ortalama | Medyan | En kötü |
+|---|---|---|---|---|
+| 2026-08-23 | **Toplam sapma (uç ↔ gerçek delik)** | **0.059 mm** | 0.058 mm | **0.163 mm** |
+| 2026-08-23 | → hedef bileşeni (görüntü) | 0.034 mm | — | 0.102 mm |
+| 2026-08-23 | → kol bileşeni (kinematik + kontrol) | 0.073 mm | — | 0.093 mm |
+
+Bileşenlere ayırmak şart: sapma büyüdüğünde nereye bakılacağı ancak böyle
+bilinir. Toplamın bileşenlerden küçük çıkması tuhaf değil — iki hata farklı
+yönlerde ve kısmen birbirini götürüyor.
+
+**Hata bütçesinin kullanımı:** 12 mm delik ve ~6 mm pim 3.0 mm radyal boşluk
+bırakıyor. En kötü durumda bunun **%5.4'ü** kullanılıyor.
+
+> **UYARI — bu sayılar simülasyondandır.** Boşluk, esneme, sürtünme ve ısıl
+> kayma modellenmiyor (§8), yani basılmış kolun tam olarak zayıf olduğu her
+> şey. Kol bileşeni gerçek donanımda büyüyecek; bütçedeki %95 pay tam da
+> onun için duruyor. Buradaki değer bir üst sınır değil, **alt sınırdır**.
+
+#### Ölçülen: kimlik ve hedef doğruluğu
+
+Asıl kazanç sapmada değil **kimlikte**. Aynı koşuda:
+
+| Ölçüt | Değer |
+|---|---|
+| Kimlik atama doğruluğu | **%100** (600/600) |
+| Geçersiz oturtma / belirsizlik | 0 / 0 |
+| Eksik delik ve sahte tespit | 0 / 0 |
+| Üretilen hedef | 300 (100 tur × 3) |
+| **Hedef hatası** (pim ya da dolu deliğe gidilmesi) | **0** |
+
+Hedef sayısının 6 değil 3 olması doğrudur: 6 delikten biri pim deliği
+(hedef değil), ikisi dolu. Bu ayrımı dedektör yapamaz — pim ile vida deliği
+optik olarak aynıdır; ayrımı yapan parça tarifidir.
+
+`oturt()` süresi 0.72 ms; dedektörün 5.96 ms'sinin yanında ölçülemeyecek
+kadar küçük.
+
+Koşumu: `python app/olcum.py`. Plaka her turda ayar dosyasındaki aralıktan
+seçilen rastgele bir poza konur (fikstür yok). Ölçek 0.78-1.01 mm/piksel,
+yani sapma piksel altı doğrulukta.
+
+~~Aynı koşuda plakanın kendi konum sapması **3.0 mm** çıkıyor. Bu bir hata
+değil, beklenen bir yanlılık: plaka 6 mm kalın olduğu için eğik bakışta yan
+duvarı da siluete giriyor ve kontur dışarı kayıyor.~~
+
+**Düzeltme (2026-08-22, ölçüldü):** Yukarıdaki açıklama YANLIŞTI. O 3.0 mm'nin
+tamamı z ekseninden geliyordu ve bir **karşılaştırma hatasıydı**: dedektör
+plaka pozunu delik ağzının bulunduğu ÜST YÜZEYDE raporlar, gerçek değer ise
+parça MERKEZİDİR — arada tam yarım kalınlık (3.0 mm) vardır. Ölçüm 3B mesafe
+aldığı için bu farkı "sapma" sanıyordu.
+
+Bileşenlere ayrılınca (15 yerleşim):
+
+| Bileşen | Değer |
+|---|---|
+| 3B mesafe | 3.000 mm |
+| → dikey (z) bileşen | 3.000 mm — yarım kalınlık, ölçüm hatası değil |
+| → **yatay (x-y) bileşen** | **0.008 mm** |
+| Plaka açı hatası | 0.005° ortalama, 0.058° en kötü |
+
+Yani kontur yanlılığı yok denecek kadar küçük. Ölçüm kodu artık yatay
+bileşeni raporluyor (`app/olcum.py`), 100 turda **0.011 mm**.
+
+Bunun bir sonucu var: konturdan türetilen delik konumları da ölçüldü ve
+**0.009 mm ortalama / 0.165 mm en kötü** çıktı — doğrudan tespitten (0.078 /
+0.297) daha iyi. Yani "delik konumları konturdan türetilmez" kararının
+ÖLÇÜM gerekçesi geçersizdir; karar §14'te yeni gerekçesiyle güncellendi.
+
+### İkincil ölçütler
+
+| Ölçüt | Hedef | Ölçülen (2026-08-23, simülasyon) |
+|---|---|---|
+| Tekrarlanabilirlik (aynı poza 30 gidiş dağılımı) | (doldurun) | **σ = 0.0057 mm** — `--sabit-parca` |
+| Çevrim süresi (delik başına) | (doldurun) | **2.05 s** (tur: 12.1 s, 3 delik + tarama) |
+| Ardışık deneme (durmadan) | 100 | **100 tur / 300 iniş, 0 takılma** |
+| Yeni parça tanıtma süresi | 10 dk | — (öğretme modu yazılmadı) |
+
+Tekrarlanabilirlik ölçümünde parça sabit tutulur, yani fikstürsüzlük kapatılır
+ve yalnız kol ölçülür. Doğruluk ile tekrarlanabilirlik farklı şeylerdir (§15):
+**kamera doğruluğu düzeltir, tekrarlanabilirliği düzeltemez.** Simülasyonda
+boşluk modellenmediği için bu σ gerçekçi değildir — gerçek koldaki değeri
+Faz 7'de komparatörle ölçülecek ve asıl sayı o olacaktır.
+
+### Mimari ölçütü
+
+> Aynı uygulama kodu, yalnızca ayar dosyası değişerek hem simülasyonda hem gerçek kolda çalışıyor mu?
+
+Bu "farklı müşteri" testinin provasıdır. Geçiyorsa iskelet sağlamdır.
+
+### Başarısızlık tanımı
+
+Kol güzel çalışıyor ama ikinci uygulama için kodun baştan yazılması gerekiyor. Bu durumda ortada bir şirket değil, bir hobi vardır.
+
+---
+
+## 4. Mimari
+
+### Katmanlar
+
+```
+            Operatör arayüzü
+                   ↓
+     Uygulama mantığı (senaryo tarifleri)
+                   ↓
+  Yetenek katmanı (git, al, bırak, kontrol_et, tara)
+                   ↓
+         Kinematik ve planlama
+                   ↓
+ ───── donanım bağımsızlık sınırı ─────
+                   ↓
+             Sürücü arayüzü
+              ↓          ↓
+        Simülasyon    Gerçek donanım
+                      (MCU → motor, enkoder)
+```
+
+**Sınırın üstündeki hiçbir katman, altta hangi donanımın bağlı olduğunu bilmez.** Projenin ticari değeri bu çizgide duruyor.
+
+### Arayüzler
+
+| Arayüz | Sorumluluk | Uygulamaları |
+|---|---|---|
+| `RobotDriver` | Poza git, durum bildir, dur | Simülasyon / basılmış kol / satın alınmış kol |
+| `Camera` | Kare ver, iç parametre ver | Sanal / USB / endüstriyel |
+| `Tool` | Tut, bırak, durum bildir | Vakum / parmak / tornavida |
+| `Detector` | Görüntüden nesne listesi üret | Klasik OpenCV / şablon / öğrenme tabanlı |
+| `Kinematics` | FK, IK, limit kontrolü | Analitik / sayısal |
+
+**Kural:** Arayüz, altındakinin kelime dağarcığını yukarı sızdırmaz.
+`RobotDriver` "eklem 3'ün adım sayısı" demez, "uç şu pozda" der.
+`Detector` piksel döndürmez, kalibre edilmiş dünya koordinatı döndürür.
+
+### Yetenek katmanı
+
+Uygulama kodu doğrudan robota komut vermez. Yetenekleri çağırır:
+
+`git(poz)` · `al(nesne)` · `birak(poz)` · `kontrol_et(nesne)` · `tara(bolge)` · `hizala(hedef)`
+
+Her yetenek kendi hata yönetimini barındırır: `al()` tutamadıysa tekrar dener, iki kez olmadıysa hata döner.
+
+Müşteri senaryosu, bu yeteneklerin dizilimidir — bir tarif dosyası, kod değil. İkinci müşteride yazacağımız şey yeni bir tarif ve belki yeni bir dedektör olur. Çekirdek değişmez.
+
+### Yapılandırma
+
+**Kodda hiçbir sabit sayı bulunmaz.**
+
+| Dosya | İçerik | Değişim sıklığı |
+|---|---|---|
+| `config/robot.yaml` | Uzuv uzunlukları, limitler, çevrim oranları | Nadir |
+| `config/cell.yaml` | Kamera yeri, tepsi yeri, çalışma alanı, tarama pozları | Her kurulumda |
+| `config/vision.yaml` | Algılama eşikleri, dedektör seçimi, ölçüm hedefleri | Ayarlanırken |
+| `config/parts/*.yaml` | Parça tanımları, toleranslar | Sık |
+| `config/calib/*.yaml` | Kalibrasyon çıktıları, zaman damgalı | Her kalibrasyonda |
+
+### Koordinat çerçeveleri
+
+Tanımlı çerçeveler: `dunya`, `robot_tabani`, `uc`, `kamera`, `tepsi`, `parca`.
+
+- Dönüşümler tek merkezi yerde tutulur
+- Her koordinat hangi çerçevede olduğunu **değişken adında** taşır: `parca_pozu_kamerada`
+- Birimler istisnasız **metre ve radyan**
+
+Bu üç kural, projelerin sessizce battığı yerdir. Ciddiye alın.
+
+### Durum makinesi
+
+```
+KAPALI → KALIBRASYON → HAZIR → CALISIYOR → HATA → ACIL_STOP
+```
+
+Her geçiş loglanır. Her durum hangi komutları kabul ettiğini bilir.
+
+### Hata sınıfları
+
+| Sınıf | Örnek | Tepki |
+|---|---|---|
+| Kurtarılabilir | Parça tutulamadı, tespit edilemedi | Tekrar dene, sonra atla |
+| Müdahale gerektiren | Tepsi boş, IK çözüm yok | Operatöre sor |
+| Ölümcül | Haberleşme koptu, limit aşıldı | Dur ve kilitlen |
+
+Sanayi yazılımında kodun yarısı hata yönetimidir. Sonradan eklenecek bir şey değildir.
+
+### Kaçınılacak kalıplar
+
+- Uygulama kodunda sabit koordinat — `git(0.3, 0.2, 0.1)` yazdığınız an ikinci müşteride kodu forklamışsınız demektir
+- Görüntü kodunun robotu tanıması — dedektör "sonra kol şuraya gitsin" bilgisi içermez
+- Robot kodunun parçayı tanıması — sürücü hangi ürünü işlediğini bilmez
+- Müşteri başına kopyalanan depo — `musteri2/` klasörü açıyorsanız mimari çökmüştür
+- Küresel değişkenler ve tek büyük dosya
+
+---
+
+## 5. Donanım
+
+### Mekanik
+
+- Hazır açık kaynak model, **PETG veya ABS** ile basılır (PLA değil — motor ısısı bozar)
+- Yük akışındaki her eleman **metal**: miller, rulmanlar, kayışlar
+- Plastik yalnızca bağlantı braketi
+- Motorlar mümkün olduğunca tabana yakın, **kayış redüksiyonla** sürülür
+- J2 ekseninde **yerçekimi dengeleyici** (karşı ağırlık veya gaz yayı)
+
+Basılmış redüktörlere (sikloidal, harmonik) girilmez — plastikte boşluk yapar, aşınır, ayları yer.
+
+### Elektronik şartnamesi
+
+Parça seçimi elektronik ekibine aittir. Bağlayıcı kısıtlar:
+
+- Her eklemin **çıkışında** mutlak konum geri beslemesi
+- Ana bilgisayar ↔ kontrol kartı arasında en az **100 Hz** durum yayını
+- **Donanımsal acil stop**: motor gücünü yazılımdan bağımsız keser
+- Motor ve lojik güç hatları ayrı, tek noktada ortak toprak
+- Hareketli kablolar konnektörlü ve servislenebilir
+- Uzun mesafede I2C kullanılmaz (CAN veya RS485)
+
+**Teslim edilecek:** çalışan kart, pinout, protokol belgesi.
+
+### Kontrol bölüşümü
+
+| Katman | Dil | İş | Zaman rejimi |
+|---|---|---|---|
+| MCU | C | Adım üretimi, eklem interpolasyonu, enkoder, limit, güvenlik | Sert gerçek zaman |
+| Bilgisayar | Python | Kinematik, görüntü işleme, uygulama, arayüz | Yumuşak gerçek zaman |
+
+**Hareket sırasında bilgisayar döngünün içinde değildir.** Bilgisayar hedefi gönderir, MCU hareketi kendi deterministik döngüsünde yürütür, bittiğinde haber verir. Endüstriyel robotlar da böyle çalışır.
+
+MCU'da adım üretimi **timer + DMA** ile yapılır, yazılım döngüsüyle değil — jitter doğrudan hassasiyete yansır.
+
+---
+
+## 6. Araçlar
+
+### Şimdi kurulacaklar
+
+| Alan | Araç | Kurulum |
+|---|---|---|
+| Simülasyon | PyBullet | `pip install pybullet` |
+| Sayısal işlem | NumPy | `pip install numpy` |
+| Görüntü işleme | OpenCV | `pip install opencv-python` |
+| Kod yazma | VS Code + Python eklentisi | — |
+| Sürüm kontrolü | Git + GitHub | — |
+| İş takibi | GitHub Issues + Projects | — |
+
+### Fazlar ilerledikçe eklenecekler
+
+| Alan | Araç | Ne zaman |
+|---|---|---|
+| CAD | Fusion | Faz 1 |
+| Dilimleme | OrcaSlicer / PrusaSlicer | Faz 3 |
+| Mesh sadeleştirme | Blender / MeshLab | Faz 1 |
+| Firmware | C, STM32CubeIDE veya PlatformIO | Faz 2 |
+| Sinyal hata ayıklama | Mantık analizörü | Faz 2 (atlamayın) |
+| Otomatik test | GitHub Actions | Faz 2 |
+| Arayüz | FastAPI + tarayıcı | Faz 8 |
+
+### Değerlendirilecekler (şimdi değil)
+
+| Araç | Ne zaman anlamlı |
+|---|---|
+| MuJoCo | Temas fiziği gerçekçiliği gerekince |
+| ROS 2 Jazzy + Gazebo | Sensör simülasyonu ve kayıt/replay gerekince |
+| Docker | CI ve **müşteriye teslim** aşamasında |
+| NVIDIA Isaac Sim | Sentetik görüntü verisi gerekirse |
+
+### Ortam
+
+- `venv` + sabitlenmiş `requirements.txt`
+- Herkes aynı Python sürümü
+- **En az bir makine Ubuntu 24.04** — ilerde robot bilgisayarı o olacak
+
+Kurulum:
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/pytest            # testler, pencere açmaz
+.venv/bin/python app/demo.py
+```
+
+**macOS notu:** PyPI'da macOS için hazır PyBullet paketi yoktur, kaynaktan
+derlenir (~5 dk). PyBullet'in içindeki eski zlib, güncel macOS SDK'sıyla
+çakışır (`fdopen` makrosu `stdio.h`'i bozar); derleme şu şekilde yapılır:
+
+```bash
+CFLAGS="-Dfdopen=fdopen" CXXFLAGS="-Dfdopen=fdopen" .venv/bin/pip install -r requirements.txt
+```
+
+Python 3.14 ile PyBullet 3.2.7 derlenmiyor; **Python 3.9–3.12** kullanın.
+
+Docker'a şimdilik girilmez: simülatör pencere açıyor, konteynerden GUI çıkarmak X11/GPU derdi demek. Sıfırdan başlayan ekip iki haftasını robota değil Docker'a harcar.
+
+---
+
+## 7. Depo yapısı
+
+```
+robot-kol/
+  docs/          şartname, protokol, arayüz belgeleri, bu dosya
+  urdf/          robot tarifi ve STL dosyaları
+  sim/           simülasyon sürücüsü
+  driver/        sürücü arayüzleri (RobotDriver, Camera) ve gerçek donanım sürücüsü
+  common/        ayar okuma, log, sürücü fabrikası
+  kinematics/    FK, IK, kalibrasyon
+  vision/        görüntü işleme
+  yetenek/       yetenek katmanı (tara, git, dokun, hedef seçimi)
+  app/           uygulama mantığı, senaryolar
+  config/senaryo/  senaryo tarifleri (kod değil, yeteneklerin dizilimi)
+  config/        robot.yaml, cell.yaml, parts/, calib/
+  firmware/      STM32 kodu
+  tests/         otomatik testler
+  requirements.txt
+```
+
+`sim/` ve `driver/` **aynı arayüzü** uygular. Projenin geri kalanı hangisinin bağlı olduğunu bilmez.
+
+Somut uygulama yalnızca `common/fabrika.py` içinde seçilir; hangi sürücünün
+kurulacağını `config/cell.yaml` içindeki `surucu.tip` söyler. Üst katmanlar
+`sim.pybullet_driver` gibi bir adı hiçbir yerde import etmez.
+
+---
+
+## 8. Simülasyon planı
+
+| # | Adım | Kabul testi | Durum |
+|---|---|---|---|
+| 1 | URDF yüklenir | Her eklem doğru eksende, limitler mantıklı | ☑ (geçici: kuka_iiwa) |
+| 2 | FK/IK doğrulaması | 1000 rastgele pozda geri hesaplama hatası kabul edilebilir | ☐ |
+| 3 | Kinematik simülasyon sürücüsü | Uygulama kodu uçtan uca çalışıyor | ☑ |
+| 4 | Fizik ve çalışma alanı | Hücre yerleşimi kararı verildi, çarpışma çalışıyor | ☐ |
+| 5 | Sanal kamera | Görüntü ekibi donanımsız çalışabiliyor | ☑ (sabit + uçta) |
+| 5b | Model eşleştirme ve hedef listesi | Kimlik %100, hedef hatası 0 | ☑ |
+| 6 | Uçtan uca senaryo | 100 ardışık denemede takılma yok | ☑ (100 tur / 300 iniş, 0 takılma) |
+| 7 | Regresyon test seti | Her değişiklikte otomatik koşuyor | ☐ |
+| 8 | Donanım-döngüde test | Firmware uç senaryolarda güvenli davranıyor | ☐ |
+
+### Simülasyonun sınırı
+
+Boşluk, esneme, sürtünme ve ısıl kayma **modellenmez** — yani basılmış kolumuzun tam olarak zayıf olduğu her şey.
+
+**Hassasiyet iddiaları simülasyondan değil, ölçüm düzeneğinden üretilir.**
+
+Gerçek koldan ölçülen parametreler (kalibre uzuv uzunlukları, gerçek hızlanma limitleri, sürtünme) düzenli olarak modele geri yazılır. Bu döngü kurulmazsa simülasyon zamanla süslü bir animasyona dönüşür.
+
+---
+
+## 9. Ölçüm ve kalibrasyon
+
+### Ölçüm düzeneği — ilk günden kurulur
+
+Komparatör sabitlenir, tanımlı bir poza **aynı yönden 30 kez** gidilir, dağılım kaydedilir. Sonra farklı yönlerden gelinerek aynı test tekrarlanır; aradaki fark **boşluktur**.
+
+Her mekanik değişiklikten sonra tekrarlanır. Sonuçlar aşağıdaki tabloya yazılır.
+
+| Tarih | Değişiklik | Tekrarlanabilirlik | Boşluk | Not |
+|---|---|---|---|---|
+| | | | | |
+
+Ayrıca **her seans başında 60 saniyelik kalibrasyon kontrol rutini** çalıştırılır: sabit işaretlere git, sapmayı ekrana yaz. Sapma büyümüşse mekanik oynamıştır — yazılımda hata aranmaz.
+
+### Kalibrasyon — üç ayrı iş, sırayla
+
+1. **Eklem sıfırlama** — enkoder ofsetlerinin belirlenmesi
+2. **Kinematik parametre kimliklendirme** — basılmış parçanın *gerçek* uzuv uzunluklarının geri hesaplanması (CAD'deki değerler tutmaz; bu adım genelde atlanır ve hassasiyet orada kaybedilir)
+3. **El-göz kalibrasyonu** — kamera ile robot koordinat sisteminin birleştirilmesi
+
+Üçünü karıştırmayın. Karıştıran ekipler aylarını kaybediyor.
+
+---
+
+## 10. Fazlar ve ilerleme
+
+| Faz | İş | Süre | Paralel | Sorumlu | Durum |
+|---|---|---|---|---|---|
+| 0 | Şartname ve arayüz belgeleri | 2 hafta | Hayır | Hepsi | ☐ |
+| 1 | Simülasyon iskeleti ve kinematik | 3-4 hafta | Evet | | ☐ |
+| 2 | Elektronik tasarım ve kart | 6-8 hafta | Evet | | ☐ |
+| 3 | Mekanik baskı ve montaj | 3-4 hafta | Evet | | ☐ |
+| 4 | MCU firmware ve protokol | 5-6 hafta | Evet | | ☐ |
+| 5 | Görüntü işleme (simülasyonda başlar) | 4-6 hafta | Evet | | ☐ |
+| 6 | Entegrasyon | 3-4 hafta | Hayır | | ☐ |
+| 7 | Kalibrasyon ve tekrarlanabilirlik ölçümü | 2-3 hafta | Hayır | | ☐ |
+| 8 | Uygulama demosu ve arayüz | 3-4 hafta | Kısmen | | ☐ |
+
+**Takvim süresi:** paralellik dahil 6-7 ay. Öğrenci projesi gerçekliği için **8-9 ay** planlanır. Sınav dönemleri takvime boşluk olarak yazılır.
+
+En sık kaçan iki kalem: **entegrasyon** (herkes kendi parçasını bitirdi sanır, birleştirince iki hafta gider) ve **kalibrasyon** (küçümsenir, sonra bütün hassasiyet oradan çıkar). Bu ikisi kısılmaz.
+
+### Faz 0 — çıkarılacak yedi belge
+
+| # | Belge | Sorumlu | Durum |
+|---|---|---|---|
+| 1 | Şartname (erişim, yük, hassasiyet, çevrim) | | ☐ |
+| 2 | URDF (eklem eksenleri, uzuvlar, limitler) | | ☐ |
+| 3 | Sürücü arayüzü (üst katmanın gördüğü API) | | ☐ |
+| 4 | Haberleşme protokolü (çerçeve, hata kodu, "hareket bitti" tanımı) | | ☐ |
+| 5 | Koordinat sistemleri ve birimler | | ☐ |
+| 6 | Ayar dosyası formatı | | ☐ |
+| 7 | Log formatı | | ☐ |
+
+Toplam ~15 sayfa. Projenin en yüksek getirili iki haftası budur.
+
+### Bu haftaki iş
+
+- [ ] GitHub deposu açıldı, klasör yapısı kuruldu
+- [ ] Herkes Python + venv + PyBullet kurdu
+- [ ] Herkes örnek kodu çalıştırıp ekranda hareket eden kolu gördü
+- [ ] `requirements.txt` sabitlendi ve depoya girdi
+- [ ] Roller dağıtıldı (Bölüm 11)
+- [ ] Şartnamedeki üç sayı belirlendi: plaka boyutu, delik çapı, kabul edilebilir sapma
+
+---
+
+## 11. Ekip ve roller
+
+| Rol | Sorumluluk | Kişi |
+|---|---|---|
+| Mekanik | CAD, baskı, montaj, URDF | |
+| Elektronik | Kart, kablolama, güç, güvenlik zinciri | |
+| Gömülü | MCU firmware, hareket kontrolü, protokol | |
+| Kinematik | FK/IK, kalibrasyon, ölçüm düzeneği | |
+| Görüntü işleme | Tespit, sınıflandırma, el-göz kalibrasyonu | |
+| Entegrasyon | Arayüz uyumu, testler, birleştirme | |
+
+**Öğrenme yükü dağıtılır:** her kişi bir aracı derinlemesine öğrenir ve ekibe aktarır. Herkesin her şeyi öğrenmeye çalıştığı ekip, hiçbir şeyi öğrenmez.
+
+---
+
+## 12. Çalışma kuralları
+
+### Kod
+
+- Tek depo, `main` dalı her zaman çalışır durumda
+- Her iş kendi dalında, PR ile birleşir, en az bir kişi bakar
+- `print` kullanılmaz — yapılandırılmış log yazılır (zaman damgası, çevrim no, olay tipi, veri)
+- Kodda sabit sayı yok, hepsi ayar dosyasında
+- Yeni bir arayüz uygulaması eklerken mevcut arayüz **değiştirilmez**
+
+### Toplantı
+
+- Haftada bir, 30 dakika, sabit gün
+- Gündem: geçen hafta ne bitti, bu hafta ne var, kim neyde takıldı
+- Takılan iş üç günden fazla sürüyorsa toplantı beklenmez, hemen konuşulur
+
+### Kayıt
+
+- Her fazın sonunda **video** çekilir (telefon yeter)
+- Her ölçüm tabloya yazılır
+- **Her fazda kim kaç saat harcadı kaydedilir** — ikinci teklifin fiyatlandırma temeli bu olacak
+
+### Tanım: bir iş ne zaman "bitti" sayılır
+
+1. Kabul testi geçti
+2. Ayar dosyaları güncellendi
+3. Belgesi yazıldı
+4. Depoya girdi ve `main`'de çalışıyor
+5. En az bir başka kişi çalıştırabildi
+
+---
+
+## 13. Riskler
+
+| Risk | Önlem | Sahip |
+|---|---|---|
+| Yerçekimi sarkması | J2 dengeleyici, motorlar tabanda | |
+| Isıl deformasyon | PETG/ABS, metal temaslı motor braketi, akım sınırı | |
+| Boşluk birikmesi | Kayış redüksiyon, çıkış enkoderi ile ölçüm | |
+| Kablo yorulması | Zincir/spiral, servis döngüsü, konnektör | |
+| Kapsam kayması | Şartname dışına çıkılmaz | |
+| Entegrasyon süresi | Takvimde ayrı faz olarak korunur | |
+| Simülasyon-gerçek boşluğu | Parametreler gerçek ölçümden modele geri yazılır | |
+| Ekip üyesi kaybı | Her alanda ikinci bir kişi temel seviyede bilir | |
+
+### Güvenlik — pazarlık konusu değil
+
+- **Donanımsal acil stop** zorunlu, yazılımdan bağımsız
+- Test sırasında çalışma alanında kimse bulunmaz
+- Motor akım sınırı ayarlanır
+- İnsan koruması için ucuz/sertifikasız çözüm aranmaz
+
+Bir kaza olduğunda sertifikasız çözüm şirketi bitirir.
+
+---
+
+## 14. Karar defteri
+
+Verilen kararlar ve gerekçeleri. Bir karar değişirse eskisi silinmez, üstü çizilir ve altına yenisi yazılır — üç ay sonra "biz bunu neden böyle yapmıştık" sorusunun cevabı burada durur.
+
+| Tarih | Karar | Gerekçe | Alternatif neden seçilmedi |
+|---|---|---|---|
+| | 5 eksen, 6 değil | Uygulama için yeterli, kalibrasyon yükü düşük | 6. eksen sonra eklenebilir |
+| | Kayış redüksiyon | Düşük boşluk, ucuz, motoru tabana taşıyor | Basılmış redüktör plastikte aşınır |
+| | Python (üst katman) | Hızlı iterasyon; süre kolun hareketinde geçiyor | C++ kazancı ölçülemeyecek kadar küçük |
+| | PyBullet, ROS 2 değil | Sıfırdan başlayan ekip için hızlı başlangıç | ROS 2 Faz 3'te değerlendirilir |
+| | Docker yok | Simülatör GUI açıyor, kurulum yükü ağır | CI ve teslimde kullanılacak |
+| | Vida sıkılmıyor | Sattığımız yetenek konum bulma; demo sonsuz tekrarlanabilir | Sıkma sonraki fazda |
+| 2026-08-17 | Python 3.9 (geliştirme ortamı) | pybullet 3.2.7 macOS'ta hazır wheel bulamayıp kaynaktan derleniyor; 3.14 C-API'siyle derlenmiyor. Derleme `CFLAGS="-Dfdopen=fdopen"` ister | 3.14 denendi, derleme başarısız. Robot bilgisayarı Ubuntu 24.04 olunca sürüm yeniden değerlendirilecek |
+| 2026-08-17 | `common/` paketi | Ayar okuma, log ve sürücü fabrikası hem sim'in hem app'in altında; app/ içine konsa katman yönü tersine dönerdi | Her modülün kendi YAML'ını okuması tekrar ve dağınık log kurulumu demekti |
+| 2026-08-17 | Kamera dış parametreleri arayüzde | Dedektör dünya koordinatı döndürecekse kamera pozunu bilmek zorunda; ikinci uygulama yazılmadan arayüze konur (§12) | Sonradan eklemek mevcut arayüzü değiştirmek olurdu |
+| 2026-08-17 | Piksel→dünya için ışın-düzlem kesişimi | Gerçek ucuz USB kamerada derinlik yok; sim'de çalışan yöntem gerçekte de çalışmalı | Derinlik tamponu simülasyona özgü, gerçeğe taşınmaz |
+| 2026-08-22 | Asal nokta ayardan, ideal merkezden değil | Render modele göre dikeyde tam bir piksel kayık ölçüldü (du=0.00, dv=-0.99; OpenGL satır düzeninin çevrilmesinde birden-kayma). Düzeltme kamerada uygulanınca tespit sapması 0.78 mm'den 0.082 mm'ye düştü | Kaymayı dedektörde telafi etmek sebebi gizler ve her yeni dedektörde tekrarlanırdı |
+| 2026-08-22 | ~~Delik konumları plaka konturundan türetilmez~~ ~~Plaka 6 mm kalın; eğik bakışta yan duvarı siluete girip konturu ~3 mm dışarı itiyor (ölçüldü)~~ | **Gerekçe çürüdü:** o 3 mm z farkıydı, kontur yanlılığı 0.008 mm (§3). Konturdan türetilen delik konumu ölçüldü: 0.009 mm — doğrudan tespitten iyi | — |
+| 2026-08-22 | Delik konumları **modele oturtularak** türetilir; kontur yalnız arama maskesi kalır | Kontur konum verir ama **kimlik vermez**: 240x160 dikdörtgen 180° simetriktir, "bu delik pim mi vida mı" sorusunu cevaplayamaz. Oturtma hem kimlik verir hem √n kazancı (0.078 → 0.039 mm), hem eksik deliği hem yanlış parçayı bedava yakalar | Konturu ölçüme katmak sim'de işe yarardı ama gerçek kenar tespiti (pah, yansıma, gölge, kısmi kapanma) sim'de modellenmiyor — §8'in uyardığı tuzak. Kimlik sorunu ise hiç çözülmüyordu |
+| 2026-08-22 | Kimlik modelden gelir; dedektör kimlik bilmez | Pim deliği ile vida deliği optik olarak AYNIDIR; ayrım ürün bilgisidir. Görüntü koduna ürün bilgisi gömmek §4'ün yasakladığı kalıp — ikinci müşteride dedektör forklanır | Dedektöre delik tipi öğretmek her yeni parçada dedektörü yeniden ayarlamak demekti |
+| 2026-08-22 | Hipotez skoru artık RMS değil, **inlier oylaması** | RMS bütün noktaları eşit dinler: tek bir sahte leke (yansıma, çapak) çözümü kendine çeker ve açıyı bozar. Oy sayısına aykırı değer katkı veremez. Testle sabitlendi (`test_sahte_leke_cozumu_bozmaz`) | İlk tasarım RMS'ti; sahte leke senaryosunda çöktüğü görülüp değiştirildi |
+| 2026-08-22 | `cv2.estimateAffinePartial2D` üretimde kullanılmaz | (a) Eşleşmeyi çözmüyor — sırası eşleşmiş çift ister, bizim ana problemimiz zaten "hangi leke hangi delik". (b) 4 DOF: ölçeği serbest bırakır, 144 mm yarı köşegende %1 ölçek sapması 1.44 mm hata gizler; oysa ölçek sapması bizde *hata sinyalidir*. (c) 7 noktada 21 hipotezin tamamı sayılabiliyorken rastgele örneklemenin üstünlüğü yok. (d) Belirlenimci değil | Testte doğrulayıcı olarak DURUYOR: kendi kapalı formumuz cv2 ile aynı sonucu veriyor mu diye sınanıyor (`test_cozum_opencv_ile_ayni`) |
+| 2026-08-22 | Simetri belirsizliği **yönelim önceliyle** kırılır, parçaya delik/pah açtırılmaz | Bu plakanın hem ızgarası hem konturu 180° dönme altında örtüşüyor; parça fiziksel olarak simetrikse kamera da simetrik görür, görüntüden çözümü YOK. Ama bantta besleme yönü bellidir (±0.5 rad) ve ikiz çözüm o aralığın dışında kalıp elenir | Poka-yoke deliği düşünüldü: gerçek hatta mühendis mukavemeti/kalıp maliyetini etkileyen bir delik istemez. Kontur köşeleriyle kırmak da denenmedi çünkü dikdörtgen kontur da simetrik — sıfır bilgi katardı |
+| 2026-08-23 | Uç ofseti 0.02 → **0.06 m** | Kol delik ağzına İNEMİYORDU: doğrusal iniş z=0.326'da takılıp zaman aşımına düşüyordu. Sebep çarpışma değil (temas noktası 0), kolun çalışma alanı sınırı — robot tabanı zeminde, masa 30 cm yüksek, flanş ~0.346'nın altına inemiyor. Ölçüldü: 0.02 düşüyor, 0.06/0.10/0.15 çalışıyor. Fiziksel karşılığı var: gerçek uçta tornavida/pim olacak | 0.10 ve 0.15 daha rahat inişe izin veriyor ama çalışma alanını daraltıyor: 0.10'da demo pozu `delik_ustu` erişilemez oldu ve iki sürücü testi düştü. **Asıl çözüm başka:** kısıtı hücre yerleşimi yaratıyor (§8 adım 4 hâlâ açık); gerçek hücrede robot kaide üstüne monte edilir |
+| 2026-08-23 | Kamera ucun 6 cm gerisine alındı, tarama pozları aynı miktarda alçaltıldı | Uç ofseti büyüyünce aynı görüş için kolun 6 cm daha uzanması gerekti ve `tarama_yan` erişilemez oldu (IK sapması 0.0012 m > 0.0010 sınırı). Kamera dünyada tam olarak eski yerinde kaldığı için görüş geometrisi, ölçek ve kenar payı değişmedi — tespit ölçümleri karşılaştırılabilir | Tarama pozlarını yalnızca alçaltmak görüş alanını değiştirir ve delikler kareden çıkabilirdi (cell.yaml'daki kenar payı notu). IK kabul mesafesini gevşetmek ölçüm kalitesini düşürürdü |
+| 2026-08-23 | Yetenek katmanı ayrı paket (`yetenek/`) | §4'ün katman şemasında vardı, §7 depo yapısında yoktu. Uygulama kodu artık sürücüyü hiç görmez: "poza git, bekle, durumu yokla, hata varsa toparla" döngüsü buraya kapandı | app/ içine konsaydı katman yönü tersine dönerdi — yetenekler kinematiğin üstünde, uygulamanın altındadır |
+| 2026-08-23 | Yetenekler istisna fırlatmaz, **sonuç nesnesi döner** | Bir deliğin başarısız olması sanayide olağandır, olağanüstü değil: kol atlar, sayar, devam eder. İstisna çağıranı try/except'e boğar ve "kaç delik neden atlandı" sorusunu cevapsız bırakır (§2 madde 7 bunu ekranda istiyor) | Hata davranışı yine de tarifte seçilebiliyor: `atla_devam_et` \| `durdur` |
+| 2026-08-23 | Senaryo döngüsü **tarifte değil yetenekte** | Tarife döngü/koşul/değişken girdiği an YAML bir programlama diline dönüşür ve "senaryo kod değil, tariftir" (§4) iddiası çöker. Tarif "hedefleri dolaş" der; kaç hedef olduğu ve biri düşerse ne olacağı yeteneğin bilgisidir | Tarifte `for` benzeri bir yapı düşünüldü; ikinci müşteride tarif yazacak kişinin programcı olmaması gerekiyor |
+| 2026-08-23 | İniş ve kalkış **doğrusal**, yaklaşma serbest | Serbest yolda uç plakanın üstünden ya da deliğin içinden geçebilir. Yaklaşma yüksekliğinde böyle bir risk yok, orada serbest yol daha hızlı | Hepsini doğrusal yapmak çevrim süresini gereksiz uzatırdı |
+| 2026-08-23 | Uç yaw'ı **hesaplanır**, ayardan gelmez | Ters kinematik yerel çözücüdür; yaw kolun uzanma yönüyle hizalanmazsa bilek limite dayanır ve çözüm bulunamaz (ölçüldü, cell.yaml'daki not). demo.py her poz için elle yazıyordu; hedefler görüntüden geldiği için elle yazmak artık mümkün değil | Roll/pitch ayarda kaldı: yatay plaka varsayımı ayarda görünür dursun, eğik parçada delik ekseninden türetilecek |
+| 2026-08-22 | Öncel yoksa eşleştirici **belirsizliği raporlar, tahmin etmez** | Yanlış kimlik sapma ölçüsünde GÖRÜNMEZ: kol komşu deliğe gider, tespit yine "yakın" çıkar. Sessiz yanlış, gürültülü duruştan pahalıdır | "En olası çözümü seç" denebilirdi; simetrik parçada iki çözüm tam eşit olduğu için bu yazı tura atmak olurdu |
+| 2026-08-22 | Delik lekesi ağız düzlemine düşürülür | Gömülü delik varsayımıyla dip düzlemi denendi ve ölçüldü: agiz 0.78 / dip 1.07 mm. Sahnedeki delik yüzeyle hizalı, ortada kayacak derinlik yok | 'dip' seçeneği duruyor; gerçek kör delikte doğru seçim odur |
+
+### Fikir defteri
+
+Faza alınmayan ama kaybedilmemesi gereken fikirler:
+
+- (buraya yazın)
+
+---
+
+## 15. Sözlük
+
+| Terim | Anlamı |
+|---|---|
+| **URDF** | Robotun tarifi. Uzuvlar, eklemler, eksenler, limitler. XML dosyası. |
+| **FK (ileri kinematik)** | Eklem açıları verildiğinde ucun nerede olduğunu hesaplama |
+| **IK (ters kinematik)** | Uç şuraya gitsin denildiğinde eklem açılarını bulma |
+| **El-göz kalibrasyonu** | Kamera koordinat sistemi ile robot koordinat sistemini birleştirme |
+| **Tekrarlanabilirlik** | Aynı komutta aynı yere gitme tutarlılığı. Kamera bunu düzeltemez. |
+| **Doğruluk** | Gidilmesi istenen yere gerçekte ne kadar yakın gidildiği. Kamera bunu düzeltir. |
+| **Boşluk (backlash)** | Yön değiştirirken kaybedilen hareket. Plastik kolun ana düşmanı. |
+| **HIL** | Donanım-döngüde test. Gerçek MCU, sanal motor ve enkoder. |
+| **Fikstür** | Parçayı hep aynı yerde tutan özel aparat. Ortadan kaldırmaya çalıştığımız şey. |
+| **OEE** | Makine verimlilik ölçüsü. Sanayide ortak dil. |
+
+---
+
+## 16. Projenin tek ölçütü
+
+> **İkinci uygulamaya geçerken çekirdek koda kaç satır dokunuluyor?**
+
+Hedef: **sıfır.**
+
+Değişen yalnızca ayar dosyası, senaryo tarifi ve gerekiyorsa yeni bir dedektör eklentisidir.
+
+Bu sayı sıfıra yaklaştıkça bir danışmanlık firmasından bir yazılım şirketine dönüşüyoruz.
+
+---
+
+*Sekiz ay içinde birçok gün "biz bunu neden yapıyorduk" diye soracaksınız. O gün okunacak metin Bölüm 1'dir.*

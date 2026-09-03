@@ -1,0 +1,310 @@
+"""Simülasyon sahnesine parça yerleştirme.
+
+Sürücü bu modülü tanımaz. PROJE.md §4'ün yasak kalıplarından biri "robot
+kodunun parçayı tanıması"dır: PyBulletDriver hangi ürünün işlendiğini bilmez,
+yalnız hücre mobilyasını (zemin, masa) kurar. Parça buraya aittir.
+
+Modül iki iş yapar:
+  1. config/parts/*.yaml tarifinden gövdeyi prosedürel üretir
+  2. parçayı rastgele bir poza koyar ve **gerçek** delik konumlarını bildirir
+
+İkinci madde ölçümün temelidir: dedektörün bulduğu delik ile buradan dönen
+gerçek delik arasındaki fark, PROJE.md §3'teki birincil başarı ölçütüdür.
+Bu değerler yalnızca test ve ölçüm içindir — dedektör bunlara bakmaz.
+"""
+
+from __future__ import annotations
+
+import logging
+import random
+from dataclasses import dataclass
+from typing import Any, Optional
+
+import pybullet as pb
+from pybullet_utils import bullet_client
+
+from common import ayarlar
+from common import log as loglama
+from common.parca_modeli import DelikModeli, ParcaModeli
+from common import parca_modeli as parca_modeli_modulu
+from driver.base import Poz, SurucuHatasi
+from kinematics import cerceveler
+
+_kayitci = logging.getLogger(__name__)
+
+DURUM_BOS = "bos"
+DURUM_DOLU = "dolu"
+
+
+@dataclass(frozen=True)
+class Delik:
+    """Bir deliğin gerçek (ground truth) tanımı.
+
+    merkez_pozu_dunyada: delik ağzının merkezi, plaka üst yüzeyinde. Uç bu
+        noktanın üstüne inecek; sapma buna göre ölçülür.
+    merkez_pozu_parcada: aynı nokta, parça çerçevesinde. Parça nereye konursa
+        konsun değişmez — dedektörün bulması gereken plaka pozuyla birleşince
+        dünya koordinatını verir.
+    tip: vida | pim | gecis. Modelden gelir. Dedektör bunu ÜRETEMEZ (optik
+        olarak aynı görünürler); eşleştirmeyle atanır. Burada gerçek değer
+        olarak durur ki kimlik atamanın doğruluğu ölçülebilsin.
+    durum: bos | dolu
+    satir/sutun: ızgaradan gelen delikler için doludur, ek delikler için None.
+    """
+
+    ad: str
+    satir: Optional[int]
+    sutun: Optional[int]
+    merkez_pozu_dunyada: Poz
+    merkez_pozu_parcada: Poz
+    cap_m: float
+    tip: str
+    durum: str
+
+
+class ParcaSahnesi:
+    """Simülasyona parça koyar ve gerçek konumlarını bildirir."""
+
+    def __init__(
+        self,
+        parca_cfg: dict[str, Any],
+        istemci: bullet_client.BulletClient,
+    ) -> None:
+        self._cfg = parca_cfg
+        self._istemci = istemci
+        # Model tek yerden okunur (common/parca_modeli.py); eşleştirici ve
+        # görev katmanı da aynı modeli görür. Sahne onun üzerine yalnız
+        # sim'e özgü gerçek değerleri (durum, dünya pozu) ekler.
+        self._model = parca_modeli_modulu.yukle(parca_cfg)
+        self._dolu_kume = {
+            (int(satir), int(sutun))
+            for satir, sutun in ayarlar.varsa(parca_cfg, "parca.delikler.dolu_olanlar", [])
+        }
+        self._govde_kimligi: Optional[int] = None
+        self._parca_pozu_dunyada: Optional[Poz] = None
+        self._delikler: list[Delik] = []
+
+        # Üreteç bir kez kurulur. Her yerlestir() çağrısında yeniden tohumlansaydı
+        # parça her seferinde aynı yere konardı ve arka arkaya yüz tur çeviren
+        # ölçüm tek bir yerleşimi yüz kez ölçmüş olurdu. Tohum burada verildiği
+        # için tekrarlanabilirlik korunur: aynı tohum aynı **diziyi** üretir.
+        self._secici = random.Random(ayarlar.varsa(parca_cfg, "parca.yerlesim.tohum"))
+
+    # --- kurulum ----------------------------------------------------------
+
+    def yerlestir(self, poz_dunyada: Optional[Poz] = None) -> Poz:
+        """Parçayı sahneye koyar ve dünya çerçevesindeki pozunu döndürür.
+
+        Poz verilmezse ayar dosyasındaki aralıklardan rastgele seçilir —
+        parçanın masaya elle, her seferinde farklı konması budur.
+        Yeniden çağrılırsa önceki gövde kaldırılır.
+        """
+        self.kaldir()
+
+        self._parca_pozu_dunyada = poz_dunyada or self._rastgele_poz()
+        self._govde_kimligi = self._govdeyi_uret(self._parca_pozu_dunyada)
+        self._delikler = self._delikleri_uret(self._parca_pozu_dunyada)
+
+        loglama.olay(
+            _kayitci,
+            "parca_yerlesti",
+            ad=ayarlar.al(self._cfg, "parca.ad"),
+            konum_m=self._parca_pozu_dunyada.konum_m,
+            delik_sayisi=len(self._delikler),
+            bos_delik=len(self.bos_delikler()),
+        )
+        return self._parca_pozu_dunyada
+
+    def kaldir(self) -> None:
+        """Parçayı sahneden çıkarır. Konmamışsa hata değildir."""
+        if self._govde_kimligi is not None:
+            self._istemci.removeBody(self._govde_kimligi)
+            self._govde_kimligi = None
+        self._parca_pozu_dunyada = None
+        self._delikler = []
+
+    # --- gerçek değerler (ölçüm için) -------------------------------------
+
+    def parca_pozu_dunyada(self) -> Poz:
+        """Parçanın gerçek pozu. Dedektörün bulduğu pozla karşılaştırılır."""
+        if self._parca_pozu_dunyada is None:
+            raise SurucuHatasi("parca henuz yerlestirilmedi")
+        return self._parca_pozu_dunyada
+
+    def model(self) -> ParcaModeli:
+        """Parçanın tarifi — eşleştiricinin oturtacağı model.
+
+        Bu gerçek değer DEĞİLDİR: üretimde de bilinen bilgidir (tarif
+        dosyasından gelir), o yüzden dedektör hattına verilmesi meşrudur.
+        Gerçek değerler delikler() ve parca_pozu_dunyada()'dır.
+        """
+        return self._model
+
+    def delikler(self) -> tuple[Delik, ...]:
+        """Bütün deliklerin gerçek tanımı."""
+        return tuple(self._delikler)
+
+    def bos_delikler(self) -> tuple[Delik, ...]:
+        """Kolun gitmesi beklenen delikler."""
+        return tuple(delik for delik in self._delikler if delik.durum == DURUM_BOS)
+
+    # --- üretim -----------------------------------------------------------
+
+    def _rastgele_poz(self) -> Poz:
+        """Ayardaki aralıklardan bir yerleşim seçer.
+
+        Ardışık çağrılar farklı yerleşimler üretir; tohum sabitse üretilen
+        dizi tekrarlanabilirdir. Plaka yüzeyin üstüne oturur, z kalınlıktan
+        türetilir — ayarda ikinci kez yazılmaz.
+        """
+        secici = self._secici
+
+        x_min, x_max = ayarlar.al(self._cfg, "parca.yerlesim.rastgele.x_araligi_m")
+        y_min, y_max = ayarlar.al(self._cfg, "parca.yerlesim.rastgele.y_araligi_m")
+        # Yaw aralığı yerleşimin değil PARÇANIN bilgisidir (besleme yönü) ve
+        # eşleştirici de aynı aralığı öncel olarak kullanır. Aynı sayı iki
+        # yerde durursa biri güncellenip diğeri unutulur, ölçüm sessizce
+        # anlamsızlaşır.
+        yaw_min, yaw_max = ayarlar.al(self._cfg, "parca.yonelim_onceli.yaw_araligi_rad")
+
+        return Poz.rpy_den(
+            [
+                secici.uniform(float(x_min), float(x_max)),
+                secici.uniform(float(y_min), float(y_max)),
+                self._merkez_yuksekligi_m(),
+            ],
+            [0.0, 0.0, secici.uniform(float(yaw_min), float(yaw_max))],
+        )
+
+    def _govdeyi_uret(self, poz_dunyada: Poz) -> int:
+        yari_boyut = [olcu / 2.0 for olcu in ayarlar.al(self._cfg, "parca.govde.boyut_m")]
+        carpisma = self._istemci.createCollisionShape(pb.GEOM_BOX, halfExtents=yari_boyut)
+        gorsel = self._istemci.createVisualShape(
+            pb.GEOM_BOX,
+            halfExtents=yari_boyut,
+            rgbaColor=ayarlar.al(self._cfg, "parca.govde.renk_rgba"),
+        )
+
+        # Delikler ve vida başları gövdenin çocuk şekilleridir; tek gövde
+        # olarak yerleştirilince parça hareket ettiğinde birlikte hareket eder.
+        cocuk_gorseller, cocuk_konumlar = self._delik_gorselleri()
+
+        return self._istemci.createMultiBody(
+            baseMass=float(ayarlar.al(self._cfg, "parca.govde.kutle_kg")),
+            baseCollisionShapeIndex=carpisma,
+            baseVisualShapeIndex=gorsel,
+            basePosition=poz_dunyada.konum_m,
+            baseOrientation=poz_dunyada.yonelim_quat,
+            linkMasses=[0.0] * len(cocuk_gorseller),
+            linkCollisionShapeIndices=[-1] * len(cocuk_gorseller),
+            linkVisualShapeIndices=cocuk_gorseller,
+            linkPositions=cocuk_konumlar,
+            linkOrientations=[(0.0, 0.0, 0.0, 1.0)] * len(cocuk_gorseller),
+            linkInertialFramePositions=[(0.0, 0.0, 0.0)] * len(cocuk_gorseller),
+            linkInertialFrameOrientations=[(0.0, 0.0, 0.0, 1.0)] * len(cocuk_gorseller),
+            linkParentIndices=[0] * len(cocuk_gorseller),
+            linkJointTypes=[pb.JOINT_FIXED] * len(cocuk_gorseller),
+            linkJointAxis=[(0.0, 0.0, 0.0)] * len(cocuk_gorseller),
+        )
+
+    def _delik_gorselleri(self) -> tuple[list[int], list[tuple[float, float, float]]]:
+        """Her delik için görsel şekil ve parça çerçevesindeki yerini üretir.
+
+        Boş delik: yüzeye gömülü koyu silindir (delik ağzı gibi görünür).
+        Dolu delik: yüzeyden çıkan açık renkli silindir (vida başı).
+
+        DİKKAT: pim deliği ile vida deliği AYNI çizilir. Bu kasıtlıdır —
+        gerçekte de optik olarak ayırt edilemezler; ayrımı yapan şey görüntü
+        değil parça modelidir. Sahne ikisini farklı renkte çizseydi dedektöre
+        gerçek hayatta olmayan bir ipucu vermiş olurduk ve kimlik atamayı
+        test etmek yerine kandırırdık.
+        """
+        derinlik = float(ayarlar.al(self._cfg, "parca.delikler.derinlik_m"))
+        cikinti = float(ayarlar.al(self._cfg, "parca.delikler.dolu_cikinti_m"))
+        bos_renk = ayarlar.al(self._cfg, "parca.delikler.renk_rgba")
+        dolu_renk = ayarlar.al(self._cfg, "parca.delikler.dolu_renk_rgba")
+        ust_yuzey_z = self._govde_kalinligi_m() / 2.0
+
+        gorseller: list[int] = []
+        konumlar: list[tuple[float, float, float]] = []
+        for tarif in self._model.delikler:
+            dolu = self._durum(tarif) == DURUM_DOLU
+            yukseklik = cikinti if dolu else derinlik
+            gorseller.append(
+                self._istemci.createVisualShape(
+                    pb.GEOM_CYLINDER,
+                    radius=tarif.cap_m / 2.0,
+                    length=yukseklik,
+                    rgbaColor=dolu_renk if dolu else bos_renk,
+                )
+            )
+            # Boş delik yüzeyin altına gömülür, dolu delik üstüne çıkar.
+            merkez_z = ust_yuzey_z + (yukseklik / 2.0 if dolu else -yukseklik / 2.0)
+            konumlar.append(
+                (tarif.merkez_xy_parcada_m[0], tarif.merkez_xy_parcada_m[1], merkez_z)
+            )
+        return gorseller, konumlar
+
+    def _delikleri_uret(self, parca_pozu_dunyada: Poz) -> list[Delik]:
+        """Deliklerin gerçek konumlarını hesaplar.
+
+        Delik ağzı plakanın üst yüzeyindedir; uç oraya inecek. Yönelim parçanın
+        yönelimidir — delik ekseni plaka normaliyle aynıdır.
+        """
+        ust_yuzey_z = self._govde_kalinligi_m() / 2.0
+
+        delikler: list[Delik] = []
+        for tarif in self._model.delikler:
+            merkez_pozu_parcada = Poz(
+                konum_m=(
+                    tarif.merkez_xy_parcada_m[0],
+                    tarif.merkez_xy_parcada_m[1],
+                    ust_yuzey_z,
+                ),
+                yonelim_quat=(0.0, 0.0, 0.0, 1.0),
+            )
+            delikler.append(
+                Delik(
+                    ad=tarif.ad,
+                    satir=tarif.satir,
+                    sutun=tarif.sutun,
+                    merkez_pozu_dunyada=cerceveler.carp(
+                        parca_pozu_dunyada, merkez_pozu_parcada
+                    ),
+                    merkez_pozu_parcada=merkez_pozu_parcada,
+                    cap_m=tarif.cap_m,
+                    tip=tarif.tip,
+                    durum=self._durum(tarif),
+                )
+            )
+        return delikler
+
+    def _durum(self, delik: DelikModeli) -> str:
+        """Deliğin sim'deki gerçek durumu: bos | dolu.
+
+        Durum MODELE AİT DEĞİLDİR ve bilerek orada tutulmaz: gerçek üretimde
+        hangi deliğin dolu olduğu önceden bilinmez, görüntüden gelir.
+        parca.delikler.dolu_olanlar sahnenin test verisidir — gerçek hücrede
+        karşılığı yoktur, tıpkı parçayı ışınlamak gibi.
+        """
+        if delik.satir is None or delik.sutun is None:
+            return DURUM_BOS
+        return DURUM_DOLU if (delik.satir, delik.sutun) in self._dolu_kume else DURUM_BOS
+
+    # --- küçük yardımcılar ------------------------------------------------
+
+    def _govde_kalinligi_m(self) -> float:
+        return float(ayarlar.al(self._cfg, "parca.govde.boyut_m")[2])
+
+    def _merkez_yuksekligi_m(self) -> float:
+        """Plaka merkezinin dünya z'si: yüzey yüksekliği + yarım kalınlık."""
+        yuzey = float(ayarlar.al(self._cfg, "parca.yerlesim.yuzey_yuksekligi_m"))
+        return yuzey + self._govde_kalinligi_m() / 2.0
+
+    def ust_yuzey_yuksekligi_m(self) -> float:
+        """Plakanın üst yüzeyinin dünya z'si.
+
+        Piksel→dünya projeksiyonunda ışının kesileceği düzlem budur
+        (vision/projeksiyon.py). Ayardan türetilir, kodda sabit değildir.
+        """
+        return self._merkez_yuksekligi_m() + self._govde_kalinligi_m() / 2.0

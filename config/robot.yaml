@@ -1,0 +1,99 @@
+# Robotun kendi tarifi. Kol değişmedikçe değişmez (PROJE.md §4).
+# Birimler: metre ve radyan.
+
+robot:
+  ad: kuka_iiwa_gecici
+
+  urdf:
+    # kaynak: pybullet_data  -> simülatörle gelen hazır modeller
+    # kaynak: depo           -> urdf/ klasörümüz (kendi kolumuz gelince bu olacak)
+    kaynak: pybullet_data
+    yol: kuka_iiwa/model.urdf
+    taban_sabit: true
+
+  # Uç link'i ada göre bulunur; indeks sabiti koda yazılmaz.
+  uc_link_adi: lbr_iiwa_link_7
+
+  baslangic_eklem_acilari_rad: [0.0, 0.35, 0.0, -1.4, 0.0, 1.2, 0.0]
+
+  # Uç eleman ofseti (TCP). Flanş çerçevesinde tanımlıdır.
+  # Tornavida ucu takıldığında yalnız bu blok değişir.
+  #
+  # 0.06 m KEYFİ DEĞİL, ÖLÇÜLDÜ. Önceki değer 0.02 idi ve kol delik ağzına
+  # (masa üstünden 6 mm yukarı) İNEMİYORDU: doğrusal iniş z=0.326'da takılıp
+  # zaman aşımına düşüyordu. Sebep çarpışma DEĞİL (temas noktası sayısı 0),
+  # robot tabanı zeminde ve masa 30 cm yüksek olduğu için kolun ÇALIŞMA
+  # ALANI SINIRI: flanş ~0.346 m'nin altına inemiyor.
+  #
+  # Ölçülen (0.55, 0.0, 0.306 hedefine doğrusal iniş):
+  #   ofset 0.02 -> DÜŞTÜ  (z=0.326'da takıldı, 20.4 mm eksik)
+  #   ofset 0.06 -> tamam  (sapma 0.41 mm)  <- seçilen
+  #   ofset 0.10 -> tamam  (sapma 0.37 mm)
+  #   ofset 0.15 -> tamam  (sapma 0.36 mm)
+  #
+  # Neden 0.06, daha rahat olan 0.10 değil: ofset uzadıkça TCP sabitken flanş
+  # yukarı çıkar, yani kol daha çok uzanmak zorunda kalır ve ÇALIŞMA ALANI
+  # DARALIR. 0.10'da demo pozlarından 'delik_ustu' (0.55, -0.16, 0.55)
+  # erişilemez oldu (yönelim sapması 0.032 rad > 0.020 sınırı) ve iki sürücü
+  # testi düştü. 0.06 hem inişi çözüyor hem mevcut çalışma alanını koruyor;
+  # 20 turluk senaryoda 60 inişin tamamı başarılı.
+  #
+  # Fiziksel karşılığı var: gerçek hücrede uçta bir alet olacak ve tornavida
+  # ucu / pim bu mertebededir. Ofsetin sıfıra yakın olması "elinde alet yok"
+  # demekti. Uçtaki kamera TCP çerçevesine göre konumlandığı için tarama
+  # pozları bu değişiklikten etkilenmez.
+  #
+  # ASIL ÇÖZÜM BAŞKA: kısıtı yaratan şey hücre yerleşimidir — robot tabanı
+  # zeminde, masa 30 cm yüksek. Gerçek hücrede robot bir kaide üstüne monte
+  # edilir. PROJE.md §8 adım 4 (hücre yerleşimi kararı) hâlâ açık; o karar
+  # verilince burası yeniden ölçülmeli.
+  uc_ofseti:
+    konum_m: [0.0, 0.0, 0.06]
+    rpy_rad: [0.0, 0.0, 0.0]
+
+limitler:
+  # Eklem konum ve hız limitlerinin kaynağı URDF'tir; aynı sayı iki yerde
+  # durmasın diye buraya kopyalanmaz. Aşağıdaki çarpanlar URDF'ten okunan
+  # değerleri daraltır (1.0 = URDF'in izin verdiği kadar).
+  konum_pay_orani: 0.98
+  hiz_pay_orani: 0.30
+  kuvvet_pay_orani: 0.80
+
+  # Eklem başına daraltma gerekirse buraya yazılır (ad: URDF'teki eklem adı).
+  # Örnek:
+  #   lbr_iiwa_joint_1: {alt_limit_rad: -1.5, ust_limit_rad: 1.5}
+  eklem_ozel: {}
+
+hareket:
+  varsayilan_hiz_olcegi: 0.35
+
+  # bitti_mi() bu toleranslara bakar (driver/base.py docstring'ine bakınız).
+  eklem_tolerans_rad: 0.01
+  konum_tolerans_m: 0.003
+  yonelim_tolerans_rad: 0.05
+  sukunet_hiz_esigi_rad_s: 0.02
+
+  # Hedefe bu süre içinde varılamazsa durum HATA olur.
+  zaman_asimi_s: 15.0
+
+  # dogrusal_git() yolu bu aralıkla ara noktalara böler.
+  dogrusal_adim_m: 0.005
+  # Uç, doğrusal harekette bu hızla ilerler (hiz_olcegi ile çarpılır).
+  # Yol sim zamanına göre tüketildiği için hareket süresi, bitti_mi()'nin
+  # ne sıklıkla çağrıldığından bağımsızdır.
+  dogrusal_hiz_m_s: 0.25
+  # Kol komutlanan ara noktanın bu kadar gerisine düşerse yol takip
+  # edilemiyor demektir; hareket hata ile sonlanır.
+  dogrusal_ara_tolerans_m: 0.01
+
+ik:
+  maks_iterasyon: 200
+  kalinti_esigi_m: 0.0001
+  # Çözümün ileri kinematiği hedeften bu kadar uzaksa hedef erişilemez
+  # sayılır. Varış toleransından (hareket.konum_tolerans_m) küçük olmalıdır;
+  # aksi hâlde kabul edilen bir çözüm hedefi hiç tutturamaz.
+  kabul_mesafesi_m: 0.001
+  # Aynı kontrolün yönelim karşılığı. hareket.yonelim_tolerans_rad'dan küçük
+  # olmalıdır. Bilek ekseni limite kırpıldığında konum bozulmadan yönelimin
+  # kaydığı durumu yakalayan kontrol budur.
+  kabul_acisi_rad: 0.02

@@ -1,0 +1,10 @@
+# Faz 1 bağımlılıkları. Sürümler sabitlenmiştir (PROJE.md §6).
+# macOS'ta pybullet hazır wheel bulunmadığı için kaynaktan derlenir; gömülü
+# eski zlib modern SDK ile çakıştığından derleme şu ortam değişkenleriyle
+# yapılır:
+#   CFLAGS="-Dfdopen=fdopen" CXXFLAGS="-Dfdopen=fdopen" pip install -r requirements.txt
+pybullet==3.2.7
+numpy==2.0.2
+opencv-python==5.0.0.93
+PyYAML==6.0.3
+pytest==8.4.2

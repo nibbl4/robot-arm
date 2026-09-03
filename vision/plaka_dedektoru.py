@@ -1,0 +1,398 @@
+"""Delikli plaka dedektörü — klasik OpenCV.
+
+Detector arayüzünün ilk uygulaması. Görüntüden plakayı ve delikleri bulur,
+her birini dünya koordinatına taşıyıp Tespit olarak döndürür.
+
+İki kural bu dosyanın biçimini belirledi (PROJE.md §4):
+
+  - Dönen hiçbir şeyde piksel yok. Piksel bu modülün içinde kalır.
+  - Burada robotun ne yapacağına dair bilgi yok. Hangi deliğe gidileceği,
+    hangi sırayla gidileceği bu modülün konusu değildir.
+
+Dedektörün parçayı tanıması ise gereklidir ve serbesttir: ne aradığını
+bilmeyen dedektör olmaz. Parça ölçüleri config/parts/*.yaml'dan gelir.
+
+TASARIM NOTU — neden delik konumları plaka konturundan türetilmiyor:
+Plaka 6 mm kalındır. Eğik bakışta yan duvarı da siluete girer ve kontur uzak
+kenarda ~2.5 mm dışarı kayar. Bu yanlılık plakadan deliklere taşınmasın diye
+plaka konturu yalnızca "nerede delik arayayım" maskesi olarak kullanılır;
+her delik kendi ışınıyla, bağımsız olarak dünyaya taşınır.
+"""
+
+from __future__ import annotations
+
+import logging
+import math
+from typing import Any, Optional, Sequence
+
+import cv2
+import numpy as np
+
+from common import ayarlar
+from driver.base import Poz
+from driver.camera import IcParametreler, Kare
+from vision import projeksiyon
+from vision.detector import (
+    DURUM_BOS,
+    DURUM_DOLU,
+    DURUM_HATALI,
+    TIP_DELIK,
+    TIP_PARCA,
+    DedektorHatasi,
+    Detector,
+    Tespit,
+)
+
+_kayitci = logging.getLogger(__name__)
+
+_DUZLEM_DIP = "dip"
+_DUZLEM_AGIZ = "agiz"
+
+
+class PlakaDedektoru(Detector):
+    """Açık renkli plaka üzerindeki koyu delikleri bulan klasik dedektör."""
+
+    def __init__(self, vision_cfg: dict[str, Any], parca_cfg: dict[str, Any]) -> None:
+        self._cfg = vision_cfg
+        self._parca_cfg = parca_cfg
+
+        self._izdusum_duzlemi = str(
+            ayarlar.al(vision_cfg, "dedektor.delik.izdusum_duzlemi")
+        )
+        if self._izdusum_duzlemi not in (_DUZLEM_DIP, _DUZLEM_AGIZ):
+            raise DedektorHatasi(
+                f"bilinmeyen delik izdusum duzlemi: {self._izdusum_duzlemi}"
+            )
+
+    # --- arayüz ----------------------------------------------------------
+
+    def bul(
+        self,
+        kare: Kare,
+        ic_parametreler: IcParametreler,
+        kamera_pozu_dunyada: Poz,
+    ) -> list[Tespit]:
+        if kare.renk is None or kare.renk.size == 0:
+            raise DedektorHatasi("bos kare")
+
+        gri = cv2.cvtColor(kare.renk, cv2.COLOR_BGR2GRAY)
+        ust_yuzey_z = self._ust_yuzey_yuksekligi_m()
+
+        # Ölçek: bir pikselin plaka yüzeyinde kaç metreye denk geldiği. Bütün
+        # boyut eşikleri buradan türetilir; ayarda piksel yazmıyoruz.
+        olcek_m = projeksiyon.piksel_basina_metre(
+            ic_parametreler, kamera_pozu_dunyada, ust_yuzey_z
+        )
+
+        plaka_kutusu = self._plakayi_bul(gri, olcek_m)
+        tespitler: list[Tespit] = []
+
+        if plaka_kutusu is not None:
+            tespitler.append(
+                self._plaka_tespiti(
+                    plaka_kutusu, ic_parametreler, kamera_pozu_dunyada, ust_yuzey_z
+                )
+            )
+        elif not bool(ayarlar.al(self._cfg, "dedektor.plaka.bulunamazsa_tum_goruntu")):
+            return tespitler
+
+        maske = self._delik_arama_maskesi(gri.shape, plaka_kutusu, olcek_m)
+        tespitler.extend(
+            self._delikleri_bul(
+                gri, maske, olcek_m, ic_parametreler, kamera_pozu_dunyada, ust_yuzey_z
+            )
+        )
+        return tespitler
+
+    # --- plaka -----------------------------------------------------------
+
+    def _plakayi_bul(self, gri: np.ndarray, olcek_m: float) -> Optional[np.ndarray]:
+        """Plakanın köşe noktalarını (4x2 piksel) döndürür, bulunamazsa None.
+
+        Plaka masadan açık renklidir; Otsu iki kümeyi ayırır.
+        """
+        _, ikili = cv2.threshold(gri, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+        konturlar, _ = cv2.findContours(ikili, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        if not konturlar:
+            return None
+
+        boyut_m = ayarlar.al(self._parca_cfg, "parca.govde.boyut_m")
+        beklenen_alan_px = (float(boyut_m[0]) / olcek_m) * (float(boyut_m[1]) / olcek_m)
+        asgari = beklenen_alan_px * float(
+            ayarlar.al(self._cfg, "dedektor.plaka.asgari_alan_orani")
+        )
+        azami = beklenen_alan_px * float(
+            ayarlar.al(self._cfg, "dedektor.plaka.azami_alan_orani")
+        )
+
+        uygun = [k for k in konturlar if asgari <= cv2.contourArea(k) <= azami]
+        if not uygun:
+            _kayitci.debug("plaka konturu bulunamadi (aday %d)", len(konturlar))
+            return None
+
+        en_buyuk = max(uygun, key=cv2.contourArea)
+        return cv2.boxPoints(cv2.minAreaRect(en_buyuk))
+
+    def _plaka_tespiti(
+        self,
+        kose_pikselleri: np.ndarray,
+        ic_parametreler: IcParametreler,
+        kamera_pozu_dunyada: Poz,
+        ust_yuzey_z: float,
+    ) -> Tespit:
+        """Plaka pozunu dünya çerçevesinde üretir.
+
+        Açı, OpenCV'nin minAreaRect açı gelenekleriyle uğraşmadan hesaplanır:
+        dört köşe dünyaya taşınır, en uzun kenarın yönü yaw'ı verir. Böylece
+        perspektif de doğru hesaba katılmış olur.
+        """
+        koseler_dunyada = [
+            projeksiyon.duzleme_dusur(
+                ic_parametreler, kamera_pozu_dunyada, kose, ust_yuzey_z
+            )
+            for kose in kose_pikselleri
+        ]
+        merkez = np.mean(np.array(koseler_dunyada), axis=0)
+
+        en_uzun, en_uzun_boy = (1.0, 0.0), -1.0
+        for indeks in range(4):
+            bas = koseler_dunyada[indeks]
+            son = koseler_dunyada[(indeks + 1) % 4]
+            kenar = (son[0] - bas[0], son[1] - bas[1])
+            boy = math.hypot(*kenar)
+            if boy > en_uzun_boy:
+                en_uzun, en_uzun_boy = kenar, boy
+
+        yaw = math.atan2(en_uzun[1], en_uzun[0])
+        # Plaka dikdörtgeni 180 derecede simetriktir; yaw yarım tura indirgenir
+        # ki gerçek değerle karşılaştırma anlamlı olsun.
+        yaw = (yaw + math.pi / 2.0) % math.pi - math.pi / 2.0
+
+        return Tespit(
+            tip=TIP_PARCA,
+            poz_dunyada=Poz.rpy_den(merkez, [0.0, 0.0, yaw]),
+            guven=1.0,
+            nitelikler={
+                "uzun_kenar_m": en_uzun_boy,
+                # Plaka pozu bilgilendirme içindir; delik konumları buradan
+                # türetilmez (dosya başındaki tasarım notu).
+                "delik_hesabinda_kullanilmaz": True,
+            },
+        )
+
+    def _delik_arama_maskesi(
+        self,
+        boyut: tuple[int, int],
+        plaka_kutusu: Optional[np.ndarray],
+        olcek_m: float,
+    ) -> np.ndarray:
+        """Deliklerin aranacağı bölge. Plaka yoksa tüm görüntü."""
+        maske = np.zeros(boyut, dtype=np.uint8)
+        if plaka_kutusu is None:
+            maske[:] = 255
+            return maske
+
+        cv2.fillPoly(maske, [plaka_kutusu.astype(np.int32)], 255)
+
+        # Kenara denk gelen delik kırpılmasın diye maske biraz genişletilir.
+        cap_m = float(ayarlar.al(self._parca_cfg, "parca.delikler.cap_m"))
+        pay_px = int(
+            round(
+                (cap_m / olcek_m)
+                * float(ayarlar.al(self._cfg, "dedektor.plaka.maske_payi_delik_capi_kati"))
+            )
+        )
+        if pay_px > 0:
+            cekirdek = cv2.getStructuringElement(
+                cv2.MORPH_ELLIPSE, (2 * pay_px + 1, 2 * pay_px + 1)
+            )
+            maske = cv2.dilate(maske, cekirdek)
+        return maske
+
+    # --- delikler --------------------------------------------------------
+
+    def _delikleri_bul(
+        self,
+        gri: np.ndarray,
+        maske: np.ndarray,
+        olcek_m: float,
+        ic_parametreler: IcParametreler,
+        kamera_pozu_dunyada: Poz,
+        ust_yuzey_z: float,
+    ) -> list[Tespit]:
+        yuzey_parlakligi = self._yuzey_parlakligi(gri, maske)
+        if yuzey_parlakligi <= 0.0:
+            return []
+
+        leke_esigi = yuzey_parlakligi * float(
+            ayarlar.al(self._cfg, "dedektor.delik.leke_esik_orani")
+        )
+        lekeler = ((gri < leke_esigi) & (maske > 0)).astype(np.uint8) * 255
+        # RETR_LIST, RETR_EXTERNAL değil: maske plakanın biraz dışına taştığı
+        # için etrafındaki koyu masa, plakayı çevreleyen bir halka lekesi
+        # oluşturuyor. RETR_EXTERNAL yalnız en dıştaki konturu alır ve
+        # halkanın İÇİNDE kalan bütün delikleri düşürür. RETR_LIST hepsini
+        # verir; halkayı zaten alan süzgeci eler.
+        konturlar, _ = cv2.findContours(lekeler, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)
+
+        cap_m = float(ayarlar.al(self._parca_cfg, "parca.delikler.cap_m"))
+        beklenen_alan_px = math.pi * (cap_m / 2.0 / olcek_m) ** 2
+        asgari_alan = beklenen_alan_px * float(
+            ayarlar.al(self._cfg, "dedektor.delik.asgari_alan_orani")
+        )
+        azami_alan = beklenen_alan_px * float(
+            ayarlar.al(self._cfg, "dedektor.delik.azami_alan_orani")
+        )
+        asgari_solidity = float(ayarlar.al(self._cfg, "dedektor.delik.asgari_solidity"))
+        bos_orani = float(ayarlar.al(self._cfg, "dedektor.delik.bos_parlaklik_orani"))
+
+        tespitler: list[Tespit] = []
+        for kontur in konturlar:
+            alan = cv2.contourArea(kontur)
+            if not asgari_alan <= alan <= azami_alan:
+                continue
+
+            solidity = self._solidity(kontur, alan)
+            merkez_piksel = self._agirlik_merkezi(kontur)
+            if merkez_piksel is None:
+                continue
+
+            parlaklik_orani = self._leke_parlakligi(gri, kontur) / yuzey_parlakligi
+            durum = self._durum(parlaklik_orani, solidity, asgari_solidity, bos_orani)
+
+            duzlem_z = self._duzlem_yuksekligi_m(durum, ust_yuzey_z)
+            try:
+                kesisim = projeksiyon.duzleme_dusur(
+                    ic_parametreler, kamera_pozu_dunyada, merkez_piksel, duzlem_z
+                )
+            except projeksiyon.ProjeksiyonHatasi:
+                continue
+
+            # Işın hangi düzlemle kesilirse kesilsin, BİLDİRİLEN nokta deliğin
+            # AĞZIDIR: kol oraya inecek, sapma oraya göre ölçülecek. Kesişim
+            # düzlemi yalnız doğru x-y'yi elde etmek için kullanılan bir araçtır;
+            # onun z'sini dışarı sızdırmak, üst katmanın deliği yüzeyin altında
+            # sanmasına yol açardı.
+            konum_dunyada = (kesisim[0], kesisim[1], ust_yuzey_z)
+
+            tespitler.append(
+                Tespit(
+                    tip=TIP_DELIK,
+                    poz_dunyada=Poz(
+                        konum_m=konum_dunyada, yonelim_quat=(0.0, 0.0, 0.0, 1.0)
+                    ),
+                    guven=self._guven(alan, beklenen_alan_px, solidity),
+                    nitelikler={
+                        "durum": durum,
+                        "cap_m": 2.0 * math.sqrt(alan / math.pi) * olcek_m,
+                        "solidity": solidity,
+                        "parlaklik_orani": parlaklik_orani,
+                        # Dairesellik yalnız bildirilir, eleme yapmaz: kontur
+                        # çevresi ayrıklaştırma yüzünden fazla ölçülür ve
+                        # ~13 piksellik kusursuz dairede bile 0.8'e düşer.
+                        "dairesellik": self._dairesellik(kontur, alan),
+                    },
+                )
+            )
+        return tespitler
+
+    # --- ölçüm yardımcıları ----------------------------------------------
+
+    @staticmethod
+    def _yuzey_parlakligi(gri: np.ndarray, maske: np.ndarray) -> float:
+        """Plaka yüzeyinin referans parlaklığı.
+
+        Medyan değil üst çeyrek kullanılır: maskenin içinde delikler de var,
+        medyan onlardan etkilenir. Yüzey, maske içindeki açık kısımdır.
+        """
+        degerler = gri[maske > 0]
+        if degerler.size == 0:
+            return 0.0
+        return float(np.percentile(degerler, 75))
+
+    @staticmethod
+    def _solidity(kontur: np.ndarray, alan: float) -> float:
+        zarf = cv2.convexHull(kontur)
+        zarf_alani = cv2.contourArea(zarf)
+        return float(alan / zarf_alani) if zarf_alani > 0 else 0.0
+
+    @staticmethod
+    def _dairesellik(kontur: np.ndarray, alan: float) -> float:
+        cevre = cv2.arcLength(kontur, True)
+        return float(4.0 * math.pi * alan / (cevre * cevre)) if cevre > 0 else 0.0
+
+    @staticmethod
+    def _agirlik_merkezi(kontur: np.ndarray) -> Optional[tuple[float, float]]:
+        momentler = cv2.moments(kontur)
+        if momentler["m00"] <= 0.0:
+            return None
+        return (
+            momentler["m10"] / momentler["m00"],
+            momentler["m01"] / momentler["m00"],
+        )
+
+    @staticmethod
+    def _leke_parlakligi(gri: np.ndarray, kontur: np.ndarray) -> float:
+        maske = np.zeros(gri.shape, dtype=np.uint8)
+        cv2.drawContours(maske, [kontur], -1, 255, thickness=cv2.FILLED)
+        degerler = gri[maske > 0]
+        return float(np.mean(degerler)) if degerler.size else 0.0
+
+    @staticmethod
+    def _durum(
+        parlaklik_orani: float,
+        solidity: float,
+        asgari_solidity: float,
+        bos_orani: float,
+    ) -> str:
+        """Lekenin durumu. Şekil testini geçemeyen 'hatali' sayılır.
+
+        Sınıflandıramadığı deliği 'boş' saymak kolu dolu deliğe gönderir;
+        bilinmeyen durum güvenli tarafa yuvarlanır.
+        """
+        if solidity < asgari_solidity:
+            return DURUM_HATALI
+        return DURUM_BOS if parlaklik_orani < bos_orani else DURUM_DOLU
+
+    def _duzlem_yuksekligi_m(self, durum: str, ust_yuzey_z: float) -> float:
+        """Işının kesileceği düzlem — sistematik hatanın giderildiği yer.
+
+        Görüntüdeki koyu leke deliğin ağzı değil DİBİDİR. Dip yüzeyden 4 mm
+        aşağıda olduğu için eğik bakışta görüntü merkezine doğru kayar
+        (eksenden 120 mm'de 1.73 mm). Ama dibin merkezi ağzın merkeziyle aynı
+        x-y'dedir; ışını dip düzlemiyle kesince kayma tam olarak sıfırlanır.
+
+        Dolu delikte görünen leke vida başının üstüdür, o da yüzeyin üstünde
+        durur; aynı mantıkla kendi düzlemine düşürülür.
+        """
+        if durum == DURUM_DOLU:
+            return ust_yuzey_z + float(
+                ayarlar.al(self._parca_cfg, "parca.delikler.dolu_cikinti_m")
+            )
+        if self._izdusum_duzlemi == _DUZLEM_DIP:
+            return ust_yuzey_z - float(
+                ayarlar.al(self._parca_cfg, "parca.delikler.derinlik_m")
+            )
+        return ust_yuzey_z
+
+    @staticmethod
+    def _guven(alan: float, beklenen_alan: float, solidity: float) -> float:
+        """0..1 arası güven: boyut ve şekil beklenene ne kadar uyuyor.
+
+        Boyut oranı logaritmik değerlendirilir; iki katı büyük ile yarısı kadar
+        küçük olmak aynı ağırlıkta sapmadır.
+        """
+        if beklenen_alan <= 0 or alan <= 0:
+            return 0.0
+        boyut_uyumu = max(0.0, 1.0 - abs(math.log(alan / beklenen_alan)) / math.log(3.0))
+        return float(max(0.0, min(1.0, 0.5 * boyut_uyumu + 0.5 * solidity)))
+
+    def _ust_yuzey_yuksekligi_m(self) -> float:
+        """Plakanın üst yüzeyinin dünya z'si — ışının kesileceği ana düzlem.
+
+        Parça tanımından türetilir: parçanın üzerine konduğu yüzeyin yüksekliği
+        artı plaka kalınlığı. Gerçek hücrede de aynı anahtardan gelir.
+        """
+        yuzey = float(ayarlar.al(self._parca_cfg, "parca.yerlesim.yuzey_yuksekligi_m"))
+        kalinlik = float(ayarlar.al(self._parca_cfg, "parca.govde.boyut_m")[2])
+        return yuzey + kalinlik

@@ -1,0 +1,194 @@
+# Hücre yerleşimi. Her kurulumda değişir (PROJE.md §4).
+# Birimler: metre ve radyan. Tüm pozlar aksi belirtilmedikçe dünya çerçevesinde.
+
+# Üst katmanların hangi uygulamanın yükleneceğini seçtiği tek yer.
+# Gerçek kol geldiğinde yalnız bu iki satır değişir; kod değişmez.
+surucu:
+  tip: sim
+kamera_surucusu:
+  tip: sim
+
+simulasyon:
+  gui: true
+  # Sim zamanı duvar saatine yaklaştırılsın mı (GUI için evet, testlerde hayır).
+  gercek_zamanli: true
+  sim_adim_s: 0.004166667  # 1/240 s
+  # Bir yoklamada atılabilecek azami sim adımı. Bilgisayar yetişemediğinde
+  # simülasyon yavaşlar; sınır olmazsa yakalama çabası kısır döngüye girer.
+  azami_yakalama_adimi: 40
+  yercekimi_m_s2: [0.0, 0.0, -9.81]
+  # GUI penceresinin başlangıç bakış açısı.
+  gorunum:
+    mesafe_m: 1.6
+    yaw_rad: 0.9
+    pitch_rad: -0.6
+    odak_m: [0.45, 0.0, 0.3]
+
+hucre:
+  zemin:
+    kaynak: pybullet_data
+    yol: plane.urdf
+
+  robot_tabani_dunyada:
+    konum_m: [0.0, 0.0, 0.0]
+    rpy_rad: [0.0, 0.0, 0.0]
+
+  # Sahnedeki kutular. Şimdilik yalnız masa; parça ve tepsi sonraki fazda.
+  kutular:
+    - ad: masa
+      boyut_m: [0.60, 0.80, 0.30]   # tam boy (yarısı değil)
+      poz_dunyada:
+        konum_m: [0.60, 0.0, 0.15]  # merkez; üst yüzey z = 0.30
+        rpy_rad: [0.0, 0.0, 0.0]
+      renk_rgba: [0.55, 0.45, 0.35, 1.0]
+
+  # İşlenecek parça. Sürücü bu bölümü okumaz — parçayı sim/sahne.py koyar
+  # (PROJE.md §4: robot kodu hangi ürünü işlediğini bilmez). Gerçek hücrede
+  # parçayı operatör masaya koyar, bu bölümün karşılığı yoktur.
+  parca:
+    tanim_dosyasi: parts/plaka.yaml
+
+# Görüntü almadan önce kolun gideceği pozlar. Sanayideki "önce git, sonra bak"
+# kalıbı: kol bilinen bir poza yerleşir, kamera oradan bakar.
+tarama:
+  # Varıştan sonra titreşim sönümü için bekleme.
+  # Simülasyonda 0: bitti_mi() zaten tüm eklem hızlarının sukunet_hiz_esigi_rad_s
+  # altına inmesini şart koşuyor, yani sönümlenme tolerans kontrolünde
+  # hâllediliyor. Ayrıca simülasyonda esneme ve boşluk modellenmiyor
+  # (PROJE.md §8), sönecek bir titreşim yok.
+  # GERÇEK DONANIMDA BU DEĞER SIFIR BIRAKILMAZ: basılmış kol duruş anında
+  # salınır ve bulanık kare hassasiyeti doğrudan yer.
+  bekleme_s: 0.0
+
+  # Pozlar uç noktanın (TCP) pozudur; uçtaki kamera onu takip eder.
+  #
+  # Yükseklik keyfi değil, ölçülerek seçildi. Plakanın yerleşim aralığı
+  # (parts/plaka.yaml) artı delik deseninin yarıçapı, kameranın görüş açısıyla
+  # birlikte asgari 0.27 m mesafe gerektiriyor. Aşağıdaki değerlerde yerleşim
+  # zarfının bütün köşelerinde ve her iki uç yaw'da tüm delikler karede kalıyor,
+  # en dar kenar payı 37-40 piksel (delik çapının ~3 katı).
+  #
+  # Üç poz var ki dedektör tek bir bakış geometrisine göre ayarlanmış olmasın:
+  # ölçek 0.78'den 1.01 mm/piksele, kamera yaw'ı -0.22'den +0.25 rad'a değişiyor.
+  #
+  # DİKKAT: bu pozlara başlangıç duruşundan gidilir. Ters kinematik yerel bir
+  # çözücüdür ve mevcut eklem durumundan tohumlanır; bir tarama pozundan
+  # diğerine doğrudan geçildiğinde bilek ekseni limite dayanıp çözüm
+  # bulunamayabiliyor (ölçüldü). Gerçek kolda da aynı davranış olur.
+  pozlar:
+    - ad: tarama_merkez
+      konum_m: [0.56, 0.0, 0.606]
+      rpy_rad: [3.14159265, 0.0, 0.0]
+
+    - ad: tarama_yan
+      konum_m: [0.58, 0.02, 0.69]
+      rpy_rad: [3.14159265, 0.0, 0.25]
+
+    - ad: tarama_carpik
+      konum_m: [0.54, -0.02, 0.71]
+      rpy_rad: [3.14159265, 0.0, -0.22]
+
+kamera:
+  ad: hucre_kamerasi
+
+  # mod: sabit -> dünyada verilen pozda durur
+  # mod: ucta  -> kola bağlıdır, her karede uç pozunu takip eder
+  mod: ucta
+
+  # Kamera çerçevesi OpenCV düzenindedir: +Z bakış yönü, +X sağa, +Y aşağı.
+  sabit:
+    poz_dunyada:
+      konum_m: [0.60, 0.0, 1.05]
+      rpy_rad: [3.14159265, 0.0, 0.0]   # +Z ekseni aşağı bakar
+
+  # Ofset, uç noktaya (TCP) göre uç çerçevesinde verilir. Sıfır ofset =
+  # kamera tam ucun üzerinde ve uç ekseni boyunca bakıyor; uç aşağı
+  # baktığında kamera da aşağı bakar, yani kolun altını görür.
+  # Gerçek kamera gövdesi ucun biraz gerisine monte edilecekse yalnız
+  # buradaki konum değişir, kod değişmez.
+  ucta:
+    # Kamera ucun 6 cm GERİSİNDE. Uç çerçevesi bakış yönünde +z olduğu için
+    # geri almak -z demektir.
+    #
+    # Neden sıfır değil: robot.yaml'daki uç ofseti 0.02'den 0.06'ya çıktı
+    # (uçta artık bir alet var). Kamera TCP'de kalsaydı, aynı görüşü elde
+    # etmek için kolun 6 cm daha uzanması gerekirdi ve tarama pozlarından
+    # 'tarama_yan' erişilemez hâle geldi (ölçüldü: IK sapması 0.0012 m,
+    # sınır 0.0010). Kamerayı alete monte etmek yerine gövdeye yakın tutmak
+    # hem gerçekçi hem de kolu rahatlatıyor.
+    #
+    # Tarama pozları da aynı miktarda alçaltıldı, dolayısıyla kamera DÜNYADA
+    # tam olarak eskisi gibi duruyor: görüş geometrisi, ölçek ve kenar payı
+    # değişmedi — tespit ölçümleri karşılaştırılabilir kalıyor.
+    ofset_uc_cercevesinde:
+      konum_m: [0.0, 0.0, -0.06]
+      rpy_rad: [0.0, 0.0, 0.0]
+
+  # Asal noktanın ideal merkezden kayması (piksel, [u, v]).
+  # ÖLÇÜLEN DEĞER, keyfi değil: bilinen dünya noktaları modelle piksele
+  # düşürülüp render'daki gerçek yerleriyle karşılaştırıldı (üç ayrı tarama
+  # pozu, 120 örnek): du = 0.00 ± 0.07, dv = -0.99 ± 0.07 piksel.
+  # Yalnız dikeyde ve tam bir piksel olması, OpenGL'in alttan-yukarı satır
+  # düzenini yukarıdan-aşağı çevirirken oluşan birden-kaymanın imzasıdır.
+  # Gerçek kamerada bu değer kalibrasyondan gelir ve doğrudan cx/cy içinde
+  # erir. Oluşturucu 'opengl'e çevrilirse yeniden ölçülmelidir.
+  asal_nokta_kaymasi_piksel: [0.0, -1.0]
+
+  cozunurluk:
+    genislik: 640
+    yukseklik: 480
+  gorus_acisi_dikey_derece: 55.0
+  yakin_duzlem_m: 0.05
+  uzak_duzlem_m: 3.5
+  # tiny -> yazılım oluşturucu (macOS'ta güvenli), opengl -> donanım
+  olusturucu: tiny
+  derinlik_ver: true
+
+demo:
+  pencere_adi: sanal kamera
+  cikis_tuslari: [q, esc]
+  poz_bekleme_s: 0.4
+  # Her poz için: ad + tip (eklem | poz | dogrusal) + hedef.
+  # Uygulama kodunda tek bir koordinat yoktur; hepsi burada.
+  pozlar:
+    - ad: bekleme
+      tip: eklem
+      eklem_acilari_rad: [0.0, 0.35, 0.0, -1.4, 0.0, 1.2, 0.0]
+
+    - ad: masa_ustu
+      tip: poz
+      konum_m: [0.55, 0.0, 0.62]
+      rpy_rad: [3.14159265, 0.0, 0.0]
+
+    # Uç, kolun uzanma yönüyle hizalanır: yaw = atan2(-0.16, 0.55).
+    - ad: delik_ustu
+      tip: poz
+      konum_m: [0.55, -0.16, 0.55]
+      rpy_rad: [3.14159265, 0.0, -0.2833]
+
+    - ad: inis
+      tip: dogrusal
+      konum_m: [0.55, -0.16, 0.40]
+      rpy_rad: [3.14159265, 0.0, -0.2833]
+
+    - ad: kalkis
+      tip: dogrusal
+      konum_m: [0.55, -0.16, 0.55]
+      rpy_rad: [3.14159265, 0.0, -0.2833]
+
+    # Bu delikte uç, kolun uzanma yönüyle hizalanır (yaw = atan2(0.16, 0.55)).
+    # yaw sıfır bırakılırsa bilek ekseni limite dayanır ve ters kinematik
+    # çözüm bulamaz — kolun çalışma alanının gerçek sınırıdır, hata değildir.
+    - ad: ikinci_delik
+      tip: poz
+      konum_m: [0.55, 0.16, 0.55]
+      rpy_rad: [3.14159265, 0.0, 0.2833]
+
+    - ad: geri_bekleme
+      tip: eklem
+      eklem_acilari_rad: [0.0, 0.35, 0.0, -1.4, 0.0, 1.2, 0.0]
+
+log:
+  seviye: INFO
+  bicim: "%(asctime)s %(levelname)s %(name)s %(message)s"
+  zaman_bicimi: "%Y-%m-%d %H:%M:%S"

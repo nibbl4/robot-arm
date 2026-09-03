@@ -1,0 +1,265 @@
+"""Robot sürücü arayüzü — donanım bağımsızlık sınırının kendisi.
+
+Bu dosyanın üstündeki hiçbir katman, altta simülasyon mu gerçek kol mu
+bağlı olduğunu bilmez. Sürücü, altındakinin kelime dağarcığını yukarı
+sızdırmaz: burada "eklem 3'ün adım sayısı" diye bir şey yoktur, "uç şu
+pozda" vardır.
+
+Birimler istisnasız metre ve radyan. Her poz hangi çerçevede olduğunu
+değişken adında taşır (ör. ``hedef_poz_robot_tabaninda``).
+"""
+
+from __future__ import annotations
+
+import math
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from enum import Enum
+from typing import Sequence
+
+
+class DurumKodu(Enum):
+    """Sürücü durum makinesi. Her geçiş loglanır."""
+
+    KAPALI = "kapali"
+    KALIBRASYON = "kalibrasyon"
+    HAZIR = "hazir"
+    CALISIYOR = "calisiyor"
+    HATA = "hata"
+    ACIL_STOP = "acil_stop"
+
+
+class SurucuHatasi(Exception):
+    """Sürücü katmanının ölümcül olmayan hatası."""
+
+
+class IKCozumsuz(SurucuHatasi):
+    """Ters kinematik istenen poz için çözüm üretemedi."""
+
+
+class LimitIhlali(SurucuHatasi):
+    """İstenen hedef eklem limitlerinin dışında."""
+
+
+@dataclass(frozen=True)
+class Poz:
+    """Konum ve yönelim. Hangi çerçevede olduğu değişken adında taşınır.
+
+    konum_m: metre cinsinden (x, y, z)
+    yonelim_quat: birim kuaterniyon (x, y, z, w) — PyBullet ile aynı sıra
+    """
+
+    konum_m: tuple[float, float, float]
+    yonelim_quat: tuple[float, float, float, float]
+
+    @classmethod
+    def rpy_den(
+        cls,
+        konum_m: Sequence[float],
+        rpy_rad: Sequence[float],
+    ) -> "Poz":
+        """Roll-pitch-yaw (radyan, ZYX sırasıyla uygulanan iç dönmeler) ile kurar.
+
+        Ayar dosyalarında yönelim rpy olarak yazılır; kuaterniyon elle
+        yazılacak bir şey değildir.
+        """
+        yarim_roll, yarim_pitch, yarim_yaw = (a / 2.0 for a in rpy_rad)
+        sr, cr = math.sin(yarim_roll), math.cos(yarim_roll)
+        sp, cp = math.sin(yarim_pitch), math.cos(yarim_pitch)
+        sy, cy = math.sin(yarim_yaw), math.cos(yarim_yaw)
+        return cls(
+            konum_m=(float(konum_m[0]), float(konum_m[1]), float(konum_m[2])),
+            yonelim_quat=(
+                sr * cp * cy - cr * sp * sy,
+                cr * sp * cy + sr * cp * sy,
+                cr * cp * sy - sr * sp * cy,
+                cr * cp * cy + sr * sp * sy,
+            ),
+        )
+
+    def konum_farki_m(self, oteki: "Poz") -> float:
+        """İki poz arasındaki öteleme mesafesi, metre."""
+        return math.dist(self.konum_m, oteki.konum_m)
+
+    def aci_farki_rad(self, oteki: "Poz") -> float:
+        """İki yönelim arasındaki en kısa dönme açısı, radyan (0..pi).
+
+        Bağıl kuaterniyonun açısı atan2 ile hesaplanır. Bunun yerine akla ilk
+        gelen ``2*acos(nokta_carpim)`` biçimi sıfıra yakın açılarda kötü
+        koşulludur: kuaterniyonun boyu birimden 1e-8 saparsa (tek duyarlıklı
+        bir kaynaktan geldiyse sapar) açı 1e-4 rad görünür. atan2 biçimi hem
+        küçük açılarda duyarlı hem de normalizasyon hatasına dayanıklıdır —
+        ölçüm sayısı üreten bir fonksiyonda bu şarttır.
+
+        Kuaterniyonun işareti önemsizdir: q ile -q aynı dönmedir.
+        """
+        x1, y1, z1, w1 = self.yonelim_quat
+        x2, y2, z2, w2 = oteki.yonelim_quat
+
+        # Bağıl dönme: q_bagil = q1* · q2
+        bagil_w = w1 * w2 + x1 * x2 + y1 * y2 + z1 * z2
+        bagil_x = w1 * x2 - x1 * w2 - y1 * z2 + z1 * y2
+        bagil_y = w1 * y2 + x1 * z2 - y1 * w2 - z1 * x2
+        bagil_z = w1 * z2 - x1 * y2 + y1 * x2 - z1 * w2
+
+        vektor_boyu = math.sqrt(bagil_x * bagil_x + bagil_y * bagil_y + bagil_z * bagil_z)
+        return 2.0 * math.atan2(vektor_boyu, abs(bagil_w))
+
+
+@dataclass(frozen=True)
+class RobotDurumu:
+    """Bir andaki robot durumu — sürücünün yukarı bildirdiği tek veri paketi.
+
+    zaman_damgasi_s: sürücünün kendi zaman tabanı, saniye. Simülasyonda sim
+    zamanı, gerçek donanımda kontrol kartının zamanıdır. Duvar saati değildir;
+    yalnızca kendi içinde monoton ve karşılaştırılabilir olduğu garanti edilir.
+    """
+
+    eklem_acilari_rad: tuple[float, ...]
+    eklem_hizlari_rad_s: tuple[float, ...]
+    uc_pozu_robot_tabaninda: Poz
+    durum: DurumKodu
+    zaman_damgasi_s: float
+
+
+class RobotDriver(ABC):
+    """Robot kol sürücüsü. Simülasyon ve gerçek donanım aynı arayüzü uygular.
+
+    Hareket metotları **bloklamaz**: hedefi verir ve hemen dönerler. Hareketin
+    bitip bitmediği :meth:`bitti_mi` ile yoklanır. Bu bölüşüm bilinçlidir —
+    gerçek sistemde hareketi MCU kendi deterministik döngüsünde yürütür,
+    bilgisayar döngünün içinde değildir.
+
+    Tipik kullanım::
+
+        kol.poz_git(hedef_poz_robot_tabaninda)
+        while not kol.bitti_mi():
+            ...  # bu arada kamera okunabilir, arayüz güncellenebilir
+        if kol.durum_al().durum is not DurumKodu.HAZIR:
+            hata_yonet()
+    """
+
+    # --- yaşam döngüsü ---------------------------------------------------
+
+    @abstractmethod
+    def baglan(self) -> None:
+        """Donanımı/simülatörü açar ve robotu başlangıç durumuna getirir.
+
+        Başarılıysa durum KAPALI'dan HAZIR'a geçer.
+        """
+
+    @abstractmethod
+    def kes(self) -> None:
+        """Bağlantıyı kapatır ve kaynakları bırakır. Durum KAPALI olur.
+
+        Zaten kapalıyken çağrılması hata değildir.
+        """
+
+    def __enter__(self) -> "RobotDriver":
+        self.baglan()
+        return self
+
+    def __exit__(self, *_) -> None:
+        self.kes()
+
+    # --- durum -----------------------------------------------------------
+
+    @abstractmethod
+    def durum_al(self) -> RobotDurumu:
+        """Anlık durumu döndürür. Bloklamaz.
+
+        Uç pozu, :meth:`uc_ofseti_ayarla` ile verilen ofset uygulanmış hâlde,
+        robot tabanı çerçevesinde bildirilir.
+        """
+
+    # --- hareket ---------------------------------------------------------
+
+    @abstractmethod
+    def eklem_git(
+        self,
+        hedef_eklem_acilari_rad: Sequence[float],
+        hiz_olcegi: float | None = None,
+    ) -> None:
+        """Eklem uzayında hedefe hareketi başlatır ve hemen döner.
+
+        hiz_olcegi: 0..1 arası, ayar dosyasındaki hız limitlerinin oranı.
+        None ise ayar dosyasındaki varsayılan kullanılır.
+
+        Hedef eklem limitlerinin dışındaysa hareket başlatılmaz, durum HATA
+        olur ve LimitIhlali yükseltilir.
+        """
+
+    @abstractmethod
+    def poz_git(
+        self,
+        hedef_poz_robot_tabaninda: Poz,
+        hiz_olcegi: float | None = None,
+    ) -> None:
+        """Ucu verilen poza götürür; izlenen yol serbesttir.
+
+        Ters kinematikle eklem hedefi bulunur, hareket eklem uzayında yapılır.
+        Uç düz çizgi izlemez — engel veya dar geçit varsa dogrusal_git kullanın.
+        Çözüm bulunamazsa durum HATA olur ve IKCozumsuz yükseltilir.
+        """
+
+    @abstractmethod
+    def dogrusal_git(
+        self,
+        hedef_poz_robot_tabaninda: Poz,
+        hiz_olcegi: float | None = None,
+    ) -> None:
+        """Ucu mevcut pozdan hedefe **düz çizgi** üzerinde götürür.
+
+        Yol ara noktalara bölünür, her ara nokta için ters kinematik çözülür.
+        Deliğe iniş gibi yaklaşma hareketlerinde bu metot kullanılır.
+        Ara noktalardan biri çözülemezse durum HATA olur ve IKCozumsuz yükseltilir.
+        """
+
+    @abstractmethod
+    def dur(self) -> None:
+        """Aktif hareketi kontrollü biçimde durdurur ve komutu iptal eder.
+
+        Sonrasında bitti_mi() derhâl True döner, durum HAZIR olur.
+        Acil stop değildir — acil stop donanımsaldır ve yazılımdan bağımsızdır.
+        """
+
+    @abstractmethod
+    def bitti_mi(self) -> bool:
+        """Son verilen hareket komutunun **artık yürümediğini** bildirir.
+
+        DİKKAT: Bu metot "hedefe varıldı" demez, "hareket bitti" der.
+        True dönmesinin üç ayrı sebebi olabilir:
+
+        1. **Varıldı.** Hedef tolerans içinde ve kol sükûnete erdi:
+           - eklem hareketinde her eklem için ``|q - q_hedef| <= eklem_tolerans_rad``
+           - kartezyen hareketlerde ``||p - p_hedef|| <= konum_tolerans_m`` ve
+             yönelim farkı ``<= yonelim_tolerans_rad``
+           - ayrıca tüm eklem hızları ``sukunet_hiz_esigi_rad_s`` altında
+           Toleranslar config/robot.yaml içindeki ``hareket`` bölümünden gelir;
+           kodda sabit değildir. Durum HAZIR olur.
+
+        2. **İptal edildi.** dur() çağrıldı. Durum HAZIR olur.
+
+        3. **Başarısız oldu.** ``zaman_asimi_s`` aşıldı, ters kinematik
+           çözülemedi ya da limit ihlal edildi. Durum HATA (ya da dış
+           müdahalede ACIL_STOP) olur.
+
+        Bu yüzden başarı yalnızca bu metotla anlaşılmaz; çağıran taraf
+        ``durum_al().durum`` değerine bakmak zorundadır.
+
+        Hiç hareket komutu verilmemişken True döner. Asla bloklamaz.
+        """
+
+    # --- uç elemanı ------------------------------------------------------
+
+    @abstractmethod
+    def uc_ofseti_ayarla(self, ofset_poz_flans_cercevesinde: Poz) -> None:
+        """Uç nokta (TCP) ofsetini flanş çerçevesine göre tanımlar.
+
+        Tornavida ucu, vakum pedi gibi elemanlar takıldığında çağrılır.
+        Bu çağrıdan sonra:
+          - durum_al() ucun pozunu değil, TCP'nin pozunu bildirir
+          - poz_git / dogrusal_git hedefleri TCP için yorumlanır
+
+        Ofset sıfır Poz ise TCP flanşla çakışır.
+        """

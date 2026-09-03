@@ -1,0 +1,90 @@
+"""Yeteneklerin döndürdüğü sonuç nesneleri ve başarısızlık sebepleri.
+
+Yetenekler istisna fırlatmaz. Sanayi yazılımında bir deliğin başarısız
+olması olağan bir olaydır, olağanüstü değil: kol atlar, sayar, devam eder.
+İstisna fırlatmak çağıranı try/except'e boğar ve "kaç delik neden atlandı"
+sorusunu cevapsız bırakır.
+
+Sebep sabitleri operatör ekranına ve loga aynen çıkar (PROJE.md §2 madde 7:
+"atlanan ve sebebi").
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Optional
+
+from driver.base import Poz
+
+# --- başarısızlık sebepleri ---------------------------------------------
+
+SEBEP_TAMAM = "tamam"
+SEBEP_IK_COZUMSUZ = "ik_cozumsuz"
+SEBEP_LIMIT_IHLALI = "limit_ihlali"
+SEBEP_ZAMAN_ASIMI = "zaman_asimi"
+SEBEP_SURUCU_HATASI = "surucu_hatasi"
+SEBEP_VARILAMADI = "varilamadi"
+SEBEP_TESPIT_YOK = "tespit_yok"
+SEBEP_OTURTMA_GECERSIZ = "oturtma_gecersiz"
+SEBEP_HEDEF_YOK = "hedef_yok"
+SEBEP_KALKAMADI = "kalkamadi"
+
+
+@dataclass(frozen=True)
+class GitSonucu:
+    """Bir noktaya gitme girişiminin sonucu.
+
+    varilan_poz_dunyada: kolun FİİLEN durduğu yer — komutlanan hedef değil.
+        İkisinin farkı kol doğruluğudur ve ölçülen şey odur.
+    sure_s: sürücünün kendi zaman tabanında geçen süre (sim zamanı ya da
+        kontrol kartı zamanı); duvar saati değildir.
+    """
+
+    basarili: bool
+    sebep: str
+    varilan_poz_dunyada: Optional[Poz] = None
+    sure_s: float = 0.0
+
+
+@dataclass(frozen=True)
+class DokunSonucu:
+    """Bir deliğe inip kalkma girişiminin sonucu — birincil ölçütün kaynağı.
+
+    sapma_m: uç indiğinde komutlanan hedeften yatay uzaklık. PROJE.md §3'ün
+        birincil ölçütünün KOL bileşenidir. Gerçek delik merkezine olan
+        uzaklık (toplam sapma) burada hesaplanamaz: yetenek katmanı gerçek
+        değerleri bilmez ve bilmemelidir — o ölçüm app/senaryo.py'nin işidir.
+    """
+
+    basarili: bool
+    sebep: str
+    model_adi: str = ""
+    hedef_poz_dunyada: Optional[Poz] = None
+    uc_pozu_dunyada: Optional[Poz] = None
+    sapma_m: float = 0.0
+    sure_s: float = 0.0
+
+
+@dataclass(frozen=True)
+class TaramaSonucu:
+    """Bir tarama turunun sonucu: hedef listesi ve nasıl elde edildiği."""
+
+    basarili: bool
+    sebep: str
+    hedefler: tuple = ()
+    atlananlar: tuple = ()
+    kullanilan_tarama_pozu: str = ""
+    denenen_poz_sayisi: int = 0
+    oturtma: object = None
+    sure_s: float = 0.0
+
+
+@dataclass(frozen=True)
+class DolasmaSonucu:
+    """Hedef listesinin tamamının dolaşılması."""
+
+    basarili: bool
+    sebep: str
+    dokunuslar: tuple[DokunSonucu, ...] = field(default_factory=tuple)
+    basarisiz_sayisi: int = 0
+    sure_s: float = 0.0

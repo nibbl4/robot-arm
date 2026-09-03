@@ -1,0 +1,56 @@
+# Delik dolaşma senaryosu — PROJE.md §2'deki ürün tanımının kendisi.
+#
+# Bu dosya KOD DEĞİL TARİFTİR (§4): yeteneklerin dizilimi. İkinci müşteride
+# yazılacak şey budur — çekirdek kod değişmez, bu dosya değişir.
+#
+# Tarifte döngü ve koşul YOKTUR. "hedefleri_dolas" bir yetenektir, döngü
+# onun içindedir. Tarife döngü girdiği an YAML bir programlama diline
+# dönüşür ve "senaryo kod değil" iddiası çöker.
+
+senaryo:
+  ad: delik_dolasma
+  parca: parts/plaka.yaml
+
+  adimlar:
+    - yetenek: tara
+      # Hangi tarama pozlarından bakılacak (cell.yaml'daki adlar).
+      # Birden çok poz olması tek bir bakış geometrisine körleşmemek için:
+      # plaka kenara yakın düştüğünde başka açıdan bakmak çözer.
+      tarama_pozlari: [tarama_merkez, tarama_yan, tarama_carpik]
+      # İlk poz hedef üretirse diğerlerine bakılmaz (çevrim süresi).
+      ilk_basarili_yeter: true
+
+    - yetenek: hedefleri_dolas
+      her_hedefte:
+        yetenek: dokun
+
+        # Deliğin bu kadar üstünde yaklaşma noktası. İniş oradan DÜZ ÇİZGİ
+        # ile yapılır; serbest yolda uç plakanın üstünden geçebilir.
+        yaklasma_yuksekligi_m: 0.06
+
+        # Uç delik AĞZINDA durur, içine girmez (0.0). Vida sıkmıyoruz
+        # (§2), temas göstermek yeterli. Gerçek tornavida ucu takıldığında
+        # bu değer negatife çekilir.
+        inis_derinligi_m: 0.0
+
+        # Temas anında bekleme. Simülasyonda 0: bitti_mi() zaten kolun
+        # sükûnete ermesini şart koşuyor. GERÇEK DONANIMDA sıfır bırakılmaz;
+        # basılmış kol duruş anında salınır.
+        temas_bekleme_s: 0.0
+
+        # Ucun yönelimi: roll=pi -> uç dik aşağı bakar (yatay plaka).
+        # Eğik parçada bu değerler delik ekseninden türetilmeli.
+        uc_roll_pitch_rad: [3.14159265, 0.0]
+
+        # Yaw kolun uzanma yönüne göre HESAPLANIR. Keyfi değil: ters
+        # kinematik yerel bir çözücüdür, yaw hizalanmazsa bilek limite
+        # dayanıp çözüm bulunamaz (ölçüldü, cell.yaml'daki not).
+        yaw_otomatik: true
+
+  # Bir delik düşerse: atla_devam_et | durdur
+  hata_davranisi: atla_devam_et
+
+  # Her turun sonunda kol başlangıç duruşuna döner. Bilinen bir noktadan
+  # başlamak ters kinematiği belirlenimci kılar; ölçümün tekrarlanabilirliği
+  # buna bağlı.
+  tur_sonunda_baslangica_don: true

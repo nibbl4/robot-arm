@@ -1,0 +1,319 @@
+"""Plaka dedektörünün testleri.
+
+Testler render ettiği için pahalıdır (tek kare ~0.65 s, yazılım oluşturucu),
+bu yüzden az sayıda yerleşimle çalışırlar. Yüz turluk asıl ölçüm
+app/olcum.py'nin işidir.
+
+Sapma eşikleri tahminle değil ÖLÇÜLEREK konuldu: 600 tespit üzerinde ortalama
+0.082 mm, en kötü 0.393 mm. Buradaki eşikler bunun birkaç katı; gerçek bir
+bozulma (ör. asal nokta kayması geri gelirse ortalama 0.78 mm'ye çıkıyor)
+eşiği rahatça aşar.
+"""
+
+from __future__ import annotations
+
+import copy
+import math
+
+import pytest
+
+from common import ayarlar, fabrika
+from driver.base import DurumKodu, Poz, RobotDriver
+from vision.detector import DURUM_BOS, DURUM_DOLU, TIP_DELIK, TIP_PARCA, Detector, Tespit
+
+# Ölçülen ortalama 0.082 mm. Asal nokta düzeltmesi kaybolursa ortalama
+# 0.78 mm'ye çıkar; bu eşik onu yakalar.
+_ORTALAMA_ESIK_MM = 0.30
+_EN_KOTU_ESIK_MM = 1.00
+
+
+@pytest.fixture(scope="module")
+def robot_cfg() -> dict:
+    return ayarlar.yukle("robot.yaml")
+
+
+@pytest.fixture(scope="module")
+def hucre_cfg() -> dict:
+    cfg = copy.deepcopy(ayarlar.yukle("cell.yaml"))
+    cfg["simulasyon"]["gui"] = False
+    cfg["simulasyon"]["gercek_zamanli"] = False
+    cfg["kamera"]["mod"] = "ucta"
+    return cfg
+
+
+@pytest.fixture(scope="module")
+def parca_cfg() -> dict:
+    return ayarlar.yukle("parts/plaka.yaml")
+
+
+@pytest.fixture(scope="module")
+def vision_cfg() -> dict:
+    return ayarlar.yukle("vision.yaml")
+
+
+@pytest.fixture(scope="module")
+def hucre(robot_cfg: dict, hucre_cfg: dict, parca_cfg: dict, vision_cfg: dict):
+    """Tarama pozuna gitmiş kol, kamera, sahne ve dedektör.
+
+    Modül kapsamlı: kolu her test için yeniden hareket ettirmek gereksiz,
+    testler yalnız parçayı taşıyor.
+    """
+    kol: RobotDriver = fabrika.robot_surucusu_yap(robot_cfg, hucre_cfg)
+    kol.baglan()
+    kamera = fabrika.kamera_yap(hucre_cfg, kol)
+    kamera.baglan()
+    parca_sahnesi = fabrika.parca_sahnesi_yap(hucre_cfg, kol)
+    dedektor = fabrika.dedektor_yap(vision_cfg, parca_cfg)
+
+    kol.eklem_git(ayarlar.al(robot_cfg, "robot.baslangic_eklem_acilari_rad"))
+    while not kol.bitti_mi():
+        pass
+    tarama = ayarlar.al(hucre_cfg, "tarama.pozlar")[0]
+    kol.poz_git(Poz.rpy_den(ayarlar.al(tarama, "konum_m"), ayarlar.al(tarama, "rpy_rad")))
+    while not kol.bitti_mi():
+        pass
+    assert kol.durum_al().durum is DurumKodu.HAZIR, "tarama pozuna gidilemedi"
+
+    yield parca_sahnesi, kamera, dedektor
+
+    kamera.kes()
+    kol.kes()
+
+
+def _bul(hucre, poz_dunyada: Poz | None = None):
+    """Parçayı yerleştirir, bir kare alır ve tespitleri döndürür."""
+    parca_sahnesi, kamera, dedektor = hucre
+    parca_sahnesi.yerlestir(poz_dunyada)
+    kamera_pozu_dunyada = kamera.poz_al_dunyada()
+    kare = kamera.kare_al()
+    tespitler = dedektor.bul(kare, kamera.ic_parametreler(), kamera_pozu_dunyada)
+    return parca_sahnesi, tespitler
+
+
+def _yatay_sapma_mm(tespit: Tespit, delik) -> float:
+    return (
+        math.dist(
+            tespit.poz_dunyada.konum_m[:2], delik.merkez_pozu_dunyada.konum_m[:2]
+        )
+        * 1000.0
+    )
+
+
+def _eslestir(tespitler, gercek_delikler):
+    """Her gerçek deliği en yakın tespitle eşler; (delik, tespit, sapma_mm)."""
+    delik_tespitleri = [t for t in tespitler if t.tip == TIP_DELIK]
+    eslesmeler = []
+    for delik in gercek_delikler:
+        if not delik_tespitleri:
+            break
+        en_yakin = min(delik_tespitleri, key=lambda t: _yatay_sapma_mm(t, delik))
+        eslesmeler.append((delik, en_yakin, _yatay_sapma_mm(en_yakin, delik)))
+    return eslesmeler
+
+
+# --- arayüz uyumu --------------------------------------------------------
+
+
+def test_dedektor_soyut_arayuzu_uygular(vision_cfg: dict, parca_cfg: dict) -> None:
+    """Fabrika soyut tipte nesne verir; üst katman somut sınıfı görmez."""
+    dedektor = fabrika.dedektor_yap(vision_cfg, parca_cfg)
+    assert isinstance(dedektor, Detector)
+    assert callable(dedektor.bul)
+
+
+def test_tespitte_piksel_bilgisi_yok(hucre) -> None:
+    """Dedektör piksel değil dünya koordinatı döndürür (PROJE.md §4).
+
+    Piksel alanı sızarsa üst katman ona bakmaya başlar ve gerçek kameraya
+    geçişte her şey kırılır.
+    """
+    _, tespitler = _bul(hucre)
+    assert tespitler
+    for tespit in tespitler:
+        alanlar = set(tespit.nitelikler)
+        assert not any("piksel" in ad for ad in alanlar), alanlar
+        # Konum metre cinsinden dünya koordinatıdır; piksel olsaydı yüzlerce
+        # büyüklüğünde olurdu.
+        assert all(abs(bilesen) < 10.0 for bilesen in tespit.poz_dunyada.konum_m)
+
+
+# --- tespit doğruluğu ----------------------------------------------------
+
+
+def test_butun_delikler_bulunuyor(hucre) -> None:
+    parca_sahnesi, tespitler = _bul(hucre)
+    delik_tespitleri = [t for t in tespitler if t.tip == TIP_DELIK]
+    assert len(delik_tespitleri) == len(parca_sahnesi.delikler())
+
+
+def test_plaka_da_bulunuyor(hucre) -> None:
+    _, tespitler = _bul(hucre)
+    assert sum(1 for t in tespitler if t.tip == TIP_PARCA) == 1
+
+
+@pytest.mark.parametrize(
+    "konum_m, yaw_rad",
+    [
+        ([0.56, 0.0, 0.303], 0.0),
+        ([0.52, -0.06, 0.303], 0.4),
+        ([0.60, 0.06, 0.303], -0.45),
+    ],
+)
+def test_bilinen_yerlesimde_sapma_esik_icinde(hucre, konum_m, yaw_rad) -> None:
+    """Sapma milimetre olarak ölçülür ve eşikle karşılaştırılır.
+
+    Yerleşimler elle verilir ki test rastgeleye bağlı olmasın; üçü birlikte
+    görüş alanının merkezini ve kenarlarını dener.
+    """
+    parca_sahnesi, tespitler = _bul(hucre, Poz.rpy_den(konum_m, [0.0, 0.0, yaw_rad]))
+    eslesmeler = _eslestir(tespitler, parca_sahnesi.delikler())
+    assert len(eslesmeler) == len(parca_sahnesi.delikler())
+
+    sapmalar = [sapma for _, _, sapma in eslesmeler]
+    ortalama = sum(sapmalar) / len(sapmalar)
+    assert ortalama <= _ORTALAMA_ESIK_MM, f"ortalama sapma {ortalama:.3f} mm"
+    assert max(sapmalar) <= _EN_KOTU_ESIK_MM, f"en kotu sapma {max(sapmalar):.3f} mm"
+
+
+def test_dolu_delikler_bos_sanilmiyor(hucre) -> None:
+    """Dolu deliği boş sanmak kolu vidanın üstüne gönderir; en pahalı hata."""
+    parca_sahnesi, tespitler = _bul(hucre)
+    for delik, tespit, _ in _eslestir(tespitler, parca_sahnesi.delikler()):
+        assert tespit.durum() == delik.durum, f"{delik.ad}: {tespit.durum()} != {delik.durum}"
+    assert any(d.durum == DURUM_DOLU for d in parca_sahnesi.delikler())
+    assert any(d.durum == DURUM_BOS for d in parca_sahnesi.delikler())
+
+
+def test_plaka_acisi_gercekle_tutarli(hucre) -> None:
+    parca_sahnesi, tespitler = _bul(hucre, Poz.rpy_den([0.56, 0.0, 0.303], [0.0, 0.0, 0.3]))
+    plaka = next(t for t in tespitler if t.tip == TIP_PARCA)
+    fark_derece = math.degrees(
+        plaka.poz_dunyada.aci_farki_rad(parca_sahnesi.parca_pozu_dunyada())
+    )
+    assert fark_derece < 2.0, f"plaka aci sapmasi {fark_derece:.2f} derece"
+
+
+def test_farkli_yerlesimlerde_kararli(hucre) -> None:
+    """Ardışık rastgele yerleşimlerde tespit sayısı ve sapma bozulmuyor."""
+    for _ in range(4):
+        parca_sahnesi, tespitler = _bul(hucre)
+        eslesmeler = _eslestir(tespitler, parca_sahnesi.delikler())
+        assert len(eslesmeler) == len(parca_sahnesi.delikler())
+        assert max(sapma for _, _, sapma in eslesmeler) <= _EN_KOTU_ESIK_MM
+
+
+def test_bos_masada_delik_bildirilmiyor(hucre) -> None:
+    """Parça yoksa boş liste döner — bu hata değil, olağan bir sonuçtur."""
+    parca_sahnesi, kamera, dedektor = hucre
+    parca_sahnesi.yerlestir()
+    parca_sahnesi.kaldir()
+
+    kamera_pozu_dunyada = kamera.poz_al_dunyada()
+    tespitler = dedektor.bul(
+        kamera.kare_al(), kamera.ic_parametreler(), kamera_pozu_dunyada
+    )
+    assert not [t for t in tespitler if t.tip == TIP_DELIK]
+
+
+# --- eşleştirme entegrasyonu ---------------------------------------------
+#
+# Buradaki testler hattın tamamını koşar: render -> dedektör -> eşleştirici
+# -> hedef listesi. Birim testleri (test_eslestirici.py) sentetik veriyle
+# matematiği sınar; bunlar gerçek görüntüde kimliğin tutup tutmadığını sınar.
+
+
+def test_kimlikler_gercek_goruntude_dogru(hucre, parca_cfg: dict, vision_cfg: dict) -> None:
+    """Her tespit DOĞRU deliğe bağlanıyor mu — bu adımın asıl kazancı."""
+    from common import parca_modeli
+    from vision import eslestirici
+
+    model = parca_modeli.yukle(parca_cfg)
+    parca_sahnesi, tespitler = _bul(hucre)
+    oturtma = eslestirici.oturt(tespitler, model, vision_cfg)
+
+    assert oturtma.gecerli, f"oturtma basarisiz: {oturtma.sebep}"
+    assert not oturtma.belirsiz
+    assert len(oturtma.eslesenler) == len(parca_sahnesi.delikler())
+
+    gercekler = {delik.ad: delik for delik in parca_sahnesi.delikler()}
+    for eslesen in oturtma.eslesenler:
+        gercek = gercekler[eslesen.model.ad]
+        sapma_m = math.dist(
+            gercek.merkez_pozu_dunyada.konum_m[:2],
+            eslesen.tespit.poz_dunyada.konum_m[:2],
+        )
+        # Doğru deliğe bağlandıysa sapma delik yarıçapından çok küçük olmalı;
+        # komşuya bağlanmış olsaydı en az bir delik aralığı (70 mm) çıkardı.
+        assert sapma_m < gercek.cap_m / 2.0, (
+            f"{eslesen.model.ad} yanlis lekeye baglandi: {sapma_m * 1000:.2f} mm"
+        )
+
+
+def test_oturtulmus_konum_ham_tespitten_iyi(hucre, parca_cfg: dict, vision_cfg: dict) -> None:
+    """sqrt(n) kazancı gerçek görüntüde de görünüyor mu.
+
+    Ölçülen: ham 0.078 mm ort / 0.297 mm en kötü, oturtulmuş 0.033 / 0.101 mm.
+    Tek bir deliğin gürültüsü yerine bütün deliklerin ortalaması kullanılıyor.
+    """
+    from common import parca_modeli
+    from kinematics import cerceveler
+    from vision import eslestirici
+
+    model = parca_modeli.yukle(parca_cfg)
+    ust_yuzey_z_parcada = model.govde_boyut_m[2] / 2.0
+
+    ham_toplam = oturtulmus_toplam = 0.0
+    sayac = 0
+    for _ in range(3):
+        parca_sahnesi, tespitler = _bul(hucre)
+        oturtma = eslestirici.oturt(tespitler, model, vision_cfg)
+        assert oturtma.gecerli
+
+        gercekler = {delik.ad: delik for delik in parca_sahnesi.delikler()}
+        for eslesen in oturtma.eslesenler:
+            gercek_xy = gercekler[eslesen.model.ad].merkez_pozu_dunyada.konum_m[:2]
+            oturtulmus = cerceveler.carp(
+                oturtma.parca_pozu_dunyada,
+                Poz(
+                    konum_m=(*eslesen.model.merkez_xy_parcada_m, ust_yuzey_z_parcada),
+                    yonelim_quat=(0.0, 0.0, 0.0, 1.0),
+                ),
+            )
+            ham_toplam += math.dist(gercek_xy, eslesen.tespit.poz_dunyada.konum_m[:2])
+            oturtulmus_toplam += math.dist(gercek_xy, oturtulmus.konum_m[:2])
+            sayac += 1
+
+    assert oturtulmus_toplam < ham_toplam, (
+        f"oturtma iyilestirmedi: ham {ham_toplam / sayac * 1000:.4f} mm, "
+        f"oturtulmus {oturtulmus_toplam / sayac * 1000:.4f} mm"
+    )
+
+
+def test_pim_deligi_hedef_listesine_girmiyor(hucre, parca_cfg: dict, vision_cfg: dict) -> None:
+    """Uçtan uca: gerçek görüntüde pim deliği boş bulunuyor ama hedef olmuyor."""
+    from yetenek import hedefler
+    from common import parca_modeli
+    from vision import eslestirici
+
+    model = parca_modeli.yukle(parca_cfg)
+    parca_sahnesi, tespitler = _bul(hucre)
+    oturtma = eslestirici.oturt(tespitler, model, vision_cfg)
+    liste = hedefler.sec(oturtma, model, vision_cfg)
+
+    assert liste.gecerli
+    pim_adlari = {delik.ad for delik in model.delikler if not delik.hedef}
+    assert pim_adlari, "tarif dosyasinda hic hedef disi delik yok; test anlamsiz"
+    assert not (pim_adlari & {hedef.model_adi for hedef in liste.hedefler})
+
+    # Pim deliği görüntüde BULUNMUŞ olmalı — atlanmasının sebebi tipi, kaçırılmış
+    # olması değil. İkisi karışırsa dedektör bozulduğunda test yine yeşil kalır.
+    atlananlar = {atlanan.model_adi: atlanan.sebep for atlanan in liste.atlananlar}
+    for ad in pim_adlari:
+        assert atlananlar.get(ad) == hedefler.SEBEP_TIP_HEDEF_DEGIL
+
+    # Dolu delikler de hedef değildir.
+    dolu_adlari = {
+        delik.ad for delik in parca_sahnesi.delikler() if delik.durum == DURUM_DOLU
+    }
+    assert not (dolu_adlari & {hedef.model_adi for hedef in liste.hedefler})
+    assert liste.hedefler, "hic hedef kalmadi; test anlamsiz"

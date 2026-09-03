@@ -1,0 +1,139 @@
+# Görüntü işleme ayarları (PROJE.md §4).
+#
+# Buradaki değerler ALGILAMA ayarlarıdır. Parçanın fiziksel ölçüleri
+# (delik çapı, derinliği, plaka boyutu) config/parts/*.yaml içindedir ve
+# burada tekrarlanmaz.
+#
+# TEMEL KURAL: piksel cinsinden hiçbir eşik yazılmaz. Dedektör beklenen
+# büyüklükleri fiziksel ölçüden ve projeksiyon ölçeğinden türetir
+# (vision/projeksiyon.py: piksel_basina_metre). Kamera yükseldiğinde ya da
+# delik çapı değiştiğinde burada tek bir sayı elle güncellenmez.
+
+dedektor:
+  tip: plaka_opencv
+
+  plaka:
+    # Plaka konturu YALNIZCA "nerede delik arayayım" maskesi olarak kullanılır.
+    # Delik konumları buradan türetilmez: plaka 6 mm kalın olduğu için eğik
+    # bakışta yan duvarı da siluete giriyor ve kontur uzak kenarda ~2.5 mm
+    # dışarı kayıyor (hesaplandı). O yanlılığın deliklere bulaşmaması için
+    # her delik bağımsız olarak dünyaya taşınır.
+    #
+    # Eşik: plaka masadan açık, Otsu iki kümeyi ayırır.
+    esikleme: otsu
+    # Bulunan konturun alanı, beklenen plaka alanının bu oranları arasında
+    # olmalı. Beklenen alan parça ölçüsünden ve ölçekten hesaplanır.
+    asgari_alan_orani: 0.35
+    azami_alan_orani: 2.5
+    # Maske, delikler kenara denk gelirse kırpılmasın diye bu kadar genişletilir.
+    # Delik çapının katı olarak verilir; piksele dedektör çevirir.
+    maske_payi_delik_capi_kati: 1.5
+    # Plaka bulunamazsa tüm görüntüde delik aranır. Kapanma ya da kenardan
+    # taşma durumunda tespiti tamamen kaybetmemek için.
+    bulunamazsa_tum_goruntu: true
+
+  delik:
+    # Işının kesileceği düzlem:
+    #   agiz -> üst yüzey
+    #   dip  -> üst yüzey eksi delik derinliği
+    #
+    # 'agiz' varsayılandır ve ÖLÇÜLEREK seçildi: 90 tespit üzerinde agiz
+    # ortalama 0.78 / en kötü 1.01 mm, dip ise 1.07 / 2.39 mm veriyor.
+    #
+    # Planlarken deliğin gömülü olduğu, dolayısıyla görünen koyu lekenin
+    # deliğin DİBİ olduğu ve eğik bakışta kayacağı varsayılmıştı. Sahne
+    # (sim/sahne.py) aslında üst yüzü plaka yüzeyiyle hizalı bir koyu disk
+    # çiziyor; ortada kayacak bir derinlik yok, o yüzden düzeltme uygulamak
+    # hatayı azaltmıyor, artırıyor.
+    #
+    # 'dip' seçeneği duruyor çünkü GERÇEK kör delikte leke gerçekten diptedir
+    # ve o zaman doğru seçim odur. Geçişte yalnız bu satır değişir.
+    izdusum_duzlemi: agiz
+
+    # Eleme ölçütleri. Beklenen alan, delik çapından ve ölçekten hesaplanır.
+    asgari_alan_orani: 0.30
+    azami_alan_orani: 3.0
+
+    # Solidity = alan / dışbükey zarf alanı. Hem merdiven basamaklarına hem
+    # perspektife dayanıklıdır; birincil şekil ölçütü budur.
+    asgari_solidity: 0.85
+
+    # Dairesellik (4*pi*A/P^2) SADECE loglanır, eleme yapmaz. Sebebi: kontur
+    # çevresi ayrıklaştırma yüzünden fazla ölçülür ve ~13 piksellik kusursuz
+    # bir dairede bile dairesellik 0.8'e düşer. Perspektif ise neredeyse
+    # etkisiz (40 derece geliş açısında bile 0.974).
+    dairesellik_bildir: true
+
+    # Leke ayıklama: plaka yüzeyinin bu oranından koyu pikseller aday lekedir.
+    # Ölçülen değerler (plaka yüzeyi 174 gri): boş delik 17 (oran 0.10),
+    # dolu delik 110 (oran 0.63). 0.80 ikisini de yakalar, plakayı almaz.
+    leke_esik_orani: 0.80
+
+    # Boş/dolu ayrımı: lekenin ortalama parlaklığı, plaka yüzeyininkine oranla
+    # bu eşiğin altındaysa delik boş (koyu), üstündeyse dolu (vida başı).
+    # Ölçülen iki küme 0.10 ve 0.63'te; eşik aradaki boşluğun ortasındadır.
+    # Oran kullanılması kasıtlı: aydınlatma değişse de oran korunur.
+    bos_parlaklik_orani: 0.35
+
+    # Bu güvenin altındaki tespitler üst katmana bildirilir ama hedef
+    # listesine girmez. Güven, şekil ve boyut ölçütlerine ne kadar uyduğundan
+    # hesaplanır.
+    asgari_guven: 0.5
+
+eslestirici:
+  # Tespit takımını parça modeline oturtan katman (vision/eslestirici.py).
+  # Deliklere kimlik veren yer burasıdır: dedektör isimsiz leke döndürür,
+  # eşleştirici "bu leke pim_0_0" der.
+
+  # Bir tespitin modeldeki deliğe "aynı delik" sayılması için azami uzaklık.
+  # Hem inlier ölçütü hem geçerlilik eşiğidir. Delik yarıçapından (6 mm)
+  # küçük tutulur: yarıçaptan büyük olsaydı komşu deliğe kayan bir eşleşme de
+  # kabul edilirdi. Ölçülen tespit sapması 0.082 mm ort / 0.393 mm en kötü;
+  # 3 mm bunun ~8 katı, yani gürültüye rahat, komşuya kapalı.
+  azami_artik_m: 0.003
+
+  # Yaw çözülebilmesi için en az iki nokta gerekir; tek noktadan yönelim
+  # çıkmaz. Daha yükseğe çekmek zayıf görüntüde oturtmayı reddettirir.
+  asgari_tespit_sayisi: 2
+
+  # Modeldeki deliklerin en az bu oranı eşleşmezse oturtma reddedilir —
+  # "yanlış parça geldi" sinyali budur. 0.6: 6 delikten en az 4'ü bulunmalı.
+  # Ayrı bir yanlış-ürün dedektörüne gerek kalmaması bu satır sayesinde.
+  asgari_inlier_orani: 0.6
+
+  # Hipotez ön elemesi: iki nokta arasındaki mesafe dönmeyle değişmez, bu
+  # yüzden mesafeleri uyuşmayan çiftler hiç denenmez. Pay, azami_artik_m'nin
+  # bu katıdır — iki uçtaki nokta da kayabileceği için 2.0 doğal sınırdır.
+  hipotez_mesafe_payi_kati: 2.0
+
+  # Belirsizlik: aynı tespitleri BAŞKA deliklere atayan rakip bir çözümün oyu,
+  # kazananın bu oranına ulaşırsa kimlik güvenilmez sayılır ve raporlanır.
+  # 1.0 = ancak tam eşitlikte belirsiz. Simetrik parçada yönelim önceli
+  # yoksa tam olarak bu durum oluşur.
+  belirsizlik_orani: 1.0
+
+hedefler:
+  # Kolun delikleri hangi sırayla dolaşacağı.
+  #   model_adi -> tarif dosyasındaki ad sırası (belirlenimci, okunur)
+  #   konum     -> dünya x-y sırası
+  # Kol yolunu kısaltan bir eniyileme HENÜZ YOK; çevrim süresi ölçülüp
+  # değdiği görülünce eklenir, tahminle değil.
+  siralama: model_adi
+
+olcum:
+  # Bir tespit, gerçek deliğe ancak bu kadar yakınsa "aynı delik" sayılır.
+  # DİKKAT: bu bir KALİTE ölçütü değil, EŞLEME ölçütüdür. Gevşek olması
+  # kasıtlıdır; sadece "bu tespit hangi deliğe ait" sorusunu cevaplar.
+  # Kalite ayrı raporlanır. Bu ikisi karıştırılırsa kötü bir dedektör her
+  # tespiti bir deliğe eşleyip iyi görünür.
+  # Delik yarıçapının katı olarak verilir.
+  eslesme_yaricap_kati: 1.0
+
+  # Kaç tur ölçülecek. Her turda plaka yeni bir rastgele poza ışınlanır.
+  tur_sayisi: 100
+
+  # Kabul hedefi (PROJE.md §3). Hata bütçesinden geliyor: 12 mm delik ve
+  # ~6 mm pim toplam 3.0 mm radyal boşluk bırakır, bu boşluk tespit hatası
+  # ile kol doğruluğu arasında paylaşılır.
+  hedef_ortalama_sapma_mm: 1.0
+  hedef_en_kotu_sapma_mm: 1.5

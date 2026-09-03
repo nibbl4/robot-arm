@@ -1,0 +1,95 @@
+# Delikli plaka — dedektörün bakacağı parça (PROJE.md §2).
+# Yeni bir parça tipi tanıtmak = bu dosyanın bir kopyasını düzenlemek.
+# Kod değişmez; "ustabaşı 10 dakikada tanıtır" hedefi budur.
+#
+# Birimler: metre ve radyan.
+
+parca:
+  ad: delikli_plaka
+
+  govde:
+    # Plakanın tam boyu (yarısı değil).
+    boyut_m: [0.24, 0.16, 0.006]
+    renk_rgba: [0.72, 0.73, 0.75, 1.0]   # açık gri, alüminyum benzeri
+    kutle_kg: 0.0                        # 0 = sabit; elle konmuş parça kaymaz
+
+  delikler:
+    cap_m: 0.012
+    # Delikler gövde yüzeyine gömülü koyu silindirlerdir. Gerçek delikli
+    # mesh Faz 5'te CAD'den gelince yalnız bu blok değişecek.
+    derinlik_m: 0.004
+    renk_rgba: [0.08, 0.08, 0.09, 1.0]
+
+    # Delik merkezleri plaka çerçevesinde, plakanın merkezine göre.
+    # Izgara: satır/sütun sayısı ve aralık verilir, merkezler türetilir.
+    izgara:
+      satir: 2
+      sutun: 3
+      satir_araligi_m: 0.08
+      sutun_araligi_m: 0.07
+
+    # Izgaradan üretilen deliklerin varsayılan tipi.
+    varsayilan_tip: vida
+
+    # Tip tanımları. "hedef" = kol bu deliğe gider mi.
+    # BU KARAR BURADA VERİLİR, dedektörde değil (PROJE.md §4): dedektör
+    # ölçer, hangi deliğe gidileceği parça tarifinin bilgisidir. Gerçek
+    # plakada her delik vida deliği değildir; pim ve kablo geçişi de vardır.
+    tipler:
+      vida:  {hedef: true}
+      pim:   {hedef: false}
+      gecis: {hedef: false}
+
+    # Izgaradaki tek bir deliğin tipini değiştirir. (0,0) pim deliği:
+    # boş görünür ama kol oraya GİTMEZ. "Her delik vida değil" durumunu
+    # parçaya hiçbir şey eklemeden test eder.
+    ozel_tipler:
+      - satir_sutun: [0, 0]
+        tip: pim
+
+    # Izgaraya girmeyen gerçek delikler. Boş bırakılabilir.
+    # Simetri kırmak amacıyla buraya delik EKLENMEZ — o iş yonelim_onceli'nin.
+    # Biçim: {ad, merkez_parcada_m: [x, y], tip, cap_m (opsiyonel), durum (opsiyonel)}
+    ek_delikler: []
+
+    # Izgaradaki hangi deliğin dolu olduğu. (satir, sutun) sıfırdan başlar.
+    # Dolu delikler ayrı renkte çizilir; dedektör bunları "dolu" diye
+    # sınıflandırmalı ve kol bunlara gitmemeli.
+    dolu_olanlar:
+      - [0, 1]
+      - [1, 2]
+    dolu_renk_rgba: [0.62, 0.52, 0.20, 1.0]   # pirinç vida başı
+    # Dolu deliklerde vida başı yüzeyden bu kadar çıkar.
+    dolu_cikinti_m: 0.002
+
+  # Parçanın hattaki beklenen yönelim aralığı — PARÇANIN GERÇEĞİ, sim ayarı
+  # değil. İki işi var:
+  #
+  #   1. 180° SİMETRİ BELİRSİZLİĞİNİ KIRAR. Bu plakanın 2x3 ızgarası da,
+  #      240x160 dikdörtgen konturu da 180° dönme altında kendisiyle örtüşür;
+  #      yani görüntüde ayırt edici hiçbir şey yoktur. Parça fiziksel olarak
+  #      simetrikse kamera da simetrik görür — bunun görüntüden çözümü YOKTUR.
+  #      Çözüm bilgiden gelir: bantta besleme yönü bellidir, parça ters gelmez.
+  #      180° uzaktaki ikiz çözüm bu aralığın dışında kaldığı için elenir.
+  #      Bu yüzden parçaya simetri kırsın diye delik/pah AÇTIRILMAZ.
+  #   2. Sim yerleşimi de bu aralıktan seçer (aşağıda yaw aralığı yoktur;
+  #      aynı sayı iki yerde durmaz).
+  #
+  # Besleme yönü gerçekten bilinmiyorsa null yazılır; eşleştirici o zaman
+  # belirsizliği raporlar, uydurmaz.
+  yonelim_onceli:
+    yaw_araligi_rad: [-0.5, 0.5]
+
+  # Parça masaya elle, gelişigüzel konur — fikstür yok (PROJE.md §2).
+  # Her koşuda bu aralıklardan rastgele bir poz seçilir.
+  yerlesim:
+    # Üzerine konduğu yüzeyin dünyadaki yüksekliği (masa üstü).
+    # Plaka bu yüzeyin üstüne oturur; z ayrıca yazılmaz, kalınlıktan türetilir.
+    yuzey_yuksekligi_m: 0.30
+    rastgele:
+      x_araligi_m: [0.50, 0.62]
+      y_araligi_m: [-0.09, 0.09]
+      # yaw aralığı burada YOK: parca.yonelim_onceli.yaw_araligi_rad'dan gelir.
+    # Tohum: aynı sayı aynı yerleşimi üretir (tekrarlanabilir test).
+    # null yazılırsa her koşu farklı olur.
+    tohum: 20260817

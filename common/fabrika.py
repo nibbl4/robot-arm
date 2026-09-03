@@ -1,0 +1,105 @@
+"""Somut uygulamaların seçildiği tek yer.
+
+Üst katmanlar sim.pybullet_driver gibi bir adı asla import etmez; buradan
+soyut tipte nesne alır. Gerçek kol geldiğinde değişecek olan yer burasıdır:
+cell.yaml içindeki 'surucu.tip' değeri ve aşağıdaki eşleme.
+
+PROJE.md §3'teki mimari ölçütünün kod karşılığı budur: aynı uygulama kodu,
+yalnız ayar dosyası değişerek hem simülasyonda hem gerçek kolda çalışır.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any, Optional
+
+from common import ayarlar
+from driver.base import RobotDriver, SurucuHatasi
+from driver.camera import Camera
+from vision.detector import Detector
+
+if TYPE_CHECKING:  # yalnız tip denetimi için; çalışırken pybullet yüklenmez
+    from sim.sahne import ParcaSahnesi
+
+_TIP_SIM = "sim"
+_TIP_PLAKA_OPENCV = "plaka_opencv"
+
+
+def robot_surucusu_yap(
+    robot_cfg: dict[str, Any],
+    hucre_cfg: dict[str, Any],
+) -> RobotDriver:
+    """Ayar dosyasının söylediği robot sürücüsünü kurar (bağlamaz)."""
+    tip = str(ayarlar.al(hucre_cfg, "surucu.tip"))
+    if tip == _TIP_SIM:
+        # İçe aktarma burada yapılır: gerçek donanımda pybullet kurulu
+        # olmayabilir, sim uygulaması hiç yüklenmemelidir.
+        from sim.pybullet_driver import PyBulletDriver
+
+        return PyBulletDriver(robot_cfg, hucre_cfg)
+    raise SurucuHatasi(f"bilinmeyen surucu tipi: {tip}")
+
+
+def parca_sahnesi_yap(
+    hucre_cfg: dict[str, Any],
+    kol: RobotDriver,
+) -> Optional["ParcaSahnesi"]:
+    """İşlenecek parçayı sahneye koyan nesneyi kurar — yalnız simülasyonda.
+
+    Gerçek hücrede parçayı operatör masaya koyar; orada bu işin yazılım
+    karşılığı yoktur ve None döner. Çağıran taraf None gelebileceğini varsayar,
+    böylece aynı uygulama kodu iki ortamda da çalışır.
+
+    Dönen nesne ölçüm için gerçek (ground truth) delik konumlarını da bilir;
+    dedektörün sapması bunlara karşı ölçülür (PROJE.md §3).
+    """
+    if str(ayarlar.al(hucre_cfg, "surucu.tip")) != _TIP_SIM:
+        return None
+
+    from sim.pybullet_driver import PyBulletDriver
+    from sim.sahne import ParcaSahnesi
+
+    if not isinstance(kol, PyBulletDriver):
+        raise SurucuHatasi("parca sahnesi ayni simulasyonu paylasan bir sim surucusu ister")
+
+    parca_cfg = ayarlar.yukle(ayarlar.al(hucre_cfg, "hucre.parca.tanim_dosyasi"))
+    return ParcaSahnesi(parca_cfg, kol.istemci())
+
+
+def kamera_yap(
+    hucre_cfg: dict[str, Any],
+    kol: RobotDriver | None = None,
+) -> Camera:
+    """Ayar dosyasının söylediği kamerayı kurar (bağlamaz).
+
+    'ucta' modundaki sanal kamera, uç pozunu okumak için kola ihtiyaç duyar;
+    kol soyut tip olarak geçilir.
+    """
+    tip = str(ayarlar.al(hucre_cfg, "kamera_surucusu.tip"))
+    if tip == _TIP_SIM:
+        from sim.pybullet_camera import PyBulletCamera
+        from sim.pybullet_driver import PyBulletDriver
+
+        if not isinstance(kol, PyBulletDriver):
+            raise SurucuHatasi(
+                "sanal kamera ayni simulasyonu paylasan bir sim surucusu ister"
+            )
+        return PyBulletCamera(hucre_cfg, kol.istemci(), kol)
+    raise SurucuHatasi(f"bilinmeyen kamera tipi: {tip}")
+
+
+def dedektor_yap(
+    vision_cfg: dict[str, Any],
+    parca_cfg: dict[str, Any],
+) -> Detector:
+    """Ayar dosyasının söylediği dedektörü kurar.
+
+    Üst katman hangi algoritmanın bağlı olduğunu bilmez; öğrenme tabanlı bir
+    dedektör eklendiğinde değişecek yer yalnızca vision.yaml'daki tip değeri
+    ve aşağıdaki eşlemedir.
+    """
+    tip = str(ayarlar.al(vision_cfg, "dedektor.tip"))
+    if tip == _TIP_PLAKA_OPENCV:
+        from vision.plaka_dedektoru import PlakaDedektoru
+
+        return PlakaDedektoru(vision_cfg, parca_cfg)
+    raise SurucuHatasi(f"bilinmeyen dedektor tipi: {tip}")

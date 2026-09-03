@@ -1,0 +1,820 @@
+"""RobotDriver arayüzünün PyBullet uygulaması.
+
+Bu sınıfı üst katmanlar doğrudan tanımaz; common.fabrika üzerinden alınır.
+Simülatöre özgü hiçbir kavram (adım sayısı, gövde kimliği) arayüze sızmaz.
+
+Sim adımı, durum_al() ve bitti_mi() çağrıldığında sürücünün kendi içinde
+ilerletilir. Böylece uygulama katmanı "simülasyonu bir adım ilerlet" gibi
+yalnız simülasyonda anlamı olan bir metot çağırmak zorunda kalmaz.
+"""
+
+from __future__ import annotations
+
+import logging
+import math
+import time
+from typing import Any, Sequence
+
+import pybullet as pb
+import pybullet_data
+from pybullet_utils import bullet_client
+
+from common import ayarlar
+from common import log as loglama
+from driver.base import (
+    DurumKodu,
+    IKCozumsuz,
+    LimitIhlali,
+    Poz,
+    RobotDriver,
+    RobotDurumu,
+    SurucuHatasi,
+)
+from kinematics import cerceveler
+
+_kayitci = logging.getLogger(__name__)
+
+# URDF kaynak adları -> çözümleme biçimi. Ayar değeri değil, isim tablosudur.
+_KAYNAK_PYBULLET_DATA = "pybullet_data"
+_KAYNAK_DEPO = "depo"
+
+
+class PyBulletDriver(RobotDriver):
+    """Kolun simülasyondaki uygulaması.
+
+    Kurucu ayrıştırılmış ayar sözlüklerini alır (dosya yolu değil) — böylece
+    testler ayarları bellekte değiştirip sürücüyü kurabilir.
+    """
+
+    def __init__(self, robot_cfg: dict[str, Any], hucre_cfg: dict[str, Any]) -> None:
+        self._robot_cfg = robot_cfg
+        self._hucre_cfg = hucre_cfg
+
+        self._istemci: bullet_client.BulletClient | None = None
+        self._robot_kimligi: int | None = None
+
+        # Kinematik ikizi: yalnız FK/IK hesabı için tutulan, görüntülenmeyen
+        # ikinci bir simülasyon. Hesap yapmak için kolu geçici olarak çözüm
+        # duruşuna ışınlamak gerekiyor; bu canlı sahnede yapılırsa fizik
+        # bozulur ve GUI'de kol titrer. İkiz sayesinde canlı sahneye hiç
+        # dokunulmaz.
+        self._kinematik_istemci: bullet_client.BulletClient | None = None
+        self._kinematik_robot: int | None = None
+        self._eklem_indeksleri: list[int] = []
+        self._eklem_adlari: list[str] = []
+        self._eklem_doner_mi: list[bool] = []
+        self._uc_link_indeksi: int = -1
+
+        # Limitler bağlanırken URDF'ten okunup ayar dosyasıyla daraltılır.
+        self._alt_limitler_rad: list[float] = []
+        self._ust_limitler_rad: list[float] = []
+        self._maks_hizlar_rad_s: list[float] = []
+        self._maks_kuvvetler: list[float] = []
+
+        self._durum = DurumKodu.KAPALI
+        self._sim_zamani_s = 0.0
+        self._sim_adim_s = float(ayarlar.al(hucre_cfg, "simulasyon.sim_adim_s"))
+        self._gercek_zamanli = bool(ayarlar.al(hucre_cfg, "simulasyon.gercek_zamanli"))
+        self._son_duvar_saati_s: float | None = None
+
+        # Aktif hareket komutunun durumu.
+        self._hedef_eklem_acilari_rad: list[float] | None = None
+        self._hedef_poz_robot_tabaninda: Poz | None = None
+
+        # Kartezyen yol: dogrusal_git'in ürettiği ara noktalar ve yolun
+        # zamana bağlı ilerleyişi. Yol, yoklama sıklığından bağımsız olarak
+        # sim zamanına göre tüketilir; böylece kamera yavaş çizse de hareket
+        # aynı sürede tamamlanır.
+        self._yol: list[Poz] = []
+        self._yol_indeksi = 0
+        self._yol_baslangic_s = 0.0
+        self._yol_hizi_m_s = 0.0
+        # Yolun son ara noktası için bulunan çözüm; bir sonrakinin tohumu.
+        self._yol_son_cozum: list[float] | None = None
+        self._komut_baslangic_s: float = 0.0
+        self._hareket_var = False
+        self._hiz_olcegi = float(ayarlar.al(robot_cfg, "hareket.varsayilan_hiz_olcegi"))
+
+        self._uc_ofseti = self._ofset_ayardan()
+
+    # --- yaşam döngüsü ---------------------------------------------------
+
+    def baglan(self) -> None:
+        if self._istemci is not None:
+            return
+
+        gui = bool(ayarlar.al(self._hucre_cfg, "simulasyon.gui"))
+        self._istemci = bullet_client.BulletClient(pb.GUI if gui else pb.DIRECT)
+        self._istemci.setAdditionalSearchPath(pybullet_data.getDataPath())
+        self._istemci.setGravity(*ayarlar.al(self._hucre_cfg, "simulasyon.yercekimi_m_s2"))
+        self._istemci.setTimeStep(self._sim_adim_s)
+        if gui:
+            self._gui_gorunumu_ayarla()
+
+        self._sahneyi_kur()
+        self._robotu_yukle()
+        self._kinematik_ikizi_kur()
+        self._limitleri_oku()
+        self._baslangic_durusuna_git()
+
+        self._sim_zamani_s = 0.0
+        self._son_duvar_saati_s = None
+        self._durum = DurumKodu.HAZIR
+        loglama.olay(
+            _kayitci,
+            "surucu_baglandi",
+            uygulama="pybullet",
+            gui=gui,
+            eklem_sayisi=len(self._eklem_indeksleri),
+        )
+
+    def kes(self) -> None:
+        if self._istemci is None:
+            return
+        self._istemci.disconnect()
+        self._istemci = None
+        self._robot_kimligi = None
+        if self._kinematik_istemci is not None:
+            self._kinematik_istemci.disconnect()
+            self._kinematik_istemci = None
+            self._kinematik_robot = None
+        self._hareket_var = False
+        self._durum = DurumKodu.KAPALI
+        loglama.olay(_kayitci, "surucu_kesildi", uygulama="pybullet")
+
+    # --- durum -----------------------------------------------------------
+
+    def durum_al(self) -> RobotDurumu:
+        self._ilerlet()
+        acilar, hizlar = self._eklem_durumlari()
+        return RobotDurumu(
+            eklem_acilari_rad=acilar,
+            eklem_hizlari_rad_s=hizlar,
+            uc_pozu_robot_tabaninda=self._uc_pozu(),
+            durum=self._durum,
+            zaman_damgasi_s=self._sim_zamani_s,
+        )
+
+    # --- hareket ---------------------------------------------------------
+
+    def eklem_git(
+        self,
+        hedef_eklem_acilari_rad: Sequence[float],
+        hiz_olcegi: float | None = None,
+    ) -> None:
+        self._baglanti_kontrolu()
+        hedef = [float(aci) for aci in hedef_eklem_acilari_rad]
+        if len(hedef) != len(self._eklem_indeksleri):
+            self._durum = DurumKodu.HATA
+            raise SurucuHatasi(
+                f"eklem sayisi uyusmuyor: beklenen {len(self._eklem_indeksleri)}, gelen {len(hedef)}"
+            )
+        self._limit_kontrolu(hedef)
+
+        self._yolu_sifirla()
+        self._hedef_poz_robot_tabaninda = None
+        self._eklem_hedefi_uygula(hedef, hiz_olcegi)
+        loglama.olay(_kayitci, "eklem_git", hedef_rad=hedef)
+
+    def poz_git(
+        self,
+        hedef_poz_robot_tabaninda: Poz,
+        hiz_olcegi: float | None = None,
+    ) -> None:
+        self._baglanti_kontrolu()
+        hedef_eklem = self._ters_kinematik(hedef_poz_robot_tabaninda)
+
+        self._yolu_sifirla()
+        self._hedef_poz_robot_tabaninda = hedef_poz_robot_tabaninda
+        self._eklem_hedefi_uygula(hedef_eklem, hiz_olcegi)
+        loglama.olay(
+            _kayitci,
+            "poz_git",
+            konum_m=hedef_poz_robot_tabaninda.konum_m,
+        )
+
+    def dogrusal_git(
+        self,
+        hedef_poz_robot_tabaninda: Poz,
+        hiz_olcegi: float | None = None,
+    ) -> None:
+        self._baglanti_kontrolu()
+        baslangic = self._uc_pozu()
+        yol = self._dogru_uzerinde_ornekle(baslangic, hedef_poz_robot_tabaninda)
+
+        # İlk ara nokta hemen komutlanır; kalanlar sim zamanı ilerledikçe
+        # _yolu_ilerlet() tarafından sırayla verilir.
+        ilk_hedef_eklem = self._ters_kinematik(yol[0])
+        self._yol = yol
+        self._yol_indeksi = 0
+        self._yol_son_cozum = ilk_hedef_eklem
+        self._yol_baslangic_s = self._sim_zamani_s
+        self._yol_hizi_m_s = float(
+            ayarlar.al(self._robot_cfg, "hareket.dogrusal_hiz_m_s")
+        ) * self._hiz_olcegini_coz(hiz_olcegi)
+        self._hedef_poz_robot_tabaninda = hedef_poz_robot_tabaninda
+        self._eklem_hedefi_uygula(ilk_hedef_eklem, hiz_olcegi)
+        loglama.olay(
+            _kayitci,
+            "dogrusal_git",
+            konum_m=hedef_poz_robot_tabaninda.konum_m,
+            ara_nokta_sayisi=len(yol),
+            yol_hizi_m_s=self._yol_hizi_m_s,
+        )
+
+    def dur(self) -> None:
+        self._baglanti_kontrolu()
+        acilar, _ = self._eklem_durumlari()
+        self._yolu_sifirla()
+        self._hedef_poz_robot_tabaninda = None
+        self._hedef_eklem_acilari_rad = list(acilar)
+        self._motor_hedefi_gonder(list(acilar), self._hiz_olcegini_coz(None))
+        self._hareket_var = False
+        if self._durum is DurumKodu.CALISIYOR:
+            self._durum = DurumKodu.HAZIR
+        loglama.olay(_kayitci, "dur", eklem_rad=list(acilar))
+
+    def bitti_mi(self) -> bool:
+        """Sözleşme için driver.base.RobotDriver.bitti_mi docstring'ine bakınız."""
+        self._ilerlet()
+        if not self._hareket_var:
+            return True
+
+        if self._zaman_asimi_doldu():
+            self._hareketi_sonlandir(DurumKodu.HATA)
+            loglama.hata(
+                _kayitci,
+                "hareket_zaman_asimi",
+                gecen_s=self._sim_zamani_s - self._komut_baslangic_s,
+            )
+            return True
+
+        # Kartezyen yol henüz tüketilmediyse hareket sürüyor demektir.
+        if self._yol and self._yol_indeksi < len(self._yol) - 1:
+            return False
+
+        if not self._hedefte_mi():
+            return False
+
+        self._hareketi_sonlandir(DurumKodu.HAZIR)
+        return True
+
+    # --- uç elemanı ------------------------------------------------------
+
+    def uc_ofseti_ayarla(self, ofset_poz_flans_cercevesinde: Poz) -> None:
+        self._uc_ofseti = ofset_poz_flans_cercevesinde
+        loglama.olay(
+            _kayitci,
+            "uc_ofseti_ayarlandi",
+            konum_m=ofset_poz_flans_cercevesinde.konum_m,
+        )
+
+    # --- simülasyona özgü, arayüz dışı -----------------------------------
+
+    def istemci(self) -> bullet_client.BulletClient:
+        """Aynı simülasyonu paylaşan diğer sim bileşenleri (kamera) içindir.
+
+        Uygulama katmanı bu metodu çağırmaz; yalnızca sim/ içindeki sınıflar
+        ve fabrika kullanır.
+        """
+        self._baglanti_kontrolu()
+        assert self._istemci is not None
+        return self._istemci
+
+    # --- kurulum yardımcıları -------------------------------------------
+
+    def _sahneyi_kur(self) -> None:
+        assert self._istemci is not None
+        self._istemci.loadURDF(
+            self._urdf_yolunu_coz(
+                ayarlar.al(self._hucre_cfg, "hucre.zemin.kaynak"),
+                ayarlar.al(self._hucre_cfg, "hucre.zemin.yol"),
+            )
+        )
+
+        for kutu in ayarlar.varsa(self._hucre_cfg, "hucre.kutular", []):
+            yari_boyut = [olcu / 2.0 for olcu in ayarlar.al(kutu, "boyut_m")]
+            poz = self._poz_ayardan(ayarlar.al(kutu, "poz_dunyada"))
+            carpisma = self._istemci.createCollisionShape(pb.GEOM_BOX, halfExtents=yari_boyut)
+            gorsel = self._istemci.createVisualShape(
+                pb.GEOM_BOX,
+                halfExtents=yari_boyut,
+                rgbaColor=ayarlar.al(kutu, "renk_rgba"),
+            )
+            self._istemci.createMultiBody(
+                baseMass=0.0,  # sabit mobilya
+                baseCollisionShapeIndex=carpisma,
+                baseVisualShapeIndex=gorsel,
+                basePosition=poz.konum_m,
+                baseOrientation=poz.yonelim_quat,
+            )
+
+    def _robotu_yukle(self) -> None:
+        assert self._istemci is not None
+        taban = self._poz_ayardan(ayarlar.al(self._hucre_cfg, "hucre.robot_tabani_dunyada"))
+        self._robot_kimligi = self._istemci.loadURDF(
+            self._urdf_yolunu_coz(
+                ayarlar.al(self._robot_cfg, "robot.urdf.kaynak"),
+                ayarlar.al(self._robot_cfg, "robot.urdf.yol"),
+            ),
+            basePosition=taban.konum_m,
+            baseOrientation=taban.yonelim_quat,
+            useFixedBase=bool(ayarlar.al(self._robot_cfg, "robot.urdf.taban_sabit")),
+        )
+
+        uc_link_adi = str(ayarlar.al(self._robot_cfg, "robot.uc_link_adi"))
+        self._eklem_indeksleri = []
+        self._eklem_adlari = []
+        self._eklem_doner_mi = []
+        self._uc_link_indeksi = -1
+        for indeks in range(self._istemci.getNumJoints(self._robot_kimligi)):
+            bilgi = self._istemci.getJointInfo(self._robot_kimligi, indeks)
+            if bilgi[2] in (pb.JOINT_REVOLUTE, pb.JOINT_PRISMATIC):
+                self._eklem_indeksleri.append(indeks)
+                self._eklem_adlari.append(bilgi[1].decode())
+                self._eklem_doner_mi.append(bilgi[2] == pb.JOINT_REVOLUTE)
+            if bilgi[12].decode() == uc_link_adi:
+                self._uc_link_indeksi = indeks
+
+        if self._uc_link_indeksi < 0:
+            raise SurucuHatasi(f"uc link URDF icinde bulunamadi: {uc_link_adi}")
+
+    def _kinematik_ikizi_kur(self) -> None:
+        """Aynı robotu görüntülenmeyen ayrı bir simülasyona yükler.
+
+        Aynı URDF, aynı taban pozu; zemin, masa ve yerçekimi yok — bu ikiz
+        yalnız kinematik hesap içindir, adımlanmaz.
+        """
+        taban = self._poz_ayardan(ayarlar.al(self._hucre_cfg, "hucre.robot_tabani_dunyada"))
+        self._kinematik_istemci = bullet_client.BulletClient(pb.DIRECT)
+        self._kinematik_istemci.setAdditionalSearchPath(pybullet_data.getDataPath())
+        self._kinematik_robot = self._kinematik_istemci.loadURDF(
+            self._urdf_yolunu_coz(
+                ayarlar.al(self._robot_cfg, "robot.urdf.kaynak"),
+                ayarlar.al(self._robot_cfg, "robot.urdf.yol"),
+            ),
+            basePosition=taban.konum_m,
+            baseOrientation=taban.yonelim_quat,
+            useFixedBase=bool(ayarlar.al(self._robot_cfg, "robot.urdf.taban_sabit")),
+        )
+
+    def _ikizi_esitle(self, eklem_acilari: Sequence[float]) -> None:
+        """Kinematik ikizi verilen duruşa getirir."""
+        assert self._kinematik_istemci is not None
+        for indeks, aci in zip(self._eklem_indeksleri, eklem_acilari):
+            self._kinematik_istemci.resetJointState(self._kinematik_robot, indeks, aci)
+
+    def _limitleri_oku(self) -> None:
+        """Limitler URDF'ten okunur, ayar dosyasındaki paylarla daraltılır.
+
+        Aynı sayı iki yerde durmasın diye limitler ayar dosyasına kopyalanmaz;
+        ayar dosyası yalnızca güvenlik payını ve gerekiyorsa eklem başına
+        daraltmayı söyler.
+        """
+        assert self._istemci is not None
+        konum_payi = float(ayarlar.al(self._robot_cfg, "limitler.konum_pay_orani"))
+        hiz_payi = float(ayarlar.al(self._robot_cfg, "limitler.hiz_pay_orani"))
+        kuvvet_payi = float(ayarlar.al(self._robot_cfg, "limitler.kuvvet_pay_orani"))
+        ozel = ayarlar.varsa(self._robot_cfg, "limitler.eklem_ozel", {}) or {}
+
+        self._alt_limitler_rad = []
+        self._ust_limitler_rad = []
+        self._maks_hizlar_rad_s = []
+        self._maks_kuvvetler = []
+
+        for indeks, ad in zip(self._eklem_indeksleri, self._eklem_adlari):
+            bilgi = self._istemci.getJointInfo(self._robot_kimligi, indeks)
+            alt, ust, maks_kuvvet, maks_hiz = bilgi[8], bilgi[9], bilgi[10], bilgi[11]
+
+            alt *= konum_payi
+            ust *= konum_payi
+            eklem_ozel = ozel.get(ad, {}) or {}
+            alt = max(alt, float(eklem_ozel.get("alt_limit_rad", alt)))
+            ust = min(ust, float(eklem_ozel.get("ust_limit_rad", ust)))
+
+            self._alt_limitler_rad.append(alt)
+            self._ust_limitler_rad.append(ust)
+            self._maks_hizlar_rad_s.append(maks_hiz * hiz_payi)
+            self._maks_kuvvetler.append(maks_kuvvet * kuvvet_payi)
+
+    def _baslangic_durusuna_git(self) -> None:
+        assert self._istemci is not None
+        baslangic = [
+            float(aci)
+            for aci in ayarlar.al(self._robot_cfg, "robot.baslangic_eklem_acilari_rad")
+        ]
+        if len(baslangic) != len(self._eklem_indeksleri):
+            raise SurucuHatasi(
+                "baslangic_eklem_acilari_rad uzunlugu URDF eklem sayisiyla uyusmuyor: "
+                f"{len(baslangic)} != {len(self._eklem_indeksleri)}"
+            )
+        for indeks, aci in zip(self._eklem_indeksleri, baslangic):
+            self._istemci.resetJointState(self._robot_kimligi, indeks, aci)
+        self._hedef_eklem_acilari_rad = list(baslangic)
+        self._motor_hedefi_gonder(baslangic, self._hiz_olcegini_coz(None))
+
+    def _gui_gorunumu_ayarla(self) -> None:
+        assert self._istemci is not None
+        gorunum = ayarlar.al(self._hucre_cfg, "simulasyon.gorunum")
+        self._istemci.resetDebugVisualizerCamera(
+            cameraDistance=float(ayarlar.al(gorunum, "mesafe_m")),
+            cameraYaw=math.degrees(float(ayarlar.al(gorunum, "yaw_rad"))),
+            cameraPitch=math.degrees(float(ayarlar.al(gorunum, "pitch_rad"))),
+            cameraTargetPosition=ayarlar.al(gorunum, "odak_m"),
+        )
+
+    # --- hareket yardımcıları -------------------------------------------
+
+    def _eklem_hedefi_uygula(
+        self,
+        hedef: list[float],
+        hiz_olcegi: float | None,
+        zamani_sifirla: bool = True,
+    ) -> None:
+        self._hedef_eklem_acilari_rad = hedef
+        self._hiz_olcegi = self._hiz_olcegini_coz(hiz_olcegi)
+        self._motor_hedefi_gonder(hedef, self._hiz_olcegi)
+        self._hareket_var = True
+        self._durum = DurumKodu.CALISIYOR
+        if zamani_sifirla:
+            self._komut_baslangic_s = self._sim_zamani_s
+
+    def _motor_hedefi_gonder(self, hedef: list[float], hiz_olcegi: float) -> None:
+        """Eklem hedeflerini motor kontrolcüsüne verir.
+
+        Hız sınırı eklem başına uygulanır: PyBullet'in dizi hâlindeki çağrısı
+        maxVelocity kabul etmediği için eklemler tek tek sürülür. Eklem sayısı
+        küçük olduğundan maliyeti önemsizdir.
+        """
+        assert self._istemci is not None
+        for indeks, aci, maks_hiz, maks_kuvvet in zip(
+            self._eklem_indeksleri, hedef, self._maks_hizlar_rad_s, self._maks_kuvvetler
+        ):
+            self._istemci.setJointMotorControl2(
+                bodyUniqueId=self._robot_kimligi,
+                jointIndex=indeks,
+                controlMode=pb.POSITION_CONTROL,
+                targetPosition=aci,
+                force=maks_kuvvet,
+                maxVelocity=maks_hiz * hiz_olcegi,
+            )
+
+    def _hiz_olcegini_coz(self, hiz_olcegi: float | None) -> float:
+        if hiz_olcegi is None:
+            return float(ayarlar.al(self._robot_cfg, "hareket.varsayilan_hiz_olcegi"))
+        return float(hiz_olcegi)
+
+    def _dogru_uzerinde_ornekle(self, baslangic: Poz, hedef: Poz) -> list[Poz]:
+        """Düz çizgiyi ayar dosyasındaki adım aralığıyla ara noktalara böler."""
+        adim_m = float(ayarlar.al(self._robot_cfg, "hareket.dogrusal_adim_m"))
+        mesafe_m = baslangic.konum_farki_m(hedef)
+        adet = max(1, int(math.ceil(mesafe_m / adim_m)))
+
+        noktalar: list[Poz] = []
+        for sira in range(1, adet + 1):
+            oran = sira / adet
+            konum = tuple(
+                bas + (son - bas) * oran
+                for bas, son in zip(baslangic.konum_m, hedef.konum_m)
+            )
+            # Yönelim ara noktalarda hedefe eşitlenir; yaklaşma hareketlerinde
+            # uç yönelimi zaten sabittir.
+            noktalar.append(Poz(konum_m=konum, yonelim_quat=hedef.yonelim_quat))
+        return noktalar
+
+    def _ters_kinematik(
+        self,
+        hedef_poz_robot_tabaninda: Poz,
+        tohum_acilar: Sequence[float] | None = None,
+    ) -> list[float]:
+        """Hedef poz için eklem açılarını çözer.
+
+        tohum_acilar verilirse çözücü oradan başlatılır. Kartezyen yollarda
+        her ara nokta bir öncekinin çözümünden tohumlanır; böylece yol boyunca
+        tek bir duruş ailesinde kalınır. Ölçülen duruştan tohumlamak, yol
+        ortasında çözümün başka bir dala atlamasına ve kolun savrulmasına
+        yol açabilir.
+        """
+        assert self._istemci is not None
+        flans_hedefi = self._ofseti_dus(hedef_poz_robot_tabaninda)
+        hedef_dunyada = self._tabandan_dunyaya(flans_hedefi)
+
+        # Limitler çözücüye kısıt olarak verilmez. Ölçüldü: PyBullet'in
+        # limit kısıtlı (null-space) IK'i bu kolda ~1.8 mm'de tıkanıyor,
+        # kısıtsız çözüm ~0.09 mm'ye iniyor. Kısıtsız çözülüp limitlere
+        # kırpmak ve sonucu ileri kinematikle doğrulamak hem daha hassas hem
+        # daha dürüst: kırpma hedefi bozuyorsa hedef gerçekten erişilemezdir
+        # ve aşağıdaki sapma kontrolüne takılır.
+        # Çözücü kolun anlık duruşundan tohumlanır; böylece ardışık
+        # hareketlerde kol aynı çözüm ailesinde kalır, ani duruş değiştirmez.
+        # Hesap kinematik ikiz üzerinde yapılır, canlı sahne bozulmaz.
+        if tohum_acilar is None:
+            tohum_acilar, _ = self._eklem_durumlari()
+        self._ikizi_esitle(tohum_acilar)
+        assert self._kinematik_istemci is not None
+        cozum = self._kinematik_istemci.calculateInverseKinematics(
+            self._kinematik_robot,
+            self._uc_link_indeksi,
+            targetPosition=hedef_dunyada.konum_m,
+            targetOrientation=hedef_dunyada.yonelim_quat,
+            maxNumIterations=int(ayarlar.al(self._robot_cfg, "ik.maks_iterasyon")),
+            residualThreshold=float(ayarlar.al(self._robot_cfg, "ik.kalinti_esigi_m")),
+        )
+        hedef_eklem = self._limitlere_oturt(
+            [float(aci) for aci in cozum[: len(self._eklem_indeksleri)]], tohum_acilar
+        )
+
+        # Doğrulama hem konuma hem yönelime bakar. Yalnız konuma bakmak
+        # yetmez: bilek ekseni limite kırpıldığında uç konumu neredeyse
+        # bozulmadan yönelim onlarca derece kayabilir. Bu durum yakalanmazsa
+        # kol hedefe hiç varamaz ve hareket zaman aşımına düşer.
+        sapma_m, sapma_rad = self._cozum_hatasi(hedef_eklem, hedef_dunyada)
+        kabul_m = float(ayarlar.al(self._robot_cfg, "ik.kabul_mesafesi_m"))
+        kabul_rad = float(ayarlar.al(self._robot_cfg, "ik.kabul_acisi_rad"))
+        if sapma_m > kabul_m or sapma_rad > kabul_rad:
+            self._durum = DurumKodu.HATA
+            loglama.hata(
+                _kayitci,
+                "ik_cozumsuz",
+                konum_m=hedef_poz_robot_tabaninda.konum_m,
+                sapma_m=sapma_m,
+                sapma_rad=sapma_rad,
+                kabul_m=kabul_m,
+                kabul_rad=kabul_rad,
+            )
+            raise IKCozumsuz(
+                f"hedef erisilemiyor: konum sapmasi {sapma_m:.4f} m (sinir {kabul_m:.4f}), "
+                f"yonelim sapmasi {sapma_rad:.4f} rad (sinir {kabul_rad:.4f})"
+            )
+
+        # Kırpma sonrası limit ihlali kalamaz; ayrıca kontrol edilmez.
+        return hedef_eklem
+
+    def _limitlere_oturt(
+        self, cozum: list[float], tohum_acilar: Sequence[float]
+    ) -> list[float]:
+        """Çözümü eklem limitlerinin içine alır.
+
+        Döner eklemlerde bir açıya 2*pi eklemek aynı fiziksel duruşu verir;
+        limit dışı kalan açı böyle bir eşdeğerle limite sokulabilir. Eşdeğer
+        seçilirken **tohuma en yakın** olan alınır: aksi hâlde bilek, aynı
+        duruşa varmak için 360 derece dönmek zorunda kalır ve kol savrulur.
+
+        Hiçbir eşdeğer limite girmiyorsa açı kırpılır; çözümün gerçekten işe
+        yarayıp yaramadığına çağıran taraf ileri kinematikle karar verir.
+        """
+        oturtulmus: list[float] = []
+        for aci, tohum, alt, ust, doner in zip(
+            cozum,
+            tohum_acilar,
+            self._alt_limitler_rad,
+            self._ust_limitler_rad,
+            self._eklem_doner_mi,
+        ):
+            adaylar = [aci]
+            if doner:
+                adaylar += [aci - 2.0 * math.pi, aci + 2.0 * math.pi]
+
+            limit_icinde = [aday for aday in adaylar if alt <= aday <= ust]
+            if limit_icinde:
+                oturtulmus.append(min(limit_icinde, key=lambda a: abs(a - tohum)))
+            else:
+                en_yakin = min(adaylar, key=lambda a: abs(a - tohum))
+                oturtulmus.append(min(max(en_yakin, alt), ust))
+        return oturtulmus
+
+    def _cozum_hatasi(
+        self, eklem_acilari: list[float], hedef_dunyada: Poz
+    ) -> tuple[float, float]:
+        """IK çözümünün ileri kinematiği ile hedef arasındaki konum ve açı farkı.
+
+        PyBullet'in IK'i çözüm bulamadığında da bir sonuç döndürür; erişilemez
+        hedefi ancak bu kontrol yakalar.
+
+        Hesap kinematik ikiz üzerinde yapılır: çözüm duruşuna orada gidilir,
+        canlı sahnedeki kol yerinden oynamaz.
+        """
+        assert self._kinematik_istemci is not None
+        self._ikizi_esitle(eklem_acilari)
+        cozum_durumu = self._kinematik_istemci.getLinkState(
+            self._kinematik_robot, self._uc_link_indeksi, computeForwardKinematics=True
+        )
+
+        cozum_pozu = Poz(konum_m=tuple(cozum_durumu[4]), yonelim_quat=tuple(cozum_durumu[5]))
+        return (
+            cozum_pozu.konum_farki_m(hedef_dunyada),
+            cozum_pozu.aci_farki_rad(hedef_dunyada),
+        )
+
+    def _limit_kontrolu(self, hedef: list[float]) -> None:
+        for ad, aci, alt, ust in zip(
+            self._eklem_adlari, hedef, self._alt_limitler_rad, self._ust_limitler_rad
+        ):
+            if aci < alt or aci > ust:
+                self._durum = DurumKodu.HATA
+                loglama.hata(
+                    _kayitci, "limit_ihlali", eklem=ad, istenen_rad=aci, alt=alt, ust=ust
+                )
+                raise LimitIhlali(
+                    f"{ad} limit disinda: {aci:.4f} rad, izin verilen [{alt:.4f}, {ust:.4f}]"
+                )
+
+    def _hedefte_mi(self) -> bool:
+        """Aktif hedefe varıldı mı? Ölçüt hedefin cinsine göre değişir.
+
+        Ara noktalarda sükûnet aranmaz: yol akıcı kalsın diye kol yaklaşınca
+        bir sonrakine geçilir. Yalnızca son hedefte kolun durması beklenir.
+        Kartezyen hareketlerde ölçüt ucun pozudur, ters kinematiğin ürettiği
+        eklem açıları değil; ikisini birden aramak gereksiz sıkı olur.
+        """
+        acilar, hizlar = self._eklem_durumlari()
+        sukunet_esigi = float(ayarlar.al(self._robot_cfg, "hareket.sukunet_hiz_esigi_rad_s"))
+        if any(abs(hiz) > sukunet_esigi for hiz in hizlar):
+            return False
+
+        if self._hedef_poz_robot_tabaninda is not None:
+            konum_tolerans_m = float(ayarlar.al(self._robot_cfg, "hareket.konum_tolerans_m"))
+            aci_tolerans_rad = float(
+                ayarlar.al(self._robot_cfg, "hareket.yonelim_tolerans_rad")
+            )
+            uc = self._uc_pozu()
+            if uc.konum_farki_m(self._hedef_poz_robot_tabaninda) > konum_tolerans_m:
+                return False
+            return uc.aci_farki_rad(self._hedef_poz_robot_tabaninda) <= aci_tolerans_rad
+
+        if self._hedef_eklem_acilari_rad is not None:
+            eklem_tolerans = float(ayarlar.al(self._robot_cfg, "hareket.eklem_tolerans_rad"))
+            return all(
+                abs(anlik - hedef) <= eklem_tolerans
+                for anlik, hedef in zip(acilar, self._hedef_eklem_acilari_rad)
+            )
+
+        return True
+
+    def _yolu_sifirla(self) -> None:
+        """Varsa yürüyen kartezyen yolu iptal eder."""
+        self._yol = []
+        self._yol_indeksi = 0
+        self._yol_son_cozum = None
+
+    def _zaman_asimi_doldu(self) -> bool:
+        sinir_s = float(ayarlar.al(self._robot_cfg, "hareket.zaman_asimi_s"))
+        return (self._sim_zamani_s - self._komut_baslangic_s) > sinir_s
+
+    def _hareketi_sonlandir(self, durum: DurumKodu) -> None:
+        """Aktif hareketi kapatır.
+
+        Hata ile sonlanıyorsa kol olduğu yerde tutulur. Aksi hâlde motorlar
+        son verilen (ve hatalı olduğu anlaşılan) hedefe sürmeye devam eder;
+        hatayı fark edip kolu yürümeye bırakmak kabul edilemez.
+        """
+        self._hareket_var = False
+        self._yolu_sifirla()
+        self._durum = durum
+        if durum is not DurumKodu.HAZIR:
+            acilar, _ = self._eklem_durumlari()
+            self._hedef_eklem_acilari_rad = list(acilar)
+            self._hedef_poz_robot_tabaninda = None
+            self._motor_hedefi_gonder(list(acilar), self._hiz_olcegi)
+
+    # --- simülasyon ilerletme -------------------------------------------
+
+    def _ilerlet(self) -> None:
+        """Simülasyonu duvar saatiyle uyumlu biçimde ilerletir.
+
+        gercek_zamanli kapalıysa her çağrıda tek adım atılır — testler böylece
+        hızlı ve belirlenimci koşar.
+        """
+        if self._istemci is None:
+            return
+
+        if not self._gercek_zamanli:
+            self._tek_adim()
+            return
+
+        simdi = time.monotonic()
+        if self._son_duvar_saati_s is None:
+            self._son_duvar_saati_s = simdi
+            self._tek_adim()
+            return
+
+        gecen_s = simdi - self._son_duvar_saati_s
+        self._son_duvar_saati_s = simdi
+        # Yakalama adımı sınırlanır. Sınırsız bırakılırsa yavaş bir yoklama
+        # daha çok adım attırır, bu da bir sonraki yoklamayı daha da
+        # yavaşlatır ve simülasyon kısır döngüye girer. Sınıra takılınca
+        # sim zamanı duvar saatinin gerisinde kalır; doğru davranış budur.
+        adim_sayisi = min(
+            max(1, int(gecen_s / self._sim_adim_s)),
+            int(ayarlar.al(self._hucre_cfg, "simulasyon.azami_yakalama_adimi")),
+        )
+        for _ in range(adim_sayisi):
+            self._tek_adim()
+
+    def _tek_adim(self) -> None:
+        assert self._istemci is not None
+        self._istemci.stepSimulation()
+        self._sim_zamani_s += self._sim_adim_s
+        self._yolu_ilerlet()
+
+    def _yolu_ilerlet(self) -> None:
+        """Kartezyen yolun sırası gelen ara noktasını komutlar.
+
+        İlerleme sim zamanına bağlıdır, bitti_mi() ne sıklıkla çağrıldığına
+        değil. Aksi hâlde kamera yavaş çizdiğinde hareket de yavaşlar ve
+        zaman aşımına düşer.
+        """
+        if not self._yol or not self._hareket_var:
+            return
+
+        adim_m = float(ayarlar.al(self._robot_cfg, "hareket.dogrusal_adim_m"))
+        gecen_s = self._sim_zamani_s - self._yol_baslangic_s
+        istenen_indeks = min(
+            len(self._yol) - 1, int(gecen_s * self._yol_hizi_m_s / adim_m)
+        )
+        if istenen_indeks <= self._yol_indeksi:
+            return
+
+        # Kol komutlanan noktanın çok gerisinde kaldıysa yol takip edilemiyor
+        # demektir; sessizce sürüklenmek yerine hata verilir.
+        geri_kalma_m = self._uc_pozu().konum_farki_m(self._yol[self._yol_indeksi])
+        azami_geri_kalma_m = float(
+            ayarlar.al(self._robot_cfg, "hareket.dogrusal_ara_tolerans_m")
+        )
+        if geri_kalma_m > azami_geri_kalma_m:
+            loglama.hata(
+                _kayitci,
+                "yol_takip_edilemedi",
+                geri_kalma_m=geri_kalma_m,
+                sinir_m=azami_geri_kalma_m,
+            )
+            self._hareketi_sonlandir(DurumKodu.HATA)
+            return
+
+        self._yol_indeksi = istenen_indeks
+        try:
+            cozum = self._ters_kinematik(
+                self._yol[self._yol_indeksi], tohum_acilar=self._yol_son_cozum
+            )
+        except IKCozumsuz:
+            self._hareketi_sonlandir(DurumKodu.HATA)
+            return
+        self._yol_son_cozum = cozum
+        self._eklem_hedefi_uygula(cozum, self._hiz_olcegi, zamani_sifirla=False)
+
+    # --- çerçeve dönüşümleri ---------------------------------------------
+
+    def _uc_pozu(self) -> Poz:
+        """TCP pozu, robot tabanı çerçevesinde (uç ofseti uygulanmış)."""
+        assert self._istemci is not None
+        durum = self._istemci.getLinkState(
+            self._robot_kimligi, self._uc_link_indeksi, computeForwardKinematics=True
+        )
+        flans_dunyada = Poz(konum_m=tuple(durum[4]), yonelim_quat=tuple(durum[5]))
+        tcp_dunyada = self._ofseti_ekle(flans_dunyada)
+        return self._dunyadan_tabana(tcp_dunyada)
+
+    def _ofseti_ekle(self, flans_pozu: Poz) -> Poz:
+        return cerceveler.carp(flans_pozu, self._uc_ofseti)
+
+    def _ofseti_dus(self, tcp_pozu: Poz) -> Poz:
+        """TCP hedefinden flanş hedefini çıkarır (ofsetin tersi uygulanır)."""
+        return cerceveler.carp(tcp_pozu, cerceveler.ters(self._uc_ofseti))
+
+    def _tabandan_dunyaya(self, poz_robot_tabaninda: Poz) -> Poz:
+        return cerceveler.carp(self._robot_tabani_dunyada(), poz_robot_tabaninda)
+
+    def _dunyadan_tabana(self, poz_dunyada: Poz) -> Poz:
+        return cerceveler.cerceveye_al(poz_dunyada, self._robot_tabani_dunyada())
+
+    def _robot_tabani_dunyada(self) -> Poz:
+        return self._poz_ayardan(ayarlar.al(self._hucre_cfg, "hucre.robot_tabani_dunyada"))
+
+    # --- küçük yardımcılar ------------------------------------------------
+
+    def _eklem_durumlari(self) -> tuple[tuple[float, ...], tuple[float, ...]]:
+        assert self._istemci is not None
+        durumlar = self._istemci.getJointStates(self._robot_kimligi, self._eklem_indeksleri)
+        return (
+            tuple(float(durum[0]) for durum in durumlar),
+            tuple(float(durum[1]) for durum in durumlar),
+        )
+
+    def _ofset_ayardan(self) -> Poz:
+        return self._poz_ayardan(ayarlar.al(self._robot_cfg, "robot.uc_ofseti"))
+
+    @staticmethod
+    def _poz_ayardan(poz_cfg: dict[str, Any]) -> Poz:
+        return Poz.rpy_den(ayarlar.al(poz_cfg, "konum_m"), ayarlar.al(poz_cfg, "rpy_rad"))
+
+    @staticmethod
+    def _urdf_yolunu_coz(kaynak: str, yol: str) -> str:
+        if kaynak == _KAYNAK_PYBULLET_DATA:
+            return yol  # arama yoluna pybullet_data eklendi
+        if kaynak == _KAYNAK_DEPO:
+            return str(ayarlar.DEPO_KOKU / yol)
+        raise SurucuHatasi(f"bilinmeyen urdf kaynagi: {kaynak}")
+
+    def _baglanti_kontrolu(self) -> None:
+        if self._istemci is None:
+            raise SurucuHatasi("surucu bagli degil; once baglan() cagirilmali")
