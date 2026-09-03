@@ -263,3 +263,59 @@ class RobotDriver(ABC):
 
         Ofset sıfır Poz ise TCP flanşla çakışır.
         """
+
+    # --- kinematik hesap -------------------------------------------------
+    #
+    # Aşağıdaki üç metot KOLU HAREKET ETTİRMEZ. Saf hesaptır: sorulur,
+    # cevaplanır, kol yerinden oynamaz ve durum değişmez. Hareket için
+    # poz_git / eklem_git kullanılır.
+    #
+    # Arayüzde durmalarının sebebi PROJE.md §8 adım 2'dir: "1000 rastgele
+    # pozda geri hesaplama hatası" bir kabul testidir ve gerçek kola
+    # geçildiğinde de koşmalıdır. Ölçüm aracı simülasyonun içine elle
+    # uzanırsa o test donanıma taşınmaz.
+
+    @abstractmethod
+    def ileri_kinematik(self, eklem_acilari_rad: Sequence[float]) -> Poz:
+        """Verilen eklem duruşunda TCP'nin nerede olacağını hesaplar.
+
+        Dönen poz **robot tabanı çerçevesindedir** ve uç ofseti uygulanmıştır
+        (yani flanşın değil, TCP'nin pozudur) — durum_al()'ın bildirdiğiyle
+        aynı büyüklük.
+
+        Kolun o an nerede durduğundan bağımsızdır: sorulan duruşa gitmez,
+        oradaki sonucu hesaplar.
+
+        Eklem sayısı uyuşmazsa SurucuHatasi yükseltilir. Limit kontrolü
+        YAPILMAZ; limit dışı bir duruş sorulabilir, cevabı hesaplanır.
+        """
+
+    @abstractmethod
+    def ters_kinematik(
+        self,
+        hedef_poz_robot_tabaninda: Poz,
+        tohum_acilar_rad: Sequence[float] | None = None,
+    ) -> tuple[float, ...]:
+        """Hedef TCP pozu için eklem açılarını çözer. Kol hareket etmez.
+
+        tohum_acilar_rad verilmezse kolun **o anki duruşu** tohum olur —
+        çalışan sistemdeki davranış budur ve ölçüm de bunu ölçmelidir.
+        Çözümü aranan duruşun kendisiyle tohumlamak cevabı çözücüye
+        söylemektir; ölçüm olduğundan iyi çıkar.
+
+        Dönen açılar eklem limitlerinin içindedir. Çözüm hedefi tutturamıyorsa
+        (ayar dosyasındaki ik.kabul_mesafesi_m / ik.kabul_acisi_rad aşılırsa)
+        IKCozumsuz yükseltilir — hedef erişilemez demektir.
+
+        Aynı poza birden çok duruş çözüm olabilir; hangisinin geleceği
+        tohuma bağlıdır. Bu bir belirsizlik değil, kolun gerçeğidir.
+        """
+
+    @abstractmethod
+    def eklem_limitleri_rad(self) -> tuple[tuple[float, float], ...]:
+        """Eklem başına (alt, ust) konum limiti, eklem sırasında.
+
+        Güvenlik payı uygulanmış **etkin** limitlerdir: sürücünün gerçekten
+        izin verdiği aralık, URDF'in ham değeri değil. eklem_git bu aralığın
+        dışını reddeder.
+        """

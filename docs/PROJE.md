@@ -174,6 +174,50 @@ Bunun bir sonucu var: konturdan türetilen delik konumları da ölçüldü ve
 0.297) daha iyi. Yani "delik konumları konturdan türetilmez" kararının
 ÖLÇÜM gerekçesi geçersizdir; karar §14'te yeni gerekçesiyle güncellendi.
 
+#### Ölçülen: FK/IK geri hesaplama hatası (§8 adım 2)
+
+Yukarıdaki "kol bileşeni" sayısı, çözücünün **kendisi** ne kadar iyi
+sorusunu cevaplamaz: yalnız hücrenin küçük bir bölgesinde, kolun hedefe zaten
+yakın olduğu anlarda ölçülür. §8 adım 2 bunu ayrı sorar ve `app/kinematik_olcum.py`
+ölçer: eklem limitleri içinde rastgele bir duruş üretilir, o duruşun TCP pozu
+ileri kinematikle hesaplanır (**hedefin erişilebilir olduğu böylece kesindir**),
+ters kinematik o pozu çözer, çözüm geri hesaplanıp hedefle karşılaştırılır.
+
+Sonuç tek bir sayı değildir — çözücünün nereden başladığına bağlıdır:
+
+| Tarih | Tohumlama | Çözümsüz | Konum ort. | Konum p95 | Konum en kötü | Duruş sıçraması ort. |
+|---|---|---|---|---|---|---|
+| 2026-09-04 | **uzak** (kol başlangıç duruşunda) | **%47.5** | 0.173 mm | 0.672 mm | **1.280 mm** | 3.01 rad |
+| 2026-09-04 | **yakın** (kol hedefin yakınında) | **%9.0** | 0.189 mm | 0.730 mm | 0.982 mm | 0.034 rad |
+
+1000 tur, tohum 20260904, PyBullet çözücüsü. Hedef duruşun kendisiyle
+tohumlama ölçülmez: o, cevabı çözücüye söylemektir.
+
+**Üç bulgu, üçü de gerçek kola geçmeden önce ele alınmalı:**
+
+1. **Erişilebilir olduğu KESİN olan pozların yarısı çözülemiyor.** Bu bir
+   erişim sınırı değil — hedef bir duruştan üretildi, yani mutlaka bir çözümü
+   var. Çözücü soğuk başlangıçta pes ediyor. Çalışan sistemde bu görünmüyor
+   çünkü `poz_git` daima kolun o anki duruşundan tohumlanır ve hedefler
+   masanın üstündeki küçük bir bölgede; ama kol uzak bir poza ilk kez
+   gönderildiğinde ikide bir başarısız olur.
+2. **Tohum, sapmadan çok başarıyı belirliyor.** Konum sapması iki ilkede
+   neredeyse aynı (0.17 / 0.19 mm); değişen şey çözümün bulunup bulunmadığı
+   (%47.5 / %9.0). Yani "IK ne kadar hassas" değil, "IK çözebiliyor mu"
+   sorusu kritik olan.
+3. **Uç ofseti sapmayı gizlice büyütüyor.** Sürücünün IK kabul kontrolü
+   **flanşa** bakar (`ik.kabul_mesafesi_m` 1 mm, `ik.kabul_acisi_rad` 20 mrad);
+   oysa önemli olan **ucun** sapmasıdır. Flanştaki açı hatası ofset boyunca
+   kaldıraçla ucun konumuna yansır. En kötü tur ölçüldü: flanş 0.83 mm ve
+   7.50 mrad iken **ucun sapması 1.28 mm**. Yapısal tavan
+   `1 mm + 0.06 m × 0.020 rad = 2.2 mm`'dir — yani sürücü, kendi kontrolü
+   "1 mm'nin altında" derken ucu 2.2 mm sapmış bir çözümü kabul edebilir.
+   Bu, 3.0 mm'lik bütçenin %73'üdür ve şu an hiçbir yerde görünmüyor.
+
+**Bu sayılar PyBullet çözücüsünün kendi tutarlılığıdır.** Gerçek koldaki
+kinematik hata buradan çıkmaz; o, kalibre edilmiş uzuv uzunluklarıyla Faz
+7'de ölçülür (§9). Buradaki sayı alt sınırdır, üst sınır değil.
+
 ### İkincil ölçütler
 
 | Ölçüt | Hedef | Ölçülen (2026-08-23, simülasyon) |
@@ -432,13 +476,13 @@ kurulacağını `config/cell.yaml` içindeki `surucu.tip` söyler. Üst katmanla
 | # | Adım | Kabul testi | Durum |
 |---|---|---|---|
 | 1 | URDF yüklenir | Her eklem doğru eksende, limitler mantıklı | ☑ (geçici: kuka_iiwa) |
-| 2 | FK/IK doğrulaması | 1000 rastgele pozda geri hesaplama hatası kabul edilebilir | ☐ |
+| 2 | FK/IK doğrulaması | 1000 rastgele pozda geri hesaplama hatası kabul edilebilir | ☑ (ölçüldü: konum ort. 0.17 mm; **çözümsüz %47.5 uzak / %9.0 yakın tohum** — §3) |
 | 3 | Kinematik simülasyon sürücüsü | Uygulama kodu uçtan uca çalışıyor | ☑ |
 | 4 | Fizik ve çalışma alanı | Hücre yerleşimi kararı verildi, çarpışma çalışıyor | ☐ |
 | 5 | Sanal kamera | Görüntü ekibi donanımsız çalışabiliyor | ☑ (sabit + uçta) |
 | 5b | Model eşleştirme ve hedef listesi | Kimlik %100, hedef hatası 0 | ☑ |
 | 6 | Uçtan uca senaryo | 100 ardışık denemede takılma yok | ☑ (100 tur / 300 iniş, 0 takılma) |
-| 7 | Regresyon test seti | Her değişiklikte otomatik koşuyor | ☐ |
+| 7 | Regresyon test seti | Her değişiklikte otomatik koşuyor | ☐ (depo git altına alındı; CI kurulmadı) |
 | 8 | Donanım-döngüde test | Firmware uç senaryolarda güvenli davranıyor | ☐ |
 
 ### Simülasyonun sınırı
@@ -604,6 +648,10 @@ Verilen kararlar ve gerekçeleri. Bir karar değişirse eskisi silinmez, üstü 
 | 2026-08-17 | Python 3.9 (geliştirme ortamı) | pybullet 3.2.7 macOS'ta hazır wheel bulamayıp kaynaktan derleniyor; 3.14 C-API'siyle derlenmiyor. Derleme `CFLAGS="-Dfdopen=fdopen"` ister | 3.14 denendi, derleme başarısız. Robot bilgisayarı Ubuntu 24.04 olunca sürüm yeniden değerlendirilecek |
 | 2026-08-17 | `common/` paketi | Ayar okuma, log ve sürücü fabrikası hem sim'in hem app'in altında; app/ içine konsa katman yönü tersine dönerdi | Her modülün kendi YAML'ını okuması tekrar ve dağınık log kurulumu demekti |
 | 2026-08-17 | Kamera dış parametreleri arayüzde | Dedektör dünya koordinatı döndürecekse kamera pozunu bilmek zorunda; ikinci uygulama yazılmadan arayüze konur (§12) | Sonradan eklemek mevcut arayüzü değiştirmek olurdu |
+| 2026-09-04 | Depo git altına alındı | 169 test, beş kişilik ekip ve 8-9 aylık takvim sürüm kontrolsüz yürüyordu; §8 adım 7'nin (CI) önkoşulu | Uzak depoya push ayrı karar olarak bırakıldı |
+| 2026-09-04 | FK/IK arayüze açıldı (`ileri_kinematik`, `ters_kinematik`, `eklem_limitleri_rad`) | §8 adım 2 bir kabul testidir ve gerçek kolda da koşmalıdır. Ölçüm aracı sim'in özel metotlarına uzansaydı test donanıma taşınmazdı (§4 mimari ölçütü) | Aracın `_ters_kinematik`'i doğrudan çağırması hızlıydı ama tek kullanımlık olurdu; sim tarafında yeni matematik yazılmadı, var olan açıldı |
+| 2026-09-04 | Saf IK sorgusu sürücü durumunu bozmaz ve HATA logu basmaz | `_ters_kinematik` çözümsüzlükte durumu HATA yapıyordu; 1000 turluk tarama ilk çözümsüz pozdan sonra bozuk sürücüyle devam ederdi ve yüzlerce sahte hata satırı gerçek arızaları gürültüde boğardı. Sorgunun tanısı istisnanın içinde | Hareket denemesinde davranış aynen korundu (`hareket_denemesi=True`); sorguda kol yerinden oynamadığı için "arıza" demek yanlıştı |
+| 2026-09-04 | Kabul eşikleri ölçümden SONRA yazıldı | Eşiği önce koymak, sonra ölçüme uydurmak demektir. Eşiklerin işi "çözücü iyi mi" demek değil, bozulmayı yakalamaktır | Yapısal tavan (2.2 mm) eşik olarak kullanılabilirdi ama 1.28 mm'den 2.0 mm'ye bozulmayı yakalamazdı |
 | 2026-08-17 | Piksel→dünya için ışın-düzlem kesişimi | Gerçek ucuz USB kamerada derinlik yok; sim'de çalışan yöntem gerçekte de çalışmalı | Derinlik tamponu simülasyona özgü, gerçeğe taşınmaz |
 | 2026-08-22 | Asal nokta ayardan, ideal merkezden değil | Render modele göre dikeyde tam bir piksel kayık ölçüldü (du=0.00, dv=-0.99; OpenGL satır düzeninin çevrilmesinde birden-kayma). Düzeltme kamerada uygulanınca tespit sapması 0.78 mm'den 0.082 mm'ye düştü | Kaymayı dedektörde telafi etmek sebebi gizler ve her yeni dedektörde tekrarlanırdı |
 | 2026-08-22 | ~~Delik konumları plaka konturundan türetilmez~~ ~~Plaka 6 mm kalın; eğik bakışta yan duvarı siluete girip konturu ~3 mm dışarı itiyor (ölçüldü)~~ | **Gerekçe çürüdü:** o 3 mm z farkıydı, kontur yanlılığı 0.008 mm (§3). Konturdan türetilen delik konumu ölçüldü: 0.009 mm — doğrudan tespitten iyi | — |

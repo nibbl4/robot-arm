@@ -97,3 +97,42 @@ ik:
   # olmalıdır. Bilek ekseni limite kırpıldığında konum bozulmadan yönelimin
   # kaydığı durumu yakalayan kontrol budur.
   kabul_acisi_rad: 0.02
+
+  # PROJE.md §8 adım 2'nin kabul testi: erişilebilir olduğu BİLİNEN pozlarda
+  # çözücünün geri hesaplama hatası. Aracı: app/kinematik_olcum.py
+  dogrulama:
+    tur_sayisi: 1000
+    # Sabit tohum — aynı komut aynı sayıyı üretir. Değiştirilirse ölçülen
+    # sayılar da değişir; iki koşu karşılaştırılacaksa tohum aynı olmalı.
+    rastgele_tohumu: 20260904
+    # Test takımında koşan küçük tur sayısı. Tam tarama araçta kalır:
+    # takımın tamamı ~30 s ve tek testin bütçesi birkaç saniyedir.
+    test_tur_sayisi: 100
+    # "Yakın tohum" ilkesinde çözücüye verilen başlangıcın hedef duruştan
+    # eklem başına sapması. İnce yaklaşma anını temsil eder: kol hedefin
+    # yakınındadır. Sıfır verilemez — o, cevabı çözücüye söylemek olur.
+    yakin_tohum_gurultusu_rad: 0.10
+    # Kabul eşikleri. ÖNCE ÖLÇÜLDÜ, sonra yazıldı — tersi, sonradan ölçüme
+    # uydurulacak bir sayı uydurmak olurdu. Ölçülenin biraz üstündedirler:
+    # görevleri "çözücü iyi mi" demek değil, BOZULMAYI yakalamaktır. İyi olup
+    # olmadığı PROJE.md §3'te tartışılır.
+    #
+    # Yapısal tavan ayrıdır: sürücü flanş sapması kabul_mesafesi_m ve
+    # kabul_acisi_rad içindeyse çözümü kabul eder, yani ucun sapması
+    # kabul_mesafesi_m + uc_ofseti * kabul_acisi_rad = 0.001 + 0.06*0.02
+    # = 0.0022 m'ye kadar çıkabilir. Aşağıdaki eşikler bunun altındadır.
+    #
+    # Ölçülen (tohum 20260904): tur=100 / tur=1000
+    #   uzak_tohum  çözümsüz %50.0 / %47.5 · konum en kötü 0.81 / 1.28 mm
+    #   yakin_tohum çözümsüz  %9.0 /  %9.0 · konum en kötü 0.91 / 0.98 mm
+    esikler:
+      # Kol başlangıç duruşunda, hedefle ilgisi yok: soğuk başlangıç.
+      uzak_tohum:
+        azami_konum_sapmasi_m: 0.0016
+        azami_yonelim_sapmasi_rad: 0.012
+        azami_cozumsuz_orani: 0.55
+      # Kol hedefin yakınında: ince yaklaşma anı, çalışan sistemin hâli.
+      yakin_tohum:
+        azami_konum_sapmasi_m: 0.0012
+        azami_yonelim_sapmasi_rad: 0.005
+        azami_cozumsuz_orani: 0.12

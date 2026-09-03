@@ -269,6 +269,44 @@ class PyBulletDriver(RobotDriver):
             konum_m=ofset_poz_flans_cercevesinde.konum_m,
         )
 
+    # --- kinematik hesap -------------------------------------------------
+    #
+    # Hiçbiri kolu hareket ettirmez ve durum değiştirmez. Hesap kinematik
+    # ikiz üzerinde yapılır; canlı sahnedeki kol yerinden oynamaz.
+
+    def ileri_kinematik(self, eklem_acilari_rad: Sequence[float]) -> Poz:
+        self._baglanti_kontrolu()
+        acilar = [float(aci) for aci in eklem_acilari_rad]
+        if len(acilar) != len(self._eklem_indeksleri):
+            raise SurucuHatasi(
+                f"eklem sayisi uyusmuyor: beklenen {len(self._eklem_indeksleri)}, "
+                f"gelen {len(acilar)}"
+            )
+        assert self._kinematik_istemci is not None
+        self._ikizi_esitle(acilar)
+        durum = self._kinematik_istemci.getLinkState(
+            self._kinematik_robot, self._uc_link_indeksi, computeForwardKinematics=True
+        )
+        flans_dunyada = Poz(konum_m=tuple(durum[4]), yonelim_quat=tuple(durum[5]))
+        return self._dunyadan_tabana(self._ofseti_ekle(flans_dunyada))
+
+    def ters_kinematik(
+        self,
+        hedef_poz_robot_tabaninda: Poz,
+        tohum_acilar_rad: Sequence[float] | None = None,
+    ) -> tuple[float, ...]:
+        self._baglanti_kontrolu()
+        cozum = self._ters_kinematik(
+            hedef_poz_robot_tabaninda,
+            tohum_acilar=tohum_acilar_rad,
+            hareket_denemesi=False,
+        )
+        return tuple(cozum)
+
+    def eklem_limitleri_rad(self) -> tuple[tuple[float, float], ...]:
+        self._baglanti_kontrolu()
+        return tuple(zip(self._alt_limitler_rad, self._ust_limitler_rad))
+
     # --- simülasyona özgü, arayüz dışı -----------------------------------
 
     def istemci(self) -> bullet_client.BulletClient:
@@ -486,8 +524,14 @@ class PyBulletDriver(RobotDriver):
         self,
         hedef_poz_robot_tabaninda: Poz,
         tohum_acilar: Sequence[float] | None = None,
+        hareket_denemesi: bool = True,
     ) -> list[float]:
         """Hedef poz için eklem açılarını çözer.
+
+        hareket_denemesi=False ise çağrı saf sorgudur: hedef erişilemez
+        çıkarsa IKCozumsuz yine yükseltilir ama sürücü durumu bozulmaz.
+        Kol yerinden oynamamıştır; "bu poz çözülemiyor" cevabı bir arıza
+        değil, sorulan sorunun cevabıdır.
 
         tohum_acilar verilirse çözücü oradan başlatılır. Kartezyen yollarda
         her ara nokta bir öncekinin çözümünden tohumlanır; böylece yol boyunca
@@ -532,16 +576,23 @@ class PyBulletDriver(RobotDriver):
         kabul_m = float(ayarlar.al(self._robot_cfg, "ik.kabul_mesafesi_m"))
         kabul_rad = float(ayarlar.al(self._robot_cfg, "ik.kabul_acisi_rad"))
         if sapma_m > kabul_m or sapma_rad > kabul_rad:
-            self._durum = DurumKodu.HATA
-            loglama.hata(
-                _kayitci,
-                "ik_cozumsuz",
-                konum_m=hedef_poz_robot_tabaninda.konum_m,
-                sapma_m=sapma_m,
-                sapma_rad=sapma_rad,
-                kabul_m=kabul_m,
-                kabul_rad=kabul_rad,
-            )
+            # Durum bozulması ve HATA logu yalnız gerçek bir hareket
+            # denemesine aittir. Saf sorguda kol yerinden oynamamıştır ve
+            # çağıran taraf (ör. app/kinematik_olcum.py) bu cevabı binlerce
+            # kez alıp kendisi sayar; her birine hata satırı basmak gerçek
+            # arızaları gürültüde boğar. Sorgunun tanısı yükseltilen
+            # istisnanın içindedir — sayılar aşağıdaki mesajda duruyor.
+            if hareket_denemesi:
+                self._durum = DurumKodu.HATA
+                loglama.hata(
+                    _kayitci,
+                    "ik_cozumsuz",
+                    konum_m=hedef_poz_robot_tabaninda.konum_m,
+                    sapma_m=sapma_m,
+                    sapma_rad=sapma_rad,
+                    kabul_m=kabul_m,
+                    kabul_rad=kabul_rad,
+                )
             raise IKCozumsuz(
                 f"hedef erisilemiyor: konum sapmasi {sapma_m:.4f} m (sinir {kabul_m:.4f}), "
                 f"yonelim sapmasi {sapma_rad:.4f} rad (sinir {kabul_rad:.4f})"
