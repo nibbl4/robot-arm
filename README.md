@@ -19,13 +19,17 @@ elle düzenlenerek değil, **ölçülerek** tanıtılıyor.
 
 | Ölçü | Değer | Not |
 |---|---|---|
-| Uç indiğinde sapma (100 tur / 300 iniş) | **0.059 mm** ort., 0.163 mm en kötü | Bütçe 3.0 mm |
-| Çevrim süresi | **2.05 s** / delik | |
+| Uç indiğinde sapma (20 tur / 60 iniş) | **0.056 mm** ort., 0.114 mm en kötü | Bütçe 3.0 mm |
+| Çevrim süresi | **2.40 s** / delik | |
 | Takılma, yanlış delik | **0**, **0** | |
-| Kamera kalibrasyonu katkısı | 0.778 mm | Bütçenin %26'sı |
-| Öğretilen tarifle sapma (100 tur / 300 iniş) | **0.109 mm** ort., 0.214 mm en kötü | Elle yazılana göre +0.049 mm |
-| Yeni parça tanıtma (sistem payı) | **11 s** | Hedef 10 dk; kalanı operatörün kumpası |
-| Test | **237 yeşil** (~57 s) | |
+| Kamera kalibrasyonu katkısı | 0.744 mm | Bütçenin %25'i |
+| Öğretilen tarifle sapma (100 tur / 300 iniş) | **0.093 mm** ort., 0.199 mm en kötü | Elle yazılana göre +0.037 mm |
+| Yeni parça tanıtma (sistem payı) | **7.0 s** | Hedef 10 dk; kalanı operatörün kumpası |
+| Test | **237 yeşil** (~43 s) | |
+
+Sayılar 2026-09-05'te, kamera flanşın yanına taşındıktan sonra yeniden
+ölçüldü (§14). Kameranın dünyadaki konumu değişmediği için optik düzen aynı;
+değişen montajdır.
 
 **Bu sayılar simülasyondan.** Boşluk, esneme ve sürtünme modellenmiyor;
 gerçek kolda büyüyecekler. Alt sınırdır, üst sınır değil — ayrıntısı
@@ -50,7 +54,7 @@ Bu depodaki komutlar **daima `.venv/bin/` üzerinden** koşulur; çıplak
 ## Koşturma
 
 ```bash
-.venv/bin/pytest tests/ -q               # 237 test, ~57 s
+.venv/bin/pytest tests/ -q               # 237 test, ~43 s
 .venv/bin/python app/senaryo.py --tur 20 # uçtan uca: tara, git, dokun, ölç
 .venv/bin/python app/ekran.py --gui      # operatör ekranı (§2 madde 7)
 .venv/bin/python app/demo.py --gui       # pencerede canlı izle

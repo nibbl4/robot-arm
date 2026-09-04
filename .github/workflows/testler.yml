@@ -53,16 +53,11 @@ jobs:
       # izini basar. "Takıldı" demek yetmez, NEREDE takıldığını söylemesi
       # gerekir; adım süresi dolup öldürülürse o bilgi hiç elde edilemez.
       # Sınır adım sınırından KÜÇÜK olmalı, yoksa iz basılmadan kesilir.
-      # TEŞHİS (geçici): getCameraImage Linux'ta donuyor. Tek başına koşan
-      # test_ogretme.py de aynı yerde donduğu için birikme elendi. Şimdi
-      # kaçıncı render'da donduğu ve kol hareketinin rol oynayıp oynamadığı
-      # ölçülüyor — her adım flush ile basılıyor ki donma anı log'da görünsün.
-      - name: Teşhis — ardışık render
-        timeout-minutes: 6
-        env:
-          PYTHONFAULTHANDLER: "1"
-        run: timeout -s ABRT 240 python teshis_render.py
-
+      # Bu adım bir kez 20 dakika takıldı: TinyRenderer, kamera bir uzuv
+      # mesh'inin İÇİNDEYKEN getCameraImage'da kilitleniyordu. Sebep
+      # ayarlardaki montaj hatasıydı ve düzeltildi (cell.yaml, kamera ofseti
+      # artık flanşın 0.10 m yanında). Yığın izi yolu yine de duruyor: donma
+      # sessizce geri gelirse nerede olduğunu söylemesi gerekir.
       - name: Testler
         timeout-minutes: 25
         env:

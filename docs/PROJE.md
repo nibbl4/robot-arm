@@ -95,6 +95,8 @@ toplam 3.0 mm radyal boşluk bırakır, bu boşluk iki bileşen arasında payla�
 |---|---|---|---|---|---|---|
 | 2026-08-22 | Uçta kamera, 3 tarama pozu, 100 tur / 600 delik | **0.082 mm** | 0.069 mm | **0.393 mm** | 0 | 0 |
 | 2026-08-22 | Aynı koşu, **modele oturtulmuş** delik konumu | **0.039 mm** | — | **0.121 mm** | 0 | 0 |
+| 2026-09-05 | Kamera flanşın **yanına** taşındı, 100 tur / 600 delik | **0.080 mm** | 0.069 mm | **0.384 mm** | 0 | 0 |
+| 2026-09-05 | Aynı koşu, **modele oturtulmuş** delik konumu | **0.038 mm** | — | **0.108 mm** | 0 | 0 |
 
 İkinci satır model eşleştirmesinin kazancıdır: delik konumu tek tespitin
 gürültüsünden değil, bütün deliklerden en küçük karelerle çözülen parça
@@ -259,22 +261,26 @@ Simülasyonda gerçek konumlar bilindiği için doğruluk onlara karşı ölçü
 
 | Ölçü | Değer |
 |---|---|
-| Öğretilen konumun gerçeğe sapması | **0.070 mm** ort · 0.185 mm en kötü |
-| Turlar arası saçılma (azami) | 0.084 mm |
+| Öğretilen konumun gerçeğe sapması | **0.072 mm** ort · 0.193 mm en kötü |
+| Turlar arası saçılma (azami) | 0.115 mm |
 | Elenen küme (hayalet leke) | 0 |
-| Ölçülen çapın kumpas beyanından farkı | 1.299 mm — **sistematik** |
+| Ölçülen çapın kumpas beyanından farkı | 1.222 mm — **sistematik** |
+
+(2026-09-05, kamera flanşın yanına taşındıktan sonra yeniden öğretildi. Önceki
+montajın sayıları: 0.070 mm ort · 0.185 en kötü, saçılma 0.084 mm, çap farkı
+1.299 mm. Optik düzen korunduğu için sonuçlar aynı mertebede kaldı.)
 
 Uçtan uca etkisi, aynı sahnede iki tarifle ölçüldü:
 
 | Tarif | Tur | Toplam sapma | Hedef bileşeni | Kol bileşeni |
 |---|---|---|---|---|
-| Elle yazılmış | 20 | 0.060 mm ort · 0.112 en kötü | 0.032 mm | 0.072 mm |
-| **Öğretilmiş** | 20 | 0.109 mm ort · 0.161 en kötü | 0.053 mm | 0.072 mm |
-| **Öğretilmiş** | **100** | **0.109 mm** ort · **0.214** en kötü | 0.049 mm | 0.073 mm |
+| Elle yazılmış | 20 | 0.056 mm ort · 0.114 en kötü | 0.037 mm | 0.071 mm |
+| **Öğretilmiş** | 20 | 0.089 mm ort · 0.164 en kötü | 0.049 mm | 0.071 mm |
+| **Öğretilmiş** | **100** | **0.093 mm** ort · **0.199** en kötü | 0.043 mm | 0.073 mm |
 
 100 tur / 300 inişte takılma, yanlış delik ve eşleşmeyen iniş **sıfır**.
 
-Öğretme bütçeye **0.049 mm** ekliyor — 3.0 mm bütçenin %1.6'sı. Kol bileşeni
+Öğretme bütçeye **0.043 mm** ekliyor — 3.0 mm bütçenin %1.4'ü. Kol bileşeni
 iki tarifte de birebir aynı çıkıyor, yani fark tamamen görüntü tarafında;
 beklenen davranış, çünkü kol değişmedi.
 
@@ -290,34 +296,60 @@ eşiği bu yanlılığın üstüne konur.
 
 #### Ölçülen: oturtma artığı bir KALİTE değil TUTARLILIK ölçüsüdür
 
-Operatör ekranı (§2 madde 7) oturtma artığını gösteriyor. Faz C'de aynı
-sahne iki tarifle koşulunca çıkan sayılar bu göstergenin nasıl okunması
-gerektiğini net biçimde ortaya koydu:
+Operatör ekranı (§2 madde 7) oturtma artığını gösteriyor. Aynı sahne iki
+tarifle koşuldu; her tarif için 20 tur, artık turların ortalaması:
 
-| Tarif | Oturtma artığı | Gerçeğe sapma (100 tur) |
+| Tarif | Oturtma artığı (20 tur ort.) | Gerçeğe sapma |
 |---|---|---|
-| Elle yazılmış | 0.103 mm | 0.060 mm |
-| Öğretilmiş | **0.024 mm** | **0.109 mm** |
+| Elle yazılmış | 0.081 mm | 0.056 mm (20 tur) |
+| Öğretilmiş | 0.084 mm | **0.093 mm** (100 tur) |
 
-Öğretilmiş tarif görüntüye **dört kat daha iyi oturuyor** ama gerçekten
-**iki kat daha uzak**. Çelişki değil: tarif zaten o kameradan ölçüldüğü için
-kameranın sistematik yanlılığını içinde taşıyor ve kendisiyle tutarlı çıkıyor.
+İki tarifin artığı **ayırt edilemez** (%4 fark, tur içi en kötü değerler
+0.116 ve 0.124 mm), ama gerçeğe uzaklıkları **1.7 kat** ayrılıyor. Gösterge
+aradaki farkı görmüyor.
 
 Sonuç: **düşük artık "doğru" demek değildir.** Artığın cevapladığı soru
 "bu parça bu model mi" — yanlış parça geldiğinde ya da bir delik kaydığında
 artık büyür. Doğruluğu ölçen şey gerçeğe karşı ölçümdür ve o yalnız
 simülasyonda ya da ölçüm düzeneğiyle elde edilir.
 
+> **DÜZELTME (2026-09-05).** Bu bölüm önce şu tabloya dayanıyordu: elle
+> yazılmış 0.103 mm, öğretilmiş 0.024 mm — "öğretilmiş tarif dört kat daha
+> iyi oturuyor" deniyordu. O iki sayı **tek turdan** alınmıştı. Yirmi tura
+> çıkarılınca fark yok oldu (0.081 / 0.084). Kontrol koşusu yapıldı: aynı
+> betik ESKİ kamera montajıyla da 0.082 / 0.081 veriyor, yani farkın
+> kaybolması kamerayı taşımaktan değil, ortalama almaktan geliyor.
+>
+> Bölümün sonucu değişmedi, dayanağı değişti — ve yeni dayanak daha güçlü:
+> önce "artık iyi ama doğruluk kötü" deniyordu, şimdi ölçülen şey artığın
+> 1.7 katlık bir doğruluk farkına **hiç tepki vermediği**. Kayda geçmesinin
+> sebebi: tek turluk bir ölçümden çıkarılan sonuç, sayıyla desteklenmiş
+> görünse bile gürültü olabilir.
+
 ### İkincil ölçütler
 
-| Ölçüt | Hedef | Ölçülen (2026-08-23, simülasyon) |
+| Ölçüt | Hedef | Ölçülen (2026-09-05, simülasyon) |
 |---|---|---|
-| Tekrarlanabilirlik (aynı poza 30 gidiş dağılımı) | (doldurun) | **σ = 0.0057 mm** — `--sabit-parca` |
-| Çevrim süresi (delik başına) | (doldurun) | **2.05 s** (tur: 12.1 s, 3 delik + tarama) |
+| Tekrarlanabilirlik | (doldurun) | **ölçülemiyor** — aşağıya bakınız |
+| Çevrim süresi (delik başına) | (doldurun) | **2.40 s** (tur: 11.5 s, 3 delik + tarama) |
 | Ardışık deneme (durmadan) | 100 | **100 tur / 300 iniş, 0 takılma** |
-| Yeni parça tanıtma süresi | 10 dk | **11 s** — sistemin payı (`app/ogretme.py`) |
+| Yeni parça tanıtma süresi | 10 dk | **7.0 s** — sistemin payı (`app/ogretme.py`) |
 
-Yeni parça tanıtma süresindeki 11 s **yalnızca sistemin payıdır**: kolun üç
+> **DÜZELTME (2026-09-05).** Bu tabloda "Tekrarlanabilirlik (aynı poza 30
+> gidiş dağılımı) — σ = 0.0057 mm" yazıyordu. O sayı tekrarlanabilirlik
+> DEĞİLDİR. `--sabit-parca` ile koşulan senaryo tümüyle belirlenimcidir:
+> 2 turluk koşu ile 30 turluk koşu **aynı sayıları** veriyor (0.0496 / 0.0741
+> / 0.0187 ve 0.0495 / 0.0741 / 0.0188). Kolun tarama pozuna 30 gidişinde
+> kamera pozu saçılması ölçüldü, **0.0001 mm** çıktı — turdan tura oynama yok.
+> `sapma_std_mm` aslında ÜÇ DELİĞİN sapmaları arasındaki yayılımdır, yani
+> deliğe bağlı sistematik farkı ölçer.
+>
+> Simülasyonda gerçek tekrarlanabilirlik tanım gereği sıfırdır: rastgelelik
+> yalnız parça yerleşiminden gelir, o da sabitlenmiştir. Bu satır ancak
+> GERÇEK KOLDA doldurulabilir; simülasyonda doldurmaya çalışmak, ölçtüğünü
+> sandığın şeyle ölçtüğün şeyin ayrıştığı tam bir örnektir.
+
+Yeni parça tanıtma süresindeki 7.0 s **yalnızca sistemin payıdır**: kolun üç
 tarama pozuna gidip 12 kare alması. Asıl darboğaz operatörün plakayı kumpasla
 ölçmesi ve delik tiplerini beyan etmesidir; 10 dakikalık bütçenin neredeyse
 tamamı oradadır. Sayı "bitti" demek için değil, sistemin bütçeden ne kadar
@@ -811,6 +843,10 @@ Verilen kararlar ve gerekçeleri. Bir karar değişirse eskisi silinmez, üstü 
 | 2026-09-04 | Çevrim `yetenek/cevrim.py`'ye çıkarıldı | Ölçüm aracı (senaryo) ile operatör ekranı AYNI çevrimi koşuyor. İkinci kez yazılsaydı biri değişip diğeri unutulduğunda ekran ile rapor sessizce ayrışırdı: operatör bir şey görür, ölçüm başka şey söyler | Ekranın senaryo.py'yi çağırması düşünüldü ama o ölçüm yapıyor ve gerçek delik konumlarına bakıyor — gerçek hücrede çalışmaz |
 | 2026-09-04 | `TaramaSonucu` kareyi ve kamera pozunu taşır | Kare kararın GİRDİSİDİR: "sistem neye bakarak böyle dedi". Sapma büyüdüğünde bakılacak ilk yer orası. Poz kareyle aynı ana ait olmalı — kameraya sonradan sorulsaydı kol çoktan başka yerde olurdu ve bütün işaretler kayardı | Ekranın kareyi kendisi alması denenebilirdi ama tur bittiğinde kol başlangıç duruşuna dönmüş oluyor; o kare kararın alındığı görüntü değil |
 | 2026-09-04 | Araç dosyası `app/ekran.py`, `app/operator.py` değil | Betik doğrudan çalıştırıldığında kendi klasörü `sys.path`'in başına geçiyor ve `app/operator.py` standart kütüphanenin `operator` modülünü gölgeliyor: yorumlayıcı daha `argparse` yüklenirken çöküyor (`re` → `enum` → `operator`). Ayar bölümünün adı `operator` olarak kaldı, orada çakışma yok | `python -m app.operator` ile çalışırdı ama araçlar depoda `python app/<ad>.py` biçiminde çağrılıyor ve README öyle yazıyor |
+| 2026-09-05 | Kamera flanşın İÇİNDEN çıkarıldı: ofset `[0, 0, -0.06]` → `[0.10, 0, -0.06]` | Eski ofsette kamera tam flanş yüzündeydi, yani bilek gövdesinin içinde. Gerçek hücrede oraya kamera monte edilemez — metalin içinde durabilen tek şey yazılımda bir noktadır. CI'daki 20 dakikalık donma da buradan geliyordu: TinyRenderer, kamera bir uzuv mesh'inin içindeyken `getCameraImage`'da kilitleniyor. Yarıçap ölçüldü (kamera gövdesi 29x29x55 mm kutu olarak modellenip kola en yakın mesafesi tarandı): 40 mm'de -28.4 mm, 90 mm'de +16.2 mm, 100 mm'de +24.4 mm. Engel flanş değil BİLEK GÖVDESİ (link_6). Radyal yön de ölçüldü: ön kol (link_5) bilek büküldükçe braketin üstüne kapanıyor, alet çerçevesinde +x tek güvenli yön | Yakın düzlemi 0.05'ten 0.15 m'ye büyütmek denendi ve CI'da **donmayı çözmedi**; ayrıca çözseydi bile simülasyonu kandırmak olurdu, montaj hatası yerinde kalırdı |
+| 2026-09-05 | Tarama pozları yeniden türetildi; kameranın DÜNYADAKİ konumu değiştirilmedi | Kamera üç eski noktasında bırakıldı, böylece ölçek (0.781/0.963/1.006 mm/px) ve görüş mesafesi aynı kaldı; tespit ölçümleri eskisiyle karşılaştırılabilir. Değişen tek şey alet yaw'ı ve bu zorunluydu: yaw 0'da TCP (0.46, 0, 0.606)'ya düşüyor ve bilek orada dik aşağı bakamıyor (yönelim sapması 0.081 rad, sınır 0.020). Sonuç eskisinden iyi: kenar payı 37-40 px'ten 45.6-59.0 px'e, yaw çeşitliliği 27 dereceden 75 dereceye çıktı | Kamerayı yükseltip pay kazanmak mümkündü (0.756 m'de 94.9 px ölçüldü) ama o ölçeği bozar ve bütün sapma ölçümlerinin dayanağını değiştirirdi |
+| 2026-09-05 | Kolun kendi görüntüsüne girmesi kabul edildi, ölçülerek | Yanal ofsetle kol karenin en çok %2.5'ini kaplıyor (tarama_yan; merkez pozda %0.0). Eye-in-hand kurulumlarda olağandır ve "kol asla kareye girmesin" kısıtı gerçek hücrede de sağlanamaz. Kabul kararı ölçüme dayanıyor: 100 tur / 600 delikte **yanlış tespit 0, eşleşmeyen tespit 0, kimlik doğruluğu %100** — dedektör kolu bir kez bile parça sanmadı | Kolu kareden tümüyle çıkaran yaw'lar aranabilirdi ama bu, dedektörden robustluk beklemek yerine sahneyi dedektöre göre ayarlamak olurdu |
+| 2026-09-05 | §3'teki iki ölçülmüş sayı **yanlış çıktı ve düzeltildi** | (1) "Öğretilmiş tarif görüntüye dört kat daha iyi oturuyor" (artık 0.024 vs 0.103) tek turdan alınmıştı; 20 tura çıkarılınca fark yok oldu (0.084 vs 0.081) ve eski montajla yapılan kontrol koşusu da aynı sonucu verdi (0.081 vs 0.082). (2) "Tekrarlanabilirlik σ = 0.0057 mm" tekrarlanabilirlik değil: `--sabit-parca` senaryosu belirlenimci, 2 tur ile 30 tur aynı sayıyı veriyor; o σ üç deliğin sapmaları arasındaki yayılım | Sayıları sessizce güncellemek mümkündü. Kayda geçirildi çünkü ikisi de aynı hatanın örneği: tek bir koşudan çıkarılan sonuç, sayıyla desteklenmiş görünse de gürültü olabilir |
 | 2026-08-22 | Delik lekesi ağız düzlemine düşürülür | Gömülü delik varsayımıyla dip düzlemi denendi ve ölçüldü: agiz 0.78 / dip 1.07 mm. Sahnedeki delik yüzeyle hizalı, ortada kayacak derinlik yok | 'dip' seçeneği duruyor; gerçek kör delikte doğru seçim odur |
 
 ### Fikir defteri
