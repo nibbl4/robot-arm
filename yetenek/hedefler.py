@@ -113,7 +113,7 @@ def sec(oturtma: Oturtma, model: ParcaModeli, vision_cfg: dict[str, Any]) -> Hed
                 # ham tespit 0.078 mm ort / 0.297 mm en kötü, oturtulmuş
                 # 0.033 / 0.101 mm. Kazanç sqrt(n)'den geliyor — tek deliğin
                 # gürültüsü yerine bütün deliklerin ortalaması kullanılıyor.
-                poz_dunyada=_delik_pozu(
+                poz_dunyada=delik_pozu(
                     oturtma.parca_pozu_dunyada, delik, ust_yuzey_z_parcada
                 ),
                 guven=eslesen.tespit.guven,
@@ -141,7 +141,7 @@ def sec(oturtma: Oturtma, model: ParcaModeli, vision_cfg: dict[str, Any]) -> Hed
     return HedefListesi(tuple(hedefler), tuple(atlananlar), True, "tamam")
 
 
-def _delik_pozu(parca_pozu_dunyada: Poz, delik: DelikModeli, ust_yuzey_z_parcada: float) -> Poz:
+def delik_pozu(parca_pozu_dunyada: Poz, delik: DelikModeli, ust_yuzey_z_parcada: float) -> Poz:
     """Model deliğini parça pozuyla dünyaya taşır — delik ağzının merkezi."""
     delik_pozu_parcada = Poz(
         konum_m=(

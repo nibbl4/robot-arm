@@ -251,6 +251,63 @@ pikselik gürültü tabanı. Bu taban simülasyonun oluşturucusundan geliyor
 değişmedi); gerçek kamerada yerini optik ve aydınlatma alacak. İyileştirme
 gerekirse **poz çeşitliliğinden** gelir, daha iyi iç parametreden değil.
 
+#### Ölçülen: öğretme modunun doğruluğu (§2 madde 8)
+
+Operatör kumpasla ölçtüğünü beyan eder, sistem delik **konumlarını** ölçer.
+Simülasyonda gerçek konumlar bilindiği için doğruluk onlara karşı ölçüldü
+(3 tarama pozu × 4 kare = 12 tur, 6 delik):
+
+| Ölçü | Değer |
+|---|---|
+| Öğretilen konumun gerçeğe sapması | **0.070 mm** ort · 0.185 mm en kötü |
+| Turlar arası saçılma (azami) | 0.084 mm |
+| Elenen küme (hayalet leke) | 0 |
+| Ölçülen çapın kumpas beyanından farkı | 1.299 mm — **sistematik** |
+
+Uçtan uca etkisi, aynı sahnede iki tarifle ölçüldü:
+
+| Tarif | Tur | Toplam sapma | Hedef bileşeni | Kol bileşeni |
+|---|---|---|---|---|
+| Elle yazılmış | 20 | 0.060 mm ort · 0.112 en kötü | 0.032 mm | 0.072 mm |
+| **Öğretilmiş** | 20 | 0.109 mm ort · 0.161 en kötü | 0.053 mm | 0.072 mm |
+| **Öğretilmiş** | **100** | **0.109 mm** ort · **0.214** en kötü | 0.049 mm | 0.073 mm |
+
+100 tur / 300 inişte takılma, yanlış delik ve eşleşmeyen iniş **sıfır**.
+
+Öğretme bütçeye **0.049 mm** ekliyor — 3.0 mm bütçenin %1.6'sı. Kol bileşeni
+iki tarifte de birebir aynı çıkıyor, yani fark tamamen görüntü tarafında;
+beklenen davranış, çünkü kol değişmedi.
+
+Test şu yüzden anlamlı: **sahne gerçek plakayı koyar, sistem onu öğretilmiş
+tarifle bulmaya çalışır.** İkisi ayrı dosyadır (`--parca` bayrağı); aynı
+dosya olsaydı sistem kendi kendini doğrulamış olurdu.
+
+**Çap ölçümü sistematik olarak şişik** ve bu ayrıca not edilmeli: 12.0 mm'lik
+delik 13.3 mm ölçülüyor (%11). Sebep leke alanının kenardaki gölgeyi de
+içermesi. Tarife bu sayı GİRMEZ — oraya operatörün kumpas değeri yazılır;
+ölçülen çap yalnızca "masada yanlış parça mı var" çapraz kontrolüdür ve
+eşiği bu yanlılığın üstüne konur.
+
+#### Ölçülen: oturtma artığı bir KALİTE değil TUTARLILIK ölçüsüdür
+
+Operatör ekranı (§2 madde 7) oturtma artığını gösteriyor. Faz C'de aynı
+sahne iki tarifle koşulunca çıkan sayılar bu göstergenin nasıl okunması
+gerektiğini net biçimde ortaya koydu:
+
+| Tarif | Oturtma artığı | Gerçeğe sapma (100 tur) |
+|---|---|---|
+| Elle yazılmış | 0.103 mm | 0.060 mm |
+| Öğretilmiş | **0.024 mm** | **0.109 mm** |
+
+Öğretilmiş tarif görüntüye **dört kat daha iyi oturuyor** ama gerçekten
+**iki kat daha uzak**. Çelişki değil: tarif zaten o kameradan ölçüldüğü için
+kameranın sistematik yanlılığını içinde taşıyor ve kendisiyle tutarlı çıkıyor.
+
+Sonuç: **düşük artık "doğru" demek değildir.** Artığın cevapladığı soru
+"bu parça bu model mi" — yanlış parça geldiğinde ya da bir delik kaydığında
+artık büyür. Doğruluğu ölçen şey gerçeğe karşı ölçümdür ve o yalnız
+simülasyonda ya da ölçüm düzeneğiyle elde edilir.
+
 ### İkincil ölçütler
 
 | Ölçüt | Hedef | Ölçülen (2026-08-23, simülasyon) |
@@ -258,7 +315,13 @@ gerekirse **poz çeşitliliğinden** gelir, daha iyi iç parametreden değil.
 | Tekrarlanabilirlik (aynı poza 30 gidiş dağılımı) | (doldurun) | **σ = 0.0057 mm** — `--sabit-parca` |
 | Çevrim süresi (delik başına) | (doldurun) | **2.05 s** (tur: 12.1 s, 3 delik + tarama) |
 | Ardışık deneme (durmadan) | 100 | **100 tur / 300 iniş, 0 takılma** |
-| Yeni parça tanıtma süresi | 10 dk | — (öğretme modu yazılmadı) |
+| Yeni parça tanıtma süresi | 10 dk | **11 s** — sistemin payı (`app/ogretme.py`) |
+
+Yeni parça tanıtma süresindeki 11 s **yalnızca sistemin payıdır**: kolun üç
+tarama pozuna gidip 12 kare alması. Asıl darboğaz operatörün plakayı kumpasla
+ölçmesi ve delik tiplerini beyan etmesidir; 10 dakikalık bütçenin neredeyse
+tamamı oradadır. Sayı "bitti" demek için değil, sistemin bütçeden ne kadar
+yediğini bilmek için ölçüldü.
 
 Tekrarlanabilirlik ölçümünde parça sabit tutulur, yani fikstürsüzlük kapatılır
 ve yalnız kol ölçülür. Doğruluk ile tekrarlanabilirlik farklı şeylerdir (§15):
@@ -738,6 +801,16 @@ Verilen kararlar ve gerekçeleri. Bir karar değişirse eskisi silinmez, üstü 
 | 2026-08-23 | İniş ve kalkış **doğrusal**, yaklaşma serbest | Serbest yolda uç plakanın üstünden ya da deliğin içinden geçebilir. Yaklaşma yüksekliğinde böyle bir risk yok, orada serbest yol daha hızlı | Hepsini doğrusal yapmak çevrim süresini gereksiz uzatırdı |
 | 2026-08-23 | Uç yaw'ı **hesaplanır**, ayardan gelmez | Ters kinematik yerel çözücüdür; yaw kolun uzanma yönüyle hizalanmazsa bilek limite dayanır ve çözüm bulunamaz (ölçüldü, cell.yaml'daki not). demo.py her poz için elle yazıyordu; hedefler görüntüden geldiği için elle yazmak artık mümkün değil | Roll/pitch ayarda kaldı: yatay plaka varsayımı ayarda görünür dursun, eğik parçada delik ekseninden türetilecek |
 | 2026-08-22 | Öncel yoksa eşleştirici **belirsizliği raporlar, tahmin etmez** | Yanlış kimlik sapma ölçüsünde GÖRÜNMEZ: kol komşu deliğe gider, tespit yine "yakın" çıkar. Sessiz yanlış, gürültülü duruştan pahalıdır | "En olası çözümü seç" denebilirdi; simetrik parçada iki çözüm tam eşit olduğu için bu yazı tura atmak olurdu |
+| 2026-09-04 | Parça tarifi **`parca.*` / `simulasyon.*`** diye ikiye ayrıldı | Öğretme modu bir tarif ÜRETİR; operatörün kumpasla ölçemeyeceği bir alanı dolduramaz. Ayrımın sınavı: "gerçek hücrede bu sayıyı kim söyler?" Dedektör ayrımdan önce renk/kütle bölümüyle aynı ağaçtan okuyordu; şimdi yalnız dört fiziksel alan okuyor (boyut, çap, derinlik, çıkıntı) | Tek ağaçta bırakıp "sim alanlarını okumayın" demek yazılı olmayan bir kural olurdu; şimdi `tests/test_dedektor.py` kaynak ağacından denetliyor |
+| 2026-09-04 | Çalışma yüzeyi yüksekliği parçadan **hücreye** taşındı | Aynı plaka başka yükseklikteki bir masaya konabilir — yüzey parçanın değil hücrenin bilgisidir. Sayı `cell.yaml`'daki masa kutusunun üst yüzeyiyle zaten aynıydı, yani iki yerde duruyordu | Kaçınılmaz ikilik (biri açık değer, biri masa geometrisinden türeyen) bir testle bağlandı: ayrışırlarsa hiçbir şey patlamaz, dedektör yanlış düzlemle keser ve bütün konumlar sessizce kayar |
+| 2026-09-04 | Öğretilen delik adı **tipi taşımaz** (`delik_0`, `vida_0` değil) | Ad eşleştirme kimliğidir, tip ise sonradan beyan edilen ve değişebilen bir bilgi. Ad tipi taşısaydı operatör bir deliği pim diye işaretlediğinde adı da değişir, kimlik kırılırdı; üstelik tipin beyan edildiği bayrak (`--tip <ad>=<tip>`) o adı kullanıyor | Elle yazılmış tariflerdeki `vida_0_0` / `pim_0_0` kalıbı korunabilirdi ama orada tip baştan biliniyor; öğretmede bilinmiyor |
+| 2026-09-04 | Ölçüm gerçek deliği **ada göre değil konuma göre** bulur | Ad eşlemesi, tarifin sahneyle aynı adları kullanmasını şart koşuyordu. Öğretilen tarifte adlar `delik_N`, sahnede `vida_0_0` — tutması BEKLENMEZ, öğretme sahnenin iç adlarını bilmez. Ad eşlemesiyle bu "hiçbir deliğe inilmedi" olarak görünüyordu: kol aslında üç deliğe de inmişti, ölçüm onları tanıyamadı | Öğretmeye sahnenin adlarını verdirmek ölçüm bilgisini karar yoluna sokardı — §4'ün yasakladığı kalıp |
+| 2026-09-04 | Öğretme kümelemesinde eşik **sabit çapaya** göre uygulanır, kayan ortalamaya değil | Kayan ortalama kümenin kabul yarıçapını üyeler katıldıkça kaydırır: aynı üç ölçüm farklı sırayla gelince farklı kümelenir. Ölçüldü — 0.070/0.072/0.068 dizisinde tek delik üç kümeye bölünüyordu | Çapa gürültülü bir ilk ölçümdür ama saçılma 0.084 mm, eşik 3 mm: 37 kat marj. Önemli olan davranışın sıradan bağımsız olması. **Sınır yazılı:** saçılma eşiğin yarısını aşarsa hiçbir tek geçişli kümeleme sıradan bağımsız olamaz |
+| 2026-09-04 | Operatör ekranı **OpenCV penceresi**, FastAPI değil | §6 Faz 8 için FastAPI + tarayıcı öngörüyordu. cv2 zaten kurulu ve app/demo.py pencere kalıbını taşıyor; FastAPI + uvicorn + HTML/JS + canlı görüntü akışı, tek kişilik projede hedefin kendisi değil çevresine harcanan zaman. Ekran VERİSİ sunumdan ayrı katmanda (`yetenek/ozet.py`) tutuldu, böylece FastAPI günü gelirse yalnız yeni bir sunum yazılır | Terminal tablosu en ucuzdu ama §2 madde 7 "ekranda gösterir" diyor ve canlı çevrimde ne olduğunu izlemeye elvermez |
+| 2026-09-04 | Ekran **yalnız gerçek hücrede de elde edilebilen** sayıları gösterir | app/senaryo.py'nin ölçtüğü toplam sapma (uç ↔ deliğin GERÇEK merkezi) sim/sahne.py'den gelir; gerçek hücrede o sayı YOKTUR. Ekrandaki sapma komutlanan hedef ↔ varılan uç farkıdır (kol bileşeni) ve gerçek kolda eklem geri beslemesiyle de ölçülür | Toplam sapmayı göstermek simülasyonda dolu görünüp gerçek hücrede yarısı boş kalan bir ekran üretirdi. `tests/test_ekran.py` kaynak ağacından denetliyor: ozet ve cizim katmanları `sim` paketine bağımlı olamaz |
+| 2026-09-04 | Çevrim `yetenek/cevrim.py`'ye çıkarıldı | Ölçüm aracı (senaryo) ile operatör ekranı AYNI çevrimi koşuyor. İkinci kez yazılsaydı biri değişip diğeri unutulduğunda ekran ile rapor sessizce ayrışırdı: operatör bir şey görür, ölçüm başka şey söyler | Ekranın senaryo.py'yi çağırması düşünüldü ama o ölçüm yapıyor ve gerçek delik konumlarına bakıyor — gerçek hücrede çalışmaz |
+| 2026-09-04 | `TaramaSonucu` kareyi ve kamera pozunu taşır | Kare kararın GİRDİSİDİR: "sistem neye bakarak böyle dedi". Sapma büyüdüğünde bakılacak ilk yer orası. Poz kareyle aynı ana ait olmalı — kameraya sonradan sorulsaydı kol çoktan başka yerde olurdu ve bütün işaretler kayardı | Ekranın kareyi kendisi alması denenebilirdi ama tur bittiğinde kol başlangıç duruşuna dönmüş oluyor; o kare kararın alındığı görüntü değil |
+| 2026-09-04 | Araç dosyası `app/ekran.py`, `app/operator.py` değil | Betik doğrudan çalıştırıldığında kendi klasörü `sys.path`'in başına geçiyor ve `app/operator.py` standart kütüphanenin `operator` modülünü gölgeliyor: yorumlayıcı daha `argparse` yüklenirken çöküyor (`re` → `enum` → `operator`). Ayar bölümünün adı `operator` olarak kaldı, orada çakışma yok | `python -m app.operator` ile çalışırdı ama araçlar depoda `python app/<ad>.py` biçiminde çağrılıyor ve README öyle yazıyor |
 | 2026-08-22 | Delik lekesi ağız düzlemine düşürülür | Gömülü delik varsayımıyla dip düzlemi denendi ve ölçüldü: agiz 0.78 / dip 1.07 mm. Sahnedeki delik yüzeyle hizalı, ortada kayacak derinlik yok | 'dip' seçeneği duruyor; gerçek kör delikte doğru seçim odur |
 
 ### Fikir defteri

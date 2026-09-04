@@ -47,7 +47,7 @@ def hucre_ve_sahne(senaryo_cfg: dict):
     hucre = Hucre(
         kol=kol,
         kamera=kamera,
-        dedektor=fabrika.dedektor_yap(vision_cfg, parca_cfg),
+        dedektor=fabrika.dedektor_yap(vision_cfg, parca_cfg, hucre_cfg),
         model=parca_modeli.yukle(parca_cfg),
         robot_cfg=robot_cfg,
         hucre_cfg=hucre_cfg,

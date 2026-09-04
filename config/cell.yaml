@@ -25,6 +25,20 @@ simulasyon:
     odak_m: [0.45, 0.0, 0.3]
 
 hucre:
+  # Parçanın üzerine konduğu yüzeyin dünyadaki yüksekliği. HÜCRENİN bilgisidir,
+  # parçanın değil: aynı plaka başka yükseklikteki bir masaya konabilir. Bu
+  # yüzden config/parts/*.yaml içinde DEĞİL burada durur.
+  #
+  # İki yerden okunur ve ikisi de aynı sayıyı görmek zorundadır:
+  #   sim/sahne.py            parçayı bu yüksekliğe koyar
+  #   vision/plaka_dedektoru  ışını bu düzlemle keser (piksel -> dünya)
+  #
+  # Aşağıdaki 'masa' kutusunun üst yüzeyiyle aynı olmalıdır (konum_m[2] +
+  # boyut_m[2]/2). Aynı sayı iki yerde durduğu için tests/test_dedektor.py
+  # bunu doğrular: masa yükseltilip burası unutulursa dedektörün ışını yanlış
+  # düzlemle keser ve BÜTÜN delik konumları sessizce kayar.
+  calisma_yuzeyi_yuksekligi_m: 0.30
+
   zemin:
     kaynak: pybullet_data
     yol: plane.urdf
@@ -267,6 +281,54 @@ demo:
     - ad: geri_bekleme
       tip: eklem
       eklem_acilari_rad: [0.0, 0.35, 0.0, -1.4, 0.0, 1.2, 0.0]
+
+# Operatör ekranı (PROJE.md §2 madde 7, app/operator.py).
+#
+# Ekran YALNIZ gerçek hücrede de elde edilebilen sayıları gösterir. Toplam
+# sapma (ucun gerçek delik merkezinden uzaklığı) burada YOKTUR: o sayı
+# sim/sahne.py'den gelir ve gerçek hücrede karşılığı yoktur. Ekrandaki sapma
+# komutlanan hedef ile ucun fiilen vardığı yer arasındaki farktır — kol
+# bileşeni — ve gerçek kolda eklem geri beslemesiyle de ölçülebilir.
+operator:
+  pencere_adi: operator ekrani
+  cikis_tuslari: [q, esc]
+
+  # Sayı panelinin genişliği. Görüntü solda, panel sağda birleştirilir.
+  panel_genisligi_px: 380
+
+  yazi:
+    olcek: 0.45
+    kalinlik: 1
+    satir_yuksekligi_px: 22
+    kenar_boslugu_px: 14
+
+  isaret:
+    yaricap_px: 13
+    kalinlik: 2
+    # Etiketin işaret merkezine göre kayması [x, y].
+    etiket_kaymasi_px: [17, 4]
+    # Etiket metninin arkasındaki kontrast şeridinin kenar boşluğu ve
+    # koyuluğu. Şerit olmadan metin plaka/delik sınırında okunmuyordu
+    # (ölçüldü: plaka açık gri, delik koyu, hiçbir tek renk ikisinde de
+    # okunmuyor). 1.0 tamamen kapatır, 0.0 hiç çizmez.
+    etiket_dolgusu_px: 3
+    etiket_serit_saydamligi: 0.65
+
+  # BGR sırası (OpenCV düzeni), RGB değil.
+  renkler:
+    arka_plan: [30, 30, 32]
+    yazi: [235, 235, 235]
+    baslik: [170, 170, 170]
+    # Kol bu deliklere gidiyor.
+    hedef: [90, 220, 90]
+    # Bulundu ama atlandı; sebebi etiketinde yazılı.
+    atlanan: [70, 200, 255]
+    # Modelde var, görüntüde YOK. Çarpı ile çizilir: dolu bir işaret
+    # "oraya baktık ve gördük" izlenimi verirdi, oysa tam tersi.
+    eksik: [200, 130, 255]
+    # Görüntüde var, modelde yok: yansıma, çapak, yabancı cisim.
+    eslesmeyen: [80, 80, 240]
+    uyari: [80, 80, 240]
 
 log:
   seviye: INFO

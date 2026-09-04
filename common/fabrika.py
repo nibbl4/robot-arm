@@ -62,7 +62,7 @@ def parca_sahnesi_yap(
         raise SurucuHatasi("parca sahnesi ayni simulasyonu paylasan bir sim surucusu ister")
 
     parca_cfg = ayarlar.yukle(ayarlar.al(hucre_cfg, "hucre.parca.tanim_dosyasi"))
-    return ParcaSahnesi(parca_cfg, kol.istemci())
+    return ParcaSahnesi(parca_cfg, hucre_cfg, kol.istemci())
 
 
 def kalibrasyon_hedefi_yap(
@@ -114,16 +114,20 @@ def kamera_yap(
 def dedektor_yap(
     vision_cfg: dict[str, Any],
     parca_cfg: dict[str, Any],
+    hucre_cfg: dict[str, Any],
 ) -> Detector:
     """Ayar dosyasının söylediği dedektörü kurar.
 
     Üst katman hangi algoritmanın bağlı olduğunu bilmez; öğrenme tabanlı bir
     dedektör eklendiğinde değişecek yer yalnızca vision.yaml'daki tip değeri
     ve aşağıdaki eşlemedir.
+
+    Üç ayar da gerekir: nasıl bakılacağı (vision), ne aranacağı (parca) ve
+    hangi düzlemde aranacağı (hucre.calisma_yuzeyi_yuksekligi_m).
     """
     tip = str(ayarlar.al(vision_cfg, "dedektor.tip"))
     if tip == _TIP_PLAKA_OPENCV:
         from vision.plaka_dedektoru import PlakaDedektoru
 
-        return PlakaDedektoru(vision_cfg, parca_cfg)
+        return PlakaDedektoru(vision_cfg, parca_cfg, hucre_cfg)
     raise SurucuHatasi(f"bilinmeyen dedektor tipi: {tip}")

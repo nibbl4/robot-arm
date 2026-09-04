@@ -3,22 +3,39 @@
 # Kod değişmez; "ustabaşı 10 dakikada tanıtır" hedefi budur.
 #
 # Birimler: metre ve radyan.
+#
+# DOSYA İKİ BÖLÜMDÜR ve ayrım bilinçlidir (PROJE.md §4, Faz B):
+#
+#   parca.*      PARÇANIN FİZİKSEL GERÇEĞİ. Operatör kumpasla ölçer ya da
+#                ürün bilgisinden beyan eder. Gerçek hücrede de aynen vardır.
+#   simulasyon.* YALNIZ SAHNE ÇİZİMİ VE TEST VERİSİ. Gerçek hücrede karşılığı
+#                yoktur — orada parçayı operatör masaya koyar, rengi neyse odur.
+#
+# Ayrım olmadan öğretme modu (app/ogretme.py) yazılamaz: operatörün kumpasla
+# ölçemeyeceği bir alanı öğretme modu dolduramaz. Bir alanın hangi bölüme ait
+# olduğu sorusunun sınavı şudur: GERÇEK HÜCREDE BU SAYIYI KİM SÖYLER?
+#
+# Çalışma yüzeyinin yüksekliği burada YOKTUR: o parçanın değil HÜCRENİN
+# bilgisidir ve config/cell.yaml'da hucre.calisma_yuzeyi_yuksekligi_m olarak
+# durur. Aynı plaka başka yükseklikteki bir masaya konabilir.
 
 parca:
   ad: delikli_plaka
 
   govde:
-    # Plakanın tam boyu (yarısı değil).
+    # Plakanın tam boyu (yarısı değil). Kumpasla ölçülür.
     boyut_m: [0.24, 0.16, 0.006]
-    renk_rgba: [0.72, 0.73, 0.75, 1.0]   # açık gri, alüminyum benzeri
-    kutle_kg: 0.0                        # 0 = sabit; elle konmuş parça kaymaz
 
   delikler:
     cap_m: 0.012
-    # Delikler gövde yüzeyine gömülü koyu silindirlerdir. Gerçek delikli
-    # mesh Faz 5'te CAD'den gelince yalnız bu blok değişecek.
+    # Delik derinliği ve vida başı çıkıntısı FİZİKSEL ölçülerdir, sahne
+    # süslemesi değil: dedektör ışını hangi düzlemle keseceğine bunlarla
+    # karar veriyor (vision/plaka_dedektoru.py _duzlem_yuksekligi_m).
+    # Gerçek kör delikte görünen koyu leke deliğin DİBİDİR ve eğik bakışta
+    # kayar; dolu delikte görünen ise vida başının ÜSTÜDÜR ve yüzeyin
+    # üstünde durur. Her ikisi de kumpasla ölçülür.
     derinlik_m: 0.004
-    renk_rgba: [0.08, 0.08, 0.09, 1.0]
+    dolu_cikinti_m: 0.002
 
     # Delik merkezleri plaka çerçevesinde, plakanın merkezine göre.
     # Izgara: satır/sütun sayısı ve aralık verilir, merkezler türetilir.
@@ -35,6 +52,10 @@ parca:
     # BU KARAR BURADA VERİLİR, dedektörde değil (PROJE.md §4): dedektör
     # ölçer, hangi deliğe gidileceği parça tarifinin bilgisidir. Gerçek
     # plakada her delik vida deliği değildir; pim ve kablo geçişi de vardır.
+    #
+    # Tip BEYAN EDİLEN bilgidir, ölçülen değil: pim deliği ile vida deliği
+    # optik olarak aynıdır. Öğretme modu konumları ölçer, tipleri operatöre
+    # sorar (Faz B, B2).
     tipler:
       vida:  {hedef: true}
       pim:   {hedef: false}
@@ -50,17 +71,11 @@ parca:
     # Izgaraya girmeyen gerçek delikler. Boş bırakılabilir.
     # Simetri kırmak amacıyla buraya delik EKLENMEZ — o iş yonelim_onceli'nin.
     # Biçim: {ad, merkez_parcada_m: [x, y], tip, cap_m (opsiyonel), durum (opsiyonel)}
+    #
+    # Öğretme modunun ürettiği tarifte delikler BU BİÇİMDE durur: ızgara
+    # null olur, ölçülen her delik burada açıkça listelenir. Gerçek plakada
+    # delikler ızgarada olmak zorunda değildir.
     ek_delikler: []
-
-    # Izgaradaki hangi deliğin dolu olduğu. (satir, sutun) sıfırdan başlar.
-    # Dolu delikler ayrı renkte çizilir; dedektör bunları "dolu" diye
-    # sınıflandırmalı ve kol bunlara gitmemeli.
-    dolu_olanlar:
-      - [0, 1]
-      - [1, 2]
-    dolu_renk_rgba: [0.62, 0.52, 0.20, 1.0]   # pirinç vida başı
-    # Dolu deliklerde vida başı yüzeyden bu kadar çıkar.
-    dolu_cikinti_m: 0.002
 
   # Parçanın hattaki beklenen yönelim aralığı — PARÇANIN GERÇEĞİ, sim ayarı
   # değil. İki işi var:
@@ -80,12 +95,35 @@ parca:
   yonelim_onceli:
     yaw_araligi_rad: [-0.5, 0.5]
 
+
+# --- BURADAN AŞAĞISI SİMÜLASYONA AİTTİR --------------------------------------
+#
+# Gerçek hücrede bu bölümün hiçbir karşılığı yoktur. sim/sahne.py okur;
+# dedektör, eşleştirici ve görev katmanı BURAYA BAKMAZ. Bakarsa simülasyonda
+# çalışıp gerçekte çalışmayan bir sistem üretmiş oluruz.
+simulasyon:
+  govde:
+    renk_rgba: [0.72, 0.73, 0.75, 1.0]   # açık gri, alüminyum benzeri
+    kutle_kg: 0.0                        # 0 = sabit; elle konmuş parça kaymaz
+
+  delikler:
+    # Delikler gövde yüzeyine gömülü koyu silindirlerdir. Gerçek delikli
+    # mesh Faz 5'te CAD'den gelince yalnız bu blok değişecek.
+    renk_rgba: [0.08, 0.08, 0.09, 1.0]
+    dolu_renk_rgba: [0.62, 0.52, 0.20, 1.0]   # pirinç vida başı
+
+    # Izgaradaki hangi deliğin dolu olduğu. (satir, sutun) sıfırdan başlar.
+    # SAHNENİN TEST VERİSİDİR: gerçek üretimde hangi deliğin dolu olduğu
+    # önceden bilinmez, görüntüden gelir. Parça tarifinde durması "durumu
+    # biliyoruz" demek olurdu ve dedektörü sınamak yerine kandırırdık.
+    dolu_olanlar:
+      - [0, 1]
+      - [1, 2]
+
   # Parça masaya elle, gelişigüzel konur — fikstür yok (PROJE.md §2).
-  # Her koşuda bu aralıklardan rastgele bir poz seçilir.
+  # Her koşuda bu aralıklardan rastgele bir poz seçilir. Gerçek hücrede
+  # parçayı operatör koyar; ışınlamanın karşılığı yoktur.
   yerlesim:
-    # Üzerine konduğu yüzeyin dünyadaki yüksekliği (masa üstü).
-    # Plaka bu yüzeyin üstüne oturur; z ayrıca yazılmaz, kalınlıktan türetilir.
-    yuzey_yuksekligi_m: 0.30
     rastgele:
       x_araligi_m: [0.50, 0.62]
       y_araligi_m: [-0.09, 0.09]

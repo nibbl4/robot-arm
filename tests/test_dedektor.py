@@ -12,8 +12,10 @@ eşiği rahatça aşar.
 
 from __future__ import annotations
 
+import ast
 import copy
 import math
+import pathlib
 
 import pytest
 
@@ -63,7 +65,7 @@ def hucre(robot_cfg: dict, hucre_cfg: dict, parca_cfg: dict, vision_cfg: dict):
     kamera = fabrika.kamera_yap(hucre_cfg, kol)
     kamera.baglan()
     parca_sahnesi = fabrika.parca_sahnesi_yap(hucre_cfg, kol)
-    dedektor = fabrika.dedektor_yap(vision_cfg, parca_cfg)
+    dedektor = fabrika.dedektor_yap(vision_cfg, parca_cfg, hucre_cfg)
 
     kol.eklem_git(ayarlar.al(robot_cfg, "robot.baslangic_eklem_acilari_rad"))
     while not kol.bitti_mi():
@@ -114,9 +116,11 @@ def _eslestir(tespitler, gercek_delikler):
 # --- arayüz uyumu --------------------------------------------------------
 
 
-def test_dedektor_soyut_arayuzu_uygular(vision_cfg: dict, parca_cfg: dict) -> None:
+def test_dedektor_soyut_arayuzu_uygular(
+    vision_cfg: dict, parca_cfg: dict, hucre_cfg: dict
+) -> None:
     """Fabrika soyut tipte nesne verir; üst katman somut sınıfı görmez."""
-    dedektor = fabrika.dedektor_yap(vision_cfg, parca_cfg)
+    dedektor = fabrika.dedektor_yap(vision_cfg, parca_cfg, hucre_cfg)
     assert isinstance(dedektor, Detector)
     assert callable(dedektor.bul)
 
@@ -317,3 +321,130 @@ def test_pim_deligi_hedef_listesine_girmiyor(hucre, parca_cfg: dict, vision_cfg:
     }
     assert not (dolu_adlari & {hedef.model_adi for hedef in liste.hedefler})
     assert liste.hedefler, "hic hedef kalmadi; test anlamsiz"
+
+
+# --- ayar şeması: parca.* / simulasyon.* ayrımı (Faz B, B0) ---------------
+#
+# Bu testler render etmez, saniyenin altında koşarlar. Koruduğu şey bir sayı
+# değil bir SINIR: parça tarifi ikiye ayrıldı ve ayrımın kod tarafında da
+# tutulması gerekiyor.
+
+
+def test_calisma_yuzeyi_masa_ustuyle_ayni(hucre_cfg: dict) -> None:
+    """Çalışma yüzeyi yüksekliği masa kutusunun üst yüzeyiyle aynı olmalı.
+
+    Bu sayı iki yerde duruyor: bir kez açık değer olarak, bir kez de masa
+    kutusunun geometrisinden türeyerek. Kaçınılmaz, çünkü masa sahnenin
+    mobilyası, yüzey yüksekliği ise dedektörün ışını kestiği düzlem.
+
+    Ayrışırlarsa hiçbir şey PATLAMAZ: dedektör yanlış düzlemle keser ve bütün
+    delik konumları sessizce kayar. Eğik bakışta kayma yüzey hatasıyla doğru
+    orantılıdır — 1 cm'lik masa yüksekliği hatası, 40 derece geliş açısında
+    ~8 mm konum hatası demektir, yani 3.0 mm'lik bütçenin iki katı.
+    """
+    masalar = [
+        kutu
+        for kutu in ayarlar.al(hucre_cfg, "hucre.kutular")
+        if ayarlar.al(kutu, "ad") == "masa"
+    ]
+    assert len(masalar) == 1, "hucrede tam olarak bir 'masa' kutusu bekleniyor"
+
+    masa = masalar[0]
+    masa_ust_yuzeyi = (
+        float(ayarlar.al(masa, "poz_dunyada.konum_m")[2])
+        + float(ayarlar.al(masa, "boyut_m")[2]) / 2.0
+    )
+    beyan_edilen = float(ayarlar.al(hucre_cfg, "hucre.calisma_yuzeyi_yuksekligi_m"))
+
+    assert masa_ust_yuzeyi == pytest.approx(beyan_edilen, abs=1e-9), (
+        f"masa ust yuzeyi {masa_ust_yuzeyi} m ama "
+        f"hucre.calisma_yuzeyi_yuksekligi_m {beyan_edilen} m"
+    )
+
+
+def _okunan_ayar_anahtarlari(dosya_yolu: pathlib.Path) -> set[str]:
+    """Bir modülün ayarlar.al / ayarlar.varsa ile okuduğu anahtarları toplar.
+
+    Kaynak metinde düz arama yapmak yetmez: yorumlar ve docstring'ler de
+    anahtar adı geçirir. Sözdizimi ağacında yalnız gerçek çağrılara bakılır.
+    """
+    agac = ast.parse(dosya_yolu.read_text(encoding="utf-8"))
+    anahtarlar: set[str] = set()
+    for dugum in ast.walk(agac):
+        if not isinstance(dugum, ast.Call):
+            continue
+        islev = dugum.func
+        if not isinstance(islev, ast.Attribute) or islev.attr not in ("al", "varsa"):
+            continue
+        if len(dugum.args) < 2:
+            continue
+        yol_dugumu = dugum.args[1]
+        if isinstance(yol_dugumu, ast.Constant) and isinstance(yol_dugumu.value, str):
+            anahtarlar.add(yol_dugumu.value)
+    return anahtarlar
+
+
+def test_goruntu_katmani_simulasyon_ayarina_bakmaz(parca_cfg: dict) -> None:
+    """Dedektör parça tarifinin simulasyon.* bölümünü OKUMAMALI.
+
+    PROJE.md §3'ün mimari ölçütü: aynı uygulama kodu simülasyonda ve gerçek
+    kolda çalışır. Görüntü katmanı renk, kütle, yerleşim tohumu ya da hangi
+    deliğin dolu olduğu gibi bir sim verisine dayanırsa o ölçüt çöker —
+    gerçek hücrede o anahtarların karşılığı YOKTUR.
+
+    Kaçak bir okuma çalışma anında hata VERMEZ: simülasyonda anahtar
+    mevcuttur, test yeşil kalır, gerçek hücrede ilk koşuda AyarHatasi ile
+    düşer. O yüzden kontrol koşuya değil kaynağa bakar.
+    """
+    vision_koku = pathlib.Path(__file__).resolve().parent.parent / "vision"
+    for kaynak in sorted(vision_koku.glob("*.py")):
+        kacaklar = {
+            anahtar
+            for anahtar in _okunan_ayar_anahtarlari(kaynak)
+            if anahtar.startswith("simulasyon.")
+        }
+        assert not kacaklar, (
+            f"{kaynak.name} parca tarifinin simulasyon.* bolumune bakiyor "
+            f"({sorted(kacaklar)}); o bolumun gercek hucrede karsiligi yok"
+        )
+
+
+def test_sim_alanlari_fiziksel_bolumden_ayrildi(parca_cfg: dict) -> None:
+    """Sim'e ait anahtarlar simulasyon.* altında, parca.* altında değil.
+
+    Ayrımın diğer yarısı. Biri parca.* altına geri sızarsa öğretme modu
+    (app/ogretme.py) onu dolduramaz: operatör kumpasla renk ölçemez, hangi
+    deliğin dolu olduğunu da önceden bilemez — o bilgi görüntüden gelir.
+    """
+    for anahtar in (
+        "govde.renk_rgba",
+        "govde.kutle_kg",
+        "delikler.renk_rgba",
+        "delikler.dolu_renk_rgba",
+        "delikler.dolu_olanlar",
+        "yerlesim.tohum",
+    ):
+        assert ayarlar.varsa(parca_cfg, f"simulasyon.{anahtar}") is not None, (
+            f"simulasyon.{anahtar} tarif dosyasinda yok"
+        )
+        assert ayarlar.varsa(parca_cfg, f"parca.{anahtar}") is None, (
+            f"parca.{anahtar} hala fiziksel bolumde; simulasyon.* altina tasinmali"
+        )
+
+    # Ters yön: fiziksel ölçüler parca.* altında KALMALI. Dedektör bunları
+    # okuyor (delik capi, derinligi, vida basi cikintisi) ve gerçek hücrede
+    # hepsinin kumpasla ölçülen bir karşılığı var.
+    for anahtar in (
+        "govde.boyut_m",
+        "delikler.cap_m",
+        "delikler.derinlik_m",
+        "delikler.dolu_cikinti_m",
+    ):
+        assert ayarlar.varsa(parca_cfg, f"parca.{anahtar}") is not None, (
+            f"parca.{anahtar} kayboldu; fiziksel olcu tarifte kalmali"
+        )
+
+    # Çalışma yüzeyi parçanın değil hücrenin bilgisidir; tarifte durmamalı.
+    assert ayarlar.varsa(parca_cfg, "parca.yerlesim.yuzey_yuksekligi_m") is None, (
+        "yuzey yuksekligi parca tarifinde; hucre ayarina tasinmali"
+    )

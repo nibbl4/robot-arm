@@ -67,7 +67,18 @@ class DokunSonucu:
 
 @dataclass(frozen=True)
 class TaramaSonucu:
-    """Bir tarama turunun sonucu: hedef listesi ve nasıl elde edildiği."""
+    """Bir tarama turunun sonucu: hedef listesi ve nasıl elde edildiği.
+
+    kare / kamera_pozu_dunyada: kararın çıktığı GÖRÜNTÜ ve o anki kamera pozu.
+        Sunum verisi değil, kararın girdisidir — "sistem neye bakarak böyle
+        dedi" sorusunun cevabı. Operatör ekranı tespitleri bu karenin üstüne
+        çizer (app/operator.py) ve bir sapma büyüdüğünde bakılacak ilk yer
+        burasıdır.
+
+        Karar bunlardan TÜREMEZ: hedefler ve oturtma zaten hesaplanmıştır,
+        bu ikisi yalnızca beraberinde taşınır. İkisi de None olabilir —
+        tarama poza hiç gidemediyse ortada kare de yoktur.
+    """
 
     basarili: bool
     sebep: str
@@ -77,6 +88,8 @@ class TaramaSonucu:
     denenen_poz_sayisi: int = 0
     oturtma: object = None
     sure_s: float = 0.0
+    kare: object = None
+    kamera_pozu_dunyada: object = None
 
 
 @dataclass(frozen=True)

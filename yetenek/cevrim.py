@@ -1,0 +1,135 @@
+"""Bir çevrimin yürütülmesi — tarifteki adımları sırayla koşar.
+
+Bu modül **ölçüm yapmaz ve ekran bilmez.** Yalnız tarifi yürütür ve ne olduğunu
+sonuç nesnesiyle bildirir. Sebebi iki ayrı tüketicisi olması:
+
+    app/senaryo.py  → sonuca GERÇEK delik konumlarını katıp sapmayı ölçer
+                      (yalnız simülasyonda mümkün, §3'ün birincil ölçütü)
+    app/operator.py → aynı sonucu operatör ekranına çevirir
+                      (gerçek hücrede de çalışmak zorunda)
+
+Çevrim ikisinde ayrı ayrı yazılsaydı biri değişip diğeri unutulduğunda ekran
+ile ölçüm sessizce ayrışırdı: operatör bir şey görür, rapor başka şey söyler.
+
+Tarifte döngü ve koşul YOKTUR (PROJE.md §4). "hedefleri_dolas" bir yetenektir,
+döngü onun içindedir. Buradaki döngü tarifin adımları üzerindedir, tekrar
+üzerinde değil — tur sayısını çağıran belirler.
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass, field
+from typing import Any, Optional
+
+from common import ayarlar
+from driver.base import SurucuHatasi
+from yetenek import tarama as tarama_yetenegi
+from yetenek.dolasma import hedefleri_dolas
+from yetenek.hucre import Hucre
+from yetenek.sonuclar import DolasmaSonucu, TaramaSonucu
+
+_kayitci = logging.getLogger(__name__)
+
+_YETENEK_TARA = "tara"
+_YETENEK_DOLAS = "hedefleri_dolas"
+
+
+@dataclass(frozen=True)
+class DolasmaKaydi:
+    """Bir dolaşma ve onu besleyen tarama.
+
+    İkisi birlikte taşınır çünkü dolaşmadaki her iniş, o taramanın ürettiği
+    bir hedefe aittir: hedefin komutlanan pozu tarama sonucunda, ucun fiilen
+    vardığı yer dolaşma sonucunda. Sapma ikisinin farkıdır ve çiftten ayrı
+    düşen bir dolaşmayla hesaplanamaz.
+    """
+
+    tarama: TaramaSonucu
+    dolasma: DolasmaSonucu
+
+
+@dataclass(frozen=True)
+class TurSonucu:
+    """Bir turun ham sonucu — yorumlanmamış.
+
+    tamamlandi: bütün adımlar koşuldu mu. Tarama hedef üretemediğinde tur
+        yarıda kalır ve bu False olur; çağıran tarafın onu nasıl sayacağı
+        (hata mı, olağan mı) kendi kararıdır.
+    basarisiz_tarama: turu yarıda bırakan tarama. Dolu olması tek başına
+        "arıza" demek değildir — masada parça olmayabilir.
+    """
+
+    tamamlandi: bool
+    tur_suresi_s: float
+    dolasmalar: tuple[DolasmaKaydi, ...] = field(default_factory=tuple)
+    basarisiz_tarama: Optional[TaramaSonucu] = None
+
+    def son_kayit(self) -> Optional[DolasmaKaydi]:
+        """En son tarama+dolaşma çifti — operatör ekranının gösterdiği şey."""
+        return self.dolasmalar[-1] if self.dolasmalar else None
+
+
+def bir_tur_kos(hucre: Hucre, senaryo_cfg: dict[str, Any]) -> TurSonucu:
+    """Tarifteki adımları sırayla koşar.
+
+    Tarama hedef üretemezse tur ORADA biter: dolaşacak bir şey yoktur ve
+    başlangıç duruşuna dönüş de yapılmaz — kol zaten tarama pozundadır ve
+    bir sonraki tur oraya kendi gidecektir.
+    """
+    tur_baslangici_s = hucre.kol.durum_al().zaman_damgasi_s
+    hata_davranisi = str(ayarlar.al(senaryo_cfg, "senaryo.hata_davranisi"))
+
+    tarama_sonucu: Optional[TaramaSonucu] = None
+    dolasmalar: list[DolasmaKaydi] = []
+
+    for adim in ayarlar.al(senaryo_cfg, "senaryo.adimlar"):
+        yetenek_adi = str(ayarlar.al(adim, "yetenek"))
+
+        if yetenek_adi == _YETENEK_TARA:
+            tarama_sonucu = tarama_yetenegi.tara(hucre, adim)
+            if not tarama_sonucu.basarili:
+                return TurSonucu(
+                    tamamlandi=False,
+                    tur_suresi_s=_gecen_s(hucre, tur_baslangici_s),
+                    dolasmalar=tuple(dolasmalar),
+                    basarisiz_tarama=tarama_sonucu,
+                )
+
+        elif yetenek_adi == _YETENEK_DOLAS:
+            if tarama_sonucu is None:
+                raise SurucuHatasi(
+                    f"tarifte {_YETENEK_DOLAS!r} oncesinde {_YETENEK_TARA!r} yok"
+                )
+            dolasmalar.append(
+                DolasmaKaydi(
+                    tarama=tarama_sonucu,
+                    dolasma=hedefleri_dolas(
+                        hucre,
+                        tarama_sonucu.hedefler,
+                        ayarlar.al(adim, "her_hedefte"),
+                        hata_davranisi,
+                    ),
+                )
+            )
+
+        else:
+            raise SurucuHatasi(f"tarifte bilinmeyen yetenek: {yetenek_adi!r}")
+
+    if bool(ayarlar.varsa(senaryo_cfg, "senaryo.tur_sonunda_baslangica_don", True)):
+        tarama_yetenegi.baslangic_durusuna_don(hucre)
+
+    return TurSonucu(
+        tamamlandi=True,
+        tur_suresi_s=_gecen_s(hucre, tur_baslangici_s),
+        dolasmalar=tuple(dolasmalar),
+    )
+
+
+def _gecen_s(hucre: Hucre, baslangic_s: float) -> float:
+    """Sürücünün kendi zaman tabanında geçen süre — duvar saati değil.
+
+    Simülasyon gerçek zamansız koşabilir; duvar saatiyle ölçmek makinenin
+    hızını ölçmek olurdu, çevrimin süresini değil.
+    """
+    return hucre.kol.durum_al().zaman_damgasi_s - baslangic_s

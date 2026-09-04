@@ -90,7 +90,8 @@ def _tek_pozda_tara(
     tespitler = hucre.dedektor.bul(kare, hucre.kamera.ic_parametreler(), kamera_pozu_dunyada)
     if not tespitler:
         return TaramaSonucu(
-            False, SEBEP_TESPIT_YOK, kullanilan_tarama_pozu=ad, denenen_poz_sayisi=denenen
+            False, SEBEP_TESPIT_YOK, kullanilan_tarama_pozu=ad, denenen_poz_sayisi=denenen,
+            kare=kare, kamera_pozu_dunyada=kamera_pozu_dunyada,
         )
 
     oturtma = eslestirici.oturt(tespitler, hucre.model, hucre.vision_cfg)
@@ -105,6 +106,8 @@ def _tek_pozda_tara(
             denenen_poz_sayisi=denenen,
             oturtma=oturtma,
             sure_s=sure_s,
+            kare=kare,
+            kamera_pozu_dunyada=kamera_pozu_dunyada,
         )
 
     loglama.olay(
@@ -124,6 +127,8 @@ def _tek_pozda_tara(
         denenen_poz_sayisi=denenen,
         oturtma=oturtma,
         sure_s=sure_s,
+        kare=kare,
+        kamera_pozu_dunyada=kamera_pozu_dunyada,
     )
 
 
