@@ -53,25 +53,33 @@ for sira in range(8):
     kamera.kare_al()
     yaz(f"   kare {sira}: {time.monotonic() - baslangic:.3f} s")
 
-# --- 2. soru: araya kol hareketi girince --------------------------------
-yaz("--- tarama pozlari + render ---")
+# --- 2. soru: poz mu, sıra mı? -----------------------------------------
+#
+# İlk koşuda tarama_merkez'de iki kare çalıştı, tarama_yan'da ilk karede
+# donma oldu. İki açıklama var ve düzeltmeleri tamamen farklı:
+#   (a) O POZA özgü bir şey (kolun duruşu, kameranın gördüğü geometri)
+#   (b) İKİNCİ render grubu — yani birikme, poz önemsiz
+#
+# Ayırmak için sıra TERS çevriliyor. tarama_yan ilk sırada da donarsa (a),
+# sorunsuz geçip başka bir poz donarsa (b).
+yaz("--- pozlar TERS sirada ---")
 hucre = Hucre(
     kol=kol, kamera=kamera, dedektor=None, model=None,
     robot_cfg=robot_cfg, hucre_cfg=hucre_cfg, vision_cfg=vision_cfg,
 )
-for tarama_pozu in ayarlar.al(hucre_cfg, "tarama.pozlar"):
+pozlar = list(ayarlar.al(hucre_cfg, "tarama.pozlar"))
+for tarama_pozu in reversed(pozlar):
     ad = ayarlar.al(tarama_pozu, "ad")
 
-    baslangic = time.monotonic()
     tarama_yetenegi.baslangic_durusuna_don(hucre)
-    yaz(f"   {ad}: baslangic durusu {time.monotonic() - baslangic:.3f} s")
-
-    baslangic = time.monotonic()
     hedef = Poz.rpy_den(
         ayarlar.al(tarama_pozu, "konum_m"), ayarlar.al(tarama_pozu, "rpy_rad")
     )
     varildi = git(hucre, hucre.tabandan_dunyaya(hedef)).basarili
-    yaz(f"   {ad}: poza gidis {time.monotonic() - baslangic:.3f} s (varildi={varildi})")
+    kamera_pozu = kamera.poz_al_dunyada()
+    yaz(f"   {ad}: varildi={varildi} kamera_konum="
+        f"{[round(k, 4) for k in kamera_pozu.konum_m]} "
+        f"quat={[round(q, 4) for q in kamera_pozu.yonelim_quat]}")
 
     for sira in range(2):
         baslangic = time.monotonic()
