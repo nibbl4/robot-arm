@@ -1,15 +1,17 @@
-# Robot Kol Projesi — Ekip El Kitabı
+# Robot Kol Projesi — El Kitabı
 
 > Bu dosya projenin tek referans noktasıdır. Depoda `docs/PROJE.md` olarak durur.
 > Bir karar değiştiğinde önce burası güncellenir, sonra kod yazılır.
-> Ekibe yeni katılan biri bu dosyayı baştan sona okuyup çalışmaya başlayabilmelidir.
+> Projeyi devralan biri — ya da altı ay sonra bu kişinin kendisi — bu dosyayı
+> baştan sona okuyup çalışmaya başlayabilmelidir.
 
 | | |
 |---|---|
-| **Başlangıç** | (tarih yazın) |
-| **Hedef bitiş** | (başlangıç + 9 ay) |
+| **Başlangıç** | 2026-08-17 (karar defterindeki ilk kayıt) |
+| **Yürüten** | Tek kişi — takvim ve roller buna göre (§10, §11) |
+| **Kalan süre** | 6-8 ay; üçte ikisi ölçülmemiş donanım tahmini (§10) |
 | **Depo** | https://github.com/nibbl4/robot-kol (özel) |
-| **Son güncelleme** | 2026-09-04 |
+| **Son güncelleme** | 2026-09-05 |
 
 ---
 
@@ -37,7 +39,7 @@ Bu proje bu tezin ispatıdır.
 
 ### Projeden çıkacak üç şey
 
-1. **Ekip yetkinliği** — beş mühendisin gerçek bir robotik sistemi uçtan uca kurmuş olması: kinematik, kalibrasyon, görüntü işleme, gerçek zamanlı gömülü, entegrasyon.
+1. **Yetkinlik** — gerçek bir robotik sistemi uçtan uca kurmuş olmak: kinematik, kalibrasyon, görüntü işleme, gerçek zamanlı gömülü, entegrasyon. Bu projede hepsi tek kişide birikiyor (§11).
 2. **Yeniden kullanılabilir yazılım çekirdeği** — donanımdan bağımsız, ayar dosyasıyla yeni işe uyarlanabilir.
 3. **İspat** — çalışan bir hücre, ölçülmüş sayılar, video. Müşteriye, hibeye, yatırımcıya gösterilecek şey.
 
@@ -484,7 +486,7 @@ Basılmış redüktörlere (sikloidal, harmonik) girilmez — plastikte boşluk 
 
 ### Elektronik şartnamesi
 
-Parça seçimi elektronik ekibine aittir. Bağlayıcı kısıtlar:
+Parça seçimi Faz 12'de yapılır. Bağlayıcı kısıtlar:
 
 - Her eklemin **çıkışında** mutlak konum geri beslemesi
 - Ana bilgisayar ↔ kontrol kartı arasında en az **100 Hz** durum yayını
@@ -525,13 +527,13 @@ MCU'da adım üretimi **timer + DMA** ile yapılır, yazılım döngüsüyle de�
 
 | Alan | Araç | Ne zaman |
 |---|---|---|
-| CAD | Fusion | Faz 1 |
-| Dilimleme | OrcaSlicer / PrusaSlicer | Faz 3 |
-| Mesh sadeleştirme | Blender / MeshLab | Faz 1 |
-| Firmware | C, STM32CubeIDE veya PlatformIO | Faz 2 |
-| Sinyal hata ayıklama | Mantık analizörü | Faz 2 (atlamayın) |
-| Otomatik test | GitHub Actions | Faz 2 |
-| Arayüz | FastAPI + tarayıcı | Faz 8 |
+| CAD | Fusion | Faz 11 |
+| Dilimleme | OrcaSlicer / PrusaSlicer | Faz 11 |
+| Mesh sadeleştirme | Blender / MeshLab | Faz 8 (URDF) |
+| Firmware | C, STM32CubeIDE veya PlatformIO | Faz 13 |
+| Sinyal hata ayıklama | Mantık analizörü | Faz 12 (atlamayın) |
+| Otomatik test | GitHub Actions | ☑ kuruldu (Faz 4) |
+| Arayüz | FastAPI + tarayıcı | Gerekirse; ekran cv2 ile yazıldı (§14) |
 
 ### Değerlendirilecekler (şimdi değil)
 
@@ -545,7 +547,7 @@ MCU'da adım üretimi **timer + DMA** ile yapılır, yazılım döngüsüyle de�
 ### Ortam
 
 - `venv` + sabitlenmiş `requirements.txt`
-- Herkes aynı Python sürümü
+- Geliştirme ortamı ve CI aynı Python sürümünde
 - **En az bir makine Ubuntu 24.04** — ilerde robot bilgisayarı o olacak
 
 Kurulum:
@@ -567,7 +569,7 @@ CFLAGS="-Dfdopen=fdopen" CXXFLAGS="-Dfdopen=fdopen" .venv/bin/pip install -r req
 
 Python 3.14 ile PyBullet 3.2.7 derlenmiyor; **Python 3.9–3.12** kullanın.
 
-Docker'a şimdilik girilmez: simülatör pencere açıyor, konteynerden GUI çıkarmak X11/GPU derdi demek. Sıfırdan başlayan ekip iki haftasını robota değil Docker'a harcar.
+Docker'a şimdilik girilmez: simülatör pencere açıyor, konteynerden GUI çıkarmak X11/GPU derdi demek. Sıfırdan başlayan proje iki haftasını robota değil Docker'a harcar.
 
 ---
 
@@ -607,10 +609,10 @@ kurulacağını `config/cell.yaml` içindeki `surucu.tip` söyler. Üst katmanla
 | 2 | FK/IK doğrulaması | 1000 rastgele pozda geri hesaplama hatası kabul edilebilir | ☑ (ölçüldü: konum ort. 0.17 mm; **çözümsüz %47.5 uzak / %9.0 yakın tohum** — §3) |
 | 3 | Kinematik simülasyon sürücüsü | Uygulama kodu uçtan uca çalışıyor | ☑ |
 | 4 | Fizik ve çalışma alanı | Hücre yerleşimi kararı verildi, çarpışma çalışıyor | ☐ |
-| 5 | Sanal kamera | Görüntü ekibi donanımsız çalışabiliyor | ☑ (sabit + uçta) |
+| 5 | Sanal kamera | Görüntü işleme donanım gelmeden geliştirilebiliyor | ☑ (sabit + uçta) |
 | 5b | Model eşleştirme ve hedef listesi | Kimlik %100, hedef hatası 0 | ☑ |
 | 6 | Uçtan uca senaryo | 100 ardışık denemede takılma yok | ☑ (100 tur / 300 iniş, 0 takılma) |
-| 7 | Regresyon test seti | Her değişiklikte otomatik koşuyor | ☑ (GitHub Actions; 195 test, CI'da 14 s) |
+| 7 | Regresyon test seti | Her değişiklikte otomatik koşuyor | ☑ (GitHub Actions; 237 test) |
 | 8 | Donanım-döngüde test | Firmware uç senaryolarda güvenli davranıyor | ☐ |
 
 ### Simülasyonun sınırı
@@ -679,59 +681,109 @@ büyükse çözüm veriye değil gürültüye oturmuştur ve sebebi genelde poz
 
 ## 10. Fazlar ve ilerleme
 
-| Faz | İş | Süre | Paralel | Sorumlu | Durum |
-|---|---|---|---|---|---|
-| 0 | Şartname ve arayüz belgeleri | 2 hafta | Hayır | Hepsi | ☐ |
-| 1 | Simülasyon iskeleti ve kinematik | 3-4 hafta | Evet | | ☐ |
-| 2 | Elektronik tasarım ve kart | 6-8 hafta | Evet | | ☐ |
-| 3 | Mekanik baskı ve montaj | 3-4 hafta | Evet | | ☐ |
-| 4 | MCU firmware ve protokol | 5-6 hafta | Evet | | ☐ |
-| 5 | Görüntü işleme (simülasyonda başlar) | 4-6 hafta | Evet | | ☐ |
-| 6 | Entegrasyon | 3-4 hafta | Hayır | | ☐ |
-| 7 | Kalibrasyon ve tekrarlanabilirlik ölçümü | 2-3 hafta | Hayır | | ☐ |
-| 8 | Uygulama demosu ve arayüz | 3-4 hafta | Kısmen | | ☐ |
+**Bu projeyi bir kişi yürütüyor.** Paralel faz yoktur; her iş bir öncekinin bitmesini bekler. Takvim de ekip takvimi değildir: iki fazın süresi toplanır, örtüşmez.
 
-**Takvim süresi:** paralellik dahil 6-7 ay. Öğrenci projesi gerçekliği için **8-9 ay** planlanır. Sınav dönemleri takvime boşluk olarak yazılır.
+Sıra bilinçli olarak **önce yazılım, en sonda mekanik**. Üç gerekçe:
 
-En sık kaçan iki kalem: **entegrasyon** (herkes kendi parçasını bitirdi sanır, birleştirince iki hafta gider) ve **kalibrasyon** (küçümsenir, sonra bütün hassasiyet oradan çıkar). Bu ikisi kısılmaz.
+1. **Bekleyen kimse yok.** "URDF kritik yolu açar, elektronik ve firmware onu bekliyor" bir ekip argümanıdır. Tek kişide URDF'i bekleyen bir iş yoktur, yalnız sıradaki iş vardır.
+2. **Para ve zaman harcaması, yazılım kendini ispat edene kadar ertelenir.** §3'teki bütün sayılar hazır bir kol modeliyle, sıfır donanım masrafıyla ölçüldü. Yazılım simülasyonda tıkansaydı basılmış parçalar ve lehimlenmiş kart çöp olurdu.
+3. **Mekanik değişince her ölçüm yeniden koşulur** (§9). Değişme ihtimali en yüksek katmanı en sona koymak, tekrarlanan ölçüm sayısını düşürür.
 
-### Faz 0 — çıkarılacak yedi belge
+Bedeli açık ve peşinen kabul ediliyor: simülasyonun modellemediği her şey — boşluk, esneme, sürtünme, ısıl kayma (§8) — **tek seferde ve en sonda** karşımıza çıkacak. Bugünkü 0.093 mm'lik uçtan uca sapmanın gerçek kolda ne olacağını bu belge bilmiyor ve bilmediğini yazıyor.
 
-| # | Belge | Sorumlu | Durum |
+### Yapılan iş
+
+| # | Faz | Kanıt | Durum |
 |---|---|---|---|
-| 1 | Şartname (erişim, yük, hassasiyet, çevrim) | | ☐ |
-| 2 | URDF (eklem eksenleri, uzuvlar, limitler) | | ☐ |
-| 3 | Sürücü arayüzü (üst katmanın gördüğü API) | | ☐ |
-| 4 | Haberleşme protokolü (çerçeve, hata kodu, "hareket bitti" tanımı) | | ☐ |
-| 5 | Koordinat sistemleri ve birimler | | ☐ |
-| 6 | Ayar dosyası formatı | | ☐ |
-| 7 | Log formatı | | ☐ |
+| 1 | Simülasyon iskeleti, sürücü arayüzü, FK/IK | §8 adım 1-3; FK/IK konum hatası ort. 0.17 mm | ☑ |
+| 2 | Görüntü işleme, model oturtma, kimlik | §8 adım 5/5b; 600 delikte yanlış tespit 0 | ☑ |
+| 3 | Yetenek katmanı ve uçtan uca senaryo | §8 adım 6; 100 tur / 300 iniş, 0 takılma | ☑ |
+| 4 | Sürüm kontrolü, GitHub, CI | §8 adım 7; 237 test, CI yeşil | ☑ |
+| 5 | Kalibrasyon araçları (iç parametre + el-göz) | §9; 0.443 mm · 0.637 mrad | ☑ |
+| 6 | Öğretme modu | Öğretme doğruluğu 0.072 mm ort. (§3) | ☑ |
+| 7 | Operatör ekranı | §2 madde 7; §14 (2026-09-04) | ☑ |
 
-Toplam ~15 sayfa. Projenin en yüksek getirili iki haftası budur.
+Bu yedi faz **2026-08-17 ile 2026-09-05 arasında**, yaklaşık üç haftada bitti. Bu bir ölçümdür ama **kalan fazlara taşınmaz**: hepsi klavyeden çıkan, aynı dakikada test edilebilen iştir. Kart lehimlemek, parça basmak ve mekanik ayar aynı hızda gitmez — kargo, baskı süresi ve yeniden yapım yazılımda yoktur.
 
-### Bu haftaki iş
+### Kalan iş, sırayla
 
-- [x] GitHub deposu açıldı, klasör yapısı kuruldu
-- [ ] Herkes Python + venv + PyBullet kurdu
-- [ ] Herkes örnek kodu çalıştırıp ekranda hareket eden kolu gördü
-- [ ] `requirements.txt` sabitlendi ve depoya girdi
-- [ ] Roller dağıtıldı (Bölüm 11)
-- [ ] Şartnamedeki üç sayı belirlendi: plaka boyutu, delik çapı, kabul edilebilir sapma
+| # | Faz | Süre | Dayanağı | Durum |
+|---|---|---|---|---|
+| 8 | Şartname + kendi URDF'imiz | 1-2 hafta | Yazılım işi; ölçülen hıza yakın | ☐ |
+| 9 | Flanş/TCP düzeltmesi, §3 ölçümlerinin yeniden koşulması | 1 hafta | Faz 8 ile birlikte — ikisi de yeniden ölçüm gerektiriyor | ☐ |
+| 10 | Hücre yerleşimi ve çarpışma (§8 adım 4) | 1-2 hafta | Kaide yüksekliği kararı burada verilir (§14, 2026-08-23) | ☐ |
+| 11 | Mekanik: hazır model seçimi, baskı, montaj | 4-6 hafta | **Tahmin** | ☐ |
+| 12 | Elektronik: kart, kablolama, güç, acil stop zinciri | 6-8 hafta | **Tahmin.** Kart dönüşü + revizyon; en belirsiz kalem | ☐ |
+| 13 | MCU firmware ve haberleşme protokolü | 5-6 hafta | **Tahmin.** Faz 12 kartı olmadan sınanamaz | ☐ |
+| 14 | Gerçek sürücü (`driver/`) + donanım-döngüde test (§8 adım 8) | 3-4 hafta | Arayüz hazır; iş uyum ve hata yönetimi | ☐ |
+| 15 | Gerçek kolda kalibrasyon ve tekrarlanabilirlik ölçümü (§9) | 2-3 hafta | Araçlar hazır (Faz 5); ölçülecek olan mekaniğin kendisi | ☐ |
+| 16 | Demo, video, teslim paketi | 2-3 hafta | Ekran yazıldı (Faz 7), kalan çekim ve paketleme | ☐ |
+
+**Toplam kalan: 25-35 hafta — yaklaşık 6-8 ay.** Örtüşme yok, hepsi seri.
+
+Bu toplamın dürüst okunuşu şudur: **Faz 11-13 (mekanik + elektronik + firmware) 15-20 hafta ile toplamın üçte ikisi ve hiçbirinin süresi ölçülmedi.** O üç sayı eski ekip tablosundan devralındı; o tablo da ölçüme değil tahmine dayanıyordu. Tek kişide iki karşıt etki var — öğrenme yükü süreyi uzatır, koordinasyon yokluğu kısaltır — ve net etkisi ölçülmedi. İlk gerçek sayı çıktığında bu tablo güncellenir.
+
+İkinci varsayım: bu toplam **tam zamanlı çalışma** varsayıyor. Haftada kaç saat ayrıldığı bu belgede yazmıyor; §12'deki saat kaydı tutuldukça gerçek çarpan oradan çıkacak.
+
+Kısılmayacak iki kalem değişmedi: **entegrasyon** (Faz 14) ve **kalibrasyon** (Faz 15). Ekipte risk "herkes kendi parçasını bitirdi sanır, birleştirince iki hafta gider" biçimindeydi. Tek kişide biçim değişiyor, risk değişmiyor: simülasyonda çalışan yazılımın gerçek donanımla ilk buluşması aynı iki haftayı yer.
+
+### Eski numaralandırma
+
+Faz 0-8'lik eski sıralama (Faz 2 elektronik, Faz 5 görüntü işleme, Faz 8 arayüz) kaldırıldı. Paralel çalışan beş kişiye göre dizilmişti ve fiilen yapılan iş sırası ona uymadı: görüntü işleme bitti, elektroniğe hiç başlanmadı. Belgenin başka yerlerindeki ileriye dönük "Faz N" atıfları yeni tabloya göre güncellendi. §14 karar defterindeki atıflar **kayıt oldukları için** dokunulmadan bırakıldı; oradaki numaralar eski şemayı gösterir.
+
+### Faz 0'ın yedi belgesi
+
+| # | Belge | Nerede | Durum |
+|---|---|---|---|
+| 1 | Şartname (erişim, yük, hassasiyet, çevrim) | — | ☐ Faz 8 |
+| 2 | URDF (eklem eksenleri, uzuvlar, limitler) | `urdf/` boş; bugünkü sayılar kuka_iiwa'dan | ☐ Faz 8 |
+| 3 | Sürücü arayüzü | §4 "Arayüzler" + `driver/` | ☑ |
+| 4 | Haberleşme protokolü | — | ☐ Faz 13 |
+| 5 | Koordinat sistemleri ve birimler | §4 "Koordinat çerçeveleri" | ☑ |
+| 6 | Ayar dosyası formatı | §4 "Yapılandırma" + `config/` | ☑ |
+| 7 | Log formatı | `common/log.py` başlığında tanımlı, belgede yok | ◐ |
+
+**Faz 0 planlandığı gibi olmadı ve olmaması doğruydu.** "Kod yazmadan önce yedi belgeyi çıkar" kuralı, beş kişinin birbirinin arayüzünü beklediği bir ekipte anlamlıdır: orada belge, insanlar arası sözleşmedir. Tek kişide sözleşmenin karşı tarafı yok; arayüzler yazılırken belgelendi (§4) ve testle sabitlendi. Kalan üç belge (1, 2, 4) **donanım kararı gerektirdiği için** açık — belge disiplini gevşediği için değil.
+
+### Sıradaki iş
+
+- [x] Şartnamedeki üç sayı belirlendi: plaka 240×160, delik çapı ve kabul edilebilir sapma (bütçe 3.0 mm, §3)
+- [ ] Şartname yazılır: erişim, yük, hassasiyet, çevrim süresi — bugünkü ölçümler **hedef değil, başlangıç noktası** olarak girer
+- [ ] `urdf/` doldurulur, hazır açık kaynak model seçilir (§5, Faz 8)
+- [ ] Flanş/TCP düzeltmesi (`sim/pybullet_driver.py`, `_cozum_hatasi`; yapısal tavan 2.2 mm)
+- [ ] Yeni URDF ile bütün §3 ölçümleri yeniden koşulur, tablolar güncellenir
+- [ ] PR #1 birleştirilir ya da kapatılır
 
 ---
 
-## 11. Ekip ve roller
+## 11. Roller ve tek kişi gerçekliği
 
-| Rol | Sorumluluk | Kişi |
+Rol tablosu kaldırıldı — dağıtılacak kimse yok. Yerine aynı altı alanın **ne kadarının bittiği** duruyor, çünkü tek kişide rol listesi bir görev dağılımı değil, bir öğrenme sırasıdır.
+
+| Alan | Bu projedeki karşılığı | Durum |
 |---|---|---|
-| Mekanik | CAD, baskı, montaj, URDF | |
-| Elektronik | Kart, kablolama, güç, güvenlik zinciri | |
-| Gömülü | MCU firmware, hareket kontrolü, protokol | |
-| Kinematik | FK/IK, kalibrasyon, ölçüm düzeneği | |
-| Görüntü işleme | Tespit, sınıflandırma, el-göz kalibrasyonu | |
-| Entegrasyon | Arayüz uyumu, testler, birleştirme | |
+| Kinematik | FK/IK, kalibrasyon, ölçüm araçları | Yazıldı ve ölçüldü (Faz 1, 5) |
+| Görüntü işleme | Tespit, model oturtma, el-göz kalibrasyonu | Yazıldı ve ölçüldü (Faz 2, 5) |
+| Entegrasyon | Arayüz uyumu, testler, CI | Sürüyor — 237 test (Faz 4) |
+| Mekanik | Hazır model, baskı, montaj, URDF | Başlanmadı (Faz 8, 11) |
+| Elektronik | Kart, kablolama, güç, güvenlik zinciri | Başlanmadı (Faz 12) |
+| Gömülü | MCU firmware, hareket kontrolü, protokol | Başlanmadı (Faz 13) |
 
-**Öğrenme yükü dağıtılır:** her kişi bir aracı derinlemesine öğrenir ve ekibe aktarır. Herkesin her şeyi öğrenmeye çalıştığı ekip, hiçbir şeyi öğrenmez.
+Üstteki üçünün bitip alttaki üçüne başlanmamış olması tesadüf değil; §10'daki sıranın kendisi.
+
+**Öğrenme yükü dağıtılamaz.** Eski metin "her kişi bir aracı derinlemesine öğrenir ve ekibe aktarır" diyordu. Tek kişide karşılığı: aynı anda tek alan öğrenilir, öğrenilen şey **belgeye ve teste** aktarılır. Karar defteri (§14) ve regresyon testleri, ekipteki bilgi aktarımının yerine geçen şeydir — üç ay sonra kendi kararını hatırlamayan kişi, ekipteki yeni üyeden farksızdır.
+
+### Tek kişide kaybolan üç şey ve yerine konan
+
+| Ekipte olan | Tek kişide kaybolan | Yerine konan |
+|---|---|---|
+| PR'a ikinci bir çift göz bakar | Hatayı yakalayan bağımsız akıl | CI + regresyon testleri; temiz klonda koşma şartı (§14, 2026-09-04) |
+| "Bende çalışıyor"u üçüncü bir makine çürütür | Ortam körlüğü | CI Ubuntu'da koşar. Yerelde geçmek kanıt sayılmaz — kamera donması tam olarak böyle yakalandı |
+| Haftalık toplantı ilerlemeyi dışarıdan sorar | Kendini denetleyememe | Her fazın sonunda §3 ölçümleri yeniden koşulur; sayı düştüyse tartışma biter |
+
+**Bu telafiler eşdeğer değil.** CI bir hatayı yakalar, bir yorum yanlışını yakalamaz. Bugüne kadar §3'teki iki sayı yanlış yorumlandı ve ancak kontrol koşusu yapılınca çürüdü. Ekipte bunu birinin sorması daha muhtemeldi. Karşı önlem kurala çevrildi: **karşılaştırma yaparken kontrol koşusu koş** (§12).
+
+**Bus factor 1.** Bu proje tek kişi durursa durur; bunun sigortası yok, yalnız hasar azaltması var: `main` her zaman çalışır, her karar defterde gerekçesiyle durur, her sayı yeniden üretilebilir. Altı ay sonra projeye dönen kişi de, projeyi devralan biri de aynı yerden başlar.
 
 ---
 
@@ -740,22 +792,25 @@ Toplam ~15 sayfa. Projenin en yüksek getirili iki haftası budur.
 ### Kod
 
 - Tek depo, `main` dalı her zaman çalışır durumda
-- Her iş kendi dalında, PR ile birleşir, en az bir kişi bakar
+- Her iş kendi dalında, PR ile birleşir. Gözden geçirecek ikinci kişi yok; yerine **CI yeşil olmadan birleştirilmez** (§11)
 - `print` kullanılmaz — yapılandırılmış log yazılır (zaman damgası, çevrim no, olay tipi, veri)
 - Kodda sabit sayı yok, hepsi ayar dosyasında
 - Yeni bir arayüz uygulaması eklerken mevcut arayüz **değiştirilmez**
 
-### Toplantı
+### Haftalık gözden geçirme
 
-- Haftada bir, 30 dakika, sabit gün
-- Gündem: geçen hafta ne bitti, bu hafta ne var, kim neyde takıldı
-- Takılan iş üç günden fazla sürüyorsa toplantı beklenmez, hemen konuşulur
+Toplantının tek kişideki karşılığı. Haftada bir, 30 dakika, sabit gün — ve **yazılı**, çünkü kendi kendine konuşulan şey kayda geçmez:
+
+- Geçen hafta ne bitti, bu hafta ne var, nerede takılındı
+- §10 durum sütunu güncellenir
+- Takılan iş üç günden fazla sürüyorsa yaklaşım değiştirilir: aynı yolda dördüncü gün, ekipte kimsenin sormadığı soru demektir
 
 ### Kayıt
 
 - Her fazın sonunda **video** çekilir (telefon yeter)
 - Her ölçüm tabloya yazılır
-- **Her fazda kim kaç saat harcadı kaydedilir** — ikinci teklifin fiyatlandırma temeli bu olacak
+- **Her fazda kaç saat harcandığı kaydedilir** — ikinci teklifin fiyatlandırma temeli bu olacak; ayrıca §10'daki tam zamanlı varsayımının gerçek çarpanı buradan çıkar
+- **Karşılaştırma yaparken kontrol koşusu koşulur.** Tek koşudan çıkan fark, sayıyla desteklenmiş görünse de gürültü olabilir — §3'te iki kez oldu
 
 ### Tanım: bir iş ne zaman "bitti" sayılır
 
@@ -763,22 +818,23 @@ Toplam ~15 sayfa. Projenin en yüksek getirili iki haftası budur.
 2. Ayar dosyaları güncellendi
 3. Belgesi yazıldı
 4. Depoya girdi ve `main`'de çalışıyor
-5. En az bir başka kişi çalıştırabildi
+5. Temiz bir klonda ve CI'da koştu — "bende çalışıyor" bitti sayılmaz
 
 ---
 
 ## 13. Riskler
 
-| Risk | Önlem | Sahip |
+| Risk | Önlem | Ne zaman canlı |
 |---|---|---|
-| Yerçekimi sarkması | J2 dengeleyici, motorlar tabanda | |
-| Isıl deformasyon | PETG/ABS, metal temaslı motor braketi, akım sınırı | |
-| Boşluk birikmesi | Kayış redüksiyon, çıkış enkoderi ile ölçüm | |
-| Kablo yorulması | Zincir/spiral, servis döngüsü, konnektör | |
-| Kapsam kayması | Şartname dışına çıkılmaz | |
-| Entegrasyon süresi | Takvimde ayrı faz olarak korunur | |
-| Simülasyon-gerçek boşluğu | Parametreler gerçek ölçümden modele geri yazılır | |
-| Ekip üyesi kaybı | Her alanda ikinci bir kişi temel seviyede bilir | |
+| Yerçekimi sarkması | J2 dengeleyici, motorlar tabanda | Faz 11 |
+| Isıl deformasyon | PETG/ABS, metal temaslı motor braketi, akım sınırı | Faz 11 |
+| Boşluk birikmesi | Kayış redüksiyon, çıkış enkoderi ile ölçüm | Faz 11, 15 |
+| Kablo yorulması | Zincir/spiral, servis döngüsü, konnektör | Faz 12 |
+| Kapsam kayması | Şartname dışına çıkılmaz | Sürekli |
+| Entegrasyon süresi | Takvimde ayrı faz olarak korunur, kısılmaz | Faz 14 |
+| Simülasyon-gerçek boşluğu | Parametreler gerçek ölçümden modele geri yazılır. Seri sırada bu boşluk tek seferde ve en sonda açılır (§10) | Faz 14-15 |
+| Tek kişi durursa proje durur (bus factor 1) | Sigortası yok, hasar azaltması var: `main` her zaman çalışır, kararlar defterde gerekçeli, ölçümler yeniden üretilebilir (§11) | Sürekli |
+| Donanım fazlarının süresi ölçülmedi | Tahmin olarak işaretlendi; ilk gerçek sayıda §10 tablosu güncellenir | Faz 11-13 |
 
 ### Güvenlik — pazarlık konusu değil
 
@@ -817,6 +873,7 @@ Verilen kararlar ve gerekçeleri. Bir karar değişirse eskisi silinmez, üstü 
 | 2026-09-04 | El-göz çözücüsü (Tsai-Lenz) elle yazıldı | OpenCV 5.0'ın Python bağlarında `cv2.calibrateHandEye` yok (sabitler duruyor, fonksiyon kaldırılmış); scipy bağımlılık değil. Sentetik veride makine hassasiyetinde doğrulandı | Sabitlenmiş opencv sürümünü düşürmek bütün projeyi etkileyen bir karardı ve §6'daki sürüm sabitleme ilkesine aykırıydı |
 | 2026-09-04 | Testler kalibrasyon dosyasının VARLIĞINA bağlı olmamalı | `config/calib/` gitignore'da; dosya varken el-göz hatası 0.778 mm, yokken 0.547 mm çıkıyor. Test iç parametreyi açıkça veriyor | Üretim yolunu test etmek cazipti ama temiz bir klonda başka sonuç veren test, test değildir |
 | 2026-09-04 | Kabul eşikleri ölçümden SONRA yazıldı | Eşiği önce koymak, sonra ölçüme uydurmak demektir. Eşiklerin işi "çözücü iyi mi" demek değil, bozulmayı yakalamaktır | Yapısal tavan (2.2 mm) eşik olarak kullanılabilirdi ama 1.28 mm'den 2.0 mm'ye bozulmayı yakalamazdı |
+| 2026-09-05 | §10 takvimi ve §11 rolleri tek kişiye göre yeniden yazıldı | Belge beş kişilik ekip ve paralel fazlar varsayıyordu; ikisi de gerçek değil. Yanlış takvim yalnız yanlış tarih vermez, **yanlış sıra** dayatır: eski tablo elektroniği (Faz 2) görüntü işlemeden (Faz 5) önce koyuyordu çünkü ekipte o iki iş paralel yürüyecekti. Tek kişide sıra seridir ve fiilen yapılan iş de eski numaralandırmaya uymadı — görüntü işleme bitti, elektroniğe başlanmadı | Belgeyi olduğu gibi bırakıp "nasılsa herkes tek kişi olduğunu biliyor" demek en ucuz seçenekti; ama §10 takvim ve iş sırası için tek referans ve altı ay sonra ona bakılacak. Faz 0-8 numaralandırmasını korumak da denenebilirdi, ekip sıralamasını kalıcılaştırırdı |
 | 2026-08-17 | Piksel→dünya için ışın-düzlem kesişimi | Gerçek ucuz USB kamerada derinlik yok; sim'de çalışan yöntem gerçekte de çalışmalı | Derinlik tamponu simülasyona özgü, gerçeğe taşınmaz |
 | 2026-08-22 | Asal nokta ayardan, ideal merkezden değil | Render modele göre dikeyde tam bir piksel kayık ölçüldü (du=0.00, dv=-0.99; OpenGL satır düzeninin çevrilmesinde birden-kayma). Düzeltme kamerada uygulanınca tespit sapması 0.78 mm'den 0.082 mm'ye düştü | Kaymayı dedektörde telafi etmek sebebi gizler ve her yeni dedektörde tekrarlanırdı |
 | 2026-08-22 | ~~Delik konumları plaka konturundan türetilmez~~ ~~Plaka 6 mm kalın; eğik bakışta yan duvarı siluete girip konturu ~3 mm dışarı itiyor (ölçüldü)~~ | **Gerekçe çürüdü:** o 3 mm z farkıydı, kontur yanlılığı 0.008 mm (§3). Konturdan türetilen delik konumu ölçüldü: 0.009 mm — doğrudan tespitten iyi | — |

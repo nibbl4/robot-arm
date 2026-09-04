@@ -12,8 +12,8 @@ ikame eden** bir yetenek geliştirmek.
 
 ## Nerede duruyoruz
 
-Faz 1 (simülasyon iskeleti), kalibrasyon hattı, öğretme modu ve operatör
-ekranı bitti. Sistem bakıyor, anlıyor, karar veriyor, hareket ediyor ve ne
+Simülasyon iskeleti, kalibrasyon hattı, öğretme modu ve operatör ekranı
+bitti (PROJE.md §10, Faz 1-7). Sistem bakıyor, anlıyor, karar veriyor, hareket ediyor ve ne
 yaptığını **gösteriyor** — hepsi simülasyonda. Yeni bir parça tipi artık YAML
 elle düzenlenerek değil, **ölçülerek** tanıtılıyor.
 
