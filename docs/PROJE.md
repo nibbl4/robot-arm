@@ -218,6 +218,39 @@ tohumlama ölçülmez: o, cevabı çözücüye söylemektir.
 kinematik hata buradan çıkmaz; o, kalibre edilmiş uzuv uzunluklarıyla Faz
 7'de ölçülür (§9). Buradaki sayı alt sınırdır, üst sınır değil.
 
+#### Ölçülen: mercek distorsiyonunun bütçeye etkisi
+
+Simülasyonda distorsiyon sıfırdır, gerçek mercekte olmayacak. Düzeltme
+yapılmazsa kare köşesindeki kayma (640×480, 55° dikey):
+
+| k1 | Kayma | 0.83 mm/px'te | 0.38 mm/px'te |
+|---|---|---|---|
+| −0.02 (çok iyi mercek) | 6 px | 5.0 mm | 2.3 mm |
+| −0.10 (tipik USB kamera) | 30 px | 25.0 mm | 11.4 mm |
+| −0.20 | 60 px | 50.0 mm | 22.9 mm |
+
+**Bütçe 3.0 mm.** En iyi mercekte bile distorsiyon tek başına bütçeyi yer.
+Düzeltme 2026-09-04'te `vision/projeksiyon.py`'ye eklendi; katsayılar
+sıfırken ideal pinhole ile bit düzeyinde aynı sonucu verdiği için simülasyon
+sayıları değişmedi (doğrulandı).
+
+**Mercek seçimi bir hassasiyet kararıdır.** Geniş açılı ucuz bir lens,
+kalibrasyonla düzeltilse bile kenarlarda daha az piksel/mm bırakır.
+
+#### Kalibrasyonun bütçeye katkısı (simülasyon)
+
+| Kaynak | Katkı |
+|---|---|
+| El-göz kalibrasyonu (ideal iç parametrelerle) | 0.547 mm |
+| İç parametre kalibrasyonunun eklediği | +0.231 mm |
+| **Toplam kamera kalibrasyonu** | **0.778 mm** |
+
+3.0 mm bütçenin **%26'sı**. İkisinin de kökü aynı: köşe bulmanın 0.374
+pikselik gürültü tabanı. Bu taban simülasyonun oluşturucusundan geliyor
+(iç parametreler gerçeğe sabitlenip ölçüldü, çözünürlük 4 katına çıkarılınca
+değişmedi); gerçek kamerada yerini optik ve aydınlatma alacak. İyileştirme
+gerekirse **poz çeşitliliğinden** gelir, daha iyi iç parametreden değil.
+
 ### İkincil ölçütler
 
 | Ölçüt | Hedef | Ölçülen (2026-08-23, simülasyon) |
@@ -517,6 +550,36 @@ Ayrıca **her seans başında 60 saniyelik kalibrasyon kontrol rutini** çalış
 
 Üçünü karıştırmayın. Karıştıran ekipler aylarını kaybediyor.
 
+#### 3. iş yazıldı ve simülasyonda sınandı (2026-09-04)
+
+Kamera tarafındaki iki kalibrasyon **kod olarak hazır ve doğruluğu
+ispatlanmış** durumda. İspat gerçek kamerayı beklemedi: simülasyonda doğru
+cevap biliniyor, kalibrasyonun bulduğu değer onunla karşılaştırıldı.
+
+| Araç | Ne çözüyor | Ölçülen doğruluk (simülasyon) |
+|---|---|---|
+| `app/kalibrasyon_ic.py` | fx, fy, cx, cy, distorsiyon | fx %0.052 · fy %0.120 · cx 0.98 px · cy 0.60 px |
+| `app/kalibrasyon_elgoz.py` | uç ↔ kamera dönüşümü | konum 0.547 mm · açı 0.914 mrad |
+
+Çıktılar `config/calib/` altına yazılır ve **depoya girmez**: bunlar tasarım
+değil, o kameranın/o montajın ölçülmüş hâlidir. Biri diğerinin deposuna
+sızarsa sessizce yanlış ölçüm üretir.
+
+**Gerçek kolda yordam:**
+
+1. Basılı satranç tahtası masaya konur; kare kenarı kumpasla doğrulanır
+   (yazıcılar %1-2 ölçek hatası yapar ve bu doğrudan mesafe hatasına döner)
+2. `app/kalibrasyon_ic.py --yaz` — kol tahtayı 24 poz ve eğimden görür
+3. `app/kalibrasyon_elgoz.py --yaz` — aynı tarama, uç ↔ kamera çözülür
+4. Kamera söküp takılırsa, uç eleman değişirse ya da braket oynarsa 2-3
+   tekrarlanır. Lens ya da çözünürlük değişirse 2 mutlaka tekrarlanır.
+
+**Güven ölçütü gerçek kolda farklıdır.** Orada karşılaştırılacak bir doğru
+yoktur; iki sayıya bakılır: iç parametrelerde yeniden izdüşüm artık hatası,
+el-gözde verinin farklı yarılarından çıkan çözümlerin saçılması. Saçılma
+büyükse çözüm veriye değil gürültüye oturmuştur ve sebebi genelde poz
+çeşitliliğinin azlığıdır.
+
 ---
 
 ## 10. Fazlar ve ilerleme
@@ -651,6 +714,10 @@ Verilen kararlar ve gerekçeleri. Bir karar değişirse eskisi silinmez, üstü 
 | 2026-09-04 | Depo git altına alındı | 169 test, beş kişilik ekip ve 8-9 aylık takvim sürüm kontrolsüz yürüyordu; §8 adım 7'nin (CI) önkoşulu | Uzak depoya push ayrı karar olarak bırakıldı |
 | 2026-09-04 | FK/IK arayüze açıldı (`ileri_kinematik`, `ters_kinematik`, `eklem_limitleri_rad`) | §8 adım 2 bir kabul testidir ve gerçek kolda da koşmalıdır. Ölçüm aracı sim'in özel metotlarına uzansaydı test donanıma taşınmazdı (§4 mimari ölçütü) | Aracın `_ters_kinematik`'i doğrudan çağırması hızlıydı ama tek kullanımlık olurdu; sim tarafında yeni matematik yazılmadı, var olan açıldı |
 | 2026-09-04 | Saf IK sorgusu sürücü durumunu bozmaz ve HATA logu basmaz | `_ters_kinematik` çözümsüzlükte durumu HATA yapıyordu; 1000 turluk tarama ilk çözümsüz pozdan sonra bozuk sürücüyle devam ederdi ve yüzlerce sahte hata satırı gerçek arızaları gürültüde boğardı. Sorgunun tanısı istisnanın içinde | Hareket denemesinde davranış aynen korundu (`hareket_denemesi=True`); sorguda kol yerinden oynamadığı için "arıza" demek yanlıştı |
+| 2026-09-04 | Distorsiyon düzeltmesi şimdi eklendi | `IcParametreler` katsayıları taşıyordu ama projeksiyon saf pinhole'du; simülasyonda katsayı sıfır olduğu için hata görünmüyordu. Gerçek mercekte en iyi ihtimalle bütçenin tamamını yer (§3) | Donanım gelince eklemek, o gün "kalibrasyon mu yanlış, mercek mi kötü, kod mu eksik" sorusunu aynı anda sormak olurdu |
+| 2026-09-04 | Kalibrasyon dosyaları `config/calib/` altında ve depoya girmez | Tarif dosyaları tasarımdır ve her makinede aynıdır; kalibrasyon o kameranın, o merceğin, o montajın ölçümüdür. Karışırsa biri diğerinin deposuna sızar | `config/` içine koymak basitti ama iki farklı şeyi aynı yere yazmak demekti |
+| 2026-09-04 | El-göz çözücüsü (Tsai-Lenz) elle yazıldı | OpenCV 5.0'ın Python bağlarında `cv2.calibrateHandEye` yok (sabitler duruyor, fonksiyon kaldırılmış); scipy bağımlılık değil. Sentetik veride makine hassasiyetinde doğrulandı | Sabitlenmiş opencv sürümünü düşürmek bütün projeyi etkileyen bir karardı ve §6'daki sürüm sabitleme ilkesine aykırıydı |
+| 2026-09-04 | Testler kalibrasyon dosyasının VARLIĞINA bağlı olmamalı | `config/calib/` gitignore'da; dosya varken el-göz hatası 0.778 mm, yokken 0.547 mm çıkıyor. Test iç parametreyi açıkça veriyor | Üretim yolunu test etmek cazipti ama temiz bir klonda başka sonuç veren test, test değildir |
 | 2026-09-04 | Kabul eşikleri ölçümden SONRA yazıldı | Eşiği önce koymak, sonra ölçüme uydurmak demektir. Eşiklerin işi "çözücü iyi mi" demek değil, bozulmayı yakalamaktır | Yapısal tavan (2.2 mm) eşik olarak kullanılabilirdi ama 1.28 mm'den 2.0 mm'ye bozulmayı yakalamazdı |
 | 2026-08-17 | Piksel→dünya için ışın-düzlem kesişimi | Gerçek ucuz USB kamerada derinlik yok; sim'de çalışan yöntem gerçekte de çalışmalı | Derinlik tamponu simülasyona özgü, gerçeğe taşınmaz |
 | 2026-08-22 | Asal nokta ayardan, ideal merkezden değil | Render modele göre dikeyde tam bir piksel kayık ölçüldü (du=0.00, dv=-0.99; OpenGL satır düzeninin çevrilmesinde birden-kayma). Düzeltme kamerada uygulanınca tespit sapması 0.78 mm'den 0.082 mm'ye düştü | Kaymayı dedektörde telafi etmek sebebi gizler ve her yeni dedektörde tekrarlanırdı |
