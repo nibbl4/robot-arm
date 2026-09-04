@@ -19,12 +19,12 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Python 3.9: yereldeki 3.9.6 ile aynı aile (§14). Sürüm kararı
       # pybullet'in 3.14 ile derlenmemesinden geliyor; CI'ı başka bir
       # sürümde koşturmak, sınanan şeyle kullanılan şeyi ayırırdı.
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.9"
           cache: pip
