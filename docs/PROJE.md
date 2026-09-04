@@ -8,8 +8,8 @@
 |---|---|
 | **Başlangıç** | (tarih yazın) |
 | **Hedef bitiş** | (başlangıç + 9 ay) |
-| **Depo** | (GitHub linki) |
-| **Son güncelleme** | (tarih) |
+| **Depo** | https://github.com/nibbl4/robot-kol (özel) |
+| **Son güncelleme** | 2026-09-04 |
 
 ---
 
@@ -515,7 +515,7 @@ kurulacağını `config/cell.yaml` içindeki `surucu.tip` söyler. Üst katmanla
 | 5 | Sanal kamera | Görüntü ekibi donanımsız çalışabiliyor | ☑ (sabit + uçta) |
 | 5b | Model eşleştirme ve hedef listesi | Kimlik %100, hedef hatası 0 | ☑ |
 | 6 | Uçtan uca senaryo | 100 ardışık denemede takılma yok | ☑ (100 tur / 300 iniş, 0 takılma) |
-| 7 | Regresyon test seti | Her değişiklikte otomatik koşuyor | ☐ (depo git altına alındı; CI kurulmadı) |
+| 7 | Regresyon test seti | Her değişiklikte otomatik koşuyor | ☑ (GitHub Actions; 195 test, CI'da 14 s) |
 | 8 | Donanım-döngüde test | Firmware uç senaryolarda güvenli davranıyor | ☐ |
 
 ### Simülasyonun sınırı
@@ -616,7 +616,7 @@ Toplam ~15 sayfa. Projenin en yüksek getirili iki haftası budur.
 
 ### Bu haftaki iş
 
-- [ ] GitHub deposu açıldı, klasör yapısı kuruldu
+- [x] GitHub deposu açıldı, klasör yapısı kuruldu
 - [ ] Herkes Python + venv + PyBullet kurdu
 - [ ] Herkes örnek kodu çalıştırıp ekranda hareket eden kolu gördü
 - [ ] `requirements.txt` sabitlendi ve depoya girdi
@@ -714,6 +714,9 @@ Verilen kararlar ve gerekçeleri. Bir karar değişirse eskisi silinmez, üstü 
 | 2026-09-04 | Depo git altına alındı | 169 test, beş kişilik ekip ve 8-9 aylık takvim sürüm kontrolsüz yürüyordu; §8 adım 7'nin (CI) önkoşulu | Uzak depoya push ayrı karar olarak bırakıldı |
 | 2026-09-04 | FK/IK arayüze açıldı (`ileri_kinematik`, `ters_kinematik`, `eklem_limitleri_rad`) | §8 adım 2 bir kabul testidir ve gerçek kolda da koşmalıdır. Ölçüm aracı sim'in özel metotlarına uzansaydı test donanıma taşınmazdı (§4 mimari ölçütü) | Aracın `_ters_kinematik`'i doğrudan çağırması hızlıydı ama tek kullanımlık olurdu; sim tarafında yeni matematik yazılmadı, var olan açıldı |
 | 2026-09-04 | Saf IK sorgusu sürücü durumunu bozmaz ve HATA logu basmaz | `_ters_kinematik` çözümsüzlükte durumu HATA yapıyordu; 1000 turluk tarama ilk çözümsüz pozdan sonra bozuk sürücüyle devam ederdi ve yüzlerce sahte hata satırı gerçek arızaları gürültüde boğardı. Sorgunun tanısı istisnanın içinde | Hareket denemesinde davranış aynen korundu (`hareket_denemesi=True`); sorguda kol yerinden oynamadığı için "arıza" demek yanlıştı |
+| 2026-09-04 | Depo GitHub'da **özel** açıldı | §1 projeden çıkacak şeyi "müşteriye, hibeye, yatırımcıya gösterilecek şey" diye tanımlıyor; PROJE.md fiilen strateji belgesi (satış tezi, takvim, riskler). Ticari niyet varken tezi baştan yayınlamak gereksiz | Genel açmak portfolyo değeri verirdi ama açılmışı geri almak mümkün değil — kopyalanır, önbelleğe girer. Sonra açmak her zaman serbest |
+| 2026-09-04 | Commit e-postası push'tan ÖNCE noreply'a çevrildi | Altı commit'te gerçek adres vardı ve geçmişe kalıcı giriyordu. Push'tan sonra düzeltmek bütün commit hash'lerini değiştirir; ekip klonladıysa herkesin geçmişi ayrışır. Kimse klonlamadan yapmak bedava | `filter-branch` kullanımdan kaldırılmış sayılıyor ama 6 commit için git ile geliyor ve tarihleri koruyor; `--reset-author` tarihleri de ezerdi |
+| 2026-09-04 | Lisans dosyası konulmadı | Lisanssız kod varsayılan olarak "bütün hakları saklı"dır ve §1'deki ticari niyetle tutarlıdır | MIT/Apache sonradan eklenebilir; verilmiş lisansı geri almak mümkün değil |
 | 2026-09-04 | Distorsiyon düzeltmesi şimdi eklendi | `IcParametreler` katsayıları taşıyordu ama projeksiyon saf pinhole'du; simülasyonda katsayı sıfır olduğu için hata görünmüyordu. Gerçek mercekte en iyi ihtimalle bütçenin tamamını yer (§3) | Donanım gelince eklemek, o gün "kalibrasyon mu yanlış, mercek mi kötü, kod mu eksik" sorusunu aynı anda sormak olurdu |
 | 2026-09-04 | Kalibrasyon dosyaları `config/calib/` altında ve depoya girmez | Tarif dosyaları tasarımdır ve her makinede aynıdır; kalibrasyon o kameranın, o merceğin, o montajın ölçümüdür. Karışırsa biri diğerinin deposuna sızar | `config/` içine koymak basitti ama iki farklı şeyi aynı yere yazmak demekti |
 | 2026-09-04 | El-göz çözücüsü (Tsai-Lenz) elle yazıldı | OpenCV 5.0'ın Python bağlarında `cv2.calibrateHandEye` yok (sabitler duruyor, fonksiyon kaldırılmış); scipy bağımlılık değil. Sentetik veride makine hassasiyetinde doğrulandı | Sabitlenmiş opencv sürümünü düşürmek bütün projeyi etkileyen bir karardı ve §6'daki sürüm sabitleme ilkesine aykırıydı |
