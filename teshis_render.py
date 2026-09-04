@@ -1,13 +1,17 @@
-"""GEÇİCİ teşhis — donma kolun DURUŞUNDAN mı, kameranın BAKIŞINDAN mı?
+"""GEÇİCİ teşhis — kolun HANGİ duruşunda ve NEDEN donuyor?
 
-Bulgular:
-  · hareketsiz ardışık render sorunsuz (0.20 s/kare)
-  · tarama_merkez (kamera tam dik aşağı) çalışıyor
-  · tarama_yan / tarama_carpik (eğik) ilk karede donuyor — sıra değil, poz
-  · segmentasyon maskesini kapatmak ÇÖZMÜYOR
+Elenenler: bakış açısı (kol başlangıçtayken eğik bakışlar çalışıyor),
+çözünürlük, plakanın geometrisi, segmentasyon maskesi. Tek kalan: kolun
+duruşu.
 
-Bu betik kolu hiç kıpırdatmadan görüş matrisini değiştiriyor. Böylece iki
-sebep ayrışıyor: sahnedeki kol geometrisi mi, yoksa bakış açısı mı?
+Bu betik başlangıç duruşundan donan duruşa ARA ADIMLARLA ilerliyor ve her
+adımda önce kameraya en yakın kol parçasının mesafesini basıyor, sonra
+render deniyor. Donduğu anda son satır hangi duruşta olduğunu ve kameranın
+hangi parçaya ne kadar yakın olduğunu söyler.
+
+Eklem açıları resetJointState ile ANINDA veriliyor: simülasyon adımı yok,
+yani hareket kontrolü, tolerans ve zaman aşımı denklemden çıkıyor. Geriye
+yalnız "bu duruşta render ne yapıyor" sorusu kalıyor.
 """
 import copy
 import sys
@@ -20,7 +24,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from common import ayarlar, fabrika
 from driver.base import Poz
-from kinematics import cerceveler
 
 
 def yaz(mesaj: str) -> None:
@@ -38,51 +41,72 @@ kamera = fabrika.kamera_yap(hucre_cfg, kol)
 kamera.baglan()
 parca_sahnesi = fabrika.parca_sahnesi_yap(hucre_cfg, kol)
 parca_sahnesi.yerlestir()
+
 istemci = kol.istemci()
-yaz("kurulum tamam — kol BASLANGIC durusunda, hic hareket ettirilmeyecek")
+robot = kol._robot_kimligi
+eklemler = kol._eklem_indeksleri
+yaz(f"kurulum tamam — robot={robot} eklem_sayisi={len(eklemler)}")
+
+baslangic_acilar = list(ayarlar.al(robot_cfg, "robot.baslangic_eklem_acilari_rad"))
+
+# Donan poza karşılık gelen eklem açıları: IK ile çözülüyor (hareket yok).
+donan = [p for p in ayarlar.al(hucre_cfg, "tarama.pozlar")
+         if ayarlar.al(p, "ad") == "tarama_carpik"][0]
+hedef_tcp = Poz.rpy_den(ayarlar.al(donan, "konum_m"), ayarlar.al(donan, "rpy_rad"))
+hedef_acilar = list(kol.ters_kinematik(hedef_tcp))
+yaz(f"baslangic acilar: {[round(a, 3) for a in baslangic_acilar]}")
+yaz(f"donan poz acilar : {[round(a, 3) for a in hedef_acilar]}")
 
 
-def render(kamera_pozu: Poz, genislik: int, yukseklik: int, etiket: str) -> None:
+def durusa_getir(acilar) -> None:
+    """Eklemleri anında verilen açılara koyar — simülasyon adımı atılmaz."""
+    for indeks, aci in zip(eklemler, acilar):
+        istemci.resetJointState(robot, indeks, float(aci))
+
+
+def en_yakin_parca(kamera_konumu):
+    """Kameraya en yakın robot linki ve mesafesi."""
+    en_yakin_ad, en_yakin_mesafe = "?", float("inf")
+    for indeks in range(istemci.getNumJoints(robot)):
+        durum = istemci.getLinkState(robot, indeks, computeForwardKinematics=True)
+        konum = durum[4]
+        mesafe = sum((a - b) ** 2 for a, b in zip(konum, kamera_konumu)) ** 0.5
+        if mesafe < en_yakin_mesafe:
+            en_yakin_ad = istemci.getJointInfo(robot, indeks)[12].decode()
+            en_yakin_mesafe = mesafe
+    return en_yakin_ad, en_yakin_mesafe
+
+
+def render_dene(etiket: str) -> None:
+    kamera_pozu = kamera.poz_al_dunyada()
+    ad, mesafe = en_yakin_parca(kamera_pozu.konum_m)
+    yaz(f"   {etiket}: kamera={[round(k, 3) for k in kamera_pozu.konum_m]} "
+        f"en_yakin_link={ad} mesafe={mesafe:.4f} m -> render deneniyor")
+
     gorus = kamera._gorus_matrisi(kamera_pozu)
     izdusum = istemci.computeProjectionMatrixFOV(
         fov=float(ayarlar.al(hucre_cfg, "kamera.gorus_acisi_dikey_derece")),
-        aspect=genislik / yukseklik,
+        aspect=640 / 480,
         nearVal=float(ayarlar.al(hucre_cfg, "kamera.yakin_duzlem_m")),
         farVal=float(ayarlar.al(hucre_cfg, "kamera.uzak_duzlem_m")),
     )
     baslangic = time.monotonic()
     istemci.getCameraImage(
-        width=genislik, height=yukseklik, viewMatrix=gorus,
-        projectionMatrix=izdusum, renderer=pb.ER_TINY_RENDERER,
+        width=640, height=480, viewMatrix=gorus, projectionMatrix=izdusum,
+        renderer=pb.ER_TINY_RENDERER,
     )
-    yaz(f"   {etiket}: {time.monotonic() - baslangic:.3f} s")
+    yaz(f"   {etiket}: render TAMAM {time.monotonic() - baslangic:.3f} s")
 
 
-# Ölçülen kamera pozları (önceki teşhis koşusundan, dünya çerçevesinde).
-KAMERA_POZLARI = {
-    "merkez_CALISIYOR": ([0.5599, 0.0, 0.6659], [1.0, 0.0003, 0.0, -0.0]),
-    "carpik_DONUYOR": ([0.5399, -0.02, 0.7699], [0.9939, -0.11, 0.0, 0.0]),
-    "yan_DONUYOR": ([0.5799, 0.02, 0.7499], [0.9922, 0.1249, 0.0, -0.0]),
-}
-
-
-def poz(ad: str) -> Poz:
-    konum, quat = KAMERA_POZLARI[ad]
-    return Poz(konum_m=tuple(konum), yonelim_quat=tuple(quat))
-
-
-yaz("--- 1) kol BASLANGICTA, bakis acisi degistiriliyor (640x480) ---")
-for ad in ("merkez_CALISIYOR", "carpik_DONUYOR", "yan_DONUYOR"):
-    render(poz(ad), 640, 480, ad)
-
-yaz("--- 2) ayni bakislar, DUSUK cozunurluk (64x48) ---")
-for ad in ("carpik_DONUYOR", "yan_DONUYOR"):
-    render(poz(ad), 64, 48, ad)
-
-yaz("--- 3) plaka sahneden KALDIRILDI ---")
-parca_sahnesi.kaldir()
-for ad in ("carpik_DONUYOR", "yan_DONUYOR"):
-    render(poz(ad), 640, 480, f"{ad} (plakasiz)")
+yaz("--- baslangictan donan duruse ara adimlarla ---")
+for adim in range(11):
+    oran = adim / 10.0
+    acilar = [
+        bas + (hedef - bas) * oran
+        for bas, hedef in zip(baslangic_acilar, hedef_acilar)
+    ]
+    durusa_getir(acilar)
+    render_dene(f"oran={oran:.1f}")
 
 yaz("BITTI — hicbiri donmadi")
 kamera.kes()
