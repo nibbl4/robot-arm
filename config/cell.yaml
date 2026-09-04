@@ -206,6 +206,24 @@ kalibrasyon:
       azami_artik_piksel: 0.6
       asgari_kare: 10
 
+  # El-göz: kameranın uç çerçevesindeki pozu (app/kalibrasyon_elgoz.py).
+  # Aynı tarama ve aynı tahta kullanılır; ayrı poz listesi yoktur.
+  el_goz:
+    # Kabul eşikleri. ÖLÇÜLDÜKTEN sonra yazıldı — ölçüm günlüğü (16 kare):
+    #   iç parametreler GERÇEK      : konum 0.547 mm · açı 0.914 mrad · saçılma 2.03 mm
+    #   iç parametreler KALİBRE     : konum 0.778 mm · açı 2.967 mrad · saçılma 1.96 mm
+    # Yani baskın hata el-gözün kendisidir; iç parametre kalibrasyonu üstüne
+    # 0.23 mm ekliyor. İkisinin de kökü aynı: 0.374 pikselik köşe gürültüsü.
+    # İyileştirme poz çeşitliliğinden gelir, daha iyi iç parametreden değil.
+    #
+    # Eşikler GERÇEK iç parametre yoluna göredir; test o yolu koşar çünkü
+    # kalibrasyon dosyası makineye özeldir ve depoda yoktur.
+    esikler:
+      azami_konum_hatasi_mm: 1.2
+      azami_aci_hatasi_mrad: 4.0
+      azami_saclima_mm: 4.0
+      asgari_kare: 10
+
 demo:
   pencere_adi: sanal kamera
   cikis_tuslari: [q, esc]

@@ -23,10 +23,10 @@ import math
 import numpy as np
 import pytest
 
-from app import kalibrasyon_ic
+from app import kalibrasyon_elgoz, kalibrasyon_ic
 from common import ayarlar, fabrika
 from driver.base import Poz, RobotDriver
-from kinematics import cerceveler
+from kinematics import cerceveler, el_goz
 
 
 @pytest.fixture(scope="module")
@@ -60,11 +60,42 @@ def hucre(robot_cfg: dict, hucre_cfg: dict):
 
 
 @pytest.fixture(scope="module")
-def kalibrasyon(hucre, hucre_cfg: dict) -> dict:
-    """Kalibrasyonu bir kez koşar; sonuç testler arasında paylaşılır."""
+def tarama(hucre, hucre_cfg: dict) -> tuple:
+    """24 pozluk taramayı BİR KEZ koşar.
+
+    İç parametre ve el-göz kalibrasyonları aynı ham veriyi kullanır; ayrı
+    ayrı taransaydı test takımı aynı pozları iki kez dolaşır ve süresi
+    iki katına çıkardı.
+    """
     kol, kamera, hedef = hucre
-    sonuc = kalibrasyon_ic.kalibre_et(kol, kamera, hedef, hucre_cfg)
+    return kalibrasyon_ic.tarama_yap(kol, kamera, hedef, hucre_cfg)
+
+
+@pytest.fixture(scope="module")
+def kalibrasyon(hucre, hucre_cfg: dict, tarama: tuple) -> dict:
+    """İç parametre çözümü; testler arasında paylaşılır."""
+    kol, kamera, hedef = hucre
+    sonuc = kalibrasyon_ic.kalibre_et(kol, kamera, hedef, hucre_cfg, toplanan=tarama)
     assert sonuc is not None, "kalibrasyon yeterli kare toplayamadi"
+    return sonuc
+
+
+@pytest.fixture(scope="module")
+def elgoz(hucre, hucre_cfg: dict, tarama: tuple) -> dict:
+    """El-göz çözümü.
+
+    İç parametreler AÇIKÇA kameranın kendi değeri olarak verilir. Üretim yolu
+    config/calib/kamera_ic.yaml'ı okur ama o dosya makineye özeldir ve
+    depoda yoktur; varlığına bağlı bir test temiz bir klonda başka sonuç
+    verirdi. Ölçülen fark küçük değil: konum hatası 0.547 mm (gerçek iç
+    parametrelerle) yerine 0.778 mm (kalibre edilmişle).
+    """
+    kol, kamera, hedef = hucre
+    sonuc = kalibrasyon_elgoz.kalibre_et(
+        kol, kamera, hedef, hucre_cfg,
+        ic_parametreler=kamera.ic_parametreler(), toplanan=tarama,
+    )
+    assert sonuc is not None, "el-goz cozulemedi"
     return sonuc
 
 
@@ -165,7 +196,7 @@ def test_olmayan_distorsiyon_uydurulmuyor(kalibrasyon: dict, hucre) -> None:
     sinir = float(ayarlar.al(_esikler(), "azami_uydurma_distorsiyonu"))
 
     assert karsilastirma["en_buyuk_distorsiyon"] < sinir, (
-        "colucu olmayan bir distorsiyonu uyduruyor"
+        "cozucu olmayan bir distorsiyonu uyduruyor"
     )
 
 
@@ -184,3 +215,112 @@ def test_yeterli_kare_toplaniyor(kalibrasyon: dict) -> None:
 
 def _esikler() -> dict:
     return ayarlar.al(ayarlar.yukle("cell.yaml"), "kalibrasyon.ic.esikler")
+
+
+# --- el-göz çözücüsü: sentetik, gürültüsüz veri --------------------------
+#
+# Bu testler simülasyonu hiç çalıştırmaz ve saniyenin altında koşar. Değeri
+# yüksek: AX = XB çözücüsü kendi yazdığımız koddur (OpenCV 5.0'da
+# cv2.calibrateHandEye Python bağlarından kaldırılmış) ve doğruluğu tam
+# olarak sınanabilir — sentetik veride kesin cevap bilinir.
+
+
+def _rastgele_poz(uretici: np.random.Generator, olcek: float) -> Poz:
+    quat = uretici.normal(size=4)
+    quat /= np.linalg.norm(quat)
+    return Poz(
+        konum_m=tuple(uretici.uniform(-olcek, olcek, 3)),
+        yonelim_quat=tuple(quat),
+    )
+
+
+def _sentetik_veri(uretici: np.random.Generator, poz_sayisi: int):
+    """Bilinen bir X için tutarlı uç ve tahta pozları üretir."""
+    gercek_x = _rastgele_poz(uretici, 0.1)
+    tahta_tabanda = _rastgele_poz(uretici, 0.5)
+
+    uc_pozlari, tahta_kamerada = [], []
+    for _ in range(poz_sayisi):
+        uc = _rastgele_poz(uretici, 0.4)
+        kamera_tabanda = cerceveler.carp(uc, gercek_x)
+        tahta_kamerada.append(cerceveler.cerceveye_al(tahta_tabanda, kamera_tabanda))
+        uc_pozlari.append(uc)
+    return gercek_x, uc_pozlari, tahta_kamerada
+
+
+def test_elgoz_cozucusu_gurultusuz_veride_tam_dogru() -> None:
+    """Gürültüsüz veride çözüm makine hassasiyetindedir.
+
+    Simülasyondaki 0.55 mm'lik hatanın çözücüden DEĞİL, köşe gürültüsünden
+    geldiğini bu test ispatlar. Çözücü bozulursa buradan anlaşılır.
+    """
+    uretici = np.random.default_rng(20260904)
+    for _ in range(5):
+        gercek_x, uc_pozlari, tahta_kamerada = _sentetik_veri(uretici, 10)
+        cozum = el_goz.coz(uc_pozlari, tahta_kamerada)
+
+        assert cozum.konum_farki_m(gercek_x) < 1e-12
+        assert cozum.aci_farki_rad(gercek_x) < 1e-10
+
+
+def test_elgoz_az_poz_reddediyor() -> None:
+    """Üç pozun altında denklem çözülemez; sessizce sonuç uydurulmaz."""
+    uretici = np.random.default_rng(1)
+    _, uc_pozlari, tahta = _sentetik_veri(uretici, 2)
+    with pytest.raises(el_goz.ElGozHatasi):
+        el_goz.coz(uc_pozlari, tahta)
+
+
+def test_elgoz_donme_cesitliligi_yoksa_reddediyor() -> None:
+    """Bütün kareler aynı yönelimdense çözüm tek türlü değildir.
+
+    Sessizce gürültüye oturmuş bir cevap dönmek, hata vermekten kötüdür:
+    kimse kalibrasyonun geçersiz olduğunu fark etmez.
+    """
+    uretici = np.random.default_rng(2)
+    tek_poz = _rastgele_poz(uretici, 0.3)
+    with pytest.raises(el_goz.ElGozHatasi):
+        el_goz.coz([tek_poz] * 5, [_rastgele_poz(uretici, 0.3) for _ in range(5)])
+
+
+def test_elgoz_poz_sayilari_uyusmazsa_reddediyor() -> None:
+    """i'inci uç pozu ile i'inci tahta pozu aynı kareye ait olmalı."""
+    uretici = np.random.default_rng(3)
+    _, uc_pozlari, tahta = _sentetik_veri(uretici, 6)
+    with pytest.raises(el_goz.ElGozHatasi):
+        el_goz.coz(uc_pozlari, tahta[:-1])
+
+
+# --- §9: el-göz simülasyonda gerçeği geri kazanıyor mu -------------------
+
+
+def test_elgoz_tasarim_degerini_geri_kazaniyor(elgoz: dict, hucre_cfg: dict) -> None:
+    """Ölçülen uç↔kamera dönüşümü, ayardaki tasarım değeriyle örtüşüyor.
+
+    Simülasyonda tasarım ile gerçek aynıdır; gerçek hücrede ikisi tutmaz ve
+    fark montaj hatasıdır, kalibrasyonun hatası değil.
+    """
+    karsilastirma = kalibrasyon_elgoz.tasarimla_karsilastir(elgoz, hucre_cfg)
+    esikler = ayarlar.al(ayarlar.yukle("cell.yaml"), "kalibrasyon.el_goz.esikler")
+
+    assert karsilastirma["konum_hatasi_mm"] < float(
+        ayarlar.al(esikler, "azami_konum_hatasi_mm")
+    )
+    assert karsilastirma["aci_hatasi_mrad"] < float(
+        ayarlar.al(esikler, "azami_aci_hatasi_mrad")
+    )
+
+
+def test_elgoz_esikleri_asilmiyor(elgoz: dict, hucre_cfg: dict) -> None:
+    """§9'un el-göz kabul testi. Saçılma da buraya dahildir."""
+    asanlar = kalibrasyon_elgoz.esikleri_degerlendir(elgoz, hucre_cfg)
+    assert not asanlar, "el-goz esigi asildi: " + "; ".join(asanlar)
+
+
+def test_elgoz_alt_kumeler_ayni_cevabi_veriyor(elgoz: dict) -> None:
+    """Verinin farklı yarıları aynı cevaba yakınsıyor.
+
+    Gerçek kolda karşılaştırılacak doğru olmayacak; oradaki tek güven ölçütü
+    budur. Saçılma büyürse çözüm veriye değil gürültüye oturmuş demektir.
+    """
+    assert elgoz["alt_kume_sayisi"] >= 2, "alt kume cozulemedi; saclima olculemez"

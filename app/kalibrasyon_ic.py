@@ -33,10 +33,10 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from common import ayarlar, fabrika  # noqa: E402
+from common import ayarlar, fabrika, kalibrasyon  # noqa: E402
 from common import log as loglama  # noqa: E402
 from driver.base import Poz, RobotDriver, SurucuHatasi  # noqa: E402
-from driver.camera import Camera  # noqa: E402
+from driver.camera import Camera, IcParametreler  # noqa: E402
 from kinematics import cerceveler  # noqa: E402
 
 _kayitci = logging.getLogger("app.kalibrasyon_ic")
@@ -131,8 +131,12 @@ def _kose_topla(
     hedef,
     hucre_cfg: dict[str, Any],
     pozlar: list[Poz],
-) -> tuple[list[np.ndarray], list[np.ndarray], tuple[int, int]]:
-    """Her poza gidip kareyi alır ve iç köşeleri bulur.
+) -> tuple[list[np.ndarray], list[np.ndarray], list[Poz], tuple[int, int]]:
+    """Her poza gidip kareyi alır, iç köşeleri ve UÇ POZUNU kaydeder.
+
+    Uç pozu iç parametre kalibrasyonu için gereksizdir ama el-göz
+    kalibrasyonunun ham verisidir; iki araç aynı taramayı iki kez
+    koşmasın diye burada toplanır.
 
     Erişilemeyen ya da tahtanın görünmediği pozlar sessizce atlanmaz —
     sayılır ve raporlanır. Kalibrasyonun kaç kareye dayandığı, sonucun
@@ -143,6 +147,7 @@ def _kose_topla(
 
     nesne_noktalari: list[np.ndarray] = []
     goruntu_noktalari: list[np.ndarray] = []
+    uc_pozlari: list[Poz] = []
     erisilemedi = 0
     goremedi = 0
 
@@ -155,6 +160,9 @@ def _kose_topla(
         while not kol.bitti_mi():
             pass
 
+        # Poz ve görüntü aynı andan alınır; kol sükûnete erdiği için
+        # aralarında kayma yoktur.
+        uc_pozu = kol.durum_al().uc_pozu_robot_tabaninda
         gri = cv2.cvtColor(kamera.kare_al().renk, cv2.COLOR_BGR2GRAY)
         bulundu, koseler = cv2.findChessboardCorners(gri, ic_kose, None)
         if not bulundu:
@@ -165,6 +173,7 @@ def _kose_topla(
         goruntu_noktalari.append(
             cv2.cornerSubPix(gri, koseler, _ALT_PIKSEL_PENCERE, (-1, -1), _ALT_PIKSEL_OLCUT)
         )
+        uc_pozlari.append(uc_pozu)
 
     loglama.olay(
         _kayitci,
@@ -174,7 +183,25 @@ def _kose_topla(
         erisilemedi=erisilemedi,
         goremedi=goremedi,
     )
-    return nesne_noktalari, goruntu_noktalari, (gri.shape[1], gri.shape[0])
+    return nesne_noktalari, goruntu_noktalari, uc_pozlari, (gri.shape[1], gri.shape[0])
+
+
+def tarama_yap(
+    kol: RobotDriver,
+    kamera: Camera,
+    hedef,
+    hucre_cfg: dict[str, Any],
+) -> tuple[list[np.ndarray], list[np.ndarray], list[Poz], tuple[int, int]]:
+    """Tahtayı koyar, pozları dolaşır ve ham veriyi toplar.
+
+    Çözmeden AYRI durur: iç parametre ve el-göz kalibrasyonları aynı taramayı
+    kullanır. Testlerde bir kez koşulup iki çözüme birden verilir; aksi hâlde
+    test takımı aynı 24 pozu iki kez dolaşırdı.
+    """
+    kalib_cfg = ayarlar.al(hucre_cfg, "kalibrasyon.ic")
+    tahta_pozu = _poz_ayardan(ayarlar.al(kalib_cfg, "poz_dunyada"))
+    hedef.yerlestir(tahta_pozu)
+    return _kose_topla(kol, kamera, hedef, hucre_cfg, kamera_pozlari(kalib_cfg, tahta_pozu))
 
 
 def kalibre_et(
@@ -182,18 +209,14 @@ def kalibre_et(
     kamera: Camera,
     hedef,
     hucre_cfg: dict[str, Any],
+    toplanan: Optional[tuple] = None,
 ) -> Optional[dict[str, Any]]:
-    """Taramayı koşar ve iç parametreleri çözer. Yeterli kare yoksa None.
+    """İç parametreleri çözer. Yeterli kare yoksa None.
 
-    Testten de çağrılabilsin diye main()'den ayrıdır.
+    toplanan verilirse tarama tekrarlanmaz — tarama_yap()'ın çıktısı beklenir.
     """
     kalib_cfg = ayarlar.al(hucre_cfg, "kalibrasyon.ic")
-    tahta_pozu = _poz_ayardan(ayarlar.al(kalib_cfg, "poz_dunyada"))
-    hedef.yerlestir(tahta_pozu)
-
-    nesne, goruntu, cozunurluk = _kose_topla(
-        kol, kamera, hedef, hucre_cfg, kamera_pozlari(kalib_cfg, tahta_pozu)
-    )
+    nesne, goruntu, _, cozunurluk = toplanan or tarama_yap(kol, kamera, hedef, hucre_cfg)
 
     # Beş kare altında çözüm sayısal olarak anlamsızdır: dokuz bilinmeyen
     # (fx, fy, cx, cy, beş distorsiyon) ve kare başına altı serbestlik.
@@ -295,30 +318,6 @@ def esikleri_degerlendir(
     return asanlar
 
 
-def yaz(sonuc: dict[str, Any], yol: Path) -> None:
-    """Sonucu config/calib/ altına yazar. Makineye özeldir, depoya girmez."""
-    yol.parent.mkdir(parents=True, exist_ok=True)
-    satirlar = [
-        "# Kameranın iç parametreleri — app/kalibrasyon_ic.py üretti.",
-        "# ELLE DÜZENLENMEZ. Kamera, lens ya da çözünürlük değişirse",
-        "# kalibrasyon yeniden koşulur (PROJE.md §9).",
-        "kamera_ic:",
-        f"  fx: {sonuc['fx']:.6f}",
-        f"  fy: {sonuc['fy']:.6f}",
-        f"  cx: {sonuc['cx']:.6f}",
-        f"  cy: {sonuc['cy']:.6f}",
-        "  distorsiyon: [" + ", ".join(f"{k:.8f}" for k in sonuc["distorsiyon"]) + "]",
-        f"  genislik: {sonuc['genislik']}",
-        f"  yukseklik: {sonuc['yukseklik']}",
-        "",
-        "  # Kalibrasyonun kendi güven ölçütü: yeniden izdüşüm artık hatası.",
-        f"  artik_piksel: {sonuc['artik_piksel']:.6f}",
-        f"  kare_sayisi: {sonuc['kare_sayisi']}",
-        "",
-    ]
-    yol.write_text("\n".join(satirlar), encoding="utf-8")
-
-
 def main() -> int:
     ayristirici = argparse.ArgumentParser(description="İç parametre kalibrasyonu (§9)")
     ayristirici.add_argument(
@@ -362,9 +361,16 @@ def main() -> int:
     loglama.olay(_kayitci, "gercekle_karsilastirma", **gercekle_karsilastir(sonuc, kamera))
 
     if secenekler.yaz:
-        yol = Path(ayarlar.CONFIG_KOKU) / "calib" / "kamera_ic.yaml"
-        yaz(sonuc, yol)
-        loglama.olay(_kayitci, "yazildi", yol=str(yol))
+        yazilan = kalibrasyon.ic_parametreler_yaz(
+            IcParametreler(
+                fx=sonuc["fx"], fy=sonuc["fy"], cx=sonuc["cx"], cy=sonuc["cy"],
+                genislik=sonuc["genislik"], yukseklik=sonuc["yukseklik"],
+                distorsiyon=tuple(sonuc["distorsiyon"]),
+            ),
+            artik_piksel=sonuc["artik_piksel"],
+            kare_sayisi=sonuc["kare_sayisi"],
+        )
+        loglama.olay(_kayitci, "yazildi", yol=str(yazilan))
 
     return 1 if esikleri_degerlendir(sonuc, kamera, hucre_cfg) else 0
 
