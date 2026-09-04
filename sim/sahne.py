@@ -69,9 +69,15 @@ class ParcaSahnesi:
     def __init__(
         self,
         parca_cfg: dict[str, Any],
+        hucre_cfg: dict[str, Any],
         istemci: bullet_client.BulletClient,
     ) -> None:
+        # İki ayrı ayar okunur ve karıştırılmaz:
+        #   parca_cfg  parçanın fiziksel gerçeği + simulasyon.* çizim bölümü
+        #   hucre_cfg  çalışma yüzeyinin yüksekliği (parçanın değil hücrenin
+        #              bilgisi; aynı plaka başka masaya konabilir)
         self._cfg = parca_cfg
+        self._hucre_cfg = hucre_cfg
         self._istemci = istemci
         # Model tek yerden okunur (common/parca_modeli.py); eşleştirici ve
         # görev katmanı da aynı modeli görür. Sahne onun üzerine yalnız
@@ -79,7 +85,9 @@ class ParcaSahnesi:
         self._model = parca_modeli_modulu.yukle(parca_cfg)
         self._dolu_kume = {
             (int(satir), int(sutun))
-            for satir, sutun in ayarlar.varsa(parca_cfg, "parca.delikler.dolu_olanlar", [])
+            for satir, sutun in ayarlar.varsa(
+                parca_cfg, "simulasyon.delikler.dolu_olanlar", []
+            )
         }
         self._govde_kimligi: Optional[int] = None
         self._parca_pozu_dunyada: Optional[Poz] = None
@@ -89,7 +97,9 @@ class ParcaSahnesi:
         # parça her seferinde aynı yere konardı ve arka arkaya yüz tur çeviren
         # ölçüm tek bir yerleşimi yüz kez ölçmüş olurdu. Tohum burada verildiği
         # için tekrarlanabilirlik korunur: aynı tohum aynı **diziyi** üretir.
-        self._secici = random.Random(ayarlar.varsa(parca_cfg, "parca.yerlesim.tohum"))
+        self._secici = random.Random(
+            ayarlar.varsa(parca_cfg, "simulasyon.yerlesim.tohum")
+        )
 
     # --- kurulum ----------------------------------------------------------
 
@@ -160,8 +170,8 @@ class ParcaSahnesi:
         """
         secici = self._secici
 
-        x_min, x_max = ayarlar.al(self._cfg, "parca.yerlesim.rastgele.x_araligi_m")
-        y_min, y_max = ayarlar.al(self._cfg, "parca.yerlesim.rastgele.y_araligi_m")
+        x_min, x_max = ayarlar.al(self._cfg, "simulasyon.yerlesim.rastgele.x_araligi_m")
+        y_min, y_max = ayarlar.al(self._cfg, "simulasyon.yerlesim.rastgele.y_araligi_m")
         # Yaw aralığı yerleşimin değil PARÇANIN bilgisidir (besleme yönü) ve
         # eşleştirici de aynı aralığı öncel olarak kullanır. Aynı sayı iki
         # yerde durursa biri güncellenip diğeri unutulur, ölçüm sessizce
@@ -183,7 +193,7 @@ class ParcaSahnesi:
         gorsel = self._istemci.createVisualShape(
             pb.GEOM_BOX,
             halfExtents=yari_boyut,
-            rgbaColor=ayarlar.al(self._cfg, "parca.govde.renk_rgba"),
+            rgbaColor=ayarlar.al(self._cfg, "simulasyon.govde.renk_rgba"),
         )
 
         # Delikler ve vida başları gövdenin çocuk şekilleridir; tek gövde
@@ -191,7 +201,7 @@ class ParcaSahnesi:
         cocuk_gorseller, cocuk_konumlar = self._delik_gorselleri()
 
         return self._istemci.createMultiBody(
-            baseMass=float(ayarlar.al(self._cfg, "parca.govde.kutle_kg")),
+            baseMass=float(ayarlar.al(self._cfg, "simulasyon.govde.kutle_kg")),
             baseCollisionShapeIndex=carpisma,
             baseVisualShapeIndex=gorsel,
             basePosition=poz_dunyada.konum_m,
@@ -222,8 +232,8 @@ class ParcaSahnesi:
         """
         derinlik = float(ayarlar.al(self._cfg, "parca.delikler.derinlik_m"))
         cikinti = float(ayarlar.al(self._cfg, "parca.delikler.dolu_cikinti_m"))
-        bos_renk = ayarlar.al(self._cfg, "parca.delikler.renk_rgba")
-        dolu_renk = ayarlar.al(self._cfg, "parca.delikler.dolu_renk_rgba")
+        bos_renk = ayarlar.al(self._cfg, "simulasyon.delikler.renk_rgba")
+        dolu_renk = ayarlar.al(self._cfg, "simulasyon.delikler.dolu_renk_rgba")
         ust_yuzey_z = self._govde_kalinligi_m() / 2.0
 
         gorseller: list[int] = []
@@ -285,8 +295,9 @@ class ParcaSahnesi:
 
         Durum MODELE AİT DEĞİLDİR ve bilerek orada tutulmaz: gerçek üretimde
         hangi deliğin dolu olduğu önceden bilinmez, görüntüden gelir.
-        parca.delikler.dolu_olanlar sahnenin test verisidir — gerçek hücrede
-        karşılığı yoktur, tıpkı parçayı ışınlamak gibi.
+        simulasyon.delikler.dolu_olanlar sahnenin test verisidir — gerçek
+        hücrede karşılığı yoktur, tıpkı parçayı ışınlamak gibi. Parça
+        tarifinin simulasyon.* bölümünde durmasının sebebi budur.
         """
         if delik.satir is None or delik.sutun is None:
             return DURUM_BOS
@@ -298,8 +309,16 @@ class ParcaSahnesi:
         return float(ayarlar.al(self._cfg, "parca.govde.boyut_m")[2])
 
     def _merkez_yuksekligi_m(self) -> float:
-        """Plaka merkezinin dünya z'si: yüzey yüksekliği + yarım kalınlık."""
-        yuzey = float(ayarlar.al(self._cfg, "parca.yerlesim.yuzey_yuksekligi_m"))
+        """Plaka merkezinin dünya z'si: çalışma yüzeyi + yarım kalınlık.
+
+        Yüzey yüksekliği HÜCRE ayarından gelir, parça tarifinden değil: aynı
+        plaka başka yükseklikteki bir masaya konabilir. Dedektör de ışını
+        aynı anahtardan okuduğu düzlemle keser (vision/plaka_dedektoru.py);
+        sayı tek yerde durduğu için ikisi ayrışamaz.
+        """
+        yuzey = float(
+            ayarlar.al(self._hucre_cfg, "hucre.calisma_yuzeyi_yuksekligi_m")
+        )
         return yuzey + self._govde_kalinligi_m() / 2.0
 
     def ust_yuzey_yuksekligi_m(self) -> float:

@@ -1,15 +1,17 @@
-# Robot Kol Projesi — Ekip El Kitabı
+# Robot Kol Projesi — El Kitabı
 
 > Bu dosya projenin tek referans noktasıdır. Depoda `docs/PROJE.md` olarak durur.
 > Bir karar değiştiğinde önce burası güncellenir, sonra kod yazılır.
-> Ekibe yeni katılan biri bu dosyayı baştan sona okuyup çalışmaya başlayabilmelidir.
+> Projeyi devralan biri — ya da altı ay sonra bu kişinin kendisi — bu dosyayı
+> baştan sona okuyup çalışmaya başlayabilmelidir.
 
 | | |
 |---|---|
-| **Başlangıç** | (tarih yazın) |
-| **Hedef bitiş** | (başlangıç + 9 ay) |
+| **Başlangıç** | 2026-08-17 (karar defterindeki ilk kayıt) |
+| **Yürüten** | Tek kişi — takvim ve roller buna göre (§10, §11) |
+| **Kalan süre** | 6-9 ay; yarısından fazlası ölçülmemiş donanım tahmini (§10) |
 | **Depo** | https://github.com/nibbl4/robot-kol (özel) |
-| **Son güncelleme** | 2026-09-04 |
+| **Son güncelleme** | 2026-09-05 |
 
 ---
 
@@ -37,7 +39,7 @@ Bu proje bu tezin ispatıdır.
 
 ### Projeden çıkacak üç şey
 
-1. **Ekip yetkinliği** — beş mühendisin gerçek bir robotik sistemi uçtan uca kurmuş olması: kinematik, kalibrasyon, görüntü işleme, gerçek zamanlı gömülü, entegrasyon.
+1. **Yetkinlik** — gerçek bir robotik sistemi uçtan uca kurmuş olmak: kinematik, kalibrasyon, görüntü işleme, gerçek zamanlı gömülü, entegrasyon. Bu projede hepsi tek kişide birikiyor (§11).
 2. **Yeniden kullanılabilir yazılım çekirdeği** — donanımdan bağımsız, ayar dosyasıyla yeni işe uyarlanabilir.
 3. **İspat** — çalışan bir hücre, ölçülmüş sayılar, video. Müşteriye, hibeye, yatırımcıya gösterilecek şey.
 
@@ -88,13 +90,15 @@ Bu sayıyı gözle "tuttu galiba" diye değil, ölçerek üretiyoruz. "Simülasy
 
 Nihai ölçüt uç indiğinde oluşan sapmadır ve iki bileşenden gelir: **tespit
 hatası** ile **kol doğruluğu**. Bugün ölçülen yalnız birincisidir; ikincisi
-gerçek kol gelince Faz 7'de eklenecek. Hata bütçesi: 12 mm delik ve ~6 mm pim
+gerçek kol gelince Faz 16'da eklenecek. Hata bütçesi: 12 mm delik ve ~6 mm pim
 toplam 3.0 mm radyal boşluk bırakır, bu boşluk iki bileşen arasında paylaşılır.
 
 | Tarih | Koşul | Ortalama | Medyan | En kötü | Kaçırılan | Yanlış sınıf. |
 |---|---|---|---|---|---|---|
 | 2026-08-22 | Uçta kamera, 3 tarama pozu, 100 tur / 600 delik | **0.082 mm** | 0.069 mm | **0.393 mm** | 0 | 0 |
 | 2026-08-22 | Aynı koşu, **modele oturtulmuş** delik konumu | **0.039 mm** | — | **0.121 mm** | 0 | 0 |
+| 2026-09-05 | Kamera flanşın **yanına** taşındı, 100 tur / 600 delik | **0.080 mm** | 0.069 mm | **0.384 mm** | 0 | 0 |
+| 2026-09-05 | Aynı koşu, **modele oturtulmuş** delik konumu | **0.038 mm** | — | **0.108 mm** | 0 | 0 |
 
 İkinci satır model eşleştirmesinin kazancıdır: delik konumu tek tespitin
 gürültüsünden değil, bütün deliklerden en küçük karelerle çözülen parça
@@ -251,20 +255,113 @@ pikselik gürültü tabanı. Bu taban simülasyonun oluşturucusundan geliyor
 değişmedi); gerçek kamerada yerini optik ve aydınlatma alacak. İyileştirme
 gerekirse **poz çeşitliliğinden** gelir, daha iyi iç parametreden değil.
 
+#### Ölçülen: öğretme modunun doğruluğu (§2 madde 8)
+
+Operatör kumpasla ölçtüğünü beyan eder, sistem delik **konumlarını** ölçer.
+Simülasyonda gerçek konumlar bilindiği için doğruluk onlara karşı ölçüldü
+(3 tarama pozu × 4 kare = 12 tur, 6 delik):
+
+| Ölçü | Değer |
+|---|---|
+| Öğretilen konumun gerçeğe sapması | **0.072 mm** ort · 0.193 mm en kötü |
+| Turlar arası saçılma (azami) | 0.115 mm |
+| Elenen küme (hayalet leke) | 0 |
+| Ölçülen çapın kumpas beyanından farkı | 1.222 mm — **sistematik** |
+
+(2026-09-05, kamera flanşın yanına taşındıktan sonra yeniden öğretildi. Önceki
+montajın sayıları: 0.070 mm ort · 0.185 en kötü, saçılma 0.084 mm, çap farkı
+1.299 mm. Optik düzen korunduğu için sonuçlar aynı mertebede kaldı.)
+
+Uçtan uca etkisi, aynı sahnede iki tarifle ölçüldü:
+
+| Tarif | Tur | Toplam sapma | Hedef bileşeni | Kol bileşeni |
+|---|---|---|---|---|
+| Elle yazılmış | 20 | 0.056 mm ort · 0.114 en kötü | 0.037 mm | 0.071 mm |
+| **Öğretilmiş** | 20 | 0.089 mm ort · 0.164 en kötü | 0.049 mm | 0.071 mm |
+| **Öğretilmiş** | **100** | **0.093 mm** ort · **0.199** en kötü | 0.043 mm | 0.073 mm |
+
+100 tur / 300 inişte takılma, yanlış delik ve eşleşmeyen iniş **sıfır**.
+
+Öğretme bütçeye **0.043 mm** ekliyor — 3.0 mm bütçenin %1.4'ü. Kol bileşeni
+iki tarifte de birebir aynı çıkıyor, yani fark tamamen görüntü tarafında;
+beklenen davranış, çünkü kol değişmedi.
+
+Test şu yüzden anlamlı: **sahne gerçek plakayı koyar, sistem onu öğretilmiş
+tarifle bulmaya çalışır.** İkisi ayrı dosyadır (`--parca` bayrağı); aynı
+dosya olsaydı sistem kendi kendini doğrulamış olurdu.
+
+**Çap ölçümü sistematik olarak şişik** ve bu ayrıca not edilmeli: 12.0 mm'lik
+delik 13.3 mm ölçülüyor (%11). Sebep leke alanının kenardaki gölgeyi de
+içermesi. Tarife bu sayı GİRMEZ — oraya operatörün kumpas değeri yazılır;
+ölçülen çap yalnızca "masada yanlış parça mı var" çapraz kontrolüdür ve
+eşiği bu yanlılığın üstüne konur.
+
+#### Ölçülen: oturtma artığı bir KALİTE değil TUTARLILIK ölçüsüdür
+
+Operatör ekranı (§2 madde 7) oturtma artığını gösteriyor. Aynı sahne iki
+tarifle koşuldu; her tarif için 20 tur, artık turların ortalaması:
+
+| Tarif | Oturtma artığı (20 tur ort.) | Gerçeğe sapma |
+|---|---|---|
+| Elle yazılmış | 0.081 mm | 0.056 mm (20 tur) |
+| Öğretilmiş | 0.084 mm | **0.093 mm** (100 tur) |
+
+İki tarifin artığı **ayırt edilemez** (%4 fark, tur içi en kötü değerler
+0.116 ve 0.124 mm), ama gerçeğe uzaklıkları **1.7 kat** ayrılıyor. Gösterge
+aradaki farkı görmüyor.
+
+Sonuç: **düşük artık "doğru" demek değildir.** Artığın cevapladığı soru
+"bu parça bu model mi" — yanlış parça geldiğinde ya da bir delik kaydığında
+artık büyür. Doğruluğu ölçen şey gerçeğe karşı ölçümdür ve o yalnız
+simülasyonda ya da ölçüm düzeneğiyle elde edilir.
+
+> **DÜZELTME (2026-09-05).** Bu bölüm önce şu tabloya dayanıyordu: elle
+> yazılmış 0.103 mm, öğretilmiş 0.024 mm — "öğretilmiş tarif dört kat daha
+> iyi oturuyor" deniyordu. O iki sayı **tek turdan** alınmıştı. Yirmi tura
+> çıkarılınca fark yok oldu (0.081 / 0.084). Kontrol koşusu yapıldı: aynı
+> betik ESKİ kamera montajıyla da 0.082 / 0.081 veriyor, yani farkın
+> kaybolması kamerayı taşımaktan değil, ortalama almaktan geliyor.
+>
+> Bölümün sonucu değişmedi, dayanağı değişti — ve yeni dayanak daha güçlü:
+> önce "artık iyi ama doğruluk kötü" deniyordu, şimdi ölçülen şey artığın
+> 1.7 katlık bir doğruluk farkına **hiç tepki vermediği**. Kayda geçmesinin
+> sebebi: tek turluk bir ölçümden çıkarılan sonuç, sayıyla desteklenmiş
+> görünse bile gürültü olabilir.
+
 ### İkincil ölçütler
 
-| Ölçüt | Hedef | Ölçülen (2026-08-23, simülasyon) |
+| Ölçüt | Hedef | Ölçülen (2026-09-05, simülasyon) |
 |---|---|---|
-| Tekrarlanabilirlik (aynı poza 30 gidiş dağılımı) | (doldurun) | **σ = 0.0057 mm** — `--sabit-parca` |
-| Çevrim süresi (delik başına) | (doldurun) | **2.05 s** (tur: 12.1 s, 3 delik + tarama) |
+| Tekrarlanabilirlik | (doldurun) | **ölçülemiyor** — aşağıya bakınız |
+| Çevrim süresi (delik başına) | (doldurun) | **2.40 s** (tur: 11.5 s, 3 delik + tarama) |
 | Ardışık deneme (durmadan) | 100 | **100 tur / 300 iniş, 0 takılma** |
-| Yeni parça tanıtma süresi | 10 dk | — (öğretme modu yazılmadı) |
+| Yeni parça tanıtma süresi | 10 dk | **7.0 s** — sistemin payı (`app/ogretme.py`) |
+
+> **DÜZELTME (2026-09-05).** Bu tabloda "Tekrarlanabilirlik (aynı poza 30
+> gidiş dağılımı) — σ = 0.0057 mm" yazıyordu. O sayı tekrarlanabilirlik
+> DEĞİLDİR. `--sabit-parca` ile koşulan senaryo tümüyle belirlenimcidir:
+> 2 turluk koşu ile 30 turluk koşu **aynı sayıları** veriyor (0.0496 / 0.0741
+> / 0.0187 ve 0.0495 / 0.0741 / 0.0188). Kolun tarama pozuna 30 gidişinde
+> kamera pozu saçılması ölçüldü, **0.0001 mm** çıktı — turdan tura oynama yok.
+> `sapma_std_mm` aslında ÜÇ DELİĞİN sapmaları arasındaki yayılımdır, yani
+> deliğe bağlı sistematik farkı ölçer.
+>
+> Simülasyonda gerçek tekrarlanabilirlik tanım gereği sıfırdır: rastgelelik
+> yalnız parça yerleşiminden gelir, o da sabitlenmiştir. Bu satır ancak
+> GERÇEK KOLDA doldurulabilir; simülasyonda doldurmaya çalışmak, ölçtüğünü
+> sandığın şeyle ölçtüğün şeyin ayrıştığı tam bir örnektir.
+
+Yeni parça tanıtma süresindeki 7.0 s **yalnızca sistemin payıdır**: kolun üç
+tarama pozuna gidip 12 kare alması. Asıl darboğaz operatörün plakayı kumpasla
+ölçmesi ve delik tiplerini beyan etmesidir; 10 dakikalık bütçenin neredeyse
+tamamı oradadır. Sayı "bitti" demek için değil, sistemin bütçeden ne kadar
+yediğini bilmek için ölçüldü.
 
 Tekrarlanabilirlik ölçümünde parça sabit tutulur, yani fikstürsüzlük kapatılır
 ve yalnız kol ölçülür. Doğruluk ile tekrarlanabilirlik farklı şeylerdir (§15):
 **kamera doğruluğu düzeltir, tekrarlanabilirliği düzeltemez.** Simülasyonda
 boşluk modellenmediği için bu σ gerçekçi değildir — gerçek koldaki değeri
-Faz 7'de komparatörle ölçülecek ve asıl sayı o olacaktır.
+Faz 16'da komparatörle ölçülecek ve asıl sayı o olacaktır.
 
 ### Mimari ölçütü
 
@@ -389,7 +486,7 @@ Basılmış redüktörlere (sikloidal, harmonik) girilmez — plastikte boşluk 
 
 ### Elektronik şartnamesi
 
-Parça seçimi elektronik ekibine aittir. Bağlayıcı kısıtlar:
+Parça seçimi Faz 13'te yapılır. Bağlayıcı kısıtlar:
 
 - Her eklemin **çıkışında** mutlak konum geri beslemesi
 - Ana bilgisayar ↔ kontrol kartı arasında en az **100 Hz** durum yayını
@@ -430,13 +527,13 @@ MCU'da adım üretimi **timer + DMA** ile yapılır, yazılım döngüsüyle de�
 
 | Alan | Araç | Ne zaman |
 |---|---|---|
-| CAD | Fusion | Faz 1 |
-| Dilimleme | OrcaSlicer / PrusaSlicer | Faz 3 |
-| Mesh sadeleştirme | Blender / MeshLab | Faz 1 |
-| Firmware | C, STM32CubeIDE veya PlatformIO | Faz 2 |
-| Sinyal hata ayıklama | Mantık analizörü | Faz 2 (atlamayın) |
-| Otomatik test | GitHub Actions | Faz 2 |
-| Arayüz | FastAPI + tarayıcı | Faz 8 |
+| CAD | Fusion | Faz 12 |
+| Dilimleme | OrcaSlicer / PrusaSlicer | Faz 12 |
+| Mesh sadeleştirme | Blender / MeshLab | Faz 8 (URDF) |
+| Firmware | C, STM32CubeIDE veya PlatformIO | Faz 14 |
+| Sinyal hata ayıklama | Mantık analizörü | Faz 13 (atlamayın) |
+| Otomatik test | GitHub Actions | ☑ kuruldu (Faz 4) |
+| Arayüz | cv2 penceresi (§14); FastAPI gerekirse | Faz 11 |
 
 ### Değerlendirilecekler (şimdi değil)
 
@@ -450,7 +547,7 @@ MCU'da adım üretimi **timer + DMA** ile yapılır, yazılım döngüsüyle de�
 ### Ortam
 
 - `venv` + sabitlenmiş `requirements.txt`
-- Herkes aynı Python sürümü
+- Geliştirme ortamı ve CI aynı Python sürümünde
 - **En az bir makine Ubuntu 24.04** — ilerde robot bilgisayarı o olacak
 
 Kurulum:
@@ -472,7 +569,7 @@ CFLAGS="-Dfdopen=fdopen" CXXFLAGS="-Dfdopen=fdopen" .venv/bin/pip install -r req
 
 Python 3.14 ile PyBullet 3.2.7 derlenmiyor; **Python 3.9–3.12** kullanın.
 
-Docker'a şimdilik girilmez: simülatör pencere açıyor, konteynerden GUI çıkarmak X11/GPU derdi demek. Sıfırdan başlayan ekip iki haftasını robota değil Docker'a harcar.
+Docker'a şimdilik girilmez: simülatör pencere açıyor, konteynerden GUI çıkarmak X11/GPU derdi demek. Sıfırdan başlayan proje iki haftasını robota değil Docker'a harcar.
 
 ---
 
@@ -512,10 +609,10 @@ kurulacağını `config/cell.yaml` içindeki `surucu.tip` söyler. Üst katmanla
 | 2 | FK/IK doğrulaması | 1000 rastgele pozda geri hesaplama hatası kabul edilebilir | ☑ (ölçüldü: konum ort. 0.17 mm; **çözümsüz %47.5 uzak / %9.0 yakın tohum** — §3) |
 | 3 | Kinematik simülasyon sürücüsü | Uygulama kodu uçtan uca çalışıyor | ☑ |
 | 4 | Fizik ve çalışma alanı | Hücre yerleşimi kararı verildi, çarpışma çalışıyor | ☐ |
-| 5 | Sanal kamera | Görüntü ekibi donanımsız çalışabiliyor | ☑ (sabit + uçta) |
+| 5 | Sanal kamera | Görüntü işleme donanım gelmeden geliştirilebiliyor | ☑ (sabit + uçta) |
 | 5b | Model eşleştirme ve hedef listesi | Kimlik %100, hedef hatası 0 | ☑ |
 | 6 | Uçtan uca senaryo | 100 ardışık denemede takılma yok | ☑ (100 tur / 300 iniş, 0 takılma) |
-| 7 | Regresyon test seti | Her değişiklikte otomatik koşuyor | ☑ (GitHub Actions; 195 test, CI'da 14 s) |
+| 7 | Regresyon test seti | Her değişiklikte otomatik koşuyor | ☑ (GitHub Actions; 237 test) |
 | 8 | Donanım-döngüde test | Firmware uç senaryolarda güvenli davranıyor | ☐ |
 
 ### Simülasyonun sınırı
@@ -584,59 +681,144 @@ büyükse çözüm veriye değil gürültüye oturmuştur ve sebebi genelde poz
 
 ## 10. Fazlar ve ilerleme
 
-| Faz | İş | Süre | Paralel | Sorumlu | Durum |
-|---|---|---|---|---|---|
-| 0 | Şartname ve arayüz belgeleri | 2 hafta | Hayır | Hepsi | ☐ |
-| 1 | Simülasyon iskeleti ve kinematik | 3-4 hafta | Evet | | ☐ |
-| 2 | Elektronik tasarım ve kart | 6-8 hafta | Evet | | ☐ |
-| 3 | Mekanik baskı ve montaj | 3-4 hafta | Evet | | ☐ |
-| 4 | MCU firmware ve protokol | 5-6 hafta | Evet | | ☐ |
-| 5 | Görüntü işleme (simülasyonda başlar) | 4-6 hafta | Evet | | ☐ |
-| 6 | Entegrasyon | 3-4 hafta | Hayır | | ☐ |
-| 7 | Kalibrasyon ve tekrarlanabilirlik ölçümü | 2-3 hafta | Hayır | | ☐ |
-| 8 | Uygulama demosu ve arayüz | 3-4 hafta | Kısmen | | ☐ |
+**Bu projeyi bir kişi yürütüyor.** Paralel faz yoktur; her iş bir öncekinin bitmesini bekler. Takvim de ekip takvimi değildir: iki fazın süresi toplanır, örtüşmez.
 
-**Takvim süresi:** paralellik dahil 6-7 ay. Öğrenci projesi gerçekliği için **8-9 ay** planlanır. Sınav dönemleri takvime boşluk olarak yazılır.
+Sıra bilinçli olarak **önce yazılım, en sonda mekanik**. Üç gerekçe:
 
-En sık kaçan iki kalem: **entegrasyon** (herkes kendi parçasını bitirdi sanır, birleştirince iki hafta gider) ve **kalibrasyon** (küçümsenir, sonra bütün hassasiyet oradan çıkar). Bu ikisi kısılmaz.
+1. **Bekleyen kimse yok.** "URDF kritik yolu açar, elektronik ve firmware onu bekliyor" bir ekip argümanıdır. Tek kişide URDF'i bekleyen bir iş yoktur, yalnız sıradaki iş vardır.
+2. **Para ve zaman harcaması, yazılım kendini ispat edene kadar ertelenir.** §3'teki bütün sayılar hazır bir kol modeliyle, sıfır donanım masrafıyla ölçüldü. Yazılım simülasyonda tıkansaydı basılmış parçalar ve lehimlenmiş kart çöp olurdu.
+3. **Mekanik değişince her ölçüm yeniden koşulur** (§9). Değişme ihtimali en yüksek katmanı en sona koymak, tekrarlanan ölçüm sayısını düşürür.
 
-### Faz 0 — çıkarılacak yedi belge
+Bedeli açık ve peşinen kabul ediliyor: simülasyonun modellemediği her şey — boşluk, esneme, sürtünme, ısıl kayma (§8) — **tek seferde ve en sonda** karşımıza çıkacak. Bugünkü 0.093 mm'lik uçtan uca sapmanın gerçek kolda ne olacağını bu belge bilmiyor ve bilmediğini yazıyor.
 
-| # | Belge | Sorumlu | Durum |
+### Yapılan iş
+
+| # | Faz | Kanıt | Durum |
 |---|---|---|---|
-| 1 | Şartname (erişim, yük, hassasiyet, çevrim) | | ☐ |
-| 2 | URDF (eklem eksenleri, uzuvlar, limitler) | | ☐ |
-| 3 | Sürücü arayüzü (üst katmanın gördüğü API) | | ☐ |
-| 4 | Haberleşme protokolü (çerçeve, hata kodu, "hareket bitti" tanımı) | | ☐ |
-| 5 | Koordinat sistemleri ve birimler | | ☐ |
-| 6 | Ayar dosyası formatı | | ☐ |
-| 7 | Log formatı | | ☐ |
+| 1 | Simülasyon iskeleti, sürücü arayüzü, FK/IK | §8 adım 1-3; FK/IK konum hatası ort. 0.17 mm | ☑ |
+| 2 | Görüntü işleme, model oturtma, kimlik | §8 adım 5/5b; 600 delikte yanlış tespit 0 | ☑ |
+| 3 | Yetenek katmanı ve uçtan uca senaryo | §8 adım 6; 100 tur / 300 iniş, 0 takılma | ☑ |
+| 4 | Sürüm kontrolü, GitHub, CI | §8 adım 7; 237 test, CI yeşil | ☑ |
+| 5 | Kalibrasyon araçları (iç parametre + el-göz) | §9; 0.443 mm · 0.637 mrad | ☑ |
+| 6 | Öğretme modu | Öğretme doğruluğu 0.072 mm ort. (§3) | ☑ |
+| 7 | Operatör ekranı | §2 madde 7; §14 (2026-09-04) | ☑ |
 
-Toplam ~15 sayfa. Projenin en yüksek getirili iki haftası budur.
+Bu yedi faz **2026-08-17 ile 2026-09-05 arasında**, yaklaşık üç haftada bitti. Bu bir ölçümdür ama **kalan fazlara taşınmaz**: hepsi klavyeden çıkan, aynı dakikada test edilebilen iştir. Kart lehimlemek, parça basmak ve mekanik ayar aynı hızda gitmez — kargo, baskı süresi ve yeniden yapım yazılımda yoktur.
 
-### Bu haftaki iş
+### Kalan iş, sırayla
 
-- [x] GitHub deposu açıldı, klasör yapısı kuruldu
-- [ ] Herkes Python + venv + PyBullet kurdu
-- [ ] Herkes örnek kodu çalıştırıp ekranda hareket eden kolu gördü
-- [ ] `requirements.txt` sabitlendi ve depoya girdi
-- [ ] Roller dağıtıldı (Bölüm 11)
-- [ ] Şartnamedeki üç sayı belirlendi: plaka boyutu, delik çapı, kabul edilebilir sapma
+| # | Faz | Süre | Dayanağı | Durum |
+|---|---|---|---|---|
+| 8 | Şartname + kendi URDF'imiz | 1-2 hafta | Yazılım işi; ölçülen hıza yakın | ☐ |
+| 9 | Flanş/TCP düzeltmesi, §3 ölçümlerinin yeniden koşulması | 1 hafta | Faz 8 ile birlikte — ikisi de yeniden ölçüm gerektiriyor | ☐ |
+| 10 | Hücre yerleşimi ve çarpışma (§8 adım 4) | 1-2 hafta | Kaide yüksekliği kararı burada verilir (§14, 2026-08-23) | ☐ |
+| 11 | **Operatör arayüzü / kontrol paneli** | 2-3 hafta | Yazılım işi; ölçülen hıza yakın. Kapsamı aşağıda | ☐ |
+| 12 | Mekanik: hazır model seçimi, baskı, montaj | 4-6 hafta | **Tahmin** | ☐ |
+| 13 | Elektronik: kart, kablolama, güç, acil stop zinciri | 6-8 hafta | **Tahmin.** Kart dönüşü + revizyon; en belirsiz kalem | ☐ |
+| 14 | MCU firmware ve haberleşme protokolü | 5-6 hafta | **Tahmin.** Faz 13 kartı olmadan sınanamaz | ☐ |
+| 15 | Gerçek sürücü (`driver/`) + donanım-döngüde test (§8 adım 8) | 3-4 hafta | Sürücü arayüzü hazır (§4); iş uyum ve hata yönetimi | ☐ |
+| 16 | Gerçek kolda kalibrasyon ve tekrarlanabilirlik ölçümü (§9) | 2-3 hafta | Araçlar hazır (Faz 5); ölçülecek olan mekaniğin kendisi | ☐ |
+| 17 | Demo, video, teslim paketi | 2-3 hafta | Ekran yazıldı (Faz 7), kalan çekim ve paketleme | ☐ |
+
+**Toplam kalan: 27-38 hafta — yaklaşık 6-9 ay.** Örtüşme yok, hepsi seri.
+
+Bu toplamın dürüst okunuşu şudur: **Faz 12-14 (mekanik + elektronik + firmware) 15-20 hafta ile toplamın yarısından fazlası ve hiçbirinin süresi ölçülmedi.** O üç sayı eski ekip tablosundan devralındı; o tablo da ölçüme değil tahmine dayanıyordu. Tek kişide iki karşıt etki var — öğrenme yükü süreyi uzatır, koordinasyon yokluğu kısaltır — ve net etkisi ölçülmedi. İlk gerçek sayı çıktığında bu tablo güncellenir.
+
+İkinci varsayım: bu toplam **tam zamanlı çalışma** varsayıyor. Haftada kaç saat ayrıldığı bu belgede yazmıyor; §12'deki saat kaydı tutuldukça gerçek çarpan oradan çıkacak.
+
+Kısılmayacak iki kalem değişmedi: **entegrasyon** (Faz 15) ve **kalibrasyon** (Faz 16). Ekipte risk "herkes kendi parçasını bitirdi sanır, birleştirince iki hafta gider" biçimindeydi. Tek kişide biçim değişiyor, risk değişmiyor: simülasyonda çalışan yazılımın gerçek donanımla ilk buluşması aynı iki haftayı yer.
+
+### Faz 11 neden ayrı bir faz
+
+**Bugün bir ekran var, arayüz yok.** `app/ekran.py` yalnız okunur: tek girdi
+yolu çıkış tuşu, geri kalan her şey çevrim başlamadan verilen komut satırı
+bayrağı. Bu, demo cilası eksikliği değil; belgenin dört ayrı yerde söz verip
+karşılığını yazmadığı iş:
+
+| Belge ne diyor | Bugün kodda |
+|---|---|
+| §4 katman şeması — en üstte "Operatör arayüzü" | Yalnız okunur pencere; durum satırı bile yok |
+| §4 durum makinesi, altı durum | `driver/base.py`'de **var**; operatör ne görüyor ne değiştirebiliyor |
+| §4 hata sınıfı "Müdahale gerektiren → operatöre sor" | Soracak yer yok; o sınıf fiilen "atla ve devam et" |
+| §9 "her seans başında 60 saniyelik kalibrasyon kontrol rutini" | Yazılmadı |
+
+Buna §14'ün (2026-08-23) kendi şartı ekleniyor: "tarif yazacak kişinin
+programcı olmaması gerekiyor." Bugün bir seans altı ayrı Python betiği
+koşmayı gerektiriyor.
+
+**Kapsam** — teknoloji tartışması değil, bu dört boşluğun kapanması: durdur ve
+devam et · durum makinesini göster · müdahale sınıfı hatada operatöre sor ·
+seans başı kalibrasyon kontrolü · tek giriş noktası. Sunum katmanı `cv2`
+kalır (§14, 2026-09-04); ekran **verisi** zaten `yetenek/ozet.py`'de sunumdan
+ayrı durduğu için FastAPI günü gelirse yalnız yeni bir sunum yazılır.
+
+**Yeri neden burada.** Arayüz §4'ün donanım bağımsızlık çizgisinin üstündedir;
+Faz 8'deki URDF değişikliği onu bozmaz, yani sıralama ona bir bedel
+ödetmiyor. Faz 8-10'dan sonra gelmesinin sebebi, bugün panelde gösterilecek
+her sayının yapmayacağımız bir KUKA iiwa'ya ait olması. Faz 15'ten (gerçek
+sürücü) **önce** bitmesi ise pazarlık konusu değil: yazılımsal `dur()`
+sürücüde var ama operatörün basacağı bir tuş yok, ve gerçek kol takıldığı gün
+durdurulamayan bir çevrim penceresi güvenlik sorunudur. Donanımsal acil
+stop'un yerine geçmez (§5, §13), onun yanında durur.
+
+### Eski numaralandırma
+
+Faz 0-8'lik eski sıralama (Faz 2 elektronik, Faz 5 görüntü işleme, Faz 8 arayüz) kaldırıldı. Paralel çalışan beş kişiye göre dizilmişti ve fiilen yapılan iş sırası ona uymadı: görüntü işleme bitti, elektroniğe hiç başlanmadı. Belgenin başka yerlerindeki ileriye dönük "Faz N" atıfları yeni tabloya göre güncellendi. §14 karar defterindeki atıflar **kayıt oldukları için** dokunulmadan bırakıldı; oradaki numaralar eski şemayı gösterir.
+
+### Faz 0'ın yedi belgesi
+
+| # | Belge | Nerede | Durum |
+|---|---|---|---|
+| 1 | Şartname (erişim, yük, hassasiyet, çevrim) | — | ☐ Faz 8 |
+| 2 | URDF (eklem eksenleri, uzuvlar, limitler) | `urdf/` boş; bugünkü sayılar kuka_iiwa'dan | ☐ Faz 8 |
+| 3 | Sürücü arayüzü | §4 "Arayüzler" + `driver/` | ☑ |
+| 4 | Haberleşme protokolü | — | ☐ Faz 14 |
+| 5 | Koordinat sistemleri ve birimler | §4 "Koordinat çerçeveleri" | ☑ |
+| 6 | Ayar dosyası formatı | §4 "Yapılandırma" + `config/` | ☑ |
+| 7 | Log formatı | `common/log.py` başlığında tanımlı, belgede yok | ◐ |
+
+**Faz 0 planlandığı gibi olmadı ve olmaması doğruydu.** "Kod yazmadan önce yedi belgeyi çıkar" kuralı, beş kişinin birbirinin arayüzünü beklediği bir ekipte anlamlıdır: orada belge, insanlar arası sözleşmedir. Tek kişide sözleşmenin karşı tarafı yok; arayüzler yazılırken belgelendi (§4) ve testle sabitlendi. Kalan üç belge (1, 2, 4) **donanım kararı gerektirdiği için** açık — belge disiplini gevşediği için değil.
+
+### Sıradaki iş
+
+- [x] Şartnamedeki üç sayı belirlendi: plaka 240×160, delik çapı ve kabul edilebilir sapma (bütçe 3.0 mm, §3)
+- [ ] Şartname yazılır: erişim, yük, hassasiyet, çevrim süresi — bugünkü ölçümler **hedef değil, başlangıç noktası** olarak girer
+- [ ] `urdf/` doldurulur, hazır açık kaynak model seçilir (§5, Faz 8)
+- [ ] Flanş/TCP düzeltmesi (`sim/pybullet_driver.py`, `_cozum_hatasi`; yapısal tavan 2.2 mm)
+- [ ] Yeni URDF ile bütün §3 ölçümleri yeniden koşulur, tablolar güncellenir
+- [ ] PR #1 birleştirilir ya da kapatılır
 
 ---
 
-## 11. Ekip ve roller
+## 11. Roller ve tek kişi gerçekliği
 
-| Rol | Sorumluluk | Kişi |
+Rol tablosu kaldırıldı — dağıtılacak kimse yok. Yerine aynı altı alanın **ne kadarının bittiği** duruyor, çünkü tek kişide rol listesi bir görev dağılımı değil, bir öğrenme sırasıdır.
+
+| Alan | Bu projedeki karşılığı | Durum |
 |---|---|---|
-| Mekanik | CAD, baskı, montaj, URDF | |
-| Elektronik | Kart, kablolama, güç, güvenlik zinciri | |
-| Gömülü | MCU firmware, hareket kontrolü, protokol | |
-| Kinematik | FK/IK, kalibrasyon, ölçüm düzeneği | |
-| Görüntü işleme | Tespit, sınıflandırma, el-göz kalibrasyonu | |
-| Entegrasyon | Arayüz uyumu, testler, birleştirme | |
+| Kinematik | FK/IK, kalibrasyon, ölçüm araçları | Yazıldı ve ölçüldü (Faz 1, 5) |
+| Görüntü işleme | Tespit, model oturtma, el-göz kalibrasyonu | Yazıldı ve ölçüldü (Faz 2, 5) |
+| Entegrasyon | Arayüz uyumu, testler, CI | Sürüyor — 237 test (Faz 4) |
+| Uygulama / operatör arayüzü | Kontrol paneli, durum, müdahale, seans rutini | Yarım — ekran var, arayüz yok (Faz 11) |
+| Mekanik | Hazır model, baskı, montaj, URDF | Başlanmadı (Faz 8, 12) |
+| Elektronik | Kart, kablolama, güç, güvenlik zinciri | Başlanmadı (Faz 13) |
+| Gömülü | MCU firmware, hareket kontrolü, protokol | Başlanmadı (Faz 14) |
 
-**Öğrenme yükü dağıtılır:** her kişi bir aracı derinlemesine öğrenir ve ekibe aktarır. Herkesin her şeyi öğrenmeye çalıştığı ekip, hiçbir şeyi öğrenmez.
+Sıra tesadüf değil, §10'daki sıranın kendisi: bitenler donanım bağımsızlık çizgisinin üstünde ve altında yazılım tarafı, başlanmamışlar donanım tarafı. Arasında duran tek satır operatör arayüzü — §4'ün şemasında var, kodda yarım.
+
+**Öğrenme yükü dağıtılamaz.** Eski metin "her kişi bir aracı derinlemesine öğrenir ve ekibe aktarır" diyordu. Tek kişide karşılığı: aynı anda tek alan öğrenilir, öğrenilen şey **belgeye ve teste** aktarılır. Karar defteri (§14) ve regresyon testleri, ekipteki bilgi aktarımının yerine geçen şeydir — üç ay sonra kendi kararını hatırlamayan kişi, ekipteki yeni üyeden farksızdır.
+
+### Tek kişide kaybolan üç şey ve yerine konan
+
+| Ekipte olan | Tek kişide kaybolan | Yerine konan |
+|---|---|---|
+| PR'a ikinci bir çift göz bakar | Hatayı yakalayan bağımsız akıl | CI + regresyon testleri; temiz klonda koşma şartı (§14, 2026-09-04) |
+| "Bende çalışıyor"u üçüncü bir makine çürütür | Ortam körlüğü | CI Ubuntu'da koşar. Yerelde geçmek kanıt sayılmaz — kamera donması tam olarak böyle yakalandı |
+| Haftalık toplantı ilerlemeyi dışarıdan sorar | Kendini denetleyememe | Her fazın sonunda §3 ölçümleri yeniden koşulur; sayı düştüyse tartışma biter |
+
+**Bu telafiler eşdeğer değil.** CI bir hatayı yakalar, bir yorum yanlışını yakalamaz. Bugüne kadar §3'teki iki sayı yanlış yorumlandı ve ancak kontrol koşusu yapılınca çürüdü. Ekipte bunu birinin sorması daha muhtemeldi. Karşı önlem kurala çevrildi: **karşılaştırma yaparken kontrol koşusu koş** (§12).
+
+**Bus factor 1.** Bu proje tek kişi durursa durur; bunun sigortası yok, yalnız hasar azaltması var: `main` her zaman çalışır, her karar defterde gerekçesiyle durur, her sayı yeniden üretilebilir. Altı ay sonra projeye dönen kişi de, projeyi devralan biri de aynı yerden başlar.
 
 ---
 
@@ -645,22 +827,25 @@ Toplam ~15 sayfa. Projenin en yüksek getirili iki haftası budur.
 ### Kod
 
 - Tek depo, `main` dalı her zaman çalışır durumda
-- Her iş kendi dalında, PR ile birleşir, en az bir kişi bakar
+- Her iş kendi dalında, PR ile birleşir. Gözden geçirecek ikinci kişi yok; yerine **CI yeşil olmadan birleştirilmez** (§11)
 - `print` kullanılmaz — yapılandırılmış log yazılır (zaman damgası, çevrim no, olay tipi, veri)
 - Kodda sabit sayı yok, hepsi ayar dosyasında
 - Yeni bir arayüz uygulaması eklerken mevcut arayüz **değiştirilmez**
 
-### Toplantı
+### Haftalık gözden geçirme
 
-- Haftada bir, 30 dakika, sabit gün
-- Gündem: geçen hafta ne bitti, bu hafta ne var, kim neyde takıldı
-- Takılan iş üç günden fazla sürüyorsa toplantı beklenmez, hemen konuşulur
+Toplantının tek kişideki karşılığı. Haftada bir, 30 dakika, sabit gün — ve **yazılı**, çünkü kendi kendine konuşulan şey kayda geçmez:
+
+- Geçen hafta ne bitti, bu hafta ne var, nerede takılındı
+- §10 durum sütunu güncellenir
+- Takılan iş üç günden fazla sürüyorsa yaklaşım değiştirilir: aynı yolda dördüncü gün, ekipte kimsenin sormadığı soru demektir
 
 ### Kayıt
 
 - Her fazın sonunda **video** çekilir (telefon yeter)
 - Her ölçüm tabloya yazılır
-- **Her fazda kim kaç saat harcadı kaydedilir** — ikinci teklifin fiyatlandırma temeli bu olacak
+- **Her fazda kaç saat harcandığı kaydedilir** — ikinci teklifin fiyatlandırma temeli bu olacak; ayrıca §10'daki tam zamanlı varsayımının gerçek çarpanı buradan çıkar
+- **Karşılaştırma yaparken kontrol koşusu koşulur.** Tek koşudan çıkan fark, sayıyla desteklenmiş görünse de gürültü olabilir — §3'te iki kez oldu
 
 ### Tanım: bir iş ne zaman "bitti" sayılır
 
@@ -668,22 +853,24 @@ Toplam ~15 sayfa. Projenin en yüksek getirili iki haftası budur.
 2. Ayar dosyaları güncellendi
 3. Belgesi yazıldı
 4. Depoya girdi ve `main`'de çalışıyor
-5. En az bir başka kişi çalıştırabildi
+5. Temiz bir klonda ve CI'da koştu — "bende çalışıyor" bitti sayılmaz
 
 ---
 
 ## 13. Riskler
 
-| Risk | Önlem | Sahip |
+| Risk | Önlem | Ne zaman canlı |
 |---|---|---|
-| Yerçekimi sarkması | J2 dengeleyici, motorlar tabanda | |
-| Isıl deformasyon | PETG/ABS, metal temaslı motor braketi, akım sınırı | |
-| Boşluk birikmesi | Kayış redüksiyon, çıkış enkoderi ile ölçüm | |
-| Kablo yorulması | Zincir/spiral, servis döngüsü, konnektör | |
-| Kapsam kayması | Şartname dışına çıkılmaz | |
-| Entegrasyon süresi | Takvimde ayrı faz olarak korunur | |
-| Simülasyon-gerçek boşluğu | Parametreler gerçek ölçümden modele geri yazılır | |
-| Ekip üyesi kaybı | Her alanda ikinci bir kişi temel seviyede bilir | |
+| Yerçekimi sarkması | J2 dengeleyici, motorlar tabanda | Faz 12 |
+| Isıl deformasyon | PETG/ABS, metal temaslı motor braketi, akım sınırı | Faz 12 |
+| Boşluk birikmesi | Kayış redüksiyon, çıkış enkoderi ile ölçüm | Faz 12, 16 |
+| Kablo yorulması | Zincir/spiral, servis döngüsü, konnektör | Faz 13 |
+| Kapsam kayması | Şartname dışına çıkılmaz | Sürekli |
+| Entegrasyon süresi | Takvimde ayrı faz olarak korunur, kısılmaz | Faz 15 |
+| Simülasyon-gerçek boşluğu | Parametreler gerçek ölçümden modele geri yazılır. Seri sırada bu boşluk tek seferde ve en sonda açılır (§10) | Faz 15-16 |
+| Tek kişi durursa proje durur (bus factor 1) | Sigortası yok, hasar azaltması var: `main` her zaman çalışır, kararlar defterde gerekçeli, ölçümler yeniden üretilebilir (§11) | Sürekli |
+| Donanım fazlarının süresi ölçülmedi | Tahmin olarak işaretlendi; ilk gerçek sayıda §10 tablosu güncellenir | Faz 12-14 |
+| Operatör müdahale edemiyor | Faz 11 kontrol paneli; gerçek sürücüden (Faz 15) önce bitmesi şart | Faz 11 |
 
 ### Güvenlik — pazarlık konusu değil
 
@@ -722,6 +909,8 @@ Verilen kararlar ve gerekçeleri. Bir karar değişirse eskisi silinmez, üstü 
 | 2026-09-04 | El-göz çözücüsü (Tsai-Lenz) elle yazıldı | OpenCV 5.0'ın Python bağlarında `cv2.calibrateHandEye` yok (sabitler duruyor, fonksiyon kaldırılmış); scipy bağımlılık değil. Sentetik veride makine hassasiyetinde doğrulandı | Sabitlenmiş opencv sürümünü düşürmek bütün projeyi etkileyen bir karardı ve §6'daki sürüm sabitleme ilkesine aykırıydı |
 | 2026-09-04 | Testler kalibrasyon dosyasının VARLIĞINA bağlı olmamalı | `config/calib/` gitignore'da; dosya varken el-göz hatası 0.778 mm, yokken 0.547 mm çıkıyor. Test iç parametreyi açıkça veriyor | Üretim yolunu test etmek cazipti ama temiz bir klonda başka sonuç veren test, test değildir |
 | 2026-09-04 | Kabul eşikleri ölçümden SONRA yazıldı | Eşiği önce koymak, sonra ölçüme uydurmak demektir. Eşiklerin işi "çözücü iyi mi" demek değil, bozulmayı yakalamaktır | Yapısal tavan (2.2 mm) eşik olarak kullanılabilirdi ama 1.28 mm'den 2.0 mm'ye bozulmayı yakalamazdı |
+| 2026-09-05 | §10 takvimi ve §11 rolleri tek kişiye göre yeniden yazıldı | Belge beş kişilik ekip ve paralel fazlar varsayıyordu; ikisi de gerçek değil. Yanlış takvim yalnız yanlış tarih vermez, **yanlış sıra** dayatır: eski tablo elektroniği (Faz 2) görüntü işlemeden (Faz 5) önce koyuyordu çünkü ekipte o iki iş paralel yürüyecekti. Tek kişide sıra seridir ve fiilen yapılan iş de eski numaralandırmaya uymadı — görüntü işleme bitti, elektroniğe başlanmadı | Belgeyi olduğu gibi bırakıp "nasılsa herkes tek kişi olduğunu biliyor" demek en ucuz seçenekti; ama §10 takvim ve iş sırası için tek referans ve altı ay sonra ona bakılacak. Faz 0-8 numaralandırmasını korumak da denenebilirdi, ekip sıralamasını kalıcılaştırırdı |
+| 2026-09-05 | Operatör arayüzü ayrı ve numaralı faz oldu (Faz 11), Faz 15'ten önce | Aynı gün yazılan §10'da arayüz hiç yoktu: Faz 7 "operatör ekranı ☑" diyordu, §6 "gerekirse" diyordu, kalanı Faz 17'ye (demo) gömülmüştü. Oysa `app/ekran.py` yalnız okunur — tek girdi yolu çıkış tuşu. Eksik olan cila değil, belgenin dört yerde söz verip yazmadığı iş: §4 arayüz katmanı, §4 durum makinesinin operatöre görünmesi, §4 "müdahale gerektiren → operatöre sor" sınıfı, §9 seans başı kalibrasyon kontrolü. Gerçek sürücüden (Faz 15) önce bitmesi güvenlik şartı: yazılımsal `dur()` sürücüde var, operatörün basacağı tuş yok | Hemen sıradaki iş yapılabilirdi (Faz 8'in önüne). Ölçüldü ve reddedildi: bugünkü tarama pozları tabandan 0.831-0.929 m erişim istiyor, yapmaya karar verdiğimiz küçük makine 0.34 m — 2.7 kat. Panelde gösterilecek her sayı yapmayacağımız bir KUKA iiwa'nın sayısı olurdu. Arayüz §4'ün donanım bağımsızlık çizgisinin üstünde olduğu için beklemenin ona bedeli yok |
 | 2026-08-17 | Piksel→dünya için ışın-düzlem kesişimi | Gerçek ucuz USB kamerada derinlik yok; sim'de çalışan yöntem gerçekte de çalışmalı | Derinlik tamponu simülasyona özgü, gerçeğe taşınmaz |
 | 2026-08-22 | Asal nokta ayardan, ideal merkezden değil | Render modele göre dikeyde tam bir piksel kayık ölçüldü (du=0.00, dv=-0.99; OpenGL satır düzeninin çevrilmesinde birden-kayma). Düzeltme kamerada uygulanınca tespit sapması 0.78 mm'den 0.082 mm'ye düştü | Kaymayı dedektörde telafi etmek sebebi gizler ve her yeni dedektörde tekrarlanırdı |
 | 2026-08-22 | ~~Delik konumları plaka konturundan türetilmez~~ ~~Plaka 6 mm kalın; eğik bakışta yan duvarı siluete girip konturu ~3 mm dışarı itiyor (ölçüldü)~~ | **Gerekçe çürüdü:** o 3 mm z farkıydı, kontur yanlılığı 0.008 mm (§3). Konturdan türetilen delik konumu ölçüldü: 0.009 mm — doğrudan tespitten iyi | — |
@@ -738,6 +927,20 @@ Verilen kararlar ve gerekçeleri. Bir karar değişirse eskisi silinmez, üstü 
 | 2026-08-23 | İniş ve kalkış **doğrusal**, yaklaşma serbest | Serbest yolda uç plakanın üstünden ya da deliğin içinden geçebilir. Yaklaşma yüksekliğinde böyle bir risk yok, orada serbest yol daha hızlı | Hepsini doğrusal yapmak çevrim süresini gereksiz uzatırdı |
 | 2026-08-23 | Uç yaw'ı **hesaplanır**, ayardan gelmez | Ters kinematik yerel çözücüdür; yaw kolun uzanma yönüyle hizalanmazsa bilek limite dayanır ve çözüm bulunamaz (ölçüldü, cell.yaml'daki not). demo.py her poz için elle yazıyordu; hedefler görüntüden geldiği için elle yazmak artık mümkün değil | Roll/pitch ayarda kaldı: yatay plaka varsayımı ayarda görünür dursun, eğik parçada delik ekseninden türetilecek |
 | 2026-08-22 | Öncel yoksa eşleştirici **belirsizliği raporlar, tahmin etmez** | Yanlış kimlik sapma ölçüsünde GÖRÜNMEZ: kol komşu deliğe gider, tespit yine "yakın" çıkar. Sessiz yanlış, gürültülü duruştan pahalıdır | "En olası çözümü seç" denebilirdi; simetrik parçada iki çözüm tam eşit olduğu için bu yazı tura atmak olurdu |
+| 2026-09-04 | Parça tarifi **`parca.*` / `simulasyon.*`** diye ikiye ayrıldı | Öğretme modu bir tarif ÜRETİR; operatörün kumpasla ölçemeyeceği bir alanı dolduramaz. Ayrımın sınavı: "gerçek hücrede bu sayıyı kim söyler?" Dedektör ayrımdan önce renk/kütle bölümüyle aynı ağaçtan okuyordu; şimdi yalnız dört fiziksel alan okuyor (boyut, çap, derinlik, çıkıntı) | Tek ağaçta bırakıp "sim alanlarını okumayın" demek yazılı olmayan bir kural olurdu; şimdi `tests/test_dedektor.py` kaynak ağacından denetliyor |
+| 2026-09-04 | Çalışma yüzeyi yüksekliği parçadan **hücreye** taşındı | Aynı plaka başka yükseklikteki bir masaya konabilir — yüzey parçanın değil hücrenin bilgisidir. Sayı `cell.yaml`'daki masa kutusunun üst yüzeyiyle zaten aynıydı, yani iki yerde duruyordu | Kaçınılmaz ikilik (biri açık değer, biri masa geometrisinden türeyen) bir testle bağlandı: ayrışırlarsa hiçbir şey patlamaz, dedektör yanlış düzlemle keser ve bütün konumlar sessizce kayar |
+| 2026-09-04 | Öğretilen delik adı **tipi taşımaz** (`delik_0`, `vida_0` değil) | Ad eşleştirme kimliğidir, tip ise sonradan beyan edilen ve değişebilen bir bilgi. Ad tipi taşısaydı operatör bir deliği pim diye işaretlediğinde adı da değişir, kimlik kırılırdı; üstelik tipin beyan edildiği bayrak (`--tip <ad>=<tip>`) o adı kullanıyor | Elle yazılmış tariflerdeki `vida_0_0` / `pim_0_0` kalıbı korunabilirdi ama orada tip baştan biliniyor; öğretmede bilinmiyor |
+| 2026-09-04 | Ölçüm gerçek deliği **ada göre değil konuma göre** bulur | Ad eşlemesi, tarifin sahneyle aynı adları kullanmasını şart koşuyordu. Öğretilen tarifte adlar `delik_N`, sahnede `vida_0_0` — tutması BEKLENMEZ, öğretme sahnenin iç adlarını bilmez. Ad eşlemesiyle bu "hiçbir deliğe inilmedi" olarak görünüyordu: kol aslında üç deliğe de inmişti, ölçüm onları tanıyamadı | Öğretmeye sahnenin adlarını verdirmek ölçüm bilgisini karar yoluna sokardı — §4'ün yasakladığı kalıp |
+| 2026-09-04 | Öğretme kümelemesinde eşik **sabit çapaya** göre uygulanır, kayan ortalamaya değil | Kayan ortalama kümenin kabul yarıçapını üyeler katıldıkça kaydırır: aynı üç ölçüm farklı sırayla gelince farklı kümelenir. Ölçüldü — 0.070/0.072/0.068 dizisinde tek delik üç kümeye bölünüyordu | Çapa gürültülü bir ilk ölçümdür ama saçılma 0.084 mm, eşik 3 mm: 37 kat marj. Önemli olan davranışın sıradan bağımsız olması. **Sınır yazılı:** saçılma eşiğin yarısını aşarsa hiçbir tek geçişli kümeleme sıradan bağımsız olamaz |
+| 2026-09-04 | Operatör ekranı **OpenCV penceresi**, FastAPI değil | §6 Faz 8 için FastAPI + tarayıcı öngörüyordu. cv2 zaten kurulu ve app/demo.py pencere kalıbını taşıyor; FastAPI + uvicorn + HTML/JS + canlı görüntü akışı, tek kişilik projede hedefin kendisi değil çevresine harcanan zaman. Ekran VERİSİ sunumdan ayrı katmanda (`yetenek/ozet.py`) tutuldu, böylece FastAPI günü gelirse yalnız yeni bir sunum yazılır | Terminal tablosu en ucuzdu ama §2 madde 7 "ekranda gösterir" diyor ve canlı çevrimde ne olduğunu izlemeye elvermez |
+| 2026-09-04 | Ekran **yalnız gerçek hücrede de elde edilebilen** sayıları gösterir | app/senaryo.py'nin ölçtüğü toplam sapma (uç ↔ deliğin GERÇEK merkezi) sim/sahne.py'den gelir; gerçek hücrede o sayı YOKTUR. Ekrandaki sapma komutlanan hedef ↔ varılan uç farkıdır (kol bileşeni) ve gerçek kolda eklem geri beslemesiyle de ölçülür | Toplam sapmayı göstermek simülasyonda dolu görünüp gerçek hücrede yarısı boş kalan bir ekran üretirdi. `tests/test_ekran.py` kaynak ağacından denetliyor: ozet ve cizim katmanları `sim` paketine bağımlı olamaz |
+| 2026-09-04 | Çevrim `yetenek/cevrim.py`'ye çıkarıldı | Ölçüm aracı (senaryo) ile operatör ekranı AYNI çevrimi koşuyor. İkinci kez yazılsaydı biri değişip diğeri unutulduğunda ekran ile rapor sessizce ayrışırdı: operatör bir şey görür, ölçüm başka şey söyler | Ekranın senaryo.py'yi çağırması düşünüldü ama o ölçüm yapıyor ve gerçek delik konumlarına bakıyor — gerçek hücrede çalışmaz |
+| 2026-09-04 | `TaramaSonucu` kareyi ve kamera pozunu taşır | Kare kararın GİRDİSİDİR: "sistem neye bakarak böyle dedi". Sapma büyüdüğünde bakılacak ilk yer orası. Poz kareyle aynı ana ait olmalı — kameraya sonradan sorulsaydı kol çoktan başka yerde olurdu ve bütün işaretler kayardı | Ekranın kareyi kendisi alması denenebilirdi ama tur bittiğinde kol başlangıç duruşuna dönmüş oluyor; o kare kararın alındığı görüntü değil |
+| 2026-09-04 | Araç dosyası `app/ekran.py`, `app/operator.py` değil | Betik doğrudan çalıştırıldığında kendi klasörü `sys.path`'in başına geçiyor ve `app/operator.py` standart kütüphanenin `operator` modülünü gölgeliyor: yorumlayıcı daha `argparse` yüklenirken çöküyor (`re` → `enum` → `operator`). Ayar bölümünün adı `operator` olarak kaldı, orada çakışma yok | `python -m app.operator` ile çalışırdı ama araçlar depoda `python app/<ad>.py` biçiminde çağrılıyor ve README öyle yazıyor |
+| 2026-09-05 | Kamera flanşın İÇİNDEN çıkarıldı: ofset `[0, 0, -0.06]` → `[0.10, 0, -0.06]` | Eski ofsette kamera tam flanş yüzündeydi, yani bilek gövdesinin içinde. Gerçek hücrede oraya kamera monte edilemez — metalin içinde durabilen tek şey yazılımda bir noktadır. CI'daki 20 dakikalık donma da buradan geliyordu: TinyRenderer, kamera bir uzuv mesh'inin içindeyken `getCameraImage`'da kilitleniyor. Yarıçap ölçüldü (kamera gövdesi 29x29x55 mm kutu olarak modellenip kola en yakın mesafesi tarandı): 40 mm'de -28.4 mm, 90 mm'de +16.2 mm, 100 mm'de +24.4 mm. Engel flanş değil BİLEK GÖVDESİ (link_6). Radyal yön de ölçüldü: ön kol (link_5) bilek büküldükçe braketin üstüne kapanıyor, alet çerçevesinde +x tek güvenli yön | Yakın düzlemi 0.05'ten 0.15 m'ye büyütmek denendi ve CI'da **donmayı çözmedi**; ayrıca çözseydi bile simülasyonu kandırmak olurdu, montaj hatası yerinde kalırdı |
+| 2026-09-05 | Tarama pozları yeniden türetildi; kameranın DÜNYADAKİ konumu değiştirilmedi | Kamera üç eski noktasında bırakıldı, böylece ölçek (0.781/0.963/1.006 mm/px) ve görüş mesafesi aynı kaldı; tespit ölçümleri eskisiyle karşılaştırılabilir. Değişen tek şey alet yaw'ı ve bu zorunluydu: yaw 0'da TCP (0.46, 0, 0.606)'ya düşüyor ve bilek orada dik aşağı bakamıyor (yönelim sapması 0.081 rad, sınır 0.020). Sonuç eskisinden iyi: kenar payı 37-40 px'ten 45.6-59.0 px'e, yaw çeşitliliği 27 dereceden 75 dereceye çıktı | Kamerayı yükseltip pay kazanmak mümkündü (0.756 m'de 94.9 px ölçüldü) ama o ölçeği bozar ve bütün sapma ölçümlerinin dayanağını değiştirirdi |
+| 2026-09-05 | Kolun kendi görüntüsüne girmesi kabul edildi, ölçülerek | Yanal ofsetle kol karenin en çok %2.5'ini kaplıyor (tarama_yan; merkez pozda %0.0). Eye-in-hand kurulumlarda olağandır ve "kol asla kareye girmesin" kısıtı gerçek hücrede de sağlanamaz. Kabul kararı ölçüme dayanıyor: 100 tur / 600 delikte **yanlış tespit 0, eşleşmeyen tespit 0, kimlik doğruluğu %100** — dedektör kolu bir kez bile parça sanmadı | Kolu kareden tümüyle çıkaran yaw'lar aranabilirdi ama bu, dedektörden robustluk beklemek yerine sahneyi dedektöre göre ayarlamak olurdu |
+| 2026-09-05 | §3'teki iki ölçülmüş sayı **yanlış çıktı ve düzeltildi** | (1) "Öğretilmiş tarif görüntüye dört kat daha iyi oturuyor" (artık 0.024 vs 0.103) tek turdan alınmıştı; 20 tura çıkarılınca fark yok oldu (0.084 vs 0.081) ve eski montajla yapılan kontrol koşusu da aynı sonucu verdi (0.081 vs 0.082). (2) "Tekrarlanabilirlik σ = 0.0057 mm" tekrarlanabilirlik değil: `--sabit-parca` senaryosu belirlenimci, 2 tur ile 30 tur aynı sayıyı veriyor; o σ üç deliğin sapmaları arasındaki yayılım | Sayıları sessizce güncellemek mümkündü. Kayda geçirildi çünkü ikisi de aynı hatanın örneği: tek bir koşudan çıkarılan sonuç, sayıyla desteklenmiş görünse de gürültü olabilir |
 | 2026-08-22 | Delik lekesi ağız düzlemine düşürülür | Gömülü delik varsayımıyla dip düzlemi denendi ve ölçüldü: agiz 0.78 / dip 1.07 mm. Sahnedeki delik yüzeyle hizalı, ortada kayacak derinlik yok | 'dip' seçeneği duruyor; gerçek kör delikte doğru seçim odur |
 
 ### Fikir defteri

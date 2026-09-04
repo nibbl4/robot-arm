@@ -146,7 +146,7 @@ def main() -> int:
         return 1
 
     parca_cfg = ayarlar.yukle(ayarlar.al(hucre_cfg, "hucre.parca.tanim_dosyasi"))
-    dedektor = fabrika.dedektor_yap(vision_cfg, parca_cfg)
+    dedektor = fabrika.dedektor_yap(vision_cfg, parca_cfg, hucre_cfg)
     # Eşleştiricinin oturtacağı model. Sahne de aynı modeli okur; tarif tek
     # yerden geldiği için ölçüm ile sahne asla ayrışmaz.
     model = parca_modeli.yukle(parca_cfg)

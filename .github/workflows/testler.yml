@@ -44,5 +44,22 @@ jobs:
       - name: Bağımlılıklar
         run: pip install -r requirements.txt
 
+      # timeout-minutes ŞART: bu adım bir kez 20 dakika takıldı ve GitHub'ın
+      # varsayılan sınırı 6 saat. Takılan bir iş sessizce koşmaya devam eder,
+      # kimse fark etmez ve dakikalar boşa yanar.
+      #
+      # timeout -s ABRT: sınıra gelindiğinde SIGABRT gönderir ve
+      # PYTHONFAULTHANDLER açık olduğu için Python bütün thread'lerin yığın
+      # izini basar. "Takıldı" demek yetmez, NEREDE takıldığını söylemesi
+      # gerekir; adım süresi dolup öldürülürse o bilgi hiç elde edilemez.
+      # Sınır adım sınırından KÜÇÜK olmalı, yoksa iz basılmadan kesilir.
+      # Bu adım bir kez 20 dakika takıldı: TinyRenderer, kamera bir uzuv
+      # mesh'inin İÇİNDEYKEN getCameraImage'da kilitleniyordu. Sebep
+      # ayarlardaki montaj hatasıydı ve düzeltildi (cell.yaml, kamera ofseti
+      # artık flanşın 0.10 m yanında). Yığın izi yolu yine de duruyor: donma
+      # sessizce geri gelirse nerede olduğunu söylemesi gerekir.
       - name: Testler
-        run: pytest tests/ -q
+        timeout-minutes: 25
+        env:
+          PYTHONFAULTHANDLER: "1"
+        run: timeout -s ABRT 480 pytest tests/ -v --durations=20

@@ -34,8 +34,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from common import ayarlar, fabrika, parca_modeli  # noqa: E402
 from common import log as loglama  # noqa: E402
 from driver.base import SurucuHatasi  # noqa: E402
-from yetenek import tarama as tarama_yetenegi  # noqa: E402
-from yetenek.dolasma import hedefleri_dolas  # noqa: E402
+from yetenek import cevrim  # noqa: E402
 from yetenek.hucre import Hucre  # noqa: E402
 
 _kayitci = logging.getLogger("app.senaryo")
@@ -62,6 +61,10 @@ class Sonuc:
         # Hedef olmaması gereken bir deliğe gidildi mi — sapma ölçüsünde
         # ASLA görünmeyecek, ama üretimde parçayı bozacak hata.
         self.yanlis_delige_gidildi = 0
+        # Uç indi ama yakınında gerçek bir delik yok: tarif hayalet delik
+        # içeriyor olabilir. Sapma ortalamasında GÖRÜNMEZ (o iniş hiç
+        # sayılmaz), o yüzden ayrıca sayılır.
+        self.eslesmeyen_dokunus = 0
 
     def rapor(self) -> dict[str, Any]:
         if not self.toplam_sapmalar:
@@ -73,6 +76,7 @@ class Sonuc:
             "dokunus": self.dokunus,
             "basarisiz_dokunus": self.basarisiz_dokunus,
             "yanlis_delige_gidildi": self.yanlis_delige_gidildi,
+            "eslesmeyen_dokunus": self.eslesmeyen_dokunus,
             "sebepler": dict(self.sebepler),
             # --- §3 birincil ölçüt ---
             "toplam_ortalama_sapma_mm": _yuvarla(self.toplam_sapmalar, statistics.mean),
@@ -116,11 +120,18 @@ def main(argv: Optional[list[str]] = None) -> int:
         loglama.hata(_kayitci, "olcum_yapilamaz", sebep="gercek_hucrede_gercek_konum_yok")
         return 1
 
-    parca_cfg = ayarlar.yukle(ayarlar.al(senaryo_cfg, "senaryo.parca"))
+    # Parça tarifi normalde senaryodan gelir; --parca onu geçersiz kılar.
+    # Öğretme modunun ürettiği tarifi sınamanın yolu budur (Faz B, B3):
+    # SAHNE gerçek plakayı koyar (cell.yaml'dan), SİSTEM öğretilmiş tarifle
+    # onu bulmaya çalışır. İkisinin ayrı olması testin bütün anlamı —
+    # aynı dosya olsaydı sistem kendi kendini doğrulamış olurdu.
+    parca_cfg = ayarlar.yukle(
+        secenekler.parca or ayarlar.al(senaryo_cfg, "senaryo.parca")
+    )
     hucre = Hucre(
         kol=kol,
         kamera=kamera,
-        dedektor=fabrika.dedektor_yap(vision_cfg, parca_cfg),
+        dedektor=fabrika.dedektor_yap(vision_cfg, parca_cfg, hucre_cfg),
         model=parca_modeli.yukle(parca_cfg),
         robot_cfg=robot_cfg,
         hucre_cfg=hucre_cfg,
@@ -161,55 +172,50 @@ def main(argv: Optional[list[str]] = None) -> int:
 
 
 def _turu_kos(hucre: Hucre, senaryo_cfg: dict, parca_sahnesi: Any, sonuc: Sonuc) -> None:
-    """Tarifteki adımları sırayla koşar ve turu ölçer."""
-    tur_baslangici_s = hucre.kol.durum_al().zaman_damgasi_s
-    hata_davranisi = str(ayarlar.al(senaryo_cfg, "senaryo.hata_davranisi"))
-    tarama_sonucu = None
+    """Bir tur koşar ve ÖLÇÜMÜ ekler.
 
-    for adim in ayarlar.al(senaryo_cfg, "senaryo.adimlar"):
-        yetenek_adi = str(ayarlar.al(adim, "yetenek"))
+    Çevrimin kendisi yetenek/cevrim.py'dedir ve gerçek delik konumlarını
+    görmez; ölçüm burada, sonucun üstüne eklenir. Ayrım sayesinde operatör
+    ekranı (app/operator.py) aynı çevrimi ölçüm olmadan koşabiliyor — gerçek
+    hücrede ölçülecek bir "gerçek konum" yoktur.
+    """
+    tur = cevrim.bir_tur_kos(hucre, senaryo_cfg)
 
-        if yetenek_adi == "tara":
-            tarama_sonucu = tarama_yetenegi.tara(hucre, adim)
-            if not tarama_sonucu.basarili:
-                sonuc.tarama_basarisiz += 1
-                sonuc.sebepler[tarama_sonucu.sebep] += 1
-                return
+    if tur.basarisiz_tarama is not None:
+        sonuc.tarama_basarisiz += 1
+        sonuc.sebepler[tur.basarisiz_tarama.sebep] += 1
+        return
 
-        elif yetenek_adi == "hedefleri_dolas":
-            if tarama_sonucu is None:
-                raise SurucuHatasi("tarifte 'hedefleri_dolas' oncesinde 'tara' yok")
-            dolasma = hedefleri_dolas(
-                hucre,
-                tarama_sonucu.hedefler,
-                ayarlar.al(adim, "her_hedefte"),
-                hata_davranisi,
-            )
-            _dokunuslari_olc(dolasma, tarama_sonucu, parca_sahnesi, sonuc)
+    for kayit in tur.dolasmalar:
+        _dokunuslari_olc(
+            kayit.dolasma, kayit.tarama, parca_sahnesi, sonuc, hucre.vision_cfg
+        )
 
-        else:
-            raise SurucuHatasi(f"tarifte bilinmeyen yetenek: {yetenek_adi!r}")
-
-    if bool(ayarlar.varsa(senaryo_cfg, "senaryo.tur_sonunda_baslangica_don", True)):
-        tarama_yetenegi.baslangic_durusuna_don(hucre)
-
-    sonuc.tamamlanan_tur += 1
-    sonuc.tur_sureleri_s.append(
-        hucre.kol.durum_al().zaman_damgasi_s - tur_baslangici_s
-    )
+    if tur.tamamlandi:
+        sonuc.tamamlanan_tur += 1
+        sonuc.tur_sureleri_s.append(tur.tur_suresi_s)
 
 
 def _dokunuslari_olc(
-    dolasma: Any, tarama_sonucu: Any, parca_sahnesi: Any, sonuc: Sonuc
+    dolasma: Any, tarama_sonucu: Any, parca_sahnesi: Any, sonuc: Sonuc, vision_cfg: dict
 ) -> None:
     """Her inişi §3'ün birincil ölçütüne çevirir.
 
     Gerçek delik konumları buradan okunur — senaryonun kendisi onları
     görmez. Bu ayrım şart: ölçüm için gereken bilgiyi karar yoluna sokmak,
     simülasyonda çalışıp gerçekte çalışmayan bir sistem üretir.
+
+    Gerçek delik ADA göre değil KONUMA göre bulunur. Ad tabanlı eşleme,
+    tarifin sahneyle aynı delik adlarını kullanmasını şart koşar; öğretme
+    modunun ürettiği tarifte (Faz B) adlar `delik_0`, `delik_1`... olur ve
+    sahnenin `vida_0_0` adlarını tutmaz — tutması da BEKLENMEZ, öğretme
+    sahnenin iç adlarını bilmez ve bilmemelidir. Ad eşlemesi kullanıldığında
+    bu sessizce "hiçbir deliğe inilmedi" olarak görünüyordu: kol aslında üç
+    deliğe de inmişti, ölçüm onları tanıyamadı (ölçüldü).
     """
-    gercekler = {delik.ad: delik for delik in parca_sahnesi.delikler()}
+    gercekler = parca_sahnesi.delikler()
     hedef_pozlari = {hedef.model_adi: hedef.poz_dunyada for hedef in tarama_sonucu.hedefler}
+    eslesme_kati = float(ayarlar.al(vision_cfg, "olcum.eslesme_yaricap_kati"))
 
     for dokunus in dolasma.dokunuslar:
         sonuc.dokunus += 1
@@ -218,8 +224,9 @@ def _dokunuslari_olc(
             sonuc.basarisiz_dokunus += 1
             continue
 
-        gercek = gercekler.get(dokunus.model_adi)
+        gercek = _gercek_deligi_bul(dokunus, gercekler, eslesme_kati)
         if gercek is None:
+            sonuc.eslesmeyen_dokunus += 1
             continue
 
         # Hedef olmaması gereken bir deliğe gidildi mi.
@@ -239,6 +246,26 @@ def _dokunuslari_olc(
         sonuc.delik_sureleri_s.append(dokunus.sure_s)
 
 
+def _gercek_deligi_bul(dokunus: Any, gercekler: Any, eslesme_kati: float) -> Any:
+    """Ucun indiği noktaya en yakın gerçek deliği bulur.
+
+    Eşik delik yarıçapının katıdır (config/vision.yaml: olcum.eslesme_yaricap_kati).
+    Bu bir KALİTE ölçütü değil EŞLEME ölçütüdür: "bu iniş hangi deliğe aitti"
+    sorusunu cevaplar, "iyi mi" sorusunu değil. Kalite ayrıca ölçülür — ikisi
+    karıştırılırsa kötü bir sistem her inişi bir deliğe eşleyip iyi görünür.
+    """
+    uc_xy = dokunus.uc_pozu_dunyada.konum_m[:2]
+    en_yakin, en_yakin_uzaklik = None, float("inf")
+    for delik in gercekler:
+        uzaklik = math.dist(uc_xy, delik.merkez_pozu_dunyada.konum_m[:2])
+        if uzaklik < en_yakin_uzaklik:
+            en_yakin, en_yakin_uzaklik = delik, uzaklik
+
+    if en_yakin is None:
+        return None
+    return en_yakin if en_yakin_uzaklik <= en_yakin.cap_m / 2.0 * eslesme_kati else None
+
+
 def _hedefi_degerlendir(rapor: dict[str, Any], vision_cfg: dict) -> int:
     """Hedefe ulaşıldı mı — çıkış kodu bunu bildirir."""
     if "toplam_ortalama_sapma_mm" not in rapor:
@@ -252,6 +279,7 @@ def _hedefi_degerlendir(rapor: dict[str, Any], vision_cfg: dict) -> int:
         and rapor["basarisiz_dokunus"] == 0
         and rapor["tarama_basarisiz"] == 0
         and rapor["yanlis_delige_gidildi"] == 0
+        and rapor["eslesmeyen_dokunus"] == 0
     )
     loglama.olay(
         _kayitci,
@@ -276,6 +304,10 @@ def _secenekleri_oku(argv: Optional[list[str]]) -> argparse.Namespace:
     )
     ayristirici.add_argument(
         "--senaryo", default="senaryo/delik_dolasma.yaml", help="senaryo tarif dosyası",
+    )
+    ayristirici.add_argument(
+        "--parca",
+        help="parça tarifini senaryodakinin yerine buradan al (ör. öğretilmiş tarif)",
     )
     ayristirici.add_argument(
         "--gui", action="store_true", help="pencere aç ve gerçek zamanlı koş (gösteri)",

@@ -25,6 +25,20 @@ simulasyon:
     odak_m: [0.45, 0.0, 0.3]
 
 hucre:
+  # Parçanın üzerine konduğu yüzeyin dünyadaki yüksekliği. HÜCRENİN bilgisidir,
+  # parçanın değil: aynı plaka başka yükseklikteki bir masaya konabilir. Bu
+  # yüzden config/parts/*.yaml içinde DEĞİL burada durur.
+  #
+  # İki yerden okunur ve ikisi de aynı sayıyı görmek zorundadır:
+  #   sim/sahne.py            parçayı bu yüksekliğe koyar
+  #   vision/plaka_dedektoru  ışını bu düzlemle keser (piksel -> dünya)
+  #
+  # Aşağıdaki 'masa' kutusunun üst yüzeyiyle aynı olmalıdır (konum_m[2] +
+  # boyut_m[2]/2). Aynı sayı iki yerde durduğu için tests/test_dedektor.py
+  # bunu doğrular: masa yükseltilip burası unutulursa dedektörün ışını yanlış
+  # düzlemle keser ve BÜTÜN delik konumları sessizce kayar.
+  calisma_yuzeyi_yuksekligi_m: 0.30
+
   zemin:
     kaynak: pybullet_data
     yol: plane.urdf
@@ -60,16 +74,42 @@ tarama:
   # salınır ve bulanık kare hassasiyeti doğrudan yer.
   bekleme_s: 0.0
 
-  # Pozlar uç noktanın (TCP) pozudur; uçtaki kamera onu takip eder.
+  # Pozlar uç noktanın (TCP) pozudur. Kamera artık uç ekseninde DEĞİL, alet
+  # çerçevesinde +x yönünde 0.10 m yanda (kamera.ucta.ofset_uc_cercevesinde).
+  # Dünyadaki kamera konumu şudur:
+  #     kamera = TCP + (0.10*cos(yaw), 0.10*sin(yaw), 0.06)
   #
-  # Yükseklik keyfi değil, ölçülerek seçildi. Plakanın yerleşim aralığı
-  # (parts/plaka.yaml) artı delik deseninin yarıçapı, kameranın görüş açısıyla
-  # birlikte asgari 0.27 m mesafe gerektiriyor. Aşağıdaki değerlerde yerleşim
-  # zarfının bütün köşelerinde ve her iki uç yaw'da tüm delikler karede kalıyor,
-  # en dar kenar payı 37-40 piksel (delik çapının ~3 katı).
+  # POZLAR BU OFSET İÇİN YENİDEN TÜRETİLDİ. Kameranın DÜNYADAKİ konumu
+  # bilerek değiştirilmedi — eskisiyle birebir aynı üç noktadır:
+  #     (0.56,  0.00, 0.666)   (0.58,  0.02, 0.750)   (0.54, -0.02, 0.770)
+  # Böylece görüş mesafesi ve ölçek korunuyor: 0.781 / 0.963 / 1.006 mm/piksel
+  # (ölçüldü, eski değerlerin aynısı). Kamera montajı değişti, optik düzen
+  # değişmedi; tespit ölçümleri eskisiyle karşılaştırılabilir kalıyor.
   #
-  # Üç poz var ki dedektör tek bir bakış geometrisine göre ayarlanmış olmasın:
-  # ölçek 0.78'den 1.01 mm/piksele, kamera yaw'ı -0.22'den +0.25 rad'a değişiyor.
+  # DEĞİŞEN TEK ŞEY ALET YAW'I ve bu zorunluydu, tercih değil. Kamerayı eski
+  # yerinde tutmak için TCP ofsetin tersi kadar kaymak zorunda; yaw 0'da bu
+  # TCP'yi (0.46, 0, 0.606)'ya, yani tabana doğru götürüyor ve bilek orada dik
+  # aşağı bakamıyor (ÖLÇÜLDÜ: konum sapması 0.09 mm ile sorunsuz ama yönelim
+  # sapması 0.081 rad, sınır 0.020). yaw ±90 civarında TCP yalnız YANA kayıyor,
+  # kolun erişme yarıçapı 0.560'tan 0.569'a çıkıyor ve çözüm bulunuyor.
+  #
+  # Yaw taraması ölçüldü. Her aday için ÜÇ ölçüt birden: kol oraya fiilen
+  # gidebiliyor mu, kamera gövdesi kola değiyor mu, yerleşim zarfının sekiz
+  # köşesinde en dar kenar payı kaç piksel. Seçilenler:
+  #     tarama_merkez  yaw  +90d  boşluk +27.4 mm  pay 59.0 px
+  #     tarama_yan     yaw  +45d  boşluk +26.9 mm  pay 47.5 px
+  #     tarama_carpik  yaw +120d  boşluk +26.8 mm  pay 45.6 px
+  #
+  # YAW'IN İŞARETİ ÖNEMLİ, ölçüldü: negatif yaw'da ÖN KOL (link_5) braketin
+  # üstüne kapanıyor. tarama_yan'da yaw -90d denendi ve kamera gövdesi kola
+  # -3.6 mm girdi, yani monte edilemez; aynı poz yaw +90d'de +27.4 mm boşluk
+  # veriyor. Boşluk kolun FİİLEN vardığı duruşta ölçülür — tek atışlık ters
+  # kinematiğin çözdüğü açılarla değil, çünkü braketin nereye düştüğü duruşa
+  # bağlıdır.
+  #
+  # Kamera yaw çeşitliliği korundu, hatta arttı: eskiden 0.47 rad (27 derece)
+  # yayılıyordu, şimdi 1.31 rad (75 derece). Amaç aynı: dedektör tek bir bakış
+  # geometrisine göre ayarlanmış olmasın.
   #
   # DİKKAT: bu pozlara başlangıç duruşundan gidilir. Ters kinematik yerel bir
   # çözücüdür ve mevcut eklem durumundan tohumlanır; bir tarama pozundan
@@ -77,16 +117,16 @@ tarama:
   # bulunamayabiliyor (ölçüldü). Gerçek kolda da aynı davranış olur.
   pozlar:
     - ad: tarama_merkez
-      konum_m: [0.56, 0.0, 0.606]
-      rpy_rad: [3.14159265, 0.0, 0.0]
+      konum_m: [0.56, -0.10, 0.606]
+      rpy_rad: [3.14159265, 0.0, 1.57079633]       # +90 derece
 
     - ad: tarama_yan
-      konum_m: [0.58, 0.02, 0.69]
-      rpy_rad: [3.14159265, 0.0, 0.25]
+      konum_m: [0.5092893, -0.0507107, 0.69]
+      rpy_rad: [3.14159265, 0.0, 0.78539816]       # +45 derece
 
     - ad: tarama_carpik
-      konum_m: [0.54, -0.02, 0.71]
-      rpy_rad: [3.14159265, 0.0, -0.22]
+      konum_m: [0.59, -0.1066025, 0.71]
+      rpy_rad: [3.14159265, 0.0, 2.09439510]       # +120 derece
 
 kamera:
   ad: hucre_kamerasi
@@ -107,21 +147,38 @@ kamera:
   # Gerçek kamera gövdesi ucun biraz gerisine monte edilecekse yalnız
   # buradaki konum değişir, kod değişmez.
   ucta:
-    # Kamera ucun 6 cm GERİSİNDE. Uç çerçevesi bakış yönünde +z olduğu için
-    # geri almak -z demektir.
+    # Kamera flanşın YANINA, tool ekseninden 0.10 m radyal uzağa monte edilir.
+    # Eksenel olarak ucun 6 cm gerisindedir (uç çerçevesi bakış yönünde +z
+    # olduğu için geri almak -z demektir).
     #
-    # Neden sıfır değil: robot.yaml'daki uç ofseti 0.02'den 0.06'ya çıktı
-    # (uçta artık bir alet var). Kamera TCP'de kalsaydı, aynı görüşü elde
-    # etmek için kolun 6 cm daha uzanması gerekirdi ve tarama pozlarından
-    # 'tarama_yan' erişilemez hâle geldi (ölçüldü: IK sapması 0.0012 m,
-    # sınır 0.0010). Kamerayı alete monte etmek yerine gövdeye yakın tutmak
-    # hem gerçekçi hem de kolu rahatlatıyor.
+    # YANAL OFSET NEDEN VAR — bu bir yazılım ayarı değil, montaj gerçeği:
+    # ofset [0, 0, -0.06] iken kamera tam flanş yüzündeydi, yani bilek
+    # gövdesinin İÇİNDE. Gerçek hücrede oraya kamera monte edilemez; metalin
+    # içinde durabilen tek şey yazılımda bir noktadır.
     #
-    # Tarama pozları da aynı miktarda alçaltıldı, dolayısıyla kamera DÜNYADA
-    # tam olarak eskisi gibi duruyor: görüş geometrisi, ölçek ve kenar payı
-    # değişmedi — tespit ölçümleri karşılaştırılabilir kalıyor.
+    # 0.10 m ÖLÇÜLDÜ, seçilmedi. Kamera gövdesi 29x29x55 mm'lik bir kutu
+    # olarak modellenip dört duruşta (başlangıç + üç tarama pozu) kola olan
+    # en yakın mesafesi PyBullet ile ölçüldü. Radyal mesafeye göre en kötü
+    # durum boşluğu:
+    #     40 mm -> -28.4 mm (bilek gövdesinin içinde)
+    #     70 mm ->  -3.4 mm (hâlâ değiyor)
+    #     80 mm ->  +6.4 mm (değmiyor ama braket sığmaz)
+    #     90 mm -> +16.2 mm (gövde yarı genişliğinden az pay)
+    #    100 mm -> +24.4 mm  <- seçilen
+    # Engel flanş (link_7) değil BİLEK GÖVDESİDİR (link_6); flanş yarıçapı
+    # küçük, gövde geniş.
+    #
+    # RADYAL YÖN DE ÖLÇÜLDÜ. Bilek gövdesi tool ekseni etrafında simetrik,
+    # ona olan boşluk yönden bağımsız (+16..+18 mm). Ama ÖN KOL (link_5)
+    # bilek büküldükçe braketin üstüne kapanıyor: 90 mm yarıçapta braket
+    # açısı 135 derecede boşluk -31.7 mm'ye düşüyor. Alet çerçevesinde +x
+    # (0 derece) dört duruşun dördünde de ön koldan uzak kalan tek yön.
+    #
+    # BEDELİ VAR: kamera artık tool ekseninde değil, TCP görüntünün
+    # merkezinde görünmez. Eye-in-hand kurulumlarda olağandır; tarama pozları
+    # bu ofsete göre yeniden türetildi (aşağıya bakınız).
     ofset_uc_cercevesinde:
-      konum_m: [0.0, 0.0, -0.06]
+      konum_m: [0.10, 0.0, -0.06]
       rpy_rad: [0.0, 0.0, 0.0]
 
   # Asal noktanın ideal merkezden kayması (piksel, [u, v]).
@@ -195,6 +252,13 @@ kalibrasyon:
     # Kabul eşikleri. ÖLÇÜLDÜKTEN sonra dolduruldu — ölçüm günlüğü:
     #   24 poz / 16 kare, k3 sabit: fx hata %0.052, cx hata 0.98 px, |k|max 0.028
     #   60 poz / 46 kare, k3 sabit: fx hata %0.165, cx hata 0.76 px, |k|max 0.003
+    # Kamera flanşın yanına taşındıktan sonra (2026-09-05) yeniden ölçüldü:
+    #   24 poz / 16 kare, k3 sabit: fx hata %0.210, cx hata 0.22 px, |k|max 0.014
+    # Erişilemeyen poz sayısı değişmedi (8), kullanılan kare sayısı da (16) —
+    # ama kullanılan pozlar farklı bir alt küme olduğu için fx hatası 4 kat
+    # arttı, eşiğin hâlâ 2.4 katı altında. Bu, kalibrasyonun poz kümesine
+    # duyarlı olduğunun ölçülmüş kanıtıdır: sayı 'iyileşti/kötüleşti' değil,
+    # farklı bir soruya verilen cevaptır.
     # Köşe gürültü tabanı 0.374 piksel (iç parametreler gerçeğe sabitlenip
     # ölçüldü); bu taban oluşturucunun kenar kırıklığından gelir ve
     # çözünürlük 4 katına çıkarılınca değişmiyor. Eşikler ölçülenin
@@ -212,6 +276,16 @@ kalibrasyon:
     # Kabul eşikleri. ÖLÇÜLDÜKTEN sonra yazıldı — ölçüm günlüğü (16 kare):
     #   iç parametreler GERÇEK      : konum 0.547 mm · açı 0.914 mrad · saçılma 2.03 mm
     #   iç parametreler KALİBRE     : konum 0.778 mm · açı 2.967 mrad · saçılma 1.96 mm
+    #
+    # Kamera flanşın yanına taşındıktan sonra (2026-09-05), 16 kare:
+    #   iç parametreler GERÇEK      : konum 0.443 mm · açı 0.637 mrad · saçılma 1.38 mm
+    #   iç parametreler KALİBRE     : konum 0.744 mm · açı 2.773 mrad · saçılma 1.43 mm
+    # Ölçülen ofset [0.100188, -0.000267, -0.059701]; tasarım [0.10, 0, -0.06].
+    #
+    # BU KOŞU ESKİSİNDEN DAHA ANLAMLI BİR SINAVDIR: eski montajda ofsetin
+    # yanal bileşeni SIFIRDI, yani el-göz çözücüsü hiçbir şey öğrenmeden
+    # sıfırı raporlayarak da doğru görünebilirdi. Şimdi 100 mm'lik gerçek bir
+    # yanal ofseti 0.44 mm hatayla geri buluyor.
     # Yani baskın hata el-gözün kendisidir; iç parametre kalibrasyonu üstüne
     # 0.23 mm ekliyor. İkisinin de kökü aynı: 0.374 pikselik köşe gürültüsü.
     # İyileştirme poz çeşitliliğinden gelir, daha iyi iç parametreden değil.
@@ -267,6 +341,54 @@ demo:
     - ad: geri_bekleme
       tip: eklem
       eklem_acilari_rad: [0.0, 0.35, 0.0, -1.4, 0.0, 1.2, 0.0]
+
+# Operatör ekranı (PROJE.md §2 madde 7, app/operator.py).
+#
+# Ekran YALNIZ gerçek hücrede de elde edilebilen sayıları gösterir. Toplam
+# sapma (ucun gerçek delik merkezinden uzaklığı) burada YOKTUR: o sayı
+# sim/sahne.py'den gelir ve gerçek hücrede karşılığı yoktur. Ekrandaki sapma
+# komutlanan hedef ile ucun fiilen vardığı yer arasındaki farktır — kol
+# bileşeni — ve gerçek kolda eklem geri beslemesiyle de ölçülebilir.
+operator:
+  pencere_adi: operator ekrani
+  cikis_tuslari: [q, esc]
+
+  # Sayı panelinin genişliği. Görüntü solda, panel sağda birleştirilir.
+  panel_genisligi_px: 380
+
+  yazi:
+    olcek: 0.45
+    kalinlik: 1
+    satir_yuksekligi_px: 22
+    kenar_boslugu_px: 14
+
+  isaret:
+    yaricap_px: 13
+    kalinlik: 2
+    # Etiketin işaret merkezine göre kayması [x, y].
+    etiket_kaymasi_px: [17, 4]
+    # Etiket metninin arkasındaki kontrast şeridinin kenar boşluğu ve
+    # koyuluğu. Şerit olmadan metin plaka/delik sınırında okunmuyordu
+    # (ölçüldü: plaka açık gri, delik koyu, hiçbir tek renk ikisinde de
+    # okunmuyor). 1.0 tamamen kapatır, 0.0 hiç çizmez.
+    etiket_dolgusu_px: 3
+    etiket_serit_saydamligi: 0.65
+
+  # BGR sırası (OpenCV düzeni), RGB değil.
+  renkler:
+    arka_plan: [30, 30, 32]
+    yazi: [235, 235, 235]
+    baslik: [170, 170, 170]
+    # Kol bu deliklere gidiyor.
+    hedef: [90, 220, 90]
+    # Bulundu ama atlandı; sebebi etiketinde yazılı.
+    atlanan: [70, 200, 255]
+    # Modelde var, görüntüde YOK. Çarpı ile çizilir: dolu bir işaret
+    # "oraya baktık ve gördük" izlenimi verirdi, oysa tam tersi.
+    eksik: [200, 130, 255]
+    # Görüntüde var, modelde yok: yansıma, çapak, yabancı cisim.
+    eslesmeyen: [80, 80, 240]
+    uyari: [80, 80, 240]
 
 log:
   seviye: INFO

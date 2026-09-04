@@ -52,9 +52,20 @@ _DUZLEM_AGIZ = "agiz"
 class PlakaDedektoru(Detector):
     """Açık renkli plaka üzerindeki koyu delikleri bulan klasik dedektör."""
 
-    def __init__(self, vision_cfg: dict[str, Any], parca_cfg: dict[str, Any]) -> None:
+    def __init__(
+        self,
+        vision_cfg: dict[str, Any],
+        parca_cfg: dict[str, Any],
+        hucre_cfg: dict[str, Any],
+    ) -> None:
+        # Üç ayar üç ayrı soruyu cevaplar ve karıştırılmazlar:
+        #   vision_cfg  ALGILAMA eşikleri (nasıl bakılır)
+        #   parca_cfg   parçanın FİZİKSEL ölçüleri (ne aranır) — yalnız
+        #               parca.* okunur, simulasyon.* bölümüne BAKILMAZ
+        #   hucre_cfg   çalışma yüzeyinin yüksekliği (nereye bakılır)
         self._cfg = vision_cfg
         self._parca_cfg = parca_cfg
+        self._hucre_cfg = hucre_cfg
 
         self._izdusum_duzlemi = str(
             ayarlar.al(vision_cfg, "dedektor.delik.izdusum_duzlemi")
@@ -390,9 +401,17 @@ class PlakaDedektoru(Detector):
     def _ust_yuzey_yuksekligi_m(self) -> float:
         """Plakanın üst yüzeyinin dünya z'si — ışının kesileceği ana düzlem.
 
-        Parça tanımından türetilir: parçanın üzerine konduğu yüzeyin yüksekliği
-        artı plaka kalınlığı. Gerçek hücrede de aynı anahtardan gelir.
+        İki ayrı kaynaktan türetilir ve ayrım kasıtlıdır: yüzeyin yüksekliği
+        HÜCRENİN bilgisidir (masa ne kadar yüksek), kalınlık ise PARÇANIN.
+        Aynı plaka başka yükseklikteki bir masaya konabilir; o gün yalnız
+        cell.yaml değişir, parça tarifi değişmez.
+
+        sim/sahne.py parçayı aynı anahtardan okuduğu yüksekliğe koyar. Sayı
+        tek yerde durduğu için ikisi ayrışamaz — ayrışsaydı ışın yanlış
+        düzlemle kesilir ve bütün delik konumları sessizce kayardı.
         """
-        yuzey = float(ayarlar.al(self._parca_cfg, "parca.yerlesim.yuzey_yuksekligi_m"))
+        yuzey = float(
+            ayarlar.al(self._hucre_cfg, "hucre.calisma_yuzeyi_yuksekligi_m")
+        )
         kalinlik = float(ayarlar.al(self._parca_cfg, "parca.govde.boyut_m")[2])
         return yuzey + kalinlik

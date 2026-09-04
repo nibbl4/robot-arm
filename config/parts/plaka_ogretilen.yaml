@@ -1,0 +1,88 @@
+# ÖĞRETİLMİŞ PARÇA TARİFİ — app/ogretme.py üretti, elle yazılmadı.
+#
+# HANGİ SAYI NEREDEN GELDİ (PROJE.md §2 madde 8):
+#
+#   ÖLÇÜLDÜ   delikler.ek_delikler[].merkez_parcada_m
+#             12 kare, 6 delik. Her konum turların
+#             ortalamasıdır; tek kareden okumak gürültülüdür.
+#
+#   BEYAN     govde.boyut_m · delikler.cap_m · derinlik_m · dolu_cikinti_m
+#             delikler.ek_delikler[].tip · yonelim_onceli
+#             Operatör kumpasla ölçtü ya da ürün bilgisinden bildirdi.
+#             Kamera bunları söyleyemez: plaka boyu ve delik çapı tespitin
+#             ÖN KOŞULUDUR, delik tipi ise optik olarak görünmez (pim deliği
+#             ile vida deliği aynıdır).
+#
+# ÖLÇÜM KALİTESİ — ortalamanın gizlediği şey budur, bakılmadan güvenilmez:
+#   delik_0          sacilma  0.062 mm · en kotu  0.096 mm · 12/12 turda goruldu
+#   delik_1          sacilma  0.067 mm · en kotu  0.102 mm · 12/12 turda goruldu
+#   delik_2          sacilma  0.030 mm · en kotu  0.061 mm · 12/12 turda goruldu
+#   delik_3          sacilma  0.115 mm · en kotu  0.172 mm · 12/12 turda goruldu
+#   delik_4          sacilma  0.057 mm · en kotu  0.089 mm · 12/12 turda goruldu
+#   delik_5          sacilma  0.099 mm · en kotu  0.169 mm · 12/12 turda goruldu
+#
+#   Elenen küme: 0 (turların çoğunda görülmeyen leke; yansıma
+#   ya da gölge olabilir, delik değil).
+#
+# 'izgara' null: konumlar ÖLÇÜLDÜ, ızgaradan türetilmedi. Gerçek plakada
+# delikler ızgarada olmak zorunda değildir.
+#
+# 'simulasyon' bölümü YOK: öğretme gerçek bir parçayı ölçer, sahne süslemesi
+# üretmez. Bu tarifle simülasyon koşulacaksa o bölüm elle eklenir.
+
+parca:
+  ad: plaka_ogretilen
+  govde:
+    boyut_m:
+    - 0.24
+    - 0.16
+    - 0.006
+  delikler:
+    cap_m: 0.012
+    derinlik_m: 0.004
+    dolu_cikinti_m: 0.002
+    izgara: null
+    varsayilan_tip: vida
+    tipler:
+      vida:
+        hedef: true
+      pim:
+        hedef: false
+      gecis:
+        hedef: false
+    ozel_tipler: []
+    ek_delikler:
+    - ad: delik_0
+      merkez_parcada_m:
+      - -0.070042
+      - -0.040008
+      tip: pim
+    - ad: delik_1
+      merkez_parcada_m:
+      - -6.3e-05
+      - -0.039939
+      tip: vida
+    - ad: delik_2
+      merkez_parcada_m:
+      - 0.070016
+      - -0.040021
+      tip: vida
+    - ad: delik_3
+      merkez_parcada_m:
+      - -0.069948
+      - 0.040002
+      tip: vida
+    - ad: delik_4
+      merkez_parcada_m:
+      - 3.1e-05
+      - 0.040007
+      tip: vida
+    - ad: delik_5
+      merkez_parcada_m:
+      - 0.06983
+      - 0.03991
+      tip: vida
+  yonelim_onceli:
+    yaw_araligi_rad:
+    - -0.5
+    - 0.5

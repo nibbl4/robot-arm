@@ -1,0 +1,418 @@
+"""Operatör ekranının testleri (PROJE.md §2 madde 7, Faz C).
+
+Testler RENDER ETMEZ: yetenek/ozet.py ve vision/cizim.py saf modüllerdir —
+biri sonuç nesnesi tüketip sayı üretir, öteki dizi alıp dizi döndürür.
+Simülatör yalnız `--kaydet` uçtan uca testinde açılır.
+
+Korunan şey bir sayı değil bir SINIR: ekran yalnız gerçek hücrede de elde
+edilebilen sayıları gösterir. Toplam sapma (ucun GERÇEK delik merkezinden
+uzaklığı) sim/sahne.py'den gelir ve gerçek hücrede yoktur.
+"""
+
+from __future__ import annotations
+
+import ast
+import pathlib
+
+import numpy as np
+import pytest
+
+from common import ayarlar
+from driver.base import Poz
+from vision import cizim
+from vision.detector import DURUM_BOS, TIP_DELIK, Tespit
+from vision.eslestirici import EslesenDelik, Oturtma
+from yetenek import ozet as ozet_modulu
+from yetenek.cevrim import DolasmaKaydi, TurSonucu
+from yetenek.hedefler import SEBEP_BULUNAMADI, SEBEP_DOLU, SEBEP_TIP_HEDEF_DEGIL, Hedef
+from yetenek.hedefler import Atlanan
+from yetenek.sonuclar import (
+    SEBEP_IK_COZUMSUZ,
+    SEBEP_TAMAM,
+    SEBEP_TESPIT_YOK,
+    DokunSonucu,
+    DolasmaSonucu,
+    TaramaSonucu,
+)
+
+_DEPO_KOKU = pathlib.Path(__file__).resolve().parent.parent
+
+
+# --- sahte veri ----------------------------------------------------------
+
+
+def _poz(x: float, y: float, z: float = 0.306) -> Poz:
+    return Poz(konum_m=(x, y, z), yonelim_quat=(0.0, 0.0, 0.0, 1.0))
+
+
+def _tespit(x: float, y: float) -> Tespit:
+    return Tespit(
+        tip=TIP_DELIK,
+        poz_dunyada=_poz(x, y),
+        guven=0.9,
+        nitelikler={"durum": DURUM_BOS, "cap_m": 0.012},
+    )
+
+
+class _SahteDelik:
+    """DelikModeli yerine geçen en küçük nesne — EslesenDelik yalnız adı okur."""
+
+    def __init__(self, ad: str) -> None:
+        self.ad = ad
+
+
+def _oturtma(eslesen_sayisi: int = 6, **degisiklikler) -> Oturtma:
+    varsayilan = {
+        "parca_pozu_dunyada": _poz(0.55, 0.0),
+        "eslesenler": tuple(
+            EslesenDelik(_SahteDelik(f"vida_{i}"), _tespit(0.55 + i * 0.01, 0.0), 0.0001)
+            for i in range(eslesen_sayisi)
+        ),
+        "eksik_model_delikleri": (),
+        "eslesmeyen_tespitler": (),
+        "artik_rms_m": 0.000103,
+        "belirsiz": False,
+        "gecerli": True,
+        "sebep": SEBEP_TAMAM,
+    }
+    varsayilan.update(degisiklikler)
+    return Oturtma(**varsayilan)
+
+
+def _tarama(basarili: bool = True, **degisiklikler) -> TaramaSonucu:
+    varsayilan = {
+        "basarili": basarili,
+        "sebep": SEBEP_TAMAM if basarili else SEBEP_TESPIT_YOK,
+        "hedefler": (
+            Hedef("vida_0", _poz(0.55, 0.0), 0.9),
+            Hedef("vida_1", _poz(0.56, 0.0), 0.9),
+        ),
+        "atlananlar": (
+            Atlanan("vida_2", SEBEP_DOLU),
+            Atlanan("pim_0", SEBEP_TIP_HEDEF_DEGIL),
+        ),
+        "kullanilan_tarama_pozu": "tarama_merkez",
+        "denenen_poz_sayisi": 1,
+        "oturtma": _oturtma(),
+        "sure_s": 3.0,
+    }
+    varsayilan.update(degisiklikler)
+    return TaramaSonucu(**varsayilan)
+
+
+def _dokunus(basarili: bool = True, sapma_m: float = 0.00008) -> DokunSonucu:
+    return DokunSonucu(
+        basarili=basarili,
+        sebep=SEBEP_TAMAM if basarili else SEBEP_IK_COZUMSUZ,
+        model_adi="vida_0",
+        hedef_poz_dunyada=_poz(0.55, 0.0),
+        uc_pozu_dunyada=_poz(0.55, 0.0),
+        sapma_m=sapma_m,
+        sure_s=2.04,
+    )
+
+
+def _tur(tamamlandi: bool = True, dokunuslar=None, tarama=None) -> TurSonucu:
+    tarama = tarama or _tarama()
+    dokunuslar = dokunuslar if dokunuslar is not None else (_dokunus(), _dokunus())
+    return TurSonucu(
+        tamamlandi=tamamlandi,
+        tur_suresi_s=12.06,
+        dolasmalar=(
+            DolasmaKaydi(
+                tarama=tarama,
+                dolasma=DolasmaSonucu(
+                    basarili=True,
+                    sebep=SEBEP_TAMAM,
+                    dokunuslar=tuple(dokunuslar),
+                    basarisiz_sayisi=sum(1 for d in dokunuslar if not d.basarili),
+                    sure_s=6.15,
+                ),
+            ),
+        ),
+    )
+
+
+# --- §2 madde 7'nin istedikleri ------------------------------------------
+
+
+def test_ozet_madde7nin_sayilarini_uretir() -> None:
+    """Bulunan, işlenen, atlanan + sebebi, ortalama sapma, çevrim süresi."""
+    ozet = ozet_modulu.ozetle(_tur())
+
+    assert ozet.bulunan_delik == 6
+    assert ozet.islenen == 2
+    assert ozet.atlanan_sayisi() == 2
+    assert dict(ozet.sebepler) == {SEBEP_DOLU: 1, SEBEP_TIP_HEDEF_DEGIL: 1}
+    assert ozet.ortalama_sapma_mm == pytest.approx(0.08, abs=1e-6)
+    assert ozet.tur_suresi_s == pytest.approx(12.06)
+    assert ozet.delik_basina_sure_s == pytest.approx(2.04)
+
+
+def test_atlananin_sebebi_tasinir() -> None:
+    """"Atlanan ve sebebi" — sebep kaybolursa madde 7 karşılanmamış olur."""
+    ozet = ozet_modulu.ozetle(_tur())
+    assert dict(ozet.atlananlar) == {
+        "vida_2": SEBEP_DOLU,
+        "pim_0": SEBEP_TIP_HEDEF_DEGIL,
+    }
+
+
+def test_basarisiz_inis_sebebiyle_sayilir() -> None:
+    """Başarısız iniş de bir sebeple sayılır; sessizce kaybolmaz."""
+    ozet = ozet_modulu.ozetle(_tur(dokunuslar=(_dokunus(), _dokunus(basarili=False))))
+
+    assert ozet.islenen == 1
+    assert ozet.basarisiz == 1
+    assert ozet.sebepler[SEBEP_IK_COZUMSUZ] == 1
+    # Başarısız inişin sapması ortalamaya KARIŞMAMALI: varılamamış bir noktanın
+    # sapması yoktur, ortalamaya katmak sayıyı iyi gösterir.
+    assert ozet.ortalama_sapma_mm == pytest.approx(0.08, abs=1e-6)
+
+
+def test_tarama_basarisizken_de_ozet_uretilir() -> None:
+    """Boş ekran "sistem dondu mu" sorusunu doğurur; sebep söylenmeli.
+
+    Masada parça olmaması olağan bir durumdur, arıza değil.
+    """
+    tur = TurSonucu(
+        tamamlandi=False,
+        tur_suresi_s=3.2,
+        basarisiz_tarama=_tarama(basarili=False, oturtma=None, hedefler=(), atlananlar=()),
+    )
+    ozet = ozet_modulu.ozetle(tur)
+
+    assert not ozet.tamamlandi
+    assert ozet.sebep == SEBEP_TESPIT_YOK
+    assert ozet.bulunan_delik == 0
+    assert ozet.ortalama_sapma_mm is None, "olculmemis ile sifir karismamali"
+
+
+def test_kimlik_belirsizligi_ekrana_cikar() -> None:
+    """Sapma ölçüsünde HİÇ görünmeyen, üretimde parçayı bozan hata.
+
+    Kimlik belirsizse kol her turda komşu deliğe gidebilir ve tespit yine
+    "yakın" çıkar. Operatör bunu görmezse fark etmesinin yolu yoktur.
+    """
+    ozet = ozet_modulu.ozetle(_tur(tarama=_tarama(oturtma=_oturtma(belirsiz=True))))
+    assert ozet.kimlik_belirsiz
+
+
+def test_eksik_ve_eslesmeyen_bildirilir() -> None:
+    """Modelde olup bulunamayan delik ve modelde olmayan leke ayrı sayılır."""
+    ozet = ozet_modulu.ozetle(
+        _tur(
+            tarama=_tarama(
+                oturtma=_oturtma(
+                    eksik_model_delikleri=("vida_5",),
+                    eslesmeyen_tespitler=(_tespit(0.60, 0.05),),
+                )
+            )
+        )
+    )
+    assert ozet.eksik_delikler == ("vida_5",)
+    assert ozet.eslesmeyen_tespit == 1
+
+
+# --- sınır: ekran gerçeğe-bağlı sayı göstermez ---------------------------
+
+
+def test_ozet_gercek_konuma_bagimli_degil() -> None:
+    """yetenek/ozet.py sim/sahne.py'yi ya da parça sahnesini TANIMAMALI.
+
+    Toplam sapma (uç ↔ deliğin GERÇEK merkezi) yalnız simülasyonda bilinir.
+    Ekran onu gösterirse gerçek hücrede yarısı boş kalır — orada
+    `parca_sahnesi` None'dur (common/fabrika.py).
+
+    Kaynak metni üzerinden bakılıyor çünkü kaçak bir bağımlılık simülasyonda
+    hata VERMEZ: sahne mevcuttur, test yeşil kalır, gerçek hücrede çöker.
+    """
+    for yol in (_DEPO_KOKU / "yetenek" / "ozet.py", _DEPO_KOKU / "vision" / "cizim.py"):
+        agac = ast.parse(yol.read_text(encoding="utf-8"))
+        ice_aktarilan = set()
+        for dugum in ast.walk(agac):
+            if isinstance(dugum, ast.Import):
+                ice_aktarilan.update(ad.name for ad in dugum.names)
+            elif isinstance(dugum, ast.ImportFrom) and dugum.module:
+                ice_aktarilan.add(dugum.module)
+
+        kacaklar = {ad for ad in ice_aktarilan if ad.split(".")[0] == "sim"}
+        assert not kacaklar, f"{yol.name} simulasyona bagimli: {sorted(kacaklar)}"
+
+
+def test_ozette_toplam_sapma_alani_yok() -> None:
+    """Özet nesnesinde gerçeğe karşı ölçülen bir alan bulunmamalı."""
+    alanlar = set(ozet_modulu.OperatorOzeti.__dataclass_fields__)
+    assert not {ad for ad in alanlar if "toplam" in ad or "gercek" in ad}
+
+
+def test_cizim_katmani_yetenek_tanimaz() -> None:
+    """vision/ katmanı yetenek/ katmanını içe aktarmamalı (PROJE.md §4).
+
+    Katman yönü: yetenek → vision. Ters bağımlılık şemayı bozar ve dedektörü
+    göreve bağımlı kılar.
+    """
+    agac = ast.parse((_DEPO_KOKU / "vision" / "cizim.py").read_text(encoding="utf-8"))
+    for dugum in ast.walk(agac):
+        modul = None
+        if isinstance(dugum, ast.ImportFrom):
+            modul = dugum.module
+        elif isinstance(dugum, ast.Import):
+            modul = dugum.names[0].name
+        if modul:
+            assert modul.split(".")[0] != "yetenek", f"vision/cizim.py yetenek'e bagimli: {modul}"
+
+
+# --- çizim ---------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def cizim_cfg() -> dict:
+    return ayarlar.al(ayarlar.yukle("cell.yaml"), "operator")
+
+
+@pytest.fixture(scope="module")
+def ic_parametreler():
+    from driver.camera import IcParametreler
+
+    return IcParametreler(
+        fx=600.0, fy=600.0, cx=320.0, cy=240.0,
+        genislik=640, yukseklik=480, distorsiyon=(0.0, 0.0, 0.0, 0.0, 0.0),
+    )
+
+
+def _bos_kare() -> np.ndarray:
+    return np.zeros((480, 640, 3), dtype=np.uint8)
+
+
+def test_cizim_kaynak_kareyi_bozmaz(cizim_cfg, ic_parametreler) -> None:
+    """Aynı kare hem çizim hem ölçüm için kullanılabilmeli.
+
+    Yerinde çizilseydi o kareyi sonradan işleyen bir dedektör kendi
+    çizgilerimizi tespit ederdi.
+    """
+    kare = _bos_kare()
+    kopya = kare.copy()
+
+    cizim.isaretleri_ciz(
+        kare,
+        ic_parametreler,
+        _poz(0.55, 0.0, 0.9),
+        [cizim.Isaret((0.55, 0.0, 0.3), "vida_0", cizim.SINIF_HEDEF)],
+        cizim_cfg,
+    )
+    assert np.array_equal(kare, kopya), "kaynak kare degistirildi"
+
+
+def test_isaret_kareye_ciziliyor(cizim_cfg, ic_parametreler) -> None:
+    kamera_pozu = Poz.rpy_den([0.55, 0.0, 0.9], [3.14159265, 0.0, 0.0])
+    cizilmis = cizim.isaretleri_ciz(
+        _bos_kare(),
+        ic_parametreler,
+        kamera_pozu,
+        [cizim.Isaret((0.55, 0.0, 0.3), "vida_0", cizim.SINIF_HEDEF)],
+        cizim_cfg,
+    )
+    assert cizilmis.any(), "hicbir sey cizilmedi"
+
+
+def test_kadraj_disi_isaret_cokertmez(cizim_cfg, ic_parametreler) -> None:
+    """Kol hareket hâlindeyken delik kadrajın dışında kalabilir — hata değil."""
+    kamera_pozu = Poz.rpy_den([0.55, 0.0, 0.9], [3.14159265, 0.0, 0.0])
+    cizilmis = cizim.isaretleri_ciz(
+        _bos_kare(),
+        ic_parametreler,
+        kamera_pozu,
+        [
+            cizim.Isaret((0.55, 0.0, 5.0), "kamera_arkasi", cizim.SINIF_HEDEF),
+            cizim.Isaret((0.55, 0.0, 0.3), "gorunur", cizim.SINIF_HEDEF),
+        ],
+        cizim_cfg,
+    )
+    assert cizilmis.shape == (480, 640, 3)
+
+
+def test_bos_isaret_listesi_kareyi_bozmaz(cizim_cfg, ic_parametreler) -> None:
+    kare = _bos_kare()
+    cizilmis = cizim.isaretleri_ciz(kare, ic_parametreler, _poz(0.55, 0.0, 0.9), [], cizim_cfg)
+    assert np.array_equal(cizilmis, kare)
+
+
+def test_cakisan_etiketler_ayrisir(cizim_cfg, ic_parametreler) -> None:
+    """REGRESYON: komşu iki deliğin etiketi neredeyse tamamen üst üste biniyordu.
+
+    Delik aralığı 70 mm, ekranda ~90 piksel; etiket ~80 piksel. İkisi de
+    okunmuyordu. Etiketler artık çakışınca aşağı kaydırılıyor — okunmayan bir
+    etiket, olmayan etikettir.
+
+    Ölçüt: iki etiketin çizildiği satırlar farklı olmalı, yani çizilmiş
+    piksellerin kapladığı dikey aralık tek etiketinkinden belirgin geniş.
+    """
+    kamera_pozu = Poz.rpy_den([0.55, 0.0, 0.9], [3.14159265, 0.0, 0.0])
+
+    def dikey_yayilim(isaretler) -> int:
+        cizilmis = cizim.isaretleri_ciz(
+            _bos_kare(), ic_parametreler, kamera_pozu, isaretler, cizim_cfg
+        )
+        satirlar = np.where(cizilmis.any(axis=(1, 2)))[0]
+        return int(satirlar.max() - satirlar.min()) if satirlar.size else 0
+
+    tek = dikey_yayilim([cizim.Isaret((0.55, 0.0, 0.3), "vida_1_0", cizim.SINIF_HEDEF)])
+    cift = dikey_yayilim(
+        [
+            cizim.Isaret((0.55, 0.0, 0.3), "vida_1_0", cizim.SINIF_HEDEF),
+            cizim.Isaret((0.5505, 0.0, 0.3), "vida_1_1", cizim.SINIF_HEDEF),
+        ]
+    )
+    assert cift > tek, "cakisan etiketler ayrismadi"
+
+
+def test_panel_satirlari_ciziliyor(cizim_cfg) -> None:
+    panel = cizim.panel_ciz(
+        480, [("bulunan delik", "6"), ("", ""), ("!kimlik belirsiz", "var")], cizim_cfg, "plaka"
+    )
+    assert panel.shape[0] == 480
+    assert panel.shape[1] == int(ayarlar.al(cizim_cfg, "panel_genisligi_px"))
+    assert panel.any()
+
+
+def test_panel_tasan_satirlarda_cokmez(cizim_cfg) -> None:
+    """Panel dolduğunda kalan satırlar sessizce düşer, çökmez."""
+    panel = cizim.panel_ciz(120, [(f"satir_{i}", str(i)) for i in range(200)], cizim_cfg)
+    assert panel.shape[0] == 120
+
+
+# --- araç: uçtan uca (render eder, bir kez koşar) ------------------------
+
+
+def test_kaydet_calisan_bir_ekran_uretir(tmp_path) -> None:
+    """`--kaydet` başsız ortamda ekranı diske yazar.
+
+    Aracın tek uçtan uca testi. Pahalıdır (render) ama gerekli: yetenek ve
+    çizim katmanları ayrı ayrı test edilse de aralarındaki köprü — tarama
+    sonucunun işaretlere çevrilmesi, kameranın iç parametreleri, kare ile
+    pozun aynı ana ait olması — yalnız burada koşuyor.
+
+    Ayrıca içe aktarma zincirini sınar. `app/ekran.py` bir zamanlar
+    `app/operator.py` idi ve standart kütüphanenin `operator` modülünü
+    gölgeleyip yorumlayıcıyı `argparse` yüklenirken çökertiyordu; böyle bir
+    hata ancak aracı gerçekten çalıştıran bir test yakalar.
+    """
+    import cv2
+
+    from app import ekran as ekran_araci
+
+    yol = tmp_path / "ekran.png"
+    assert ekran_araci.main(["--tur", "1", "--kaydet", str(yol)]) == 0
+    assert yol.is_file(), "ekran dosyasi yazilmadi"
+
+    goruntu = cv2.imread(str(yol))
+    assert goruntu is not None, "yazilan dosya okunamadi"
+
+    hucre_cfg = ayarlar.yukle("cell.yaml")
+    beklenen_genislik = (
+        int(ayarlar.al(hucre_cfg, "kamera.cozunurluk.genislik"))
+        + int(ayarlar.al(hucre_cfg, "operator.panel_genisligi_px"))
+    )
+    assert goruntu.shape[1] == beklenen_genislik, "goruntu + panel genisligi tutmuyor"
+    assert goruntu.shape[0] == int(ayarlar.al(hucre_cfg, "kamera.cozunurluk.yukseklik"))
