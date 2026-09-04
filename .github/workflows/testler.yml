@@ -1,0 +1,48 @@
+# Regresyon testleri — PROJE.md §8 adım 7.
+#
+# "Her değişiklikte otomatik koşuyor." 195 test elle koşulduğu sürece
+# ekip büyüdükçe ilk kaybedilen şey budur.
+#
+# main'e push ve PR'larda koşar; §12 "her iş kendi dalında, PR ile birleşir"
+# diyor, dolayısıyla asıl kapı PR koşusudur.
+
+name: testler
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # Python 3.9: yereldeki 3.9.6 ile aynı aile (§14). Sürüm kararı
+      # pybullet'in 3.14 ile derlenmemesinden geliyor; CI'ı başka bir
+      # sürümde koşturmak, sınanan şeyle kullanılan şeyi ayırırdı.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.9"
+          cache: pip
+
+      # requirements.txt headless DEĞİL opencv-python sabitliyor ve
+      # `import cv2` libGL'i açıyor. Testler GUI kullanmıyor (cv2.imshow
+      # yalnız app/demo.py'de) ama kütüphane yine de yüklenmek zorunda.
+      # Paket adı Ubuntu 24.04'te libglib2.0-0t64, 22.04'te libglib2.0-0.
+      - name: Sistem kütüphaneleri
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgl1 libglib2.0-0t64 \
+            || sudo apt-get install -y libgl1 libglib2.0-0
+
+      # Linux'ta pybullet 3.2.7'nin cp39 manylinux wheel'i var, derleme yok.
+      # macOS'taki CFLAGS geçici çözümü burada gerekmez.
+      - name: Bağımlılıklar
+        run: pip install -r requirements.txt
+
+      - name: Testler
+        run: pytest tests/ -q
