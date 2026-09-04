@@ -98,15 +98,48 @@ def render_dene(etiket: str) -> None:
     yaz(f"   {etiket}: render TAMAM {time.monotonic() - baslangic:.3f} s")
 
 
-yaz("--- baslangictan donan duruse ara adimlarla ---")
-for adim in range(11):
-    oran = adim / 10.0
-    acilar = [
-        bas + (hedef - bas) * oran
-        for bas, hedef in zip(baslangic_acilar, hedef_acilar)
-    ]
-    durusa_getir(acilar)
-    render_dene(f"oran={oran:.1f}")
+# Donan duruş: oran=0.4 (CI'da ölçüldü; 0.3 çalışıyor, 0.4 donuyor).
+DONAN_ORAN = 0.4
+acilar = [
+    bas + (hedef - bas) * DONAN_ORAN
+    for bas, hedef in zip(baslangic_acilar, hedef_acilar)
+]
+durusa_getir(acilar)
+yaz(f"kol oran={DONAN_ORAN} durusunda (CI'da burada donuyor)")
+
+
+def render_ayarli(ofset_m, yakin_m: float, etiket: str) -> None:
+    """Kamera ofsetini ve near plane'i değiştirerek render dener."""
+    hucre_cfg["kamera"]["ucta"]["ofset_uc_cercevesinde"]["konum_m"] = list(ofset_m)
+    kamera_pozu = kamera.poz_al_dunyada()
+    ad, mesafe = en_yakin_parca(kamera_pozu.konum_m)
+    yaz(f"   {etiket}: ofset={ofset_m} near={yakin_m} "
+        f"en_yakin={ad} mesafe={mesafe:.4f} m -> deneniyor")
+
+    gorus = kamera._gorus_matrisi(kamera_pozu)
+    izdusum = istemci.computeProjectionMatrixFOV(
+        fov=float(ayarlar.al(hucre_cfg, "kamera.gorus_acisi_dikey_derece")),
+        aspect=640 / 480, nearVal=yakin_m,
+        farVal=float(ayarlar.al(hucre_cfg, "kamera.uzak_duzlem_m")),
+    )
+    baslangic = time.monotonic()
+    istemci.getCameraImage(
+        width=640, height=480, viewMatrix=gorus, projectionMatrix=izdusum,
+        renderer=pb.ER_TINY_RENDERER,
+    )
+    yaz(f"   {etiket}: TAMAM {time.monotonic() - baslangic:.3f} s")
+
+
+# Sıra bilinçli: en umut verici olan EN SONA konmuyor, çünkü ilk donan
+# denemede süreç ölüyor ve sonrakiler hiç koşmuyor.
+yaz("--- A) near plane buyutulmus (ofset ayni) ---")
+render_ayarli([0.0, 0.0, -0.06], 0.15, "near=0.15")
+
+yaz("--- B) kamera flansin YANINA kaydirilmis (near ayni) ---")
+render_ayarli([0.10, 0.0, -0.06], 0.05, "ofset x=0.10")
+
+yaz("--- C) mevcut ayar (burada donmasi bekleniyor) ---")
+render_ayarli([0.0, 0.0, -0.06], 0.05, "mevcut")
 
 yaz("BITTI — hicbiri donmadi")
 kamera.kes()
