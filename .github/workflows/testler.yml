@@ -53,15 +53,15 @@ jobs:
       # izini basar. "Takıldı" demek yetmez, NEREDE takıldığını söylemesi
       # gerekir; adım süresi dolup öldürülürse o bilgi hiç elde edilemez.
       # Sınır adım sınırından KÜÇÜK olmalı, yoksa iz basılmadan kesilir.
-      # TEŞHİS (geçici): tam takım tests/test_ogretme.py'nin fixture'ında,
-      # sim/pybullet_camera.py'deki getCameraImage çağrısında donuyor. Aynı
-      # dosya tek başına koşunca da donuyor mu — yani sorun testin kendisi mi,
-      # yoksa önceki testlerden biriken bir şey mi? Bu adım onu ayırıyor.
-      - name: Teşhis — öğretme tek başına
+      # TEŞHİS (geçici): getCameraImage Linux'ta donuyor. Tek başına koşan
+      # test_ogretme.py de aynı yerde donduğu için birikme elendi. Şimdi
+      # kaçıncı render'da donduğu ve kol hareketinin rol oynayıp oynamadığı
+      # ölçülüyor — her adım flush ile basılıyor ki donma anı log'da görünsün.
+      - name: Teşhis — ardışık render
         timeout-minutes: 6
         env:
           PYTHONFAULTHANDLER: "1"
-        run: timeout -s ABRT 240 pytest tests/test_ogretme.py -v
+        run: timeout -s ABRT 240 python teshis_render.py
 
       - name: Testler
         timeout-minutes: 25
