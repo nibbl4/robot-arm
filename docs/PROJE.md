@@ -291,6 +291,94 @@ sürünerek yaklaşıyor, hız sükûnet eşiğinin altına **1.8 mm uzaktayken*
 düşüyor ve "vardım" deniyor. Tolerans 1.5 mm'ye çekilince varış her yerde
 0.23-0.62 mm'ye indi. Ölçüt gevşek bırakılırsa sonucu şans belirler.
 
+#### Ölçülen: ÇARPIŞMA BOŞLUKLARI — görev yolu ve eklem zarfı (Faz 10)
+
+Araç `app/carpisma_olcum.py`. Boşluklar üretim sahnesinde değil, aynı
+ayarlardan kurulan ayrı bir DIRECT ikizde ölçülür; ikizin ayrışmadığı her
+örnekte flanş pozu karşılaştırılarak sınanır (sınır 1e-9 m). Üretim sahnesi
+kıpırdatılmaz — ölçüm aracı ölçtüğü şeyi değiştirmez.
+
+**Görev yolu: 100 tur, 552.738 örnek (her sim adımı), 0 başarısız tur.**
+
+| Çift | En dar boşluk |
+|---|---|
+| **alet ↔ parça** | **−3.124 mm** (temas — görevin kendisi, aşağıya bakınız) |
+| alet ↔ masa | +2.876 mm |
+| **link_1 ↔ parça** | **+22.124 mm** ← gerçek anlamda en dar |
+| link_1 ↔ link_5 | +25.0 mm ← en dar kendi kendine çarpışma boşluğu |
+| link_1 ↔ link_4 | +25.806 mm |
+| link_1 ↔ link_3 | +26.714 mm |
+| link_5 ↔ braket | +27.5 mm |
+| braket ↔ parça | +30.802 mm |
+| braket ↔ masa | +30.9 mm |
+
+**Görev yolu çarpışmıyor.** Kamera braketinin +27.5 mm'lik boşluğu Faz 8'de
+yalnız DÖRT DURUŞTA ölçülmüştü; artık bütün yörünge boyunca doğrulandı.
+
+**Tek negatif sayı görevin kendisidir.** `inis_derinligi_m: 0.0`, yani
+komutlanan yol plaka yüzeyinin altına hiç inmez; uç yüzeye dokunur (§2: vida
+sıkılmıyor). Ölçülen −3.124 mm bu yüzden çarpışma değil **bastırma
+derinliğidir** ve tamamı kolun komutunu aşmasıdır. Varış toleransının
+(`konum_tolerans_m` 1.5 mm) iki katı.
+
+**Bu sayı bugüne kadar görünmüyordu, iki ayrı sebeple:**
+
+1. `tool0` linkinin çarpışma gövdesi yok ve tornavida ucunun `carpisma:`
+   bölümü (config/tools/vidalama_ucu.yaml) hiç okunmamıştı. Uç, plakanın
+   içinden serbestçe geçiyordu ve hiçbir temas hiçbir yerde görünmüyordu.
+2. Birincil ölçüt yalnız YATAY: `yetenek/hareket.py` `_yatay_uzaklik_m`
+   x-y ölçer. Gerekçe HEDEFİN z'sinin bilinen bir büyüklük olmasıydı; ama
+   kolun VARDIĞI z'nin hatası ayrı bir şeydir ve temas kuvvetini belirleyen
+   odur. Dikey bileşen (3.1 mm) yatay kol bileşeninin (0.488 mm en kötü)
+   **6 katı.**
+
+Ucu üretim sahnesinde fiziksel bir gövdeye kavuşturmak bilinçli olarak
+YAPILMADI: o, bu bölümdeki bütün §3 sayılarını değiştirirdi ve temas zaten
+istenen davranıştır. Bastırma derinliği bunun yerine ölçülür ve Faz 10'un
+korumasında bir bütçe olarak tutulur.
+
+#### Ölçülen: EKLEM LİMİTLERİ BİR GÜVENLİK MEKANİZMASI DEĞİL
+
+Sürücünün bugün hareket öncesinde yaptığı tek kontrol eklem limitidir
+(`driver/base.py`, LimitIhlali). Limitlerin **içinde** 5000 rastgele duruş
+tarandı:
+
+| Ölçü | Değer |
+|---|---|
+| Çarpışan duruş | **2105 / 5000 (%42.1)** |
+| En derin girme | **−157.7 mm** |
+| En sık çiftler | alet↔masa %23.6 · braket↔masa %21.4 · link_1↔link_5 %20.5 · link_1↔alet %20.0 |
+
+Görev yolu bugün temiz kalıyor (yukarıdaki tablo) ama **bunu sağlayan hiçbir
+mekanizma yok** — yalnız hedeflerin nereye düştüğünün tesadüfü. Faz 10'un
+gerekçesi budur ve artık ölçülmüş bir sayıdır.
+
+#### Ölçüm aracının kendisinde bulunan üç şey
+
+Üçü de "varsayılsaydı sessizce yanlış sonuç verirdi" sınıfından:
+
+1. **PyBullet URDF silindirlerine 1 mm marj koyuyor, kutulara koymuyor.**
+   Bilinen ayrıklıklara karşı sınandı: kutu 0.000 mm, silindir −1.000 mm (her
+   mesafede birebir), `URDF_USE_IMPLICIT_CYLINDER` ile yine 0.000 mm.
+   Kolumuzda link_1/link_4/link_5 silindir, link_2/link_3 kutudur.
+   İki sonucu: `link_1 ↔ masa` −1.000 mm çıkıyordu ve bu **girme değil**
+   (kaide masaya tam oturuyor); `config/kol_tasarimi.yaml`'daki braket boşluk
+   tablosu 1 mm karamsar (gerçeği +27.5 mm), dosyaya düzeltme notu yazıldı.
+2. **"Komşu uzuvları atla" kuralı yetmiyor.** link_4 ile link_5 aynı eklem
+   merkezini paylaşır (J5 alet ekseni dönüşü, ötelemesi yok), bu yüzden komşu
+   OLMAYAN `link_3 ↔ link_5` de her duruşta komşu çiftle birebir aynı sayıyı
+   verir. Yapısal çiftler bu yüzden taranarak bulunur: 200 rastgele duruşta
+   en geniş boşluğu hâlâ sıfırın altında kalan çift hiç ayrılmıyor demektir
+   (7 çift elendi). Eşik de ölçüldü — yapısal çiftler en çok 3.2e-8 m'ye
+   çıkıyor, ayrılan her çift 1e-3 m'yi aşıyor; arada beş mertebe var ve
+   ortada duran çift yok. Sıfıra karşı karşılaştırma iki çifti kaçırıyordu.
+3. **Ölçüm aracı ölçtüğü yörüngeyi bozuyordu.** `durum_al()` simülasyonu bir
+   adım ilerletir; örnekleyici `bitti_mi()` + `durum_al()` çağırdığı için her
+   yoklamada iki adım atılıyor, varış kontrolü her adımda değil her iki
+   adımda bir yapılıyordu. Ölçüldü: örnek sayısı 2712 → 5401 (tam iki katı),
+   sonuç −2.255 → −2.298 mm. **Artefakt gerçekti ama etkisi 0.04 mm.**
+   Duruş artık üretim istemcisinden adım atmadan okunuyor.
+
 #### Ölçülen: KALİBRASYON POZLARI — 5 eksenin yapısal sınırı
 
 Kamera flanşın 70 mm yanına monte (montaj gerçeği, §4). Alet ekseni ve flanş,

@@ -82,6 +82,21 @@ tasarim:
     # yarıçap arttıkça TCP tarama noktaları zarf merkezinden uzaklaşır ve
     # gereken erişim büyür.
     #
+    # DÜZELTME (2026-09-05, Faz 10 adım 0): YUKARIDAKİ TABLO 1 mm KARAMSAR.
+    # PyBullet, URDF'ten gelen SİLİNDİRLERİ varsayılan olarak 1 mm marjlı bir
+    # dışbükey gövdeye çeviriyor; bilinen ayrıklıklara karşı ölçüldü —
+    # kutularda sapma 0.000 mm, silindirlerde her mesafede tam -1.000 mm,
+    # `URDF_USE_IMPLICIT_CYLINDER` bayrağıyla yine 0.000 mm.
+    # Engel link_5 bir silindirdir, bu yüzden 50-80 mm satırlarının gerçeği
+    # +7.5 / +17.5 / +27.5 / +37.5 mm'dir. 90-100 mm satırlarında engel
+    # link_3'tür ve o bir KUTU, yani +46.4 / +52.3 doğrudur.
+    #
+    # SEÇİM DEĞİŞMİYOR: sapma güvenli yönde (gerçek boşluk ölçülenden büyük)
+    # ve 70 mm hâlâ aynı gerekçelerle doğru. Kayda geçiyor çünkü dosya bu
+    # sayıları ölçülmüş gerçek diye sunuyor ve Faz 10'un taşınabilir modeli
+    # geometrik gerçeği hesaplayacak — fark bilinmezse model "PyBullet'e
+    # uymuyor" sanılırdı. Ölçüm aracı: app/carpisma_olcum.py.
+    #
     # ENGELİN KİMLİĞİ ÖNEMLİ VE ESKİSİNDEN FARKLI. iiwa'da engel geniş bilek
     # gövdesiydi (link_6); bizim bileğimiz 28 mm yarıçapında ince bir tüp,
     # bu yüzden aynı boşluk 100 mm yerine 70 mm'de elde ediliyor. Sayıyı
@@ -89,6 +104,19 @@ tasarim:
     yanal_yaricap_m: 0.070
     # Kamera flanşın bu kadar gerisinde (alet ekseni boyunca).
     eksenel_geri_m: 0.060
+
+    # KAMERA GÖVDESİNİN KABA ÇARPIŞMA KUTUSU. Yukarıdaki bütün boşluk
+    # ölçümleri bu kutuyla yapıldı ama sayı hiçbir ayar dosyasında
+    # DURMUYORDU: yalnız yorumda ve ölçüm betiğinin içinde yaşıyordu.
+    # Yani ölçümün dayandığı geometri, ölçümü tekrarlayacak kişinin
+    # eline geçmiyordu.
+    #
+    # Sıra: [radyal, yanal, eksenel] — alet çerçevesinde sırasıyla x, y, z.
+    # 29x29 kesit gövdenin enidir, 55 mm mercek ekseni boyunca uzunluğudur.
+    # Kutunun merkezi kamera merceğinin başlangıç noktasındadır (yukarıdaki
+    # ölçümlerin varsaydığı düzen: 70 mm yarıçapta en yakın yüz alet
+    # ekseninden 70 - 29/2 = 55.5 mm uzakta kalır).
+    govde_boyut_m: [0.029, 0.029, 0.055]
 
   govde:
     # URDF'in çarpışma ve atalet gövdeleri bu kesitlerden ÜRETİLİR.
