@@ -72,6 +72,8 @@ class SahteKol:
             eklem_acilari_rad=(),
             eklem_hizlari_rad_s=(),
             uc_pozu_robot_tabaninda=self.poz,
+            # Sahte sürücüde alet ofseti yok: TCP ile flanş çakışık.
+            flans_pozu_robot_tabaninda=self.poz,
             durum=self._durum,
             zaman_damgasi_s=self.zaman_s,
         )

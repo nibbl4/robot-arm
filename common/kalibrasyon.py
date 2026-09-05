@@ -114,7 +114,7 @@ def el_goz_yaz(
                 "# El-göz kalibrasyonu — app/kalibrasyon_elgoz.py üretti.",
                 "# Kameranın UÇ ÇERÇEVESİNDEKİ pozu. Kamera söküp takılırsa,",
                 "# uç eleman değişirse ya da braket oynarsa yeniden koşulur.",
-                "# Bu dosya cell.yaml'daki kamera.ucta.ofset_uc_cercevesinde",
+                "# Bu dosya cell.yaml'daki kamera.ucta.ofset_flans_cercevesinde",
                 "# değerinin ÖLÇÜLMÜŞ karşılığıdır; oradaki değer tasarımdır.",
                 "el_goz:",
                 "  konum_m: ["

@@ -145,7 +145,7 @@ def test_kamera_pozu_uc_pozuna_dogru_cevriliyor(hucre_cfg: dict) -> None:
     # İleri yönü elle kur: taban -> dünya, sonra uç ofseti.
     taban = kalibrasyon_ic._poz_ayardan(ayarlar.al(hucre_cfg, "hucre.robot_tabani_dunyada"))
     ofset = kalibrasyon_ic._poz_ayardan(
-        ayarlar.al(hucre_cfg, "kamera.ucta.ofset_uc_cercevesinde")
+        ayarlar.al(hucre_cfg, "kamera.ucta.ofset_flans_cercevesinde")
     )
     geri = cerceveler.carp(cerceveler.carp(taban, uc_tabanda), ofset)
 

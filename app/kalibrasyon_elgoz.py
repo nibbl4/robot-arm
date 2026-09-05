@@ -11,7 +11,7 @@ bu iki zincirden uç ↔ kamera dönüşümünü verir; çözücü kinematics/el
 (OpenCV 5.0'da cv2.calibrateHandEye Python bağlarından kaldırılmış).
 
 NEDEN ŞİMDİ: simülasyonda doğru cevap biliniyor —
-cell.yaml'daki `kamera.ucta.ofset_uc_cercevesinde`. Kalibrasyonun bulduğu
+cell.yaml'daki `kamera.ucta.ofset_flans_cercevesinde`. Kalibrasyonun bulduğu
 değer onunla karşılaştırılır. Gerçek kolda karşılaştırılacak bir doğru
 olmayacak; orada güven ölçütü pozlar arası saçılmadır.
 
@@ -200,7 +200,7 @@ def tasarimla_karsilastir(sonuc: dict[str, Any], hucre_cfg: dict[str, Any]) -> d
     montaj hatasıdır — kalibrasyonun hatası değil.
     """
     tasarim = kalibrasyon_ic._poz_ayardan(
-        ayarlar.al(hucre_cfg, "kamera.ucta.ofset_uc_cercevesinde")
+        ayarlar.al(hucre_cfg, "kamera.ucta.ofset_flans_cercevesinde")
     )
     olculen = sonuc["kamera_pozu_uc_cercevesinde"]
     return {

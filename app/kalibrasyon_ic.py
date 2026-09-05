@@ -115,7 +115,7 @@ def _uc_pozu_tabanda(
     Kamera uca monte: kamera_dunyada = uc_dunyada * ofset. Tersi alınır ve
     sonuç robot tabanı çerçevesine taşınır — poz_git orada konuşur.
     """
-    ofset = _poz_ayardan(ayarlar.al(hucre_cfg, "kamera.ucta.ofset_uc_cercevesinde"))
+    ofset = _poz_ayardan(ayarlar.al(hucre_cfg, "kamera.ucta.ofset_flans_cercevesinde"))
     uc_dunyada = cerceveler.carp(kamera_pozu_dunyada, cerceveler.ters(ofset))
     taban = _poz_ayardan(ayarlar.al(hucre_cfg, "hucre.robot_tabani_dunyada"))
     return cerceveler.cerceveye_al(uc_dunyada, taban)

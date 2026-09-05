@@ -8,6 +8,13 @@ surucu:
 kamera_surucusu:
   tip: sim
 
+# Flanşa takılı olan alet. HÜCRENİN bilgisidir, robotun değil: aynı kola
+# yarın vantuz ya da tutkal memesi takılacak ve robot.yaml değişmeyecek.
+# common/fabrika.py okur ve sürücüye yalnız TCP ofsetini bildirir.
+# Bu satır silinirse TCP flanşla çakışır (çıplak flanş).
+alet:
+  tanim_dosyasi: tools/vidalama_ucu.yaml
+
 simulasyon:
   gui: true
   # Sim zamanı duvar saatine yaklaştırılsın mı (GUI için evet, testlerde hayır).
@@ -19,10 +26,10 @@ simulasyon:
   yercekimi_m_s2: [0.0, 0.0, -9.81]
   # GUI penceresinin başlangıç bakış açısı.
   gorunum:
-    mesafe_m: 1.6
+    mesafe_m: 0.9
     yaw_rad: 0.9
     pitch_rad: -0.6
-    odak_m: [0.45, 0.0, 0.3]
+    odak_m: [0.18, 0.0, 0.36]
 
 hucre:
   # Parçanın üzerine konduğu yüzeyin dünyadaki yüksekliği. HÜCRENİN bilgisidir,
@@ -43,16 +50,26 @@ hucre:
     kaynak: pybullet_data
     yol: plane.urdf
 
+  # ROBOT ÇALIŞMA YÜZEYİNE MONTE, ZEMİNE DEĞİL. 2026-09-05'te (Faz 8)
+  # değişti ve ölçülmüş bir gerekçesi var: aynı görev, robot zeminde
+  # duruyorken 0.988 m erişim istiyor, çalışma yüzeyine monte edilince
+  # 0.614 m (tam boy plaka) / 0.376 m (küçük plaka). Yani eski 0.93-0.99 m
+  # rakamının 1.6 katı görevden değil, kolun masaya uzanmasından geliyordu.
+  # Türetme: app/tasarim_turet.py.
   robot_tabani_dunyada:
-    konum_m: [0.0, 0.0, 0.0]
+    konum_m: [0.0, 0.0, 0.30]
     rpy_rad: [0.0, 0.0, 0.0]
 
   # Sahnedeki kutular. Şimdilik yalnız masa; parça ve tepsi sonraki fazda.
   kutular:
+    # Masa artık HEM robotu HEM parçayı taşıyor: robot tabanı da bu yüzeye
+    # civatalı (hucre.robot_tabani_dunyada z = 0.30). Ölçüsü, tabanın
+    # arkasından (x = -0.15) plakanın gezinme alanının ötesine (x = 0.45)
+    # kadar uzanacak biçimde seçildi.
     - ad: masa
-      boyut_m: [0.60, 0.80, 0.30]   # tam boy (yarısı değil)
+      boyut_m: [0.60, 0.50, 0.30]   # tam boy (yarısı değil)
       poz_dunyada:
-        konum_m: [0.60, 0.0, 0.15]  # merkez; üst yüzey z = 0.30
+        konum_m: [0.15, 0.0, 0.15]  # merkez; üst yüzey z = 0.30
         rpy_rad: [0.0, 0.0, 0.0]
       renk_rgba: [0.55, 0.45, 0.35, 1.0]
 
@@ -60,7 +77,7 @@ hucre:
   # (PROJE.md §4: robot kodu hangi ürünü işlediğini bilmez). Gerçek hücrede
   # parçayı operatör masaya koyar, bu bölümün karşılığı yoktur.
   parca:
-    tanim_dosyasi: parts/plaka.yaml
+    tanim_dosyasi: parts/plaka_kucuk.yaml
 
 # Görüntü almadan önce kolun gideceği pozlar. Sanayideki "önce git, sonra bak"
 # kalıbı: kol bilinen bir poza yerleşir, kamera oradan bakar.
@@ -74,59 +91,54 @@ tarama:
   # salınır ve bulanık kare hassasiyeti doğrudan yer.
   bekleme_s: 0.0
 
-  # Pozlar uç noktanın (TCP) pozudur. Kamera artık uç ekseninde DEĞİL, alet
-  # çerçevesinde +x yönünde 0.10 m yanda (kamera.ucta.ofset_uc_cercevesinde).
-  # Dünyadaki kamera konumu şudur:
-  #     kamera = TCP + (0.10*cos(yaw), 0.10*sin(yaw), 0.06)
+  # POZLAR ROBOT TABANI ÇERÇEVESİNDEDİR, dünya çerçevesinde değil. Eskiden
+  # ayrım görünmüyordu çünkü taban dünya başlangıcındaydı; artık taban
+  # çalışma yüzeyine monte (z = 0.30) ve iki çerçeve çakışmıyor.
+  # Buradaki z = 0 çalışma yüzeyidir; kamera yüksekliği z + 0.06'dır.
   #
-  # POZLAR BU OFSET İÇİN YENİDEN TÜRETİLDİ. Kameranın DÜNYADAKİ konumu
-  # bilerek değiştirilmedi — eskisiyle birebir aynı üç noktadır:
-  #     (0.56,  0.00, 0.666)   (0.58,  0.02, 0.750)   (0.54, -0.02, 0.770)
-  # Böylece görüş mesafesi ve ölçek korunuyor: 0.781 / 0.963 / 1.006 mm/piksel
-  # (ölçüldü, eski değerlerin aynısı). Kamera montajı değişti, optik düzen
-  # değişmedi; tespit ölçümleri eskisiyle karşılaştırılabilir kalıyor.
+  # Pozlar UÇ NOKTANIN (TCP) pozudur. Kamera alet ekseninde DEĞİL, flanş
+  # çerçevesinde +x yönünde 0.07 m yanda (kamera.ucta.ofset_flans_cercevesinde)
+  # ve flanş yüzünde (z=0). Alet 0.06 m ileri uzandığı için:
+  #     kamera = TCP + (0.07*cos(yaw), 0.07*sin(yaw), 0.06)
   #
-  # DEĞİŞEN TEK ŞEY ALET YAW'I ve bu zorunluydu, tercih değil. Kamerayı eski
-  # yerinde tutmak için TCP ofsetin tersi kadar kaymak zorunda; yaw 0'da bu
-  # TCP'yi (0.46, 0, 0.606)'ya, yani tabana doğru götürüyor ve bilek orada dik
-  # aşağı bakamıyor (ÖLÇÜLDÜ: konum sapması 0.09 mm ile sorunsuz ama yönelim
-  # sapması 0.081 rad, sınır 0.020). yaw ±90 civarında TCP yalnız YANA kayıyor,
-  # kolun erişme yarıçapı 0.560'tan 0.569'a çıkıyor ve çözüm bulunuyor.
+  # POZLAR 2026-09-05'te YENİ KOL İÇİN SIFIRDAN TÜRETİLDİ (Faz 8). Eskileri
+  # KUKA iiwa'ya ve robotun zeminde durduğu yerleşime aitti; taşınamazlardı.
   #
-  # Yaw taraması ölçüldü. Her aday için ÜÇ ölçüt birden: kol oraya fiilen
-  # gidebiliyor mu, kamera gövdesi kola değiyor mu, yerleşim zarfının sekiz
-  # köşesinde en dar kenar payı kaç piksel. Seçilenler:
-  #     tarama_merkez  yaw  +90d  boşluk +27.4 mm  pay 59.0 px
-  #     tarama_yan     yaw  +45d  boşluk +26.9 mm  pay 47.5 px
-  #     tarama_carpik  yaw +120d  boşluk +26.8 mm  pay 45.6 px
+  # Türetme, eskisiyle AYNI ÜÇ ÖLÇÜTÜ birden uyguluyor:
+  #   1. kol oraya fiilen gidebiliyor mu (kapalı form IK + eklem limitleri)
+  #   2. kamera gövdesi kola değiyor mu (29x29x55 mm kutu, PyBullet ile ölçüldü)
+  #   3. yerleşim zarfının köşelerinde en dar kenar payı kaç piksel
   #
-  # YAW'IN İŞARETİ ÖNEMLİ, ölçüldü: negatif yaw'da ÖN KOL (link_5) braketin
-  # üstüne kapanıyor. tarama_yan'da yaw -90d denendi ve kamera gövdesi kola
-  # -3.6 mm girdi, yani monte edilemez; aynı poz yaw +90d'de +27.4 mm boşluk
-  # veriyor. Boşluk kolun FİİLEN vardığı duruşta ölçülür — tek atışlık ters
-  # kinematiğin çözdüğü açılarla değil, çünkü braketin nereye düştüğü duruşa
-  # bağlıdır.
+  # 24 yaw x 3 yükseklik tarandı, 27 aday üç ölçütü de geçti. Seçilenler:
+  #     tarama_merkez  yaw    0d  d=0.250 m  boşluk +26.5 mm  pay 93.7 px
+  #     tarama_yan     yaw  +75d  d=0.270 m  boşluk +26.5 mm  pay 89.0 px
+  #     tarama_carpik  yaw  -75d  d=0.270 m  boşluk +26.5 mm  pay 89.0 px
   #
-  # Kamera yaw çeşitliliği korundu, hatta arttı: eskiden 0.47 rad (27 derece)
-  # yayılıyordu, şimdi 1.31 rad (75 derece). Amaç aynı: dedektör tek bir bakış
-  # geometrisine göre ayarlanmış olmasın.
+  # ÖLÇEK 0.542 / 0.586 / 0.586 mm/piksel. Eski kolda 0.781 / 0.963 / 1.006
+  # idi, yani görüntü 1.4-1.7 KAT İYİLEŞTİ. Sebep parçanın küçülmesi: aynı
+  # delik örüntüsü daha yakından bakılarak görülüyor. Tespit sapmasının
+  # (mm cinsinden) benzer oranda düşmesi BEKLENİR ve §3'te sınanacak — düşmezse
+  # değişen tek şey ölçek olmadığı için başka bir şey kaymış demektir.
   #
-  # DİKKAT: bu pozlara başlangıç duruşundan gidilir. Ters kinematik yerel bir
-  # çözücüdür ve mevcut eklem durumundan tohumlanır; bir tarama pozundan
-  # diğerine doğrudan geçildiğinde bilek ekseni limite dayanıp çözüm
-  # bulunamayabiliyor (ölçüldü). Gerçek kolda da aynı davranış olur.
+  # YAW ÇEŞİTLİLİĞİ ARTTI: eskiden 75 derece yayılıyordu, şimdi 150 derece.
+  # Amaç aynı: dedektör tek bir bakış geometrisine göre ayarlanmış olmasın.
+  #
+  # ÇÖZÜMSÜZ BÖLGE ÖLÇÜLDÜ ve kolun gerçeğidir: yaw 135d..225d arasında çözüm
+  # YOK. O yaw'larda TCP, kameranın yerini korumak için tabanın arkasına
+  # kaymak zorunda kalıyor ve j2 limitine dayanıyor. Hata değil, çalışma
+  # alanının sınırı; 5 eksenle de 6 eksenle de aynı olurdu.
   pozlar:
     - ad: tarama_merkez
-      konum_m: [0.56, -0.10, 0.606]
-      rpy_rad: [3.14159265, 0.0, 1.57079633]       # +90 derece
+      konum_m: [0.112, 0.0, 0.190]
+      rpy_rad: [3.14159265, 0.0, 0.0]              # yaw 0 derece
 
     - ad: tarama_yan
-      konum_m: [0.5092893, -0.0507107, 0.69]
-      rpy_rad: [3.14159265, 0.0, 0.78539816]       # +45 derece
+      konum_m: [0.1638830, -0.0676148, 0.210]
+      rpy_rad: [3.14159265, 0.0, 1.30899694]       # yaw +75 derece
 
     - ad: tarama_carpik
-      konum_m: [0.59, -0.1066025, 0.71]
-      rpy_rad: [3.14159265, 0.0, 2.09439510]       # +120 derece
+      konum_m: [0.1638830, 0.0676148, 0.210]
+      rpy_rad: [3.14159265, 0.0, -1.30899694]      # yaw -75 derece
 
 kamera:
   ad: hucre_kamerasi
@@ -138,7 +150,7 @@ kamera:
   # Kamera çerçevesi OpenCV düzenindedir: +Z bakış yönü, +X sağa, +Y aşağı.
   sabit:
     poz_dunyada:
-      konum_m: [0.60, 0.0, 1.05]
+      konum_m: [0.182, 0.0, 0.70]
       rpy_rad: [3.14159265, 0.0, 0.0]   # +Z ekseni aşağı bakar
 
   # Ofset, uç noktaya (TCP) göre uç çerçevesinde verilir. Sıfır ofset =
@@ -177,8 +189,24 @@ kamera:
     # BEDELİ VAR: kamera artık tool ekseninde değil, TCP görüntünün
     # merkezinde görünmez. Eye-in-hand kurulumlarda olağandır; tarama pozları
     # bu ofsete göre yeniden türetildi (aşağıya bakınız).
-    ofset_uc_cercevesinde:
-      konum_m: [0.10, 0.0, -0.06]
+    # OFSET ARTIK FLANŞA GÖRE, TCP'YE GÖRE DEĞİL (2026-09-05, Faz 8).
+    # Braket flanşa cıvatalanır; uçtaki alet değiştiğinde kamera kıpırdamaz.
+    # Eski hâlinde "tornavida ucunu 60 mm'den 200 mm'ye çıkar" gibi bir ayar
+    # değişikliği kamerayı da 140 mm oynatıyordu — gerçekte braket yerinde
+    # dururken. Anahtar adı da o yüzden değişti; eski adı okuyan kod kalırsa
+    # ayar eksik hatası verir, sessizce yanlış yere bakmaz.
+    #
+    # z = 0: kamera flanş YÜZÜNDE. Alet 60 mm ileri uzandığı için kamera
+    # TCP'nin 60 mm gerisindedir — tasarım türetmesinin varsaydığı düzen
+    # (kol_tasarimi.yaml, kamera_braketi.eksenel_geri_m).
+    #
+    # 0.07 m yanal yarıçap ÖLÇÜLDÜ, seçilmedi. Kamera gövdesi 29x29x55 mm
+    # kutu olarak modellenip beş duruşta kola en yakın mesafesi tarandı:
+    #   50 mm +6.5 · 60 mm +16.5 · 70 mm +26.5 · 80 mm +36.5 mm
+    # Engel 80 mm'ye kadar BİLEĞİN KENDİ TÜPÜ (link_5), ötesinde ön kol.
+    # Ayrıntı ve gerekçe: config/kol_tasarimi.yaml, kamera_braketi.
+    ofset_flans_cercevesinde:
+      konum_m: [0.07, 0.0, 0.0]
       rpy_rad: [0.0, 0.0, 0.0]
 
   # Asal noktanın ideal merkezden kayması (piksel, [u, v]).
@@ -215,11 +243,13 @@ kalibrasyon:
     # Tek karenin kenarı. Kalibrasyonun TEK referans uzunluğu budur; yanlışsa
     # bütün ölçek yanlış olur. Gerçek tahtada basılan değer buraya yazılır ve
     # kumpasla doğrulanır — yazıcılar %1-2 ölçek hatası yapabilir.
-    kare_m: 0.025
+    # Küçük makinede tahta da küçülür: 9x6 iç köşe x 12.5 mm = 112x75 mm,
+    # yani plakayla aynı mertebede ve aynı bakış mesafesinden görülüyor.
+    kare_m: 0.0125
 
     # Tahtanın masadaki yeri. Tarama pozlarının baktığı bölgeye konur.
     poz_dunyada:
-      konum_m: [0.56, 0.0, 0.302]
+      konum_m: [0.182, 0.0, 0.302]
       rpy_rad: [0.0, 0.0, 0.0]
 
     # Sahne görünümü (yalnız simülasyon).
@@ -234,8 +264,8 @@ kalibrasyon:
     # hem eğim değiştirilir.
     pozlar:
       sayi: 24
-      yukseklik_araligi_m: [0.24, 0.42]   # tahtanın ÜSTÜNDEN mesafe
-      yanal_kayma_m: 0.10                 # tahta merkezinden yatay sapma
+      yukseklik_araligi_m: [0.16, 0.28]   # tahtanın ÜSTÜNDEN mesafe
+      yanal_kayma_m: 0.05                 # tahta merkezinden yatay sapma
       egim_araligi_rad: [0.0, 0.45]       # kameranın dikeyden sapması
       rastgele_tohumu: 20260904
 
@@ -304,43 +334,49 @@ demo:
   poz_bekleme_s: 0.4
   # Her poz için: ad + tip (eklem | poz | dogrusal) + hedef.
   # Uygulama kodunda tek bir koordinat yoktur; hepsi burada.
+  #
+  # POZLAR ROBOT TABANI ÇERÇEVESİNDEDİR. Eskiden bu ayrım görünmüyordu çünkü
+  # taban dünya başlangıcındaydı; artık taban çalışma yüzeyine monte
+  # (z = 0.30) ve iki çerçeve çakışmıyor. Buradaki z = 0 çalışma yüzeyidir.
+  #
+  # 2026-09-05'te yeni kol için yeniden yazıldı ve her biri kapalı form ters
+  # kinematikle çözülebildiği DOĞRULANARAK yazıldı (Faz 8).
   pozlar:
     - ad: bekleme
       tip: eklem
-      eklem_acilari_rad: [0.0, 0.35, 0.0, -1.4, 0.0, 1.2, 0.0]
+      eklem_acilari_rad: [0.0, 0.6981, 1.3963, 1.0472, 0.0]
 
     - ad: masa_ustu
       tip: poz
-      konum_m: [0.55, 0.0, 0.62]
+      konum_m: [0.182, 0.0, 0.12]
       rpy_rad: [3.14159265, 0.0, 0.0]
 
-    # Uç, kolun uzanma yönüyle hizalanır: yaw = atan2(-0.16, 0.55).
+    # Uç, kolun uzanma yönüyle hizalanır: yaw = atan2(-0.05, 0.182).
+    # Keyfi değil — yaw hizalanmazsa J5 gereksiz yere aralığının ucuna gider
+    # (kinematics/analitik.py, flanştaki sabit Rz(pi) notu).
     - ad: delik_ustu
       tip: poz
-      konum_m: [0.55, -0.16, 0.55]
-      rpy_rad: [3.14159265, 0.0, -0.2833]
+      konum_m: [0.182, -0.05, 0.10]
+      rpy_rad: [3.14159265, 0.0, -0.2681]
 
     - ad: inis
       tip: dogrusal
-      konum_m: [0.55, -0.16, 0.40]
-      rpy_rad: [3.14159265, 0.0, -0.2833]
+      konum_m: [0.182, -0.05, 0.006]
+      rpy_rad: [3.14159265, 0.0, -0.2681]
 
     - ad: kalkis
       tip: dogrusal
-      konum_m: [0.55, -0.16, 0.55]
-      rpy_rad: [3.14159265, 0.0, -0.2833]
+      konum_m: [0.182, -0.05, 0.10]
+      rpy_rad: [3.14159265, 0.0, -0.2681]
 
-    # Bu delikte uç, kolun uzanma yönüyle hizalanır (yaw = atan2(0.16, 0.55)).
-    # yaw sıfır bırakılırsa bilek ekseni limite dayanır ve ters kinematik
-    # çözüm bulamaz — kolun çalışma alanının gerçek sınırıdır, hata değildir.
     - ad: ikinci_delik
       tip: poz
-      konum_m: [0.55, 0.16, 0.55]
-      rpy_rad: [3.14159265, 0.0, 0.2833]
+      konum_m: [0.182, 0.05, 0.10]
+      rpy_rad: [3.14159265, 0.0, 0.2681]
 
     - ad: geri_bekleme
       tip: eklem
-      eklem_acilari_rad: [0.0, 0.35, 0.0, -1.4, 0.0, 1.2, 0.0]
+      eklem_acilari_rad: [0.0, 0.6981, 1.3963, 1.0472, 0.0]
 
 # Operatör ekranı (PROJE.md §2 madde 7, app/operator.py).
 #
