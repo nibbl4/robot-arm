@@ -48,10 +48,18 @@ class Sonuc:
         self.tamamlanan_tur = 0
         self.tarama_basarisiz = 0
 
-        # §3 birincil ölçüt ve bileşenleri (mm)
+        # §3 birincil ölçüt ve bileşenleri (mm) — hepsi YATAY
         self.toplam_sapmalar: list[float] = []
         self.hedef_bilesenleri: list[float] = []
         self.kol_bilesenleri: list[float] = []
+
+        # DİKEY bileşen (mm), İŞARETLİ: negatif = plakaya bastırıyor,
+        # pozitif = hedefe değmemiş. Yatay ölçütün yerine değil YANINA
+        # tutulur — §3'teki bütün geçmiş sayılar yatay ve ölçüt
+        # değiştirilirse hiçbiri eskisiyle karşılaştırılamaz.
+        # İşaret korunur: ortalaması alınırken bastırma ile değmeme
+        # birbirini götürmesin diye en derin ve en yüksek AYRI raporlanır.
+        self.dikey_sapmalar: list[float] = []
 
         self.delik_sureleri_s: list[float] = []
         self.tur_sureleri_s: list[float] = []
@@ -87,6 +95,14 @@ class Sonuc:
             "hedef_en_kotu_mm": _yuvarla(self.hedef_bilesenleri, max),
             "kol_ortalama_mm": _yuvarla(self.kol_bilesenleri, statistics.mean),
             "kol_en_kotu_mm": _yuvarla(self.kol_bilesenleri, max),
+            # --- DİKEY bileşen (işaretli; negatif = bastırma) ---
+            "dikey_ortalama_mm": _yuvarla(self.dikey_sapmalar, statistics.mean),
+            "dikey_en_derin_mm": _yuvarla(self.dikey_sapmalar, min),
+            "dikey_en_yuksek_mm": _yuvarla(self.dikey_sapmalar, max),
+            "dikey_mutlak_en_kotu_mm": _yuvarla(
+                [abs(deger) for deger in self.dikey_sapmalar], max
+            ),
+            "bastiran_inis": sum(1 for deger in self.dikey_sapmalar if deger < 0.0),
             # --- ikincil ölçütler (§3) ---
             "delik_basina_sure_s": _yuvarla(self.delik_sureleri_s, statistics.mean, 2),
             "tur_suresi_s": _yuvarla(self.tur_sureleri_s, statistics.mean, 2),
@@ -239,6 +255,7 @@ def _dokunuslari_olc(
 
         sonuc.toplam_sapmalar.append(math.dist(uc_xy, gercek_xy) * 1000.0)
         sonuc.kol_bilesenleri.append(dokunus.sapma_m * 1000.0)
+        sonuc.dikey_sapmalar.append(dokunus.dikey_sapma_m * 1000.0)
         if hedef_poz is not None:
             sonuc.hedef_bilesenleri.append(
                 math.dist(hedef_poz.konum_m[:2], gercek_xy) * 1000.0

@@ -382,6 +382,96 @@ y ≤ 0.117 m; masa fazlasıyla yetiyor. Türetilseydi küçülürdü, bir kıs�
 gevşetmezdi — bu yüzden türetme ertelendi ve yerine kırılabilir olan kısıt
 bağlandı.
 
+#### Ölçülen: DİKEY SAPMA — ucun plakaya bastırması (2026-09-06)
+
+§3'ün birincil ölçütü kurulduğundan beri **yalnız yataydı**
+(`yetenek/hareket.py`, `_yatay_uzaklik_m`). Gerekçesi hedefin z'sinin ölçülen
+değil bilinen bir büyüklük olmasıydı — ama o gerekçe HEDEFİN z'si içindir,
+kolun VARDIĞI z'nin hatası için değil. İkisi ayrı şeylerdir ve ikincisi hiç
+ölçülmemişti. Aletin çarpışma gövdesi de hiçbir sahnede olmadığı için uç,
+plakanın içinden serbestçe geçiyordu.
+
+Ölçülünce (`inis_derinligi_m: 0.0`, yani komutlanan yol plaka yüzeyinin
+altına HİÇ inmez — bulunan her sayı kolun komutunu aşmasıdır):
+
+| Ölçü | Değer |
+|---|---|
+| Oturmuş dikey sapma (100 iniş) | **−0.113 mm ort / −0.211 mm en derin** |
+| Geçici aşma (552.738 örnek) | **1.010 mm ort / 3.124 mm en derin** |
+| Geri çıkış (dalıp toparlanma) | 0.893 mm ort / 2.067 mm en büyük |
+
+Yani kol dibe dalıp geri çıkıyor; **aşma, oturmuş hatanın 15 katı.** Yatay kol
+bileşeni (0.488 mm en kötü) ile karşılaştırıldığında aşma **6 katı**. Gerçek
+hücrede karşılığı, ucun plakaya 2-3 mm zorla bastırmasıdır: basılmış kol
+eğilir, plaka kayar ya da motor kilitlenir.
+
+İki bağımsız ölçüm yolu birbirini doğruluyor: `app/senaryo.py` (komutlanan
+hedef ↔ varılan TCP) −0.113/−0.211 mm, `app/carpisma_olcum.py` (alet gövdesi ↔
+plaka kutusu) 0.117/0.231 mm.
+
+#### Ölçülen: AŞMANIN SEBEBİ — J2'nin TORKU BİTİYOR
+
+Sebep varsayılmadı, tek değişkenli süpürmeyle elendi (5 tur / 15 iniş):
+
+| Değiştirilen | Aşma ortalaması | Sonuç |
+|---|---|---|
+| adım boyu 1 / 2 / 5 mm | 0.941 / 1.010 / 0.792 | **yay sagittası ELENDİ** |
+| iniş hızı ×0.5 / ×1 / ×2 | 0.283 / 1.010 / 1.279 | hızla ölçekleniyor |
+| konum kazancı 0.3 / 1.0 / 2.0 | 0.322 / 1.010 / (kol salınıyor) | kazançla ölçekleniyor |
+| **tork payı 0.40 / 0.80 / 1.00** | **25.703 / 1.010 / 0.570** | **en güçlü etki** |
+
+Tork bilinçli olarak yeniden sınandı: `config/robot.yaml` onu ölçerek elemişti
+("2.5 / 5 / 10 / 30 Nm dördü de birebir aynı") ama o ölçüm **oturmuş hata**
+içindi. Aşma için tam tersi çıktı. **Devralınan eleme, eleme sayılmaz.**
+
+**Bağıntı mekanizmaya çevrildi — J2 doyuyor.** İniş boyunca eklem torkları
+sınırlarına oranlanarak ölçüldü:
+
+| `kuvvet_pay_orani` | J2 sınırı | J2'nin doyumda geçirdiği örnek | Aşma |
+|---|---|---|---|
+| **0.80 (bugün)** | 2.0 Nm | **384 / 687 (%56)** | **2.493 mm** |
+| 1.00 | 2.5 Nm | 172 (%25) | 1.283 mm |
+| 1.40 | 3.5 Nm | 31 (%5) | 0.897 mm |
+| 2.00 | 5.0 Nm | 0 | 0.897 mm |
+| 3.00 | 7.5 Nm | 0 | 0.897 mm |
+
+Başka hiçbir eklem doymuyor (J3 en fazla %74, J4 %7, J1 ve J5 sıfır).
+
+**İki sonuç birden:**
+
+1. **Aşmanın 1.596 mm'si (%64) torktandır** ve tork bağlayıcı olmaktan
+   ~3.5 Nm'de çıkıyor — bugünkü iznin **1.75 katı**.
+2. **Kalan 0.897 mm tork DEĞİLDİR**: sonsuz torkta bile duruyor. Kaynağı
+   servo/basamak dinamiğidir ve ayrı bir iştir.
+
+**Bu bir kontrol ayarı sorunu değil, §5'teki şartnamenin davranışa
+yansımasıdır.** §5 J2 marjını aletle birlikte **1.00x** olarak kaydetmişti;
+bu, kâğıt üstünde dar olmaktan ibaret değilmiş — kol kendi ağırlığını tutmaya
+torkunun neredeyse tamamını harcadığı için inişi frenleyemiyor. Bedeli temas
+noktasında 2.5 mm, yani 3.0 mm'lik hata bütçesinin **%83'ü**.
+
+#### Denenip işe yaramayan iki çözüm (ikisi de ölçülerek reddedildi)
+
+Faz 10'un planı yavaşlama profili öngörüyordu. **İkisi de ölçüldü ve
+tutmadı**; kod depoda bırakılmadı.
+
+1. **Ara nokta zamanlamasına yamuk profil.** Yolun son N mm'sinde
+   zaman→mesafe eşlemesi rampaya çevrildi:
+   `yavaşlama 0 / 5 / 10 / 20 mm -> aşma 2.298 / 2.351 / 2.358 / 2.358 mm`.
+   Hiçbir etkisi yok. Sebebi ölçüldü: `_motor_hedefi_gonder` her ara noktada
+   servoya `maxVelocity = maks_hiz x hiz_olcegi` veriyor, yani servo her
+   2 mm'lik basamağa TAM HIZLA saldırıyor; ara noktanın ne zaman verildiği
+   bunu değiştirmiyor. Kol daima bir ara nokta geride (ölçüldü: 1.920 mm ≈
+   bir adım).
+2. **Servonun hız sınırına rampa.** Yolun sonuna doğru `maxVelocity`
+   küçültüldü: `5 mm -> hiçbir iniş tamamlanmadı · 10 mm -> aşma 7.057 mm,
+   15 inişin 6'sı · 20 mm -> 15 inişin 3'ü`. Daha kötü. Yavaşlayan kol
+   sükûnet eşiğini konum eşiğinden önce sağlıyor ve hedefe varamadan hareket
+   bitiyor — `config/robot.yaml`'ın zaten kayıtlı olduğu hata.
+
+**Ders:** "yavaşlat" bu mimaride bir çözüm değil. Kol frenleyemiyorsa sebep
+komutun hızı değil, frenleyecek torkun olmamasıdır.
+
 #### Ölçülen: EKLEM LİMİTLERİ BİR GÜVENLİK MEKANİZMASI DEĞİL
 
 Sürücünün bugün hareket öncesinde yaptığı tek kontrol eklem limitidir

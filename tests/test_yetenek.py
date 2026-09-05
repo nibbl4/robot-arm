@@ -46,12 +46,21 @@ class SahteKol:
     bitti_mi() yoklanır, başarı durum_al() ile anlaşılır.
     """
 
-    def __init__(self, dusecek_komut: int | None = None, dusme_tipi: str = "durum") -> None:
+    def __init__(
+        self,
+        dusecek_komut: int | None = None,
+        dusme_tipi: str = "durum",
+        varis_kaymasi_m: tuple[float, float, float] = (0.0, 0.0, 0.0),
+    ) -> None:
         self.komutlar: list[tuple[str, Poz | None]] = []
         self.poz = Poz(konum_m=(0.5, 0.0, 0.5), yonelim_quat=(0.0, 0.0, 0.0, 1.0))
         self.zaman_s = 0.0
         self._dusecek_komut = dusecek_komut
         self._dusme_tipi = dusme_tipi
+        # Kol hedefe TAM oturmaz; varış kayması gerçek kolun sapmasını taklit
+        # eder. Sıfır kayma "sapma yok" demektir ve sapmanın işaretini sınayan
+        # testler bunu ayırt edemezdi.
+        self._varis_kaymasi_m = varis_kaymasi_m
         self._durum = DurumKodu.HAZIR
 
     def _komut(self, ad: str, hedef: Poz) -> None:
@@ -65,7 +74,13 @@ class SahteKol:
             self._durum = DurumKodu.HATA
             return
         self._durum = DurumKodu.HAZIR
-        self.poz = hedef
+        self.poz = Poz(
+            konum_m=tuple(
+                deger + kayma
+                for deger, kayma in zip(hedef.konum_m, self._varis_kaymasi_m)
+            ),
+            yonelim_quat=hedef.yonelim_quat,
+        )
 
     def poz_git(self, hedef: Poz, hiz_olcegi=None) -> None:
         self._komut("poz_git", hedef)
@@ -273,3 +288,61 @@ def test_dolasma_hepsi_basarilida_basarili(cfgler) -> None:
     assert sonuc.basarili
     assert sonuc.basarisiz_sayisi == 0
     assert len(sonuc.dokunuslar) == 2
+
+
+# --- dikey sapma (2026-09-06) --------------------------------------------
+#
+# NEDEN BU TESTLER VAR: dikey bileşen 2026-09-06'ya kadar HİÇ ölçülmüyordu.
+# §3'ün birincil ölçütü yalnız yataydı (_yatay_uzaklik_m) ve ölçülünce en
+# derin bastırma 3.124 mm çıktı — en kötü yatay kol bileşeninin altı katı.
+# İki şey birden korunuyor: bileşenin var olması ve İŞARETİNİN korunması.
+
+
+def test_dikey_sapma_bastirmada_negatif(cfgler) -> None:
+    """Uç komutlanan düzlemin ALTINA inerse dikey sapma negatif olmalı.
+
+    Gerçek hücrede bunun karşılığı plakaya bastırmaktır: basılmış kol eğilir,
+    plaka kayar ya da motor kilitlenir. İşaret kaybolursa bu, hedefe hiç
+    değmemekle aynı sayıya düşer.
+    """
+    kol = SahteKol(varis_kaymasi_m=(0.0, 0.0, -0.003))
+    sonuc = dokun(_hucre(kol, cfgler), "delik", _hedef_poz(), DOKUN_CFG)
+
+    assert sonuc.basarili
+    assert sonuc.dikey_sapma_m == pytest.approx(-0.003, abs=1e-9)
+
+
+def test_dikey_sapma_degmemede_pozitif(cfgler) -> None:
+    """Uç düzlemin ÜSTÜNDE kalırsa dikey sapma pozitif olmalı.
+
+    Bastırmanın tersi bir arızadır: iş yapılmamıştır. İkisi aynı işaretle
+    raporlanırsa ortalamada birbirini götürür ve ikisi de görünmez olur.
+    """
+    kol = SahteKol(varis_kaymasi_m=(0.0, 0.0, 0.002))
+    sonuc = dokun(_hucre(kol, cfgler), "delik", _hedef_poz(), DOKUN_CFG)
+
+    assert sonuc.basarili
+    assert sonuc.dikey_sapma_m == pytest.approx(0.002, abs=1e-9)
+
+
+def test_yatay_sapma_dikey_hatadan_etkilenmez(cfgler) -> None:
+    """İki bileşen AYRI kalmalı: saf dikey hata yatay sapmayı kıpırdatmamalı.
+
+    §3'teki bütün geçmiş sayılar yataydır. Dikey bileşen yataya sızarsa o
+    tablo sessizce anlamını değiştirir ve hiçbir satırı eskisiyle
+    karşılaştırılamaz — bu yüzden dikey bileşen yerine değil YANINA kondu.
+    """
+    kol = SahteKol(varis_kaymasi_m=(0.0, 0.0, -0.005))
+    sonuc = dokun(_hucre(kol, cfgler), "delik", _hedef_poz(), DOKUN_CFG)
+
+    assert sonuc.sapma_m == pytest.approx(0.0, abs=1e-12)
+    assert sonuc.dikey_sapma_m == pytest.approx(-0.005, abs=1e-9)
+
+
+def test_yatay_sapma_yatay_hatayi_olcer(cfgler) -> None:
+    """Karşı sınav: yatay kayma varken yatay sapma onu göstermeli."""
+    kol = SahteKol(varis_kaymasi_m=(0.003, 0.004, 0.0))
+    sonuc = dokun(_hucre(kol, cfgler), "delik", _hedef_poz(), DOKUN_CFG)
+
+    assert sonuc.sapma_m == pytest.approx(0.005, abs=1e-9)
+    assert sonuc.dikey_sapma_m == pytest.approx(0.0, abs=1e-12)

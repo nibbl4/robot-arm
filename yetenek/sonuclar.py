@@ -50,10 +50,29 @@ class GitSonucu:
 class DokunSonucu:
     """Bir deliğe inip kalkma girişiminin sonucu — birincil ölçütün kaynağı.
 
-    sapma_m: uç indiğinde komutlanan hedeften yatay uzaklık. PROJE.md §3'ün
+    sapma_m: uç indiğinde komutlanan hedeften YATAY uzaklık. PROJE.md §3'ün
         birincil ölçütünün KOL bileşenidir. Gerçek delik merkezine olan
         uzaklık (toplam sapma) burada hesaplanamaz: yetenek katmanı gerçek
         değerleri bilmez ve bilmemelidir — o ölçüm app/senaryo.py'nin işidir.
+
+    dikey_sapma_m: aynı anın DİKEY bileşeni. **İŞARETLİ ve öyle kalmalı:**
+
+            negatif  uç komutlanan düzlemin ALTINDA — plakaya bastırıyor
+            pozitif  uç düzlemin ÜSTÜNDE — hedefe hiç değmemiş
+
+        İkisi bambaşka arızalardır. Bastırma gerçek hücrede kolu eğer, plakayı
+        kaydırır ya da motoru kilitler; değmemek ise işin yapılmadığı anlamına
+        gelir. Mutlak değer alınırsa bu ayrım kaybolur ve iki arıza tek sayıda
+        birbirini götürür — bu yüzden `abs()` uygulanmaz.
+
+        AYRI ALAN OLMASININ SEBEBİ: `sapma_m` yatay kalmak zorunda. §3'teki
+        bütün geçmiş ölçümler yataydır ve ölçüt değiştirilirse hiçbiri
+        eskisiyle karşılaştırılamaz. Dikey bileşen bu yüzden yerine değil
+        YANINA konuyor (PROJE.md §14).
+
+        Bu bileşen 2026-09-06'ya kadar HİÇ ÖLÇÜLMEMİŞTİ ve ölçüldüğünde
+        en derin bastırma 3.124 mm çıktı — en kötü yatay kol bileşeninin
+        (0.488 mm) altı katı. Temas kuvvetini belirleyen bileşen budur.
     """
 
     basarili: bool
@@ -62,6 +81,7 @@ class DokunSonucu:
     hedef_poz_dunyada: Optional[Poz] = None
     uc_pozu_dunyada: Optional[Poz] = None
     sapma_m: float = 0.0
+    dikey_sapma_m: float = 0.0
     sure_s: float = 0.0
 
 

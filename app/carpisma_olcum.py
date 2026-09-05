@@ -74,6 +74,7 @@ from __future__ import annotations
 import argparse
 import logging
 import random
+import statistics
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -128,6 +129,19 @@ class CiftKaydi:
     eklem_acilari_rad: tuple[float, ...]
     uc_pozu_dunyada: tuple[float, float, float]
     ornek_no: int
+
+
+@dataclass(frozen=True)
+class Segment:
+    """Tek bir hareketin (git/inis/kalkis) izlenen çifte olan profili.
+
+    en_derin_m: hareket sırasında görülen en küçük boşluk — AŞMA.
+    bitis_m: hareket bittiğinde görülen boşluk — OTURMUŞ değer.
+    İkisinin farkı kolun dalıp geri çıktığı miktardır.
+    """
+
+    en_derin_m: float
+    bitis_m: float
 
 
 class Ikiz:
@@ -433,13 +447,25 @@ class Ikiz:
 class Olcum:
     """Koşu boyunca biriken en dar boşluklar."""
 
-    def __init__(self, ikiz: Ikiz, tarama_mesafesi_m: float, orneklem: int) -> None:
+    def __init__(
+        self, ikiz: Ikiz, tarama_mesafesi_m: float, orneklem: int, izlenen_cift: str
+    ) -> None:
         self._ikiz = ikiz
         self._tarama_mesafesi_m = tarama_mesafesi_m
         self._orneklem = orneklem
         self.ornek = 0
         self.atlanan_ornek = 0
         self.ciftler: dict[str, CiftKaydi] = {}
+
+        # --- hareket segmenti profili (V1b) ---
+        # AŞMA ile OTURMUŞ HATA farklı şeylerdir ve farklı çözümleri vardır:
+        # aşma hareket sırasındaki en derin noktadır, oturmuş hata hareket
+        # bittiğindeki değerdir. İkisini AYNI koşudan almak, iki ayrı koşuyu
+        # karşılaştırma hatasını da ortadan kaldırır.
+        self._izlenen_cift = izlenen_cift
+        self._segment_en_derin_m: Optional[float] = None
+        self._segment_son_m: Optional[float] = None
+        self.segmentler: list[Segment] = []
 
     def ornekle(
         self,
@@ -461,6 +487,13 @@ class Olcum:
             )
 
         for ad, bosluk_m in self._ikiz.bosluklar(self._tarama_mesafesi_m):
+            if ad == self._izlenen_cift:
+                self._segment_son_m = bosluk_m
+                if (
+                    self._segment_en_derin_m is None
+                    or bosluk_m < self._segment_en_derin_m
+                ):
+                    self._segment_en_derin_m = bosluk_m
             kayit = self.ciftler.get(ad)
             if kayit is None or bosluk_m < kayit.en_dar_m:
                 self.ciftler[ad] = CiftKaydi(
@@ -470,6 +503,74 @@ class Olcum:
                     uc_pozu_dunyada=uc_pozu_dunyada.konum_m,
                     ornek_no=self.ornek,
                 )
+
+    def segmenti_kapat(self) -> None:
+        """Bir hareket bitti: o hareketin en derin ve son değeri kaydedilir.
+
+        Sarmalayıcı bunu `bitti_mi()` False'tan True'ya döndüğünde çağırır —
+        yani tam olarak sürücünün "hareket bitti" dediği anda.
+        """
+        if self._segment_en_derin_m is None or self._segment_son_m is None:
+            return
+        self.segmentler.append(
+            Segment(
+                en_derin_m=self._segment_en_derin_m,
+                bitis_m=self._segment_son_m,
+            )
+        )
+        self._segment_en_derin_m = None
+        self._segment_son_m = None
+
+    def bastiran_segmentler(self) -> list["Segment"]:
+        """Komutlanan düzlemin ALTINDA BİTEN hareketler — temas inişleri.
+
+        Ölçüt segmentin BİTİŞ değeridir, en derin noktası değil. Fark önemli
+        ve ölçülerek bulundu: kalkış hareketi zaten bastırılmış noktadan
+        BAŞLADIĞI için en derin noktası da negatiftir; "en derin < 0" ölçütü
+        kalkışları da temas sanıyordu (5 turda 28 segment, oysa iniş 15).
+
+        Bitiş ölçütü eşiksizdir ve kendiliğinden ayırır: iniş dipte biter
+        (negatif), yaklaşma ve kalkış plakanın 60 mm üstünde biter (pozitif).
+        Bir yükseklik eşiği uydurmak gerekmiyor.
+        """
+        return [segment for segment in self.segmentler if segment.bitis_m < 0.0]
+
+    def dalip_cikan_segment_sayisi(self) -> int:
+        """Düzlemin altına inip ÜSTÜNDE biten hareketler.
+
+        Bugün bunlar kalkışlardır. Sayı beklenmedik biçimde büyürse iniş
+        hedefini tutturamayan bir hareket var demektir; sessiz kalmasın.
+        """
+        return sum(
+            1
+            for segment in self.segmentler
+            if segment.en_derin_m < 0.0 <= segment.bitis_m
+        )
+
+    def dikey_raporu(self) -> dict[str, Any]:
+        """Aşma ile oturmuş hatanın ayrıştırılmış hâli. Hepsi mm."""
+        bastiranlar = self.bastiran_segmentler()
+        if not bastiranlar:
+            return {"temas_inisi": 0, "segment": len(self.segmentler)}
+        en_derinler = [-segment.en_derin_m * 1000.0 for segment in bastiranlar]
+        bitisler = [-segment.bitis_m * 1000.0 for segment in bastiranlar]
+        geri_cikislar = [
+            (segment.bitis_m - segment.en_derin_m) * 1000.0 for segment in bastiranlar
+        ]
+        return {
+            "segment": len(self.segmentler),
+            "temas_inisi": len(bastiranlar),
+            "dalip_ustunde_biten": self.dalip_cikan_segment_sayisi(),
+            # Hareket SIRASINDA ulaşılan en derin nokta — aşma.
+            "asma_ortalama_mm": round(statistics.mean(en_derinler), 3),
+            "asma_en_derin_mm": round(max(en_derinler), 3),
+            # Hareket BİTTİĞİNDEKİ değer — oturmuş hata.
+            "oturmus_ortalama_mm": round(statistics.mean(bitisler), 3),
+            "oturmus_en_derin_mm": round(max(bitisler), 3),
+            # İkisinin farkı: kol ne kadar dalıp geri çıkmış.
+            "geri_cikis_ortalama_mm": round(statistics.mean(geri_cikislar), 3),
+            "geri_cikis_en_buyuk_mm": round(max(geri_cikislar), 3),
+        }
 
     def rapor(self) -> dict[str, Any]:
         if not self.ciftler:
@@ -563,6 +664,7 @@ class OrneklenenKol(RobotDriver):
         self._olcum = olcum
         self._okuyucu = okuyucu
         self._alet_ofseti_flansta = alet_ofseti_flansta
+        self._onceki_bitti = True
 
     def bitti_mi(self) -> bool:
         bitti = self._kol.bitti_mi()
@@ -572,6 +674,11 @@ class OrneklenenKol(RobotDriver):
             flans_dunyada,
             cerceveler.carp(flans_dunyada, self._alet_ofseti_flansta),
         )
+        # False -> True geçişi bir hareketin bittiği andır. Örnek ÖNCE
+        # alınır: hareketin son duruşu da segmente girsin.
+        if bitti and not self._onceki_bitti:
+            self._olcum.segmenti_kapat()
+        self._onceki_bitti = bitti
         return bitti
 
     # --- geri kalanı olduğu gibi aktarılır -------------------------------
@@ -624,6 +731,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     hucre_cfg["simulasyon"]["gui"] = False
     hucre_cfg["simulasyon"]["gercek_zamanli"] = False
 
+    for atama in secenekler.ayar:
+        _ayari_ez(robot_cfg, atama)
+        loglama.olay(_kayitci, "ayar_ezildi", atama=atama)
+
     kol = fabrika.robot_surucusu_yap(robot_cfg, hucre_cfg)
     kol.baglan()
     kamera = fabrika.kamera_yap(hucre_cfg, kol)
@@ -638,7 +749,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     )
 
     ikiz = Ikiz(robot_cfg, hucre_cfg, parca_cfg)
-    olcum = Olcum(ikiz, secenekler.tarama_mesafesi, secenekler.orneklem)
+    olcum = Olcum(
+        ikiz, secenekler.tarama_mesafesi, secenekler.orneklem, secenekler.izlenen_cift
+    )
     okuyucu = UretimOkuyucu(
         kol.istemci(),
         str(ayarlar.al(robot_cfg, "robot.ad")),
@@ -700,6 +813,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     rapor = olcum.rapor()
     loglama.olay(_kayitci, "carpisma_olcumu_bitti", **rapor)
     _ciftleri_yaz(olcum, secenekler.cift_sayisi)
+    loglama.olay(
+        _kayitci, "dikey_profil", cift=secenekler.izlenen_cift, **olcum.dikey_raporu()
+    )
     return 0
 
 
@@ -713,6 +829,36 @@ def _ciftleri_yaz(olcum: Olcum, kac: int) -> None:
             eklem_rad=[round(aci, 4) for aci in kayit.eklem_acilari_rad],
             uc_tabanda_m=[round(deger, 4) for deger in kayit.uc_pozu_dunyada],
         )
+
+
+def _ayari_ez(kaynak: dict[str, Any], atama: str) -> None:
+    """`a.b.c=deger` biçiminde tek bir ayarı geçersiz kılar.
+
+    NEDEN VAR — sebep süzgeci için (PROJE.md §3, dikey sapma): "aşma mı, yay
+    sagittası mı, tork mu" sorusu ancak HER SEFERİNDE TEK DEĞİŞKEN
+    değiştirilerek cevaplanır. Ayar dosyasını elle değiştirip geri almak
+    yediye yakın koşuda hataya açık; üstelik değiştirilmiş dosyayla koşulan
+    bir ölçüm sessizce yanlış etiketlenir.
+
+    Yalnız ÖLÇÜM aracında var. Üretim kodu ayarını buradan almaz.
+    """
+    anahtar, _, ham_deger = atama.partition("=")
+    if not _:
+        raise SurucuHatasi(f"ayar ezmesi 'a.b.c=deger' bicimde olmali: {atama!r}")
+
+    parcalar = anahtar.split(".")
+    dugum: Any = kaynak
+    for ad in parcalar[:-1]:
+        if not isinstance(dugum, dict) or ad not in dugum:
+            raise SurucuHatasi(f"ezilecek ayar anahtari yok: {anahtar}")
+        dugum = dugum[ad]
+    if not isinstance(dugum, dict) or parcalar[-1] not in dugum:
+        raise SurucuHatasi(f"ezilecek ayar anahtari yok: {anahtar}")
+
+    # Tip mevcut değerden alınır: ayarın kendisi neyse o. Böylece "1" yazınca
+    # int, "1.0" yazınca float olma sürprizi olmaz.
+    mevcut = dugum[parcalar[-1]]
+    dugum[parcalar[-1]] = type(mevcut)(ham_deger) if mevcut is not None else ham_deger
 
 
 def _poz_ayardan(kayit: dict[str, Any]) -> Poz:
@@ -749,6 +895,16 @@ def _secenekleri_oku(argv: Optional[list[str]]) -> argparse.Namespace:
     ayristirici.add_argument(
         "--cift-sayisi", type=int, default=12,
         help="raporda kaç çift tek tek yazılsın",
+    )
+    ayristirici.add_argument(
+        "--ayar", action="append", default=[], metavar="a.b.c=deger",
+        help="robot.yaml'daki tek bir ayari ezer (sebep suzgeci icin). "
+             "Birden cok kez verilebilir",
+    )
+    ayristirici.add_argument(
+        "--izlenen-cift", default="alet <-> parca",
+        help="dikey profili cikarilacak cift; bu ciftin boslugu, ucun "
+             "komutlanan duzleme gore isaretli konumudur",
     )
     ayristirici.add_argument(
         "--yapisal-ornek", type=int, default=200,

@@ -114,6 +114,7 @@ def dokun(hucre: Hucre, model_adi: str, hedef_poz_dunyada: Poz, dokun_cfg: dict[
     # Temas anı: uç aşağıdayken FİİLİ poz okunur. Ölçülen sayı budur.
     uc_pozu = hucre.uc_pozu_dunyada()
     sapma_m = _yatay_uzaklik_m(uc_pozu, inis)
+    dikey_sapma_m = _dikey_fark_m(uc_pozu, inis)
 
     if temas_bekleme_s > 0.0:
         _bekle(hucre, temas_bekleme_s)
@@ -128,6 +129,7 @@ def dokun(hucre: Hucre, model_adi: str, hedef_poz_dunyada: Poz, dokun_cfg: dict[
             hedef_poz_dunyada=inis,
             uc_pozu_dunyada=uc_pozu,
             sapma_m=sapma_m,
+            dikey_sapma_m=dikey_sapma_m,
             sure_s=hucre.kol.durum_al().zaman_damgasi_s - baslangic_s,
         )
 
@@ -138,6 +140,7 @@ def dokun(hucre: Hucre, model_adi: str, hedef_poz_dunyada: Poz, dokun_cfg: dict[
         hedef_poz_dunyada=inis,
         uc_pozu_dunyada=uc_pozu,
         sapma_m=sapma_m,
+        dikey_sapma_m=dikey_sapma_m,
         sure_s=hucre.kol.durum_al().zaman_damgasi_s - baslangic_s,
     )
 
@@ -176,9 +179,26 @@ def _yuksekligi_degistir(poz: Poz, delta_z_m: float) -> Poz:
 
 
 def _yatay_uzaklik_m(sol: Poz, sag: Poz) -> float:
-    """Yalnız x-y. Dikey bileşen kasıtlı olarak dışarıda: delik ağzının z'si
-    ölçülen değil bilinen bir büyüklüktür (yüzey yüksekliği)."""
+    """Yalnız x-y. Dikey bileşen buraya KARIŞTIRILMAZ: delik ağzının z'si
+    ölçülen değil bilinen bir büyüklüktür (yüzey yüksekliği), o yüzden yatay
+    sapma görüntü+kol doğruluğunun ölçüsüdür.
+
+    DİKKAT — bu gerekçe HEDEFİN z'si içindir, kolun VARDIĞI z'nin hatası
+    için değil. İkisi ayrı şeylerdir ve ikincisi 2026-09-06'ya kadar hiç
+    ölçülmedi. Ölçülünce en derin bastırma 3.124 mm çıktı, yani buradaki
+    yatay sayının altı katı. Dikey bileşen artık _dikey_fark_m ile ayrıca
+    taşınıyor; bu fonksiyon §3'ün geçmişiyle karşılaştırılabilirlik için
+    olduğu gibi bırakıldı."""
     return math.dist(sol.konum_m[:2], sag.konum_m[:2])
+
+
+def _dikey_fark_m(uc_pozu: Poz, hedef: Poz) -> float:
+    """Ucun komutlanan düzleme göre İŞARETLİ dikey konumu.
+
+    negatif = düzlemin altında (bastırma) · pozitif = üstünde (değmemiş).
+    İşaret bilerek korunuyor; gerekçesi yetenek/sonuclar.py DokunSonucu.
+    """
+    return uc_pozu.konum_m[2] - hedef.konum_m[2]
 
 
 def _bekle(hucre: Hucre, sure_s: float) -> None:
