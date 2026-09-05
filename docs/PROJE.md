@@ -337,6 +337,51 @@ YAPILMADI: o, bu bölümdeki bütün §3 sayılarını değiştirirdi ve temas z
 istenen davranıştır. Bastırma derinliği bunun yerine ölçülür ve Faz 10'un
 korumasında bir bütçe olarak tutulur.
 
+#### Ölçülen: PLAKA YERLEŞİM ZARFI TASARIM KURALININ TAM SINIRINDA
+
+100 turluk çarpışma ölçümünde en dar GERÇEK çift `link_1 <-> parça` çıktı
+(+22.124 mm), yani plaka kaide sütununa yaklaşıyor. O sayı bir **tesadüftür**:
+o turlarda çekilen rastgele yerleşimlerin en kötüsü. Zarfın garantisi ayrı
+bir sorudur ve çekilişten bağımsız hesaplanır.
+
+| Ölçü | Değer |
+|---|---|
+| Zarfın **garantili** en kötü boşluğu | **20.168 mm** |
+| Tasarımın istediği pay (`govde_plaka_boslugu_m`) | 20.000 mm |
+| **Pay** | **0.168 mm** (istenenin %0.8'i) |
+
+En kötü yerleşim: x = 0.152 (zarfın tabana en yakın kenarı), yaw = +0.5 rad
+(besleme yönü aralığının ucu), yani zarfın köşesi.
+
+**Yerleşim kendi kuralını sağlıyor ama tam sınırında.** Kısıtı belirleyen
+dört sayı ÜÇ AYRI DOSYADA duruyordu ve hiçbiri diğerini kontrol etmiyordu:
+plaka gövde boyutu, zarfın x/y aralığı, besleme yönü yaw aralığı
+(hepsi `config/parts/*.yaml`) ve kaide yarıçapı + istenen pay
+(`config/kol_tasarimi.yaml`).
+
+Herhangi biri kıpırdadığında plaka kaide sütununa girer ve **hiçbir şey
+patlamaz**: simülasyonda plaka sütunun içinden geçer (çarpışma kontrolü
+yok), gerçek hücrede operatör plakayı oraya fiziksel olarak koyamaz ve
+sistem sebebini söyleyemez.
+
+`tests/test_hucre_yerlesimi.py` dördünü birden bağlar. Testin kendisi de
+sınandı — yedi ayrı mutasyonun yedisi de yakalanıyor: plaka 120×80 → 130×90,
+zarf x_min 0.152 → 0.147, yaw ±0.5 → ±0.7 rad, kaide 60 → 62 mm, robot
+tabanı z 0.30 → 0.31, masa 300 → 320 mm (yüzey güncellenmeden), masa
+600×500 → 300×200 mm. Geçen bir test, koruduğunu iddia ettiği şeyi
+koruduğunu kanıtlamaz; bu yüzden ayrıca ölçüldü.
+
+**Aynı test yükseklik üçlüsünü de bağlıyor.** `calisma_yuzeyi_yuksekligi_m`,
+masa kutusunun üst yüzeyi ve `robot_tabani_dunyada` z'si aynı sayı olmak
+zorunda; `tests/test_dedektor.py` ilk ikisini bağlıyordu, üçüncüsü serbestti.
+Ayrışırsa robot masanın içine ya da havaya monte edilmiş olur ve §3'ün bütün
+sapma ölçümleri sessizce kayar.
+
+**Masa (600×500 mm) ise bol.** Plakanın en geniş yayılımı x ≤ 0.284,
+y ≤ 0.117 m; masa fazlasıyla yetiyor. Türetilseydi küçülürdü, bir kısıt
+gevşetmezdi — bu yüzden türetme ertelendi ve yerine kırılabilir olan kısıt
+bağlandı.
+
 #### Ölçülen: EKLEM LİMİTLERİ BİR GÜVENLİK MEKANİZMASI DEĞİL
 
 Sürücünün bugün hareket öncesinde yaptığı tek kontrol eklem limitidir
