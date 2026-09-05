@@ -59,7 +59,23 @@ hareket:
 
   # bitti_mi() bu toleranslara bakar (driver/base.py docstring'ine bakınız).
   eklem_tolerans_rad: 0.01
-  konum_tolerans_m: 0.003
+
+  # 0.003'ten 0.0015'e SIKILAŞTIRILDI (2026-09-05, Faz 8) ve sebebi ölçüldü.
+  # Varış ölçütü iki koşulun VE'sidir: konum toleransı ve sükûnet. Tolerans
+  # 3 mm iken, ölçülen sapma 0.3 mm'ydi — ama bu tolerans sayesinde DEĞİL,
+  # kolun tesadüfen hedefe dalıp orada sönümlenmesi sayesinde. Yavaş
+  # inişte kol sürünerek yaklaşıyor, hız eşiğin (0.02 rad/s) altına
+  # 1.8 mm uzaktayken düşüyor ve "vardım" deniyor. Ölçüldü (dik iniş,
+  # yol hızı 0.020 m/s, varış sapması):
+  #     tolerans 3.0 mm -> 1.814 / 1.746 / 0.622 mm  (x = 0.114 / 0.182 / 0.247)
+  #     tolerans 1.5 mm -> 0.231 / 0.343 / 0.622 mm   <- seçilen
+  #     tolerans 1.2 mm -> 0.231 / 0.343 / 0.622 mm
+  # 1.5 mm'nin altında kazanç yok: orada karar zaten konuma geçmiş oluyor.
+  # Bedeli iniş başına 0.06 s.
+  #
+  # ik.kabul_mesafesi_m'den (0.001) BÜYÜK olmak zorunda; aksi hâlde sürücünün
+  # kabul ettiği bir çözüm varış kontrolünü hiç geçemezdi.
+  konum_tolerans_m: 0.0015
   yonelim_tolerans_rad: 0.05
   sukunet_hiz_esigi_rad_s: 0.02
 
@@ -88,11 +104,69 @@ hareket:
   zaman_asimi_s: 15.0
 
   # dogrusal_git() yolu bu aralıkla ara noktalara böler.
-  dogrusal_adim_m: 0.005
+  #
+  # 0.005'ten 0.002'ye İNDİRİLDİ (2026-09-05, Faz 8) ve sebebi ölçüldü. Yol
+  # eklem uzayında sıçramalarla veriliyor; her sıçramada uç iki ara nokta
+  # arasında YAY çiziyor ve yayın sagittası adım boyuyla büyüyor. Aynı iniş,
+  # yol hızı 0.035 m/s'de ölçülen doğrudan sapma:
+  #     adım 5.0 mm -> 3.27 mm
+  #     adım 2.0 mm -> 1.54 mm   <- seçilen
+  #     adım 1.0 mm -> 1.71 mm
+  #     adım 0.5 mm -> 1.48 mm
+  # 2 mm'nin altında kazanç duruyor: kalan sapma adım boyundan değil,
+  # eklemler arası koordinasyon hatasından geliyor (aşağıya bakınız).
+  # Bedeli ters kinematik çağrı sayısıdır; kapalı formda ucuz.
+  dogrusal_adim_m: 0.002
+
   # Uç, doğrusal harekette bu hızla ilerler (hiz_olcegi ile çarpılır).
   # Yol sim zamanına göre tüketildiği için hareket süresi, bitti_mi()'nin
   # ne sıklıkla çağrıldığından bağımsızdır.
-  dogrusal_hiz_m_s: 0.25
+  #
+  # 0.25'ten 0.06'ya İNDİRİLDİ (2026-09-05, Faz 8). 0.25 eski KUKA iiwa'ya
+  # aitti; kendi kolumuz o hızda düz çizgiyi İZLEYEMİYOR. Fiili yol hızı =
+  # bu sayı x varsayilan_hiz_olcegi (0.35).
+  #
+  # ÖLÇÜM 1 — hız taraması (0.094 m dik iniş, zarf ortası, adım 2 mm):
+  #     yol hızı 0.020..0.050 m/s -> doğrudan sapma 1.55..1.58 mm (düz)
+  #     yol hızı 0.060            -> 3.14 mm
+  #     yol hızı 0.070            -> 7.81 mm
+  #     yol hızı 0.0875           -> 15.93 mm   (eski ayarın verdiği hız)
+  # Diz 0.05-0.06 m/s arasındadır.
+  #
+  # DİZİN SEBEBİ TORK YA DA KAZANÇ DEĞİL, ÖLÇÜLDÜ: kuvvet_pay_orani 0.80'den
+  # 1.00'e çıkarmak 0.0875'te sapmayı 15.94'ten 15.96 mm'ye taşıdı, yani hiç.
+  # konum_kazanci 1.0'dan 2.0/4.0'a çıkarmak sapmayı DÜŞÜRMEDİ (15.92/16.74)
+  # ve varışı bozdu (zaman aşımı). Kalan açıklama eklemler arası koordinasyon:
+  # dik inişte j2 açılırken j4 aynı oranda kapanmak zorunda; bağımsız PD
+  # kontrolcülerde j4 geride kalıyor ve uç YARIÇAP yönünde içeri kayıyor.
+  # 0.0875 m/s'de ölçülen kayma 14.2 mm ve tamamı radyaldir
+  # (x 181.7 -> 168.3 mm, y -49.9 -> -46.2 mm).
+  #
+  # ÖLÇÜM 2 — ZARF HARİTASI, asıl belirleyici. Yol hızı 0.035 m/s'de bütün
+  # delik zarfı (x 0.117..0.247, y -0.065..0.065) taranıp geri kalma ölçüldü:
+  #     x = 0.117 m -> 5.1 / 9.6 / 11.4 / 9.6 / 5.1 mm   (y = -0.065..0.065)
+  #     x = 0.143   -> 2.0 / 2.1 / 2.5 / 2.1 / 2.0
+  #     x = 0.169   -> 2.0 her yerde
+  #     x = 0.195   -> 2.0 her yerde
+  #     x = 0.221   -> 3.0 / 2.8 / 2.7 / 2.8 / 3.1
+  #     x = 0.247   -> 4.7 / 4.3 / 4.0 / 4.2 / 4.7
+  # İÇ KENAR KÖTÜ ŞARTLANMIŞTIR: uç taban ekseninin üstüne yaklaştıkça bir
+  # mm'lik dikey iniş için gereken eklem hareketi büyüyor. Bu bir arıza değil,
+  # kolun gerçeğidir. 20 turluk senaryo koşusunda düşen tek dokunuş tam orada
+  # oldu (hedef x = 0.114, geri kalma 10.09 mm > 10 mm sınırı).
+  #
+  # HIZ ZARFIN EN KÖTÜ NOKTASINA GÖRE SEÇİLDİ, ortalamasına göre değil.
+  # x = 0.114'te ölçülen geri kalma:
+  #     yol hızı 0.035 m/s -> 12.79 mm  (sınırı aşıyor)
+  #     yol hızı 0.020     ->  2.22 mm  <- seçilen (0.06 x 0.35 = 0.021)
+  #     yol hızı 0.012     ->  2.22 mm  (kazanç durdu)
+  # Zarfın tamamında en kötü 3.96 mm; dogrusal_ara_tolerans_m (10 mm) 2.5 kat
+  # üstünde kalıyor.
+  #
+  # BEDELİ ÖLÇÜLDÜ: iniş 1.9 s'den 3.0 s'ye çıkıyor, delik başına ~2.2 s.
+  # Bağlayıcı bir çevrim süresi şartnamesi yok (PROJE.md §10 madde 1 hâlâ
+  # açık); doğruluk seçildi.
+  dogrusal_hiz_m_s: 0.06
   # Kol komutlanan ara noktanın bu kadar gerisine düşerse yol takip
   # edilemiyor demektir; hareket hata ile sonlanır.
   dogrusal_ara_tolerans_m: 0.01
@@ -124,32 +198,42 @@ ik:
     # yakınındadır. Sıfır verilemez — o, cevabı çözücüye söylemek olur.
     yakin_tohum_gurultusu_rad: 0.10
     # Kabul eşikleri. ÖNCE ÖLÇÜLDÜ, sonra yazıldı — tersi, sonradan ölçüme
-    # uydurulacak bir sayı uydurmak olurdu. Ölçülenin biraz üstündedirler:
-    # görevleri "çözücü iyi mi" demek değil, BOZULMAYI yakalamaktır. İyi olup
-    # olmadığı PROJE.md §3'te tartışılır.
+    # uydurulacak bir sayı uydurmak olurdu. Görevleri "çözücü iyi mi" demek
+    # değil, BOZULMAYI yakalamaktır.
     #
-    # Yapısal tavan ayrıdır: sürücü flanş sapması kabul_mesafesi_m ve
-    # kabul_acisi_rad içindeyse çözümü kabul eder, yani ucun sapması
-    # kabul_mesafesi_m + uc_ofseti * kabul_acisi_rad = 0.001 + 0.06*0.02
-    # = 0.0022 m'ye kadar çıkabilir. Aşağıdaki eşikler bunun altındadır.
+    # 2026-09-05'te YENİ KOLLA (kapalı form IK) YENİDEN ÖLÇÜLDÜ ve
+    # sıkılaştırıldı. 4 tohum x 1000 tur x 2 ilke = 8000 hedef:
+    #     çözümsüz            0 / 8000        (her tohumda, her ilkede)
+    #     konum en kötü       7e-5 mm  (7e-8 m)
+    #     yönelim en kötü     7e-4 mrad (7e-7 rad)
+    #     duruş sıçraması     0 rad    (her turda)
     #
-    # Ölçülen (tohum 20260904, KUKA iiwa + PyBullet çözücüsü): tur=100 / 1000
-    #   uzak_tohum  çözümsüz %50.0 / %47.5 · konum en kötü 0.81 / 1.28 mm
-    #   yakin_tohum çözümsüz  %9.0 /  %9.0 · konum en kötü 0.91 / 0.98 mm
+    # ÖNCEKİ SAYILAR (KUKA iiwa + PyBullet sayısal çözücüsü) ARTIK GEÇMİŞTİR
+    # ve kaydı §3 içindir: uzak tohum %47.5 çözümsüz, konum en kötü 1.28 mm.
+    # Aradaki fark çözücü sınıfındandır, kol kalitesinden değil.
     #
-    # BU SAYILAR ARTIK GEÇMİŞTİR. Kendi kolumuz kapalı form IK kullanıyor
-    # (kinematics/analitik.py): çözüm ya vardır ya hedef erişilemezdir,
-    # "çözücü pes etti" diye üçüncü bir hâl yoktur. Aşağıdaki eşikler yeni
-    # kolla YENİDEN ÖLÇÜLDÜKTEN sonra sıkılaştırılır; şimdilik eski (gevşek)
-    # değerlerinde duruyorlar ki geçiş sırasında testler sahte alarm vermesin.
+    # DURUŞ SIÇRAMASININ SIFIR ÇIKMASININ SEBEBİ ÖLÇÜLMEDİ, TÜRETİLDİ:
+    # j3'ün limit aralığı [0.5516, 2.7887] tamamen pozitiftir, yani dirsek
+    # aşağı dalı (q3 < 0) hiçbir zaman limitlerin içine düşmez. Poz verilince
+    # duruş tek türlüdür ve çözücü soğuk tohumdan da aynı duruşu bulur.
+    # j3 limiti negatife açılırsa bu sayı sıfır kalmaz ve kalmamalıdır.
     esikler:
+      # İki ilkenin eşikleri AYNI ve bu bilinçli: kapalı formda tohum
+      # çözümün VARLIĞINI etkilemiyor (ölçüldü, ikisi de 0). Ayrı satırlar
+      # duruyor çünkü 6. eksen eklendiğinde duruş tek türlü olmaktan çıkar
+      # ve tohum yeniden belirleyici olur.
+      #
       # Kol başlangıç duruşunda, hedefle ilgisi yok: soğuk başlangıç.
       uzak_tohum:
-        azami_konum_sapmasi_m: 0.0016
-        azami_yonelim_sapmasi_rad: 0.012
-        azami_cozumsuz_orani: 0.55
+        azami_konum_sapmasi_m: 0.000001
+        azami_yonelim_sapmasi_rad: 0.00001
+        # SIFIR, gevşetilmiş bir sayı değil. Hedefler erişilebilir olduğu
+        # BİLİNEN duruşlardan ileri kinematikle üretiliyor; kapalı form
+        # bunların hepsini bulmak zorundadır. Bir tanesi bile çözümsüz
+        # çıkarsa çözücü bozulmuş demektir, hedef zorlaşmış değil.
+        azami_cozumsuz_orani: 0.0
       # Kol hedefin yakınında: ince yaklaşma anı, çalışan sistemin hâli.
       yakin_tohum:
-        azami_konum_sapmasi_m: 0.0012
-        azami_yonelim_sapmasi_rad: 0.005
-        azami_cozumsuz_orani: 0.12
+        azami_konum_sapmasi_m: 0.000001
+        azami_yonelim_sapmasi_rad: 0.00001
+        azami_cozumsuz_orani: 0.0

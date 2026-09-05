@@ -48,62 +48,150 @@ _ALT_PIKSEL_PENCERE = (5, 5)
 _ALT_PIKSEL_OLCUT = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 30, 0.001)
 
 
-def bakan_poz(konum_m: np.ndarray, hedef_m: np.ndarray) -> Poz:
-    """Verilen noktadan hedefe bakan kamera pozu (OpenCV çerçevesi).
+def _rz(aci: float) -> np.ndarray:
+    c, s = math.cos(aci), math.sin(aci)
+    return np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
 
-    Kamera çerçevesi OpenCV düzenindedir: +Z bakış yönü, +X sağa, +Y aşağı.
-    Yalnız bakış yönü kısıtlanır; ekseni etrafındaki dönme serbesttir ve
-    yardımcı bir referansla sabitlenir.
+
+def _ry(aci: float) -> np.ndarray:
+    c, s = math.cos(aci), math.sin(aci)
+    return np.array([[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]])
+
+
+# Flanştaki sabit Rz(pi). kinematics/analitik.py'deki _FLANS_DONMESI ile AYNI
+# olmak zorundadır: buradaki poz üretimi kolun kinematiğini taklit ediyor.
+_FLANS_DONMESI = _rz(math.pi)
+
+
+def bilek_donusu_rad(
+    tahta_merkezi_tabanda: np.ndarray, kamera_ofseti_m: np.ndarray, q1_rad: float
+) -> Optional[float]:
+    """5 eksenin kısıtını sağlayan bilek dönüşü (q5); yoksa None.
+
+    KISITIN KENDİSİ. Alet ekseni daima kol düzleminin içindedir (J1'in
+    belirlediği düşey düzlem) ve FLANŞ da o düzlemde durmak zorundadır
+    (kinematics/analitik.py, "5 EKSENİN YAPISAL SINIRI"). Kamera flanşın
+    YANINA monte olduğu için — ofset [0.07, 0, 0] — kameranın tahtaya
+    bakması ile flanşın düzlemde kalması BİRBİRİNE BAĞLI iki şart değil,
+    tek bir denklemdir:
+
+        -Cx*sin(q1) + Cy*cos(q1) = -ox*sin(q5) - oy*cos(q5)
+
+    Sol taraf tahta merkezinin kol düzlemine olan dik uzaklığı, sağ taraf
+    kamera braketinin aynı yöndeki bileşeni. Bilek dönüşü braketi düzleme
+    geri getirir; getiremiyorsa (|sol| > braket yarıçapı) O AZİMUTTA ÇÖZÜM
+    YOKTUR ve bu bir arıza değil, kolun tanımıdır.
+
+    Bu geometri ile q1 ancak +-22.6 derece arasında çözülebiliyor
+    (ölçüldü: 0.182 m tahta uzaklığı, 0.07 m braket yarıçapı,
+    asin(0.07/0.182) = 22.6 derece). Eski araç bu kısıtı hiç bilmiyordu:
+    kamerayı tahtaya bakan rastgele bir küre parçası üzerine koyuyor ve
+    rolü keyfi bırakıyordu. 7 eksenli KUKA iiwa'da işe yarıyordu; kendi
+    kolumuzda 24 pozun 24'ü de erişilemez çıktı ve kalibrasyon SIFIR kare
+    topladı.
+
+    İki dal vardır (asin'in iki çözümü); tohuma en yakın olan seçilir ki
+    bilek aralığının ortasında kalsın.
     """
-    z = np.asarray(hedef_m, dtype=np.float64) - np.asarray(konum_m, dtype=np.float64)
-    uzunluk = float(np.linalg.norm(z))
-    if uzunluk < 1e-9:
-        raise SurucuHatasi("kamera hedefin tam uzerinde; bakis yonu tanimsiz")
-    z /= uzunluk
+    yaricap = float(np.hypot(kamera_ofseti_m[0], kamera_ofseti_m[1]))
+    if yaricap < 1e-12:
+        # Kamera alet ekseninin üstünde: kısıt kendiliğinden sağlanır ama
+        # ancak tahta da düzlemdeyse. Bu montaj bugün kullanılmıyor.
+        return 0.0
 
-    # Referans, bakış yönüne paralel olmamalı; dik bakışta dünya x'i, ona da
-    # yakınsa dünya y'si kullanılır.
-    referans = np.array([1.0, 0.0, 0.0])
-    if abs(float(np.dot(referans, z))) > 0.9:
-        referans = np.array([0.0, 1.0, 0.0])
+    sol = -float(tahta_merkezi_tabanda[0]) * math.sin(q1_rad) + float(
+        tahta_merkezi_tabanda[1]
+    ) * math.cos(q1_rad)
+    if abs(sol / yaricap) > 1.0:
+        return None
 
-    x = np.cross(referans, z)
-    x /= float(np.linalg.norm(x))
-    y = np.cross(z, x)
+    faz = math.atan2(-float(kamera_ofseti_m[1]), -float(kamera_ofseti_m[0]))
+    ic = math.asin(sol / yaricap)
+    adaylar = (ic - faz, math.pi - ic - faz)
+    return min(adaylar, key=lambda aci: abs(math.atan2(math.sin(aci), math.cos(aci))))
 
-    return cerceveler.matristen(np.column_stack([x, y, z]), konum_m)
 
+def kamera_pozlari(
+    kalib_cfg: dict[str, Any],
+    tahta_pozu_dunyada: Poz,
+    hucre_cfg: dict[str, Any],
+) -> list[Poz]:
+    """Tahtaya bakan, KOLUN ULAŞABİLECEĞİ kalibrasyon pozları (dünya çerçevesi).
 
-def kamera_pozlari(kalib_cfg: dict[str, Any], tahta_pozu_dunyada: Poz) -> list[Poz]:
-    """Tahtaya bakan, yükseklik ve eğim bakımından çeşitlendirilmiş pozlar.
+    Kalibrasyon kötü şartlanmış bir problemdir: bütün kareler aynı mesafeden
+    ve dik alınırsa odak uzaklığı ile mesafe birbirine karışır ve çözüm
+    ayrışmaz. Bu yüzden hem mesafe hem eğim hem de azimut değiştirilir.
 
-    Pozlar tahtanın üstündeki bir küre parçası üzerinde dağıtılır. Eğim
-    sıfırken kamera tam tepeden bakar; büyüdükçe yana kayar ve tahtayı eğik
-    görür. Eğik bakış, odak uzaklığı ile mesafenin ayrışması için şarttır.
+    POZLAR 5 EKSENİN KISITINA GÖRE KURULUR, sonradan elenmez. Üç serbest
+    parametre kolun kendi parametreleridir:
+
+        q1     kol düzleminin azimutu   (azimut_araligi_rad)
+        egim   alet ekseninin düşeyden sapması — aralığı MESAFEYE
+               bağlıdır (egim_araligi_yakin_rad / _uzak_rad)
+        h      kameranın tahtaya uzaklığı (yukseklik_araligi_m)
+
+    Bilek dönüşü q5 SERBEST DEĞİLDİR; kısıttan çözülür (bilek_donusu_rad).
+    Çözülemeyen azimutlar atlanır ve sayılır — sessizce yutulmaz.
+
+    Dönen poz KAMERANIN pozudur, kolun değil; kola verilecek TCP hedefine
+    çeviren yer _uc_pozu_tabanda'dır.
     """
     poz_cfg = ayarlar.al(kalib_cfg, "pozlar")
     sayi = int(ayarlar.al(poz_cfg, "sayi"))
     yukseklik_alt, yukseklik_ust = ayarlar.al(poz_cfg, "yukseklik_araligi_m")
-    yanal = float(ayarlar.al(poz_cfg, "yanal_kayma_m"))
-    egim_alt, egim_ust = ayarlar.al(poz_cfg, "egim_araligi_rad")
+    yakin_egim = ayarlar.al(poz_cfg, "egim_araligi_yakin_rad")
+    uzak_egim = ayarlar.al(poz_cfg, "egim_araligi_uzak_rad")
+    azimut_alt, azimut_ust = ayarlar.al(poz_cfg, "azimut_araligi_rad")
     uretici = np.random.default_rng(int(ayarlar.al(poz_cfg, "rastgele_tohumu")))
 
-    merkez = np.asarray(tahta_pozu_dunyada.konum_m, dtype=np.float64)
+    taban = _poz_ayardan(ayarlar.al(hucre_cfg, "hucre.robot_tabani_dunyada"))
+    ofset = np.asarray(
+        ayarlar.al(hucre_cfg, "kamera.ucta.ofset_flans_cercevesinde.konum_m"),
+        dtype=np.float64,
+    )
+    merkez_tabanda = np.asarray(
+        cerceveler.cerceveye_al(tahta_pozu_dunyada, taban).konum_m, dtype=np.float64
+    )
+
     pozlar: list[Poz] = []
+    kisit_dis = 0
     for sira in range(sayi):
-        # Yükseklik ve eğim düzenli taranır, azimut rastgele: düzenli tarama
-        # bütün aralığın kapsandığını garanti eder, rastgele azimut ise
-        # pozların tek bir düzlemde hizalanmasını önler.
+        # Mesafe ve eğim DÜZENLİ taranır (bütün aralığın kapsandığı garanti
+        # olsun), azimut RASTGELE seçilir (pozlar tek bir düzlemde
+        # hizalanmasın). Eski araçtaki bölüşümün aynısı; değişen yalnız
+        # rastgele bırakılan eksenin hangisi olduğu.
         pay = sira / max(1, sayi - 1)
         yukseklik = float(yukseklik_alt + pay * (yukseklik_ust - yukseklik_alt))
+        # EĞİM ARALIĞI MESAFEYE BAĞLIDIR — dikdörtgen bir tarama kolun
+        # erişebildiği bölgeye sığmıyor. Ayrıntı ve harita: config/cell.yaml,
+        # kalibrasyon.ic.pozlar.
+        egim_alt = float(yakin_egim[0] + pay * (uzak_egim[0] - yakin_egim[0]))
+        egim_ust = float(yakin_egim[1] + pay * (uzak_egim[1] - yakin_egim[1]))
         egim = float(egim_alt + (egim_ust - egim_alt) * ((sira % 4) / 3.0))
-        azimut = float(uretici.uniform(-math.pi, math.pi))
+        q1 = float(uretici.uniform(azimut_alt, azimut_ust))
 
-        yaricap = yukseklik * math.tan(egim) + uretici.uniform(0.0, yanal)
-        konum = merkez + np.array(
-            [yaricap * math.cos(azimut), yaricap * math.sin(azimut), yukseklik]
+        q5 = bilek_donusu_rad(merkez_tabanda, ofset, q1)
+        if q5 is None:
+            kisit_dis += 1
+            continue
+
+        # t4 = alet ekseninin toplam eğimi. pi = dik aşağı; egim kadar
+        # geri alınca kamera tahtaya eğik bakar.
+        t4 = math.pi - egim
+        donme = _rz(q1) @ _ry(t4) @ _rz(q5) @ _FLANS_DONMESI
+        bakis = donme[:, 2]
+        konum_tabanda = merkez_tabanda - yukseklik * bakis
+        pozlar.append(
+            cerceveler.carp(taban, cerceveler.matristen(donme, konum_tabanda))
         )
-        pozlar.append(bakan_poz(konum, merkez))
+
+    loglama.olay(
+        _kayitci,
+        "kalibrasyon_pozlari_uretildi",
+        istenen=sayi,
+        uretilen=len(pozlar),
+        kisit_disi_azimut=kisit_dis,
+    )
     return pozlar
 
 
@@ -112,11 +200,24 @@ def _uc_pozu_tabanda(
 ) -> Poz:
     """İstenen kamera pozunu, kola verilebilecek TCP pozuna çevirir.
 
-    Kamera uca monte: kamera_dunyada = uc_dunyada * ofset. Tersi alınır ve
-    sonuç robot tabanı çerçevesine taşınır — poz_git orada konuşur.
+    ZİNCİR ÜÇ HALKADIR ve ortadaki bir süre eksikti (2026-09-05'te bulundu):
+
+        kamera = FLANŞ * kamera_ofseti      (braket flanşa cıvatalı)
+        TCP    = FLANŞ * alet_ofseti        (alet flanşa takılı)
+
+    yani  TCP = kamera * kamera_ofseti^-1 * alet_ofseti.
+
+    Ofset anahtarı `ofset_flans_cercevesinde` adını Faz 8'de aldı — o güne
+    kadar TCP'ye göreydi. Bu araç yeni adı okuyor ama eski zinciri
+    kuruyordu: kameradan flanşa iniyor, sonucu TCP hedefiymiş gibi kola
+    veriyordu. Fark tam olarak alet boyudur (60 mm) ve hiçbir yerde hata
+    vermez — kamera sessizce 60 mm yanlış yerden bakar.
     """
-    ofset = _poz_ayardan(ayarlar.al(hucre_cfg, "kamera.ucta.ofset_flans_cercevesinde"))
-    uc_dunyada = cerceveler.carp(kamera_pozu_dunyada, cerceveler.ters(ofset))
+    kamera_ofseti = _poz_ayardan(
+        ayarlar.al(hucre_cfg, "kamera.ucta.ofset_flans_cercevesinde")
+    )
+    flans_dunyada = cerceveler.carp(kamera_pozu_dunyada, cerceveler.ters(kamera_ofseti))
+    uc_dunyada = cerceveler.carp(flans_dunyada, fabrika.alet_ofseti(hucre_cfg))
     taban = _poz_ayardan(ayarlar.al(hucre_cfg, "hucre.robot_tabani_dunyada"))
     return cerceveler.cerceveye_al(uc_dunyada, taban)
 
@@ -132,9 +233,9 @@ def _kose_topla(
     hucre_cfg: dict[str, Any],
     pozlar: list[Poz],
 ) -> tuple[list[np.ndarray], list[np.ndarray], list[Poz], tuple[int, int]]:
-    """Her poza gidip kareyi alır, iç köşeleri ve UÇ POZUNU kaydeder.
+    """Her poza gidip kareyi alır, iç köşeleri ve FLANŞ POZUNU kaydeder.
 
-    Uç pozu iç parametre kalibrasyonu için gereksizdir ama el-göz
+    Flanş pozu iç parametre kalibrasyonu için gereksizdir ama el-göz
     kalibrasyonunun ham verisidir; iki araç aynı taramayı iki kez
     koşmasın diye burada toplanır.
 
@@ -147,9 +248,10 @@ def _kose_topla(
 
     nesne_noktalari: list[np.ndarray] = []
     goruntu_noktalari: list[np.ndarray] = []
-    uc_pozlari: list[Poz] = []
+    flans_pozlari: list[Poz] = []
     erisilemedi = 0
     goremedi = 0
+    cozunurluk: tuple[int, int] | None = None
 
     for sira, kamera_pozu in enumerate(pozlar):
         try:
@@ -162,8 +264,16 @@ def _kose_topla(
 
         # Poz ve görüntü aynı andan alınır; kol sükûnete erdiği için
         # aralarında kayma yoktur.
-        uc_pozu = kol.durum_al().uc_pozu_robot_tabaninda
+        #
+        # KAYDEDİLEN FLANŞTIR, TCP DEĞİL. Kamera braketi flanşa cıvatalıdır
+        # (driver/base.py, RobotDurumu). El-göz çözücüsü bu zincirden
+        # kameranın ÇÖZÜCÜYE VERİLEN çerçevedeki pozunu çıkarır; TCP
+        # verilseydi sonuç kameranın TCP'ye göre pozu olurdu ve
+        # cell.yaml'daki flanş çerçevesindeki tasarım değeriyle
+        # karşılaştırılamazdı — aradaki fark alet boyudur (60 mm).
+        durum = kol.durum_al()
         gri = cv2.cvtColor(kamera.kare_al().renk, cv2.COLOR_BGR2GRAY)
+        cozunurluk = (gri.shape[1], gri.shape[0])
         bulundu, koseler = cv2.findChessboardCorners(gri, ic_kose, None)
         if not bulundu:
             goremedi += 1
@@ -173,7 +283,7 @@ def _kose_topla(
         goruntu_noktalari.append(
             cv2.cornerSubPix(gri, koseler, _ALT_PIKSEL_PENCERE, (-1, -1), _ALT_PIKSEL_OLCUT)
         )
-        uc_pozlari.append(uc_pozu)
+        flans_pozlari.append(durum.flans_pozu_robot_tabaninda)
 
     loglama.olay(
         _kayitci,
@@ -183,7 +293,16 @@ def _kose_topla(
         erisilemedi=erisilemedi,
         goremedi=goremedi,
     )
-    return nesne_noktalari, goruntu_noktalari, uc_pozlari, (gri.shape[1], gri.shape[0])
+    if cozunurluk is None:
+        # Hiçbir poza gidilemedi: çözünürlük ayardan okunur. Eskiden burada
+        # son karenin boyutuna bakılıyordu ve tek kare bile alınamayınca
+        # UnboundLocalError ile patlıyordu — asıl arıza (hiçbir poz
+        # erişilemiyor) yukarıdaki logda yazılıyken.
+        cozunurluk = (
+            int(ayarlar.al(hucre_cfg, "kamera.cozunurluk.genislik")),
+            int(ayarlar.al(hucre_cfg, "kamera.cozunurluk.yukseklik")),
+        )
+    return nesne_noktalari, goruntu_noktalari, flans_pozlari, cozunurluk
 
 
 def tarama_yap(
@@ -201,7 +320,10 @@ def tarama_yap(
     kalib_cfg = ayarlar.al(hucre_cfg, "kalibrasyon.ic")
     tahta_pozu = _poz_ayardan(ayarlar.al(kalib_cfg, "poz_dunyada"))
     hedef.yerlestir(tahta_pozu)
-    return _kose_topla(kol, kamera, hedef, hucre_cfg, kamera_pozlari(kalib_cfg, tahta_pozu))
+    return _kose_topla(
+        kol, kamera, hedef, hucre_cfg,
+        kamera_pozlari(kalib_cfg, tahta_pozu, hucre_cfg),
+    )
 
 
 def kalibre_et(

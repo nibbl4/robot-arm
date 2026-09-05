@@ -25,7 +25,7 @@ import pytest
 
 from app import kalibrasyon_elgoz, kalibrasyon_ic
 from common import ayarlar, fabrika
-from driver.base import Poz, RobotDriver
+from driver.base import Poz, RobotDriver, SurucuHatasi
 from kinematics import cerceveler, el_goz
 
 
@@ -99,55 +99,113 @@ def elgoz(hucre, hucre_cfg: dict, tarama: tuple) -> dict:
     return sonuc
 
 
-# --- bakan_poz: kalibrasyonun poz üretiminin temeli ----------------------
+# --- poz üretimi: 5 eksenin kısıtı ---------------------------------------
+#
+# Kalibrasyonun ham verisi bu pozlardır. Kol oraya gidemiyorsa geri kalan her
+# şey doğru olsa bile kalibrasyon SIFIR kare toplar — Faz 8'de tam bu oldu.
 
 
-def test_bakan_poz_hedefe_bakiyor() -> None:
-    """Üretilen pozun +Z ekseni hedefi gösterir (OpenCV kamera çerçevesi)."""
-    for konum, hedef_m in (
-        ([0.0, 0.0, 0.5], [0.0, 0.0, 0.0]),          # tam tepeden
-        ([0.3, -0.2, 0.6], [0.56, 0.0, 0.3]),        # eğik
-        ([0.5, 0.5, 0.1], [0.0, 0.0, 0.0]),          # neredeyse yatay
-    ):
-        poz = kalibrasyon_ic.bakan_poz(np.array(konum), np.array(hedef_m))
+def _kalib_pozlari(hucre_cfg: dict):
+    kalib_cfg = ayarlar.al(hucre_cfg, "kalibrasyon.ic")
+    tahta = kalibrasyon_ic._poz_ayardan(ayarlar.al(kalib_cfg, "poz_dunyada"))
+    return kalibrasyon_ic.kamera_pozlari(kalib_cfg, tahta, hucre_cfg), tahta
+
+
+def test_kalibrasyon_pozlari_tahtaya_bakiyor(hucre_cfg: dict) -> None:
+    """Her pozun +Z ekseni tahta merkezini gösterir (OpenCV kamera çerçevesi).
+
+    Bakış yönü yanlışsa tahta kadraja hiç girmez ve arıza "findChessboard
+    bulamadı" diye görünür — poz üretiminde değil, görüntü işlemede aranır.
+    """
+    pozlar, tahta = _kalib_pozlari(hucre_cfg)
+    assert pozlar, "hic poz uretilmedi"
+    merkez = np.array(tahta.konum_m)
+
+    for poz in pozlar:
         _, _, bakis = cerceveler.eksenler(poz)
-
-        beklenen = np.array(hedef_m) - np.array(konum)
+        beklenen = merkez - np.array(poz.konum_m)
         beklenen /= np.linalg.norm(beklenen)
-        assert np.allclose(bakis, beklenen, atol=1e-12)
+        assert np.allclose(bakis, beklenen, atol=1e-9)
 
 
-def test_bakan_poz_dik_cerceve_uretir() -> None:
+def test_kalibrasyon_pozlari_dik_cerceve_uretir(hucre_cfg: dict) -> None:
     """Eksenler birim ve dik, çerçeve sağ el kuralına uyuyor.
 
     Bozuk bir dönme matrisi kuaterniyona çevrilirken sessizce normalize
     edilir ve hata ancak metrelerce sapma olarak görünür.
     """
-    poz = kalibrasyon_ic.bakan_poz(np.array([0.3, -0.2, 0.6]), np.array([0.56, 0.0, 0.3]))
-    matris = cerceveler.donme_matrisi(poz)
+    pozlar, _ = _kalib_pozlari(hucre_cfg)
+    for poz in pozlar:
+        matris = cerceveler.donme_matrisi(poz)
+        assert np.allclose(matris.T @ matris, np.eye(3), atol=1e-9)
+        assert float(np.linalg.det(matris)) == pytest.approx(1.0, abs=1e-9)
 
-    assert np.allclose(matris.T @ matris, np.eye(3), atol=1e-12)
-    assert float(np.linalg.det(matris)) == pytest.approx(1.0, abs=1e-12)
+
+def test_kalibrasyon_pozlarina_kol_fiilen_gidebiliyor(hucre, hucre_cfg: dict) -> None:
+    """Üretilen pozların TAMAMI 5 eksenle çözülebilir olmalı.
+
+    BU TESTİN VAR OLMA SEBEBİ ÖLÇÜLMÜŞ BİR ARIZADIR. Eski üretici kamerayı
+    tahtanın üstündeki bir küre parçasına dağıtıyor ve kamera rolünü keyfi
+    bırakıyordu; 7 eksenli KUKA iiwa'da bu çalışıyordu. Kendi kolumuzda
+    24 pozun 24'ü de çözümsüz çıktı — alet ekseni kol düzleminden çıkıyordu
+    (kinematics/analitik.py, "5 EKSENİN YAPISAL SINIRI"). Kalibrasyon tek
+    kare toplayamadı ve hata UnboundLocalError olarak göründü.
+
+    Pozlar artık kısıta göre KURULUYOR, sonradan elenmiyor; dolayısıyla
+    beklenti "çoğu gitsin" değil, HEPSİ gitsin.
+    """
+    kol, _, _ = hucre
+    pozlar, _ = _kalib_pozlari(hucre_cfg)
+    assert len(pozlar) >= int(
+        ayarlar.al(hucre_cfg, "kalibrasyon.ic.esikler.asgari_kare")
+    )
+
+    cozumsuz = []
+    for sira, kamera_pozu in enumerate(pozlar):
+        try:
+            kol.ters_kinematik(kalibrasyon_ic._uc_pozu_tabanda(kamera_pozu, hucre_cfg))
+        except SurucuHatasi:
+            cozumsuz.append(sira)
+    assert not cozumsuz, f"cozumsuz kalibrasyon pozlari: {cozumsuz}"
+
+
+def test_kol_duzlemi_disina_cikan_azimut_reddediliyor(hucre_cfg: dict) -> None:
+    """Kısıt çözümsüzse None döner — uydurma bir q5 üretilmez.
+
+    |sin q5| > 1 olan azimutlarda çözüm YOKTUR ve bu kolun tanımıdır.
+    Sessizce kırpılsaydı poz üretilir, kol gidemez ve arıza kalibrasyonun
+    ortasında görünürdü.
+    """
+    merkez = np.array([0.182, 0.0, 0.002])
+    ofset = np.array([0.07, 0.0, 0.0])
+    # asin(0.07 / 0.182) = 0.3866 rad = 22.6 derece
+    assert kalibrasyon_ic.bilek_donusu_rad(merkez, ofset, 0.30) is not None
+    assert kalibrasyon_ic.bilek_donusu_rad(merkez, ofset, 0.45) is None
+    assert kalibrasyon_ic.bilek_donusu_rad(merkez, ofset, -0.45) is None
 
 
 def test_kamera_pozu_uc_pozuna_dogru_cevriliyor(hucre_cfg: dict) -> None:
     """İstenen kamera pozu ile TCP pozu arasındaki çevrim tersinir.
 
-    Kamera uca monte: kamera = uc * ofset. Araç bu bağıntıyı ters çevirip
-    kola komut veriyor; ters çevrim yanlışsa kol her karede yanlış yerden
-    bakar ve kalibrasyon sessizce bozulur.
+    ZİNCİR ÜÇ HALKADIR: kamera braketi FLANŞA cıvatalı, alet de flanşa takılı.
+        kamera = taban * TCP * alet^-1 * kamera_ofseti
+    Ortadaki alet halkası bir süre eksikti ve hiçbir yerde hata vermiyordu —
+    kamera sessizce alet boyu kadar (60 mm) yanlış yerden bakıyordu.
     """
-    kamera_pozu = kalibrasyon_ic.bakan_poz(
-        np.array([0.56, 0.0, 0.62]), np.array([0.56, 0.0, 0.30])
-    )
+    pozlar, _ = _kalib_pozlari(hucre_cfg)
+    kamera_pozu = pozlar[0]
     uc_tabanda = kalibrasyon_ic._uc_pozu_tabanda(kamera_pozu, hucre_cfg)
 
-    # İleri yönü elle kur: taban -> dünya, sonra uç ofseti.
+    # İleri yönü elle kur: taban -> TCP -> flanş -> kamera.
     taban = kalibrasyon_ic._poz_ayardan(ayarlar.al(hucre_cfg, "hucre.robot_tabani_dunyada"))
-    ofset = kalibrasyon_ic._poz_ayardan(
+    kamera_ofseti = kalibrasyon_ic._poz_ayardan(
         ayarlar.al(hucre_cfg, "kamera.ucta.ofset_flans_cercevesinde")
     )
-    geri = cerceveler.carp(cerceveler.carp(taban, uc_tabanda), ofset)
+    uc_dunyada = cerceveler.carp(taban, uc_tabanda)
+    flans_dunyada = cerceveler.carp(
+        uc_dunyada, cerceveler.ters(fabrika.alet_ofseti(hucre_cfg))
+    )
+    geri = cerceveler.carp(flans_dunyada, kamera_ofseti)
 
     assert geri.konum_farki_m(kamera_pozu) < 1e-12
     assert geri.aci_farki_rad(kamera_pozu) < 1e-12

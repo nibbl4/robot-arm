@@ -260,13 +260,68 @@ kalibrasyon:
 
     # Kameranın tahtayı göreceği pozlar. Kalibrasyon KÖTÜ ŞARTLANMIŞ bir
     # problemdir: bütün kareler aynı mesafeden ve dik alınırsa odak uzaklığı
-    # ile mesafe birbirine karışır, çözüm ayrışmaz. Bu yüzden hem yükseklik
-    # hem eğim değiştirilir.
+    # ile mesafe birbirine karışır, çözüm ayrışmaz. Bu yüzden hem mesafe hem
+    # eğim hem de azimut değiştirilir.
+    #
+    # POZLAR 2026-09-05'te (Faz 8) YENİDEN TÜRETİLDİ. Eskiden kamera,
+    # tahtanın üstündeki bir küre parçasına rastgele dağıtılıyor ve rolü
+    # keyfi bırakılıyordu; 7 eksenli KUKA iiwa'da bu işe yarıyordu.
+    # KENDİ KOLUMUZDA 24 POZUN 24'Ü DE ERİŞİLEMEZ ÇIKTI ve kalibrasyon
+    # sıfır kare topladı. Sebep 5 eksenin yapısal sınırıdır: alet ekseni
+    # ve flanş, J1'in belirlediği düşey düzlemin İÇİNDE olmak zorunda
+    # (kinematics/analitik.py). Kamera flanşın 70 mm yanında olduğu için
+    # "tahtaya bak" ile "flanş düzlemde kalsın" tek bir denklemdir; bilek
+    # dönüşü q5 o denklemden ÇÖZÜLÜR, seçilmez
+    # (app/kalibrasyon_ic.py, bilek_donusu_rad).
+    #
+    # Üç serbest parametre artık kolun kendi parametreleridir.
     pozlar:
-      sayi: 24
-      yukseklik_araligi_m: [0.16, 0.28]   # tahtanın ÜSTÜNDEN mesafe
-      yanal_kayma_m: 0.05                 # tahta merkezinden yatay sapma
-      egim_araligi_rad: [0.0, 0.45]       # kameranın dikeyden sapması
+      # 24'ten 32'ye ÇIKARILDI (2026-09-05). Ölçüldü — 3 tohum x 3 poz
+      # sayısı, en kötü el-göz açı hatası:
+      #     16 poz -> 2.788 mrad   (eşik 4.0'a %30 pay)
+      #     24 poz -> 3.573 mrad   (%11 pay — dar)
+      #     32 poz -> 1.227 mrad   (%69 pay)  <- seçilen
+      # Köşe gürültüsü (0.374 piksel) ortalamayla düşüyor; bedeli tarama
+      # süresidir ve gerçek hücrede operatörün tahtayı koyma süresinin
+      # yanında ihmal edilebilir.
+      sayi: 32
+
+      # Kameranın tahtaya BAKIŞ EKSENİ boyunca uzaklığı.
+      yukseklik_araligi_m: [0.14, 0.22]
+
+      # ALET EKSENİNİN DÜŞEYDEN SAPMASI. 0 = kamera tam tepeden bakar,
+      # negatif = kamera tabana doğru eğilir.
+      #
+      # ARALIK MESAFEYE BAĞLIDIR ve bu ölçülmüş bir zorunluluktur: kol
+      # uzaklaştıkça eğilebileceği açı daralıyor. Erişilebilirlik haritası
+      # (azimut ±20d içinde azimutun etkisi yok):
+      #
+      #     mesafe |  -30d  -20d  -10d    0d   +10d  +20d  +30d
+      #     0.14   |   +     +     +     +     +     +/.    .
+      #     0.18   |   .     +     +     +     +      .     .
+      #     0.22   |   .     .     +     +      .     .     .
+      #     0.26   |   .     .     .     +      .     .     .
+      #     0.30   |   .     .     .     .      .     .     .
+      #
+      # Yani erişilebilir bölge DİKDÖRTGEN DEĞİL, köşegen bir bant.
+      # Sabit bir eğim aralığıyla taranınca 24 pozun 13'ü çözümsüz çıkıyordu.
+      # İki uç veriliyor, aradaki değerler mesafeye göre doğrusal biçiliyor
+      # (app/kalibrasyon_ic.py, kamera_pozlari).
+      #
+      # ÜST SINIR +20d DEĞİL +10d ve bu da ölçüldü: +20d ile 6 poz sayısı x
+      # 3 tohum = 480 pozun 1'i çözümsüz çıkıyor (n=40'ta yakın mesafe/yüksek
+      # eğim köşesine denk geliniyor). +10d ile 480/480 çözülüyor. Sınır
+      # haritanın kenarına değil, kenarın berisine konur.
+      egim_araligi_yakin_rad: [-0.5236, 0.1745]   # -30d .. +10d  (mesafe 0.14)
+      egim_araligi_uzak_rad: [-0.1745, 0.0]       # -10d ..   0d  (mesafe 0.22)
+
+      # KOL DÜZLEMİNİN AZİMUTU (q1). Aralık ÖLÇÜLDÜ, seçilmedi: kısıtın
+      # çözülebilmesi için |sin q1| <= braket_yaricapi / tahta_uzakligi
+      # = 0.07 / 0.182, yani |q1| <= 22.6 derece. Tarandı ve doğrulandı —
+      # ±25 ve ±30 derecede kısıt çözümsüz, ±20'ye kadar çözüm var.
+      # 0.35 rad = 20.1 derece, sınırın hemen berisi.
+      azimut_araligi_rad: [-0.35, 0.35]
+
       rastgele_tohumu: 20260904
 
     # Distorsiyon modeli. ÖLÇÜLDÜ: k3 serbest bırakılınca yüksek dereceli
@@ -279,16 +334,24 @@ kalibrasyon:
       # simülasyonda sıfır diye sıfırlamak, aracı gerçek kamerada kör eder.
       teget_sifir: false
 
-    # Kabul eşikleri. ÖLÇÜLDÜKTEN sonra dolduruldu — ölçüm günlüğü:
-    #   24 poz / 16 kare, k3 sabit: fx hata %0.052, cx hata 0.98 px, |k|max 0.028
-    #   60 poz / 46 kare, k3 sabit: fx hata %0.165, cx hata 0.76 px, |k|max 0.003
-    # Kamera flanşın yanına taşındıktan sonra (2026-09-05) yeniden ölçüldü:
-    #   24 poz / 16 kare, k3 sabit: fx hata %0.210, cx hata 0.22 px, |k|max 0.014
-    # Erişilemeyen poz sayısı değişmedi (8), kullanılan kare sayısı da (16) —
-    # ama kullanılan pozlar farklı bir alt küme olduğu için fx hatası 4 kat
-    # arttı, eşiğin hâlâ 2.4 katı altında. Bu, kalibrasyonun poz kümesine
-    # duyarlı olduğunun ölçülmüş kanıtıdır: sayı 'iyileşti/kötüleşti' değil,
-    # farklı bir soruya verilen cevaptır.
+    # Kabul eşikleri. ÖLÇÜLDÜKTEN sonra dolduruldu.
+    #
+    # ÖLÇÜM 2026-09-05'te (Faz 8) YENİDEN YAPILDI: pozlar 5 eksenin kısıtına
+    # göre sıfırdan türetilince toplanan kare sayısı 0'dan 32'ye çıktı.
+    # Ondan önceki bütün sayılar 7 eksenli KUKA iiwa'ya aitti ve
+    # taşınamazlardı — o pozlarda kendi kolumuz TEK KARE bile toplayamıyordu.
+    #
+    # Yeni ölçüm (32 poz / 32 kare, k3 sabit, ayardaki tohum):
+    #     fx hatası %0.071 · fy %0.086
+    #     cx hatası 0.06 px · cy 0.57 px
+    #     |k|max 0.0104 · artık 0.261 piksel
+    #     erişilemeyen poz 0 · tahtayı göremeyen 0
+    #
+    # DAYANIKLILIK DA ÖLÇÜLDÜ (3 tohum x 3 poz sayısı = 9 koşu), en kötüler:
+    #     fx %0.302 · cx 1.82 px · |k|max 0.0370 · artık 0.261 px
+    # Yani eşikler tek bir şanslı koşuya değil, dağılımın kuyruğuna göre
+    # de geçerli.
+    #
     # Köşe gürültü tabanı 0.374 piksel (iç parametreler gerçeğe sabitlenip
     # ölçüldü); bu taban oluşturucunun kenar kırıklığından gelir ve
     # çözünürlük 4 katına çıkarılınca değişmiyor. Eşikler ölçülenin
@@ -303,22 +366,24 @@ kalibrasyon:
   # El-göz: kameranın uç çerçevesindeki pozu (app/kalibrasyon_elgoz.py).
   # Aynı tarama ve aynı tahta kullanılır; ayrı poz listesi yoktur.
   el_goz:
-    # Kabul eşikleri. ÖLÇÜLDÜKTEN sonra yazıldı — ölçüm günlüğü (16 kare):
-    #   iç parametreler GERÇEK      : konum 0.547 mm · açı 0.914 mrad · saçılma 2.03 mm
-    #   iç parametreler KALİBRE     : konum 0.778 mm · açı 2.967 mrad · saçılma 1.96 mm
+    # Kabul eşikleri. ÖLÇÜLDÜKTEN sonra yazıldı.
     #
-    # Kamera flanşın yanına taşındıktan sonra (2026-09-05), 16 kare:
-    #   iç parametreler GERÇEK      : konum 0.443 mm · açı 0.637 mrad · saçılma 1.38 mm
-    #   iç parametreler KALİBRE     : konum 0.744 mm · açı 2.773 mrad · saçılma 1.43 mm
-    # Ölçülen ofset [0.100188, -0.000267, -0.059701]; tasarım [0.10, 0, -0.06].
+    # ZİNCİR 2026-09-05'te DÜZELTİLDİ (Faz 8): el-göz artık FLANŞ pozunu
+    # kullanıyor, TCP'yi değil. Braket flanşa cıvatalıdır; TCP verilince
+    # çözüm kameranın TCP'ye göre pozu oluyordu ve buradaki tasarım değeriyle
+    # (flanş çerçevesinde) karşılaştırılamıyordu — fark tam alet boyudur (60 mm).
     #
-    # BU KOŞU ESKİSİNDEN DAHA ANLAMLI BİR SINAVDIR: eski montajda ofsetin
-    # yanal bileşeni SIFIRDI, yani el-göz çözücüsü hiçbir şey öğrenmeden
-    # sıfırı raporlayarak da doğru görünebilirdi. Şimdi 100 mm'lik gerçek bir
-    # yanal ofseti 0.44 mm hatayla geri buluyor.
-    # Yani baskın hata el-gözün kendisidir; iç parametre kalibrasyonu üstüne
-    # 0.23 mm ekliyor. İkisinin de kökü aynı: 0.374 pikselik köşe gürültüsü.
-    # İyileştirme poz çeşitliliğinden gelir, daha iyi iç parametreden değil.
+    # Yeni ölçüm (32 kare, iç parametreler GERÇEK):
+    #     konum hatası 0.204 mm · açı 1.055 mrad · saçılma 1.390 mm
+    #     ölçülen ofset [0.070069, -0.000013, -0.000192]
+    #     tasarım       [0.07,      0.0,        0.0     ]
+    # Yani 70 mm'lik gerçek bir yanal ofset 0.2 mm hatayla geri bulunuyor.
+    #
+    # POZ SAYISINA DUYARLILIK ÖLÇÜLDÜ (3 tohum), en kötü açı hatası:
+    #     16 poz -> 2.788 mrad · 24 poz -> 3.573 mrad · 32 poz -> 1.227 mrad
+    # 24 pozda eşiğe pay yalnız %11 kalıyordu; poz sayısı bu yüzden 32'ye
+    # çıkarıldı (yukarıya bakınız). Hatanın kökü köşe gürültüsüdür
+    # (0.374 piksel) ve ortalamayla düşer — daha iyi iç parametreyle değil.
     #
     # Eşikler GERÇEK iç parametre yoluna göredir; test o yolu koşar çünkü
     # kalibrasyon dosyası makineye özeldir ve depoda yoktur.

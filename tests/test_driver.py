@@ -24,6 +24,7 @@ from driver.base import (
     RobotDurumu,
 )
 from driver.camera import Camera, IcParametreler, Kare
+from kinematics import cerceveler
 
 # Testin kendi sabiti değil; hareketin sonsuza kadar yoklanmasını engelleyen
 # güvenlik sınırı. Sürücünün zaman aşımı ayarı bundan çok daha küçüktür.
@@ -238,8 +239,22 @@ def _dogrudan_sapma_m(baslangic: Poz, hedef: Poz, nokta: Poz) -> float:
 
 
 def test_dur_hareketi_iptal_eder(kol: RobotDriver) -> None:
-    hedef = list(kol.durum_al().eklem_acilari_rad)
-    hedef[0] += 1.0
+    """Hedef, j1'in KENDİ limitlerinden türetilir; sabit bir açı yazılmaz.
+
+    Eskiden +1.0 rad yazılıydı ve KUKA iiwa'da (j1 ±2.96) sorun değildi.
+    Kendi kolumuzda j1 ±0.968 ve test dur()'u hiç sınayamadan LimitIhlali
+    ile düşüyordu — sınanan davranış bozulmamıştı, testin sayısı taşınmıştı.
+    """
+    baslangic = list(kol.durum_al().eklem_acilari_rad)
+    alt, ust = kol.eklem_limitleri_rad()[0]
+    # Aralığın geniş tarafına, limitin biraz berisine kadar git: hareket
+    # dur() çağrılmadan bitmeyecek kadar uzun olmalı.
+    pay_rad = 0.05
+    hedef = list(baslangic)
+    hedef[0] = (
+        ust - pay_rad if (ust - baslangic[0]) >= (baslangic[0] - alt) else alt + pay_rad
+    )
+    assert abs(hedef[0] - baslangic[0]) > pay_rad, "j1 aralığı testi anlamsız kılacak kadar dar"
     kol.eklem_git(hedef)
     assert not kol.bitti_mi()
 
@@ -260,15 +275,35 @@ def test_dur_hareketi_iptal_eder(kol: RobotDriver) -> None:
 
 
 def test_uc_ofseti_bildirilen_pozu_kaydirir(kol: RobotDriver) -> None:
-    """Sürücü ayardaki ofsetle başlar; ölçüm sıfır ofsetten yapılır."""
-    kol.uc_ofseti_ayarla(Poz.rpy_den([0.0, 0.0, 0.0], [0.0, 0.0, 0.0]))
-    ofsetsiz = kol.durum_al().uc_pozu_robot_tabaninda
+    """Ofset, AYNI ANIN fotoğrafında flanş ile TCP arasındaki farktır.
 
+    İKİ AYRI durum_al() ile ölçülemez ve bu ölçüldü: durum_al() simülasyonu
+    bir adım ilerletiyor, kol iki okuma arasında 0.25 mm kıpırdıyor. Eski
+    biçim tam bunu yapıyordu ve 0.10000 yerine 0.10010 m okuyordu — ofset
+    hesabı kusursuzken. RobotDurumu flanşı ve TCP'yi zaten aynı pakette
+    taşıyor (driver/base.py); ölçüm oradan yapılır.
+    """
     kaydirma_m = 0.10
     kol.uc_ofseti_ayarla(Poz.rpy_den([0.0, 0.0, kaydirma_m], [0.0, 0.0, 0.0]))
-    ofsetli = kol.durum_al().uc_pozu_robot_tabaninda
+    durum = kol.durum_al()
 
-    assert ofsetli.konum_farki_m(ofsetsiz) == pytest.approx(kaydirma_m, abs=1e-6)
+    # Flanş çerçevesinde ifade edilen TCP, bildirilen ofsetin kendisidir.
+    olculen = cerceveler.cerceveye_al(
+        durum.uc_pozu_robot_tabaninda, durum.flans_pozu_robot_tabaninda
+    )
+    assert olculen.konum_m[0] == pytest.approx(0.0, abs=1e-7)
+    assert olculen.konum_m[1] == pytest.approx(0.0, abs=1e-7)
+    assert olculen.konum_m[2] == pytest.approx(kaydirma_m, abs=1e-7)
+    assert olculen.aci_farki_rad(Poz.rpy_den([0, 0, 0], [0, 0, 0])) == pytest.approx(
+        0.0, abs=1e-7
+    )
+
+    # Sıfır ofsette TCP flanşla çakışır — varsayılan davranış.
+    kol.uc_ofseti_ayarla(Poz.rpy_den([0.0, 0.0, 0.0], [0.0, 0.0, 0.0]))
+    durum = kol.durum_al()
+    assert durum.uc_pozu_robot_tabaninda.konum_farki_m(
+        durum.flans_pozu_robot_tabaninda
+    ) == pytest.approx(0.0, abs=1e-9)
 
 
 def test_uc_ofseti_poz_hedefine_uygulanir(

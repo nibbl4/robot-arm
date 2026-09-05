@@ -19,17 +19,20 @@ elle düzenlenerek değil, **ölçülerek** tanıtılıyor.
 
 | Ölçü | Değer | Not |
 |---|---|---|
-| Uç indiğinde sapma (20 tur / 60 iniş) | **0.056 mm** ort., 0.114 mm en kötü | Bütçe 3.0 mm |
-| Çevrim süresi | **2.40 s** / delik | |
+| Uç indiğinde sapma (100 tur / 300 iniş) | **0.375 mm** ort., 0.611 mm en kötü | Bütçe 3.0 mm — %20.4'ü |
+| → görüntü bileşeni | 0.021 mm ort., 0.057 mm en kötü | Bütçenin %1.9'u |
+| → **kol bileşeni** | **0.359 mm** ort., 0.598 mm en kötü | Baskın bileşen |
+| Çevrim süresi | **6.81 s** / delik | Doğrusal hız doğruluk için düşürüldü |
 | Takılma, yanlış delik | **0**, **0** | |
-| Kamera kalibrasyonu katkısı | 0.744 mm | Bütçenin %25'i |
-| Öğretilen tarifle sapma (100 tur / 300 iniş) | **0.093 mm** ort., 0.199 mm en kötü | Elle yazılana göre +0.037 mm |
+| Tespit sapması (100 tur / 600 delik) | **0.047 mm** ort., 0.210 mm en kötü | Kaçırılan 0, kimlik %100 |
+| Kamera kalibrasyonu katkısı | 0.530 mm | Bütçenin %18'i |
 | Yeni parça tanıtma (sistem payı) | **7.0 s** | Hedef 10 dk; kalanı operatörün kumpası |
-| Test | **237 yeşil** (~43 s) | |
+| Erişim (omuz → flanş) | **0.376 m** | Girdi değil, görev zarfından türetildi |
+| Test | **251 yeşil** (~48 s) | |
 
-Sayılar 2026-09-05'te, kamera flanşın yanına taşındıktan sonra yeniden
-ölçüldü (§14). Kameranın dünyadaki konumu değişmediği için optik düzen aynı;
-değişen montajdır.
+Sayılar 2026-09-05'te **küçük makineyle** (kendi kolumuz + 0.50 ölçekli
+plaka) yeniden ölçüldü. Sapmayı artık kol domine ediyor, görüntü değil —
+eski KUKA iiwa'da tersiydi. Ayrıntısı PROJE.md §3'te; şartname §5'te.
 
 **Bu sayılar simülasyondan.** Boşluk, esneme ve sürtünme modellenmiyor;
 gerçek kolda büyüyecekler. Alt sınırdır, üst sınır değil — ayrıntısı
@@ -54,7 +57,7 @@ Bu depodaki komutlar **daima `.venv/bin/` üzerinden** koşulur; çıplak
 ## Koşturma
 
 ```bash
-.venv/bin/pytest tests/ -q               # 237 test, ~43 s
+.venv/bin/pytest tests/ -q               # 251 test, ~48 s
 .venv/bin/python app/senaryo.py --tur 20 # uçtan uca: tara, git, dokun, ölç
 .venv/bin/python app/ekran.py --gui      # operatör ekranı (§2 madde 7)
 .venv/bin/python app/demo.py --gui       # pencerede canlı izle

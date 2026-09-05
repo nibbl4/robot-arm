@@ -1,14 +1,19 @@
 """El-göz kalibrasyonu — PROJE.md §9, kalibrasyonun 3. işi.
 
-Sorulan soru: **kamera, ucun neresinde?** Görüntüden çıkan her dünya
+Sorulan soru: **kamera, FLANŞIN neresinde?** Görüntüden çıkan her dünya
 koordinatı bu dönüşümden geçer; yanlışsa dedektör deliği doğru bulur ama kol
 yanlış yere gider ve hata görüntü kodunda aranır.
 
 Kurulum "göz elde" (eye-in-hand): tahta masada sabit durur, kamera kolla
-birlikte hareket eder. Her karede iki şey bilinir — ucun robot tabanındaki
+birlikte hareket eder. Her karede iki şey bilinir — FLANŞIN robot tabanındaki
 pozu (koldan) ve tahtanın kameradaki pozu (solvePnP'den). AX = XB denklemi
-bu iki zincirden uç ↔ kamera dönüşümünü verir; çözücü kinematics/el_goz.py'de
+bu iki zincirden flanş ↔ kamera dönüşümünü verir; çözücü kinematics/el_goz.py'de
 (OpenCV 5.0'da cv2.calibrateHandEye Python bağlarından kaldırılmış).
+
+ZİNCİRE FLANŞ GİRER, TCP DEĞİL (2026-09-05'te düzeltildi). Braket flanşa
+cıvatalıdır; uçtaki alet değiştiğinde kamera kıpırdamaz. TCP verilseydi
+çözüm kameranın TCP'ye göre pozu olurdu ve cell.yaml'daki flanş çerçevesindeki
+tasarım değeriyle karşılaştırılamazdı — aradaki fark alet boyudur (60 mm).
 
 NEDEN ŞİMDİ: simülasyonda doğru cevap biliniyor —
 cell.yaml'daki `kamera.ucta.ofset_flans_cercevesinde`. Kalibrasyonun bulduğu
@@ -80,7 +85,7 @@ def _tahta_pozu_kamerada(
 
 
 def _alt_kume_saclimasi(
-    uc_pozlari: list[Poz], tahta_pozlari: list[Poz], tohum: int
+    flans_pozlari: list[Poz], tahta_pozlari: list[Poz], tohum: int
 ) -> tuple[float, float, int]:
     """Verinin farklı yarılarından çıkan çözümlerin saçılması.
 
@@ -92,17 +97,17 @@ def _alt_kume_saclimasi(
     Saçılma, çözülebilen alt kümeler arasındaki EN BÜYÜK farktır; ortalama
     değil. Ortalama, tek bir kötü alt kümeyi gizler.
     """
-    if len(uc_pozlari) < 6:
+    if len(flans_pozlari) < 6:
         return 0.0, 0.0, 0
 
     uretici = np.random.default_rng(tohum)
     cozumler: list[Poz] = []
     for _ in range(_ALT_KUME_SAYISI):
-        secim = uretici.permutation(len(uc_pozlari))[: max(3, len(uc_pozlari) // 2)]
+        secim = uretici.permutation(len(flans_pozlari))[: max(3, len(flans_pozlari) // 2)]
         try:
             cozumler.append(
                 el_goz.coz(
-                    [uc_pozlari[i] for i in secim], [tahta_pozlari[i] for i in secim]
+                    [flans_pozlari[i] for i in secim], [tahta_pozlari[i] for i in secim]
                 )
             )
         except el_goz.ElGozHatasi:
@@ -145,7 +150,7 @@ def kalibre_et(
         ic, ic_kaynagi = ic_parametreleri_sec(kamera)
     else:
         ic, ic_kaynagi = ic_parametreler, "cagirandan"
-    nesne, goruntu, uc_pozlari, _ = toplanan or kalibrasyon_ic.tarama_yap(
+    nesne, goruntu, flans_pozlari, _ = toplanan or kalibrasyon_ic.tarama_yap(
         kol, kamera, hedef, hucre_cfg
     )
 
@@ -155,37 +160,37 @@ def kalibre_et(
         loglama.hata(_kayitci, "elgoz_yapilamadi", kare=len(nesne), asgari=3)
         return None
 
-    kullanilan_uc: list[Poz] = []
+    kullanilan_flans: list[Poz] = []
     tahta_kamerada: list[Poz] = []
 
-    for nesne_noktalari, koseler, uc_pozu in zip(nesne, goruntu, uc_pozlari):
+    for nesne_noktalari, koseler, flans_pozu in zip(nesne, goruntu, flans_pozlari):
         cozum = _tahta_pozu_kamerada(nesne_noktalari, koseler, ic)
         if cozum is None:
             continue
         tahta_kamerada.append(cerceveler.matristen(cozum[0], np.asarray(cozum[1]).ravel()))
-        kullanilan_uc.append(uc_pozu)
+        kullanilan_flans.append(flans_pozu)
 
-    if len(kullanilan_uc) < 3:
+    if len(kullanilan_flans) < 3:
         loglama.hata(
-            _kayitci, "elgoz_yapilamadi", cozulen_poz=len(kullanilan_uc), asgari=3
+            _kayitci, "elgoz_yapilamadi", cozulen_poz=len(kullanilan_flans), asgari=3
         )
         return None
 
     try:
-        cozum = el_goz.coz(kullanilan_uc, tahta_kamerada)
+        cozum = el_goz.coz(kullanilan_flans, tahta_kamerada)
     except el_goz.ElGozHatasi as hatasi:
         loglama.hata(_kayitci, "elgoz_cozulemedi", mesaj=str(hatasi))
         return None
 
     saclima_m, saclima_rad, alt_kume = _alt_kume_saclimasi(
-        kullanilan_uc,
+        kullanilan_flans,
         tahta_kamerada,
         int(ayarlar.al(kalib_cfg, "pozlar.rastgele_tohumu")),
     )
     return {
-        "kare_sayisi": len(kullanilan_uc),
+        "kare_sayisi": len(kullanilan_flans),
         "ic_parametre_kaynagi": ic_kaynagi,
-        "kamera_pozu_uc_cercevesinde": cozum,
+        "kamera_pozu_flans_cercevesinde": cozum,
         "saclima_m": saclima_m,
         "saclima_rad": saclima_rad,
         "alt_kume_sayisi": alt_kume,
@@ -202,7 +207,7 @@ def tasarimla_karsilastir(sonuc: dict[str, Any], hucre_cfg: dict[str, Any]) -> d
     tasarim = kalibrasyon_ic._poz_ayardan(
         ayarlar.al(hucre_cfg, "kamera.ucta.ofset_flans_cercevesinde")
     )
-    olculen = sonuc["kamera_pozu_uc_cercevesinde"]
+    olculen = sonuc["kamera_pozu_flans_cercevesinde"]
     return {
         "konum_hatasi_mm": 1000.0 * olculen.konum_farki_m(tasarim),
         "aci_hatasi_mrad": 1000.0 * olculen.aci_farki_rad(tasarim),
@@ -273,7 +278,7 @@ def main() -> int:
     if sonuc is None:
         return 1
 
-    olculen = sonuc["kamera_pozu_uc_cercevesinde"]
+    olculen = sonuc["kamera_pozu_flans_cercevesinde"]
     loglama.olay(
         _kayitci,
         "elgoz_bitti",
