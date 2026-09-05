@@ -825,6 +825,7 @@ Sanayi yazılımında kodun yarısı hata yönetimidir. Sonradan eklenecek bir �
 | **Yük** — azami ek yük, görev zarfında | **0.20 kg** | J2 yerçekimi torku 131 gerçek duruşta ölçüldü; 0.20 kg'da 1.885 Nm, sürücü tavanı 2.0 Nm (marj 1.06x) |
 | **Yük** — azami ek yük, kuramsal en kötü duruşta | **0.09 kg** | Kol tam yatay uzanmışken 1.996 Nm — tavanın **tam sınırında** (marj 1.00x). Görev bu duruşu kullanmıyor ama tahrik seçimi buna göre yapılmalı |
 | Tahrik | 2.5 Nm / 6.0 rad/s (eklem başına) | NEMA17 + 8:1 kayış varsayımı; `limitler.kuvvet_pay_orani` 0.80 ile sürücünün izin verdiği 2.0 Nm |
+| **Tahrik — J2 için ÖLÇÜLMÜŞ ALT SINIR** | **3.5 Nm** (sürücünün izin verdiği) | Altında J2 iniş boyunca doyuyor ve kol frenleyemiyor: 2.0 Nm'de temas noktasında **1.6 mm fazladan bastırma** (§3, 2026-09-06). Bugünkü tahrik bu sınırın ALTINDA |
 | **Hassasiyet** — bütçe | **3.0 mm** radyal | 12 mm delik − ~6 mm pim (§3) |
 | **Hassasiyet** — ölçülen toplam sapma | **0.375 mm ort / 0.611 en kötü** | 100 tur / 300 iniş, sıfır başarısızlık (§3) |
 | → kol bileşeni | 0.359 / 0.598 mm | Bütçenin %19.9'u — **baskın bileşen** |
@@ -847,8 +848,29 @@ bu tablo o pazarlığın **başlangıç noktasıdır**.
    taşıyamaz. 6 eksenli bileğe geçilirse J2 torku 2.25 Nm'ye çıkar ve marj
    negatife düşer — o gün yerçekimi dengeleyici (aşağıda, "Mekanik")
    pazarlık konusu olmaktan çıkar.
+
+   **O marjın bedeli 2026-09-06'da ÖLÇÜLDÜ ve kâğıt üstünde kalmadı.** J2,
+   iniş süresinin %56'sında tork sınırında; kol kendi ağırlığını tutmaya
+   torkunun neredeyse tamamını harcadığı için inişi frenleyemiyor ve uç
+   plakaya **2.5 mm bastırıyor** — 3.0 mm'lik bütçenin %83'ü. Tork
+   bağlayıcı olmaktan **3.5 Nm**'de çıkıyor (aşma 0.897 mm'de doyuyor,
+   fazlası bir şey kazandırmıyor). Yani şartnamenin dar marjı yalnız
+   "yük taşıyamaz" demek değil, **konum doğruluğunu doğrudan yiyor.**
+   Faz 12/13'te motor ve redüksiyon seçilirken bağlayıcı sayı budur.
+
+   Bugün `kuvvet_pay_orani` 0.80'den 1.00'e çıkarılarak 2.493 → 1.283 mm
+   kazanılabilirdi ve BİLİNÇLİ OLARAK YAPILMADI: o oran motorun anma
+   torkunda sürülmemesi için var (step motor anma torkuna yakın adım
+   kaçırır) ve neyi koruduğu hiç ölçülmedi. Ölçülmemiş bir güvenlik marjını
+   1.2 mm için harcamak, simülasyonda kazanıp gerçek kolda kaybetmektir.
 3. **Çevrim süresini tahrik değil KONTROL sınırlıyor.** Doğrusal izleme dizi
    0.05-0.06 m/s ve sebebi tork değil, eklemler arası koordinasyon (§3).
+   Aynı şey bastırmanın torktan gelmeyen kalanı için de geçerli: J2'ye
+   sonsuz tork verilse bile **0.897 mm** duruyor ve bu, PyBullet'in
+   POSITION_CONTROL'ünün basamak yanıtından geliyor — kolun fiziğinden
+   değil. Bilinçli olarak KOVALANMADI: gerçek kolda o döngü MCU'da olacak
+   ve dinamiği bambaşka olacak; bugün kovalamak sonra atılacak bir katman
+   yazmak olurdu.
    Gerçek kolda servo döngüsü MCU'da olacak ve eklemler tek bir
    enterpolatörle sürülebilecek; iyileşme oradan gelir, daha güçlü motordan
    değil.
@@ -1338,6 +1360,9 @@ Verilen kararlar ve gerekçeleri. Bir karar değişirse eskisi silinmez, üstü 
 | 2026-09-05 | Kolun kendi görüntüsüne girmesi kabul edildi, ölçülerek | Yanal ofsetle kol karenin en çok %2.5'ini kaplıyor (tarama_yan; merkez pozda %0.0). Eye-in-hand kurulumlarda olağandır ve "kol asla kareye girmesin" kısıtı gerçek hücrede de sağlanamaz. Kabul kararı ölçüme dayanıyor: 100 tur / 600 delikte **yanlış tespit 0, eşleşmeyen tespit 0, kimlik doğruluğu %100** — dedektör kolu bir kez bile parça sanmadı | Kolu kareden tümüyle çıkaran yaw'lar aranabilirdi ama bu, dedektörden robustluk beklemek yerine sahneyi dedektöre göre ayarlamak olurdu |
 | 2026-09-05 | §3'teki iki ölçülmüş sayı **yanlış çıktı ve düzeltildi** | (1) "Öğretilmiş tarif görüntüye dört kat daha iyi oturuyor" (artık 0.024 vs 0.103) tek turdan alınmıştı; 20 tura çıkarılınca fark yok oldu (0.084 vs 0.081) ve eski montajla yapılan kontrol koşusu da aynı sonucu verdi (0.081 vs 0.082). (2) "Tekrarlanabilirlik σ = 0.0057 mm" tekrarlanabilirlik değil: `--sabit-parca` senaryosu belirlenimci, 2 tur ile 30 tur aynı sayıyı veriyor; o σ üç deliğin sapmaları arasındaki yayılım | Sayıları sessizce güncellemek mümkündü. Kayda geçirildi çünkü ikisi de aynı hatanın örneği: tek bir koşudan çıkarılan sonuç, sayıyla desteklenmiş görünse de gürültü olabilir |
 | 2026-08-22 | Delik lekesi ağız düzlemine düşürülür | Gömülü delik varsayımıyla dip düzlemi denendi ve ölçüldü: agiz 0.78 / dip 1.07 mm. Sahnedeki delik yüzeyle hizalı, ortada kayacak derinlik yok | 'dip' seçeneği duruyor; gerçek kör delikte doğru seçim odur |
+| 2026-09-06 | Dikey sapma ölçütün **YANINA** eklendi, yatay olan değiştirilmedi | §3'ün birincil ölçütü kurulduğundan beri yalnız yataydı (`_yatay_uzaklik_m`) ve dikey bileşen HİÇ ölçülmemişti; ölçülünce en derin bastırma 3.124 mm çıktı — en kötü yatay kol bileşeninin (0.488 mm) altı katı ve temas kuvvetini belirleyen bileşen o. `DokunSonucu.dikey_sapma_m` **işaretli**: negatif = bastırma, pozitif = değmemiş; ikisi bambaşka arızalardır ve mutlak değerde birbirini götürürler | Birincil ölçütü 3B mesafeye çevirmek daha dürüst tek sayı verirdi ama §3'teki bütün tablo (0.375/0.611 dahil) yataydır ve hiçbir satırı eskisiyle karşılaştırılamaz hâle gelirdi |
+| 2026-09-06 | Bastırmanın tork kısmı **şartnameye şart olarak yazıldı**, bugün kod değiştirilmedi | Sebep ölçülerek mekanizmaya indirildi: J2 iniş süresinin %56'sında tork sınırında, kol frenleyemiyor. Tork bağlayıcı olmaktan 3.5 Nm'de çıkıyor (aşma 0.897 mm'de doyuyor). Bu bir kontrol ayarı değil §5'teki 1.00x marjın davranışa yansıması; motor ve redüksiyon kararı Faz 12/13'ün işidir ve bugün sim'de çözülmüş gibi göstermek gerçek kolda geri gelirdi | `kuvvet_pay_orani` 0.80 -> 1.00 tek satırdı ve 2.493 -> 1.283 mm kazandırıyordu; reddedildi çünkü o oran motorun anma torkunda sürülmemesi için var (step motor anma torkuna yakın adım kaçırır) ve neyi koruduğu hiç ölçülmedi. Ölçülmemiş bir güvenlik marjını 1.2 mm için harcamak sim'de kazanıp gerçekte kaybetmektir |
+| 2026-09-06 | ~~Doğrusal yola yavaşlama profili~~ **iki biçimde denendi, ölçülerek reddedildi, kodu bırakılmadı** | (a) Ara nokta zamanlamasına yamuk profil: yavaşlama 0/5/10/20 mm -> aşma 2.298/2.351/2.358/2.358 mm, etkisiz. Sebebi de ölçüldü: `_motor_hedefi_gonder` her ara noktada servoya tam `maxVelocity` veriyor, yani servo her 2 mm'lik basamağa TAM HIZLA saldırıyor; ara noktanın ne zaman verildiği önemsiz (kol daima bir adım geride, 1.920 mm). (b) Servonun `maxVelocity`'sine rampa: 5 mm'de hiçbir iniş tamamlanmadı, 10 mm'de aşma 7.057 mm — daha kötü, çünkü yavaşlayan kol sükûnet eşiğini konum eşiğinden önce sağlıyor | Faz 10'un planı bu çözümü öngörüyordu ve gerekçesi sağlamdı ("gerçek MCU'nun zaten yapması gereken şey"). Ölçüm gerekçeyi çürüttü: kol frenleyemiyorsa sebep komutun hızı değil, frenleyecek torkun olmamasıdır. Etkisiz kod çevrim süresine mal olacağı için depoda bırakılmadı |
 
 ### Fikir defteri
 
