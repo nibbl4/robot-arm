@@ -23,7 +23,20 @@ from yetenek.dolasma import HATA_ATLA_DEVAM, HATA_DURDUR, hedefleri_dolas
 from yetenek.hareket import dokun, git
 from yetenek.hucre import Hucre
 
+# Delik ağzının DÜNYA çerçevesindeki yüksekliği: çalışma yüzeyi + plaka
+# kalınlığı. Yetenek katmanı hedefleri dünya çerçevesinde alır.
 UST_YUZEY_Z_M = 0.306
+
+
+def _taban_z_m(hucre_cfg: dict) -> float:
+    """Robot tabanının dünyadaki yüksekliği.
+
+    Kolun komutları TABAN çerçevesindedir; yetenekler dünyadan tabana
+    çeviriyor (yetenek/hucre.py). Taban 2026-09-05'te çalışma yüzeyine
+    monte edildi (z = 0.30) ve iki çerçeve artık çakışmıyor — bu testlerin
+    beklentileri o güne kadar farkı görmediği için dünya sayısıyla yazılıydı.
+    """
+    return float(ayarlar.al(hucre_cfg, "hucre.robot_tabani_dunyada.konum_m")[2])
 
 
 class SahteKol:
@@ -72,6 +85,8 @@ class SahteKol:
             eklem_acilari_rad=(),
             eklem_hizlari_rad_s=(),
             uc_pozu_robot_tabaninda=self.poz,
+            # Sahte sürücüde alet ofseti yok: TCP ile flanş çakışık.
+            flans_pozu_robot_tabaninda=self.poz,
             durum=self._durum,
             zaman_damgasi_s=self.zaman_s,
         )
@@ -152,11 +167,13 @@ def test_dokun_yaklasma_inis_kalkis_sirasini_izler(cfgler) -> None:
     assert sonuc.basarili
     assert [ad for ad, _ in kol.komutlar] == ["poz_git", "dogrusal_git", "dogrusal_git"]
 
+    # Komutlar TABAN çerçevesindedir; beklenen değer de oraya indirilir.
+    agiz_z = UST_YUZEY_Z_M - _taban_z_m(cfgler[1])
     yaklasma_z = kol.komutlar[0][1].konum_m[2]
     inis_z = kol.komutlar[1][1].konum_m[2]
     kalkis_z = kol.komutlar[2][1].konum_m[2]
-    assert yaklasma_z == pytest.approx(UST_YUZEY_Z_M + 0.06)
-    assert inis_z == pytest.approx(UST_YUZEY_Z_M)
+    assert yaklasma_z == pytest.approx(agiz_z + 0.06)
+    assert inis_z == pytest.approx(agiz_z)
     assert kalkis_z == pytest.approx(yaklasma_z)
 
 
@@ -183,7 +200,9 @@ def test_dokun_inis_dusunce_kol_geri_cekilir(cfgler) -> None:
     # 3. komut kurtarma: yaklaşma yüksekliğine geri çekilme.
     assert len(kol.komutlar) == 3
     assert kol.komutlar[2][0] == "poz_git"
-    assert kol.komutlar[2][1].konum_m[2] == pytest.approx(UST_YUZEY_Z_M + 0.06)
+    assert kol.komutlar[2][1].konum_m[2] == pytest.approx(
+        UST_YUZEY_Z_M - _taban_z_m(cfgler[1]) + 0.06
+    )
 
 
 def test_dokun_yaklasma_dusunce_inis_denenmez(cfgler) -> None:

@@ -25,8 +25,12 @@ koyar. Değişen tek şey parçanın nereden geldiğidir.
 Örnek:
 
     .venv/bin/python app/ogretme.py --ad plaka_v2 \\
-        --boy 0.24 0.16 0.006 --cap 0.012 --derinlik 0.004 \\
+        --boy 0.12 0.08 0.006 --cap 0.012 --derinlik 0.004 \\
         --tip vida_0=pim --olc
+
+Örnekteki ölçüler HÜCREDEKİ parçanındır (config/cell.yaml, hucre.parca).
+Beyan sahnedeki plakayla uyuşmazsa dedektör yanlış ölçüde bir kontur arar,
+alan süzgecini geçemez ve öğretme "plaka_bulunamadi" der.
 """
 
 from __future__ import annotations

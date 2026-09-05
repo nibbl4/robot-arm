@@ -30,7 +30,7 @@ from driver.base import (
     RobotDurumu,
     SurucuHatasi,
 )
-from kinematics import cerceveler
+from kinematics import analitik, cerceveler
 
 _kayitci = logging.getLogger(__name__)
 
@@ -96,6 +96,7 @@ class PyBulletDriver(RobotDriver):
         self._hiz_olcegi = float(ayarlar.al(robot_cfg, "hareket.varsayilan_hiz_olcegi"))
 
         self._uc_ofseti = self._ofset_ayardan()
+        self._kol_geometrisi = self._geometri_ayardan(robot_cfg)
 
     # --- yaşam döngüsü ---------------------------------------------------
 
@@ -151,6 +152,7 @@ class PyBulletDriver(RobotDriver):
             eklem_acilari_rad=acilar,
             eklem_hizlari_rad_s=hizlar,
             uc_pozu_robot_tabaninda=self._uc_pozu(),
+            flans_pozu_robot_tabaninda=self._flans_pozu(),
             durum=self._durum,
             zaman_damgasi_s=self._sim_zamani_s,
         )
@@ -483,8 +485,14 @@ class PyBulletDriver(RobotDriver):
         Hız sınırı eklem başına uygulanır: PyBullet'in dizi hâlindeki çağrısı
         maxVelocity kabul etmediği için eklemler tek tek sürülür. Eklem sayısı
         küçük olduğundan maliyeti önemsizdir.
+
+        Konum kazancı AÇIKÇA verilir. Bildirilmediğinde PyBullet'in varsayılanı
+        düşük kalıyor ve servo hedefin 0.7 derece gerisinde dengeye oturuyordu;
+        j4 ile TCP arasındaki 0.130 m kaldıraç bunu 2.5 mm'ye büyütüyordu —
+        3.0 mm'lik hata bütçesinin %83'ü. Ölçüm günlüğü config/robot.yaml'da.
         """
         assert self._istemci is not None
+        kazanc = float(ayarlar.al(self._robot_cfg, "hareket.konum_kazanci"))
         for indeks, aci, maks_hiz, maks_kuvvet in zip(
             self._eklem_indeksleri, hedef, self._maks_hizlar_rad_s, self._maks_kuvvetler
         ):
@@ -495,6 +503,7 @@ class PyBulletDriver(RobotDriver):
                 targetPosition=aci,
                 force=maks_kuvvet,
                 maxVelocity=maks_hiz * hiz_olcegi,
+                positionGain=kazanc,
             )
 
     def _hiz_olcegini_coz(self, hiz_olcegi: float | None) -> float:
@@ -543,45 +552,38 @@ class PyBulletDriver(RobotDriver):
         flans_hedefi = self._ofseti_dus(hedef_poz_robot_tabaninda)
         hedef_dunyada = self._tabandan_dunyaya(flans_hedefi)
 
-        # Limitler çözücüye kısıt olarak verilmez. Ölçüldü: PyBullet'in
-        # limit kısıtlı (null-space) IK'i bu kolda ~1.8 mm'de tıkanıyor,
-        # kısıtsız çözüm ~0.09 mm'ye iniyor. Kısıtsız çözülüp limitlere
-        # kırpmak ve sonucu ileri kinematikle doğrulamak hem daha hassas hem
-        # daha dürüst: kırpma hedefi bozuyorsa hedef gerçekten erişilemezdir
-        # ve aşağıdaki sapma kontrolüne takılır.
-        # Çözücü kolun anlık duruşundan tohumlanır; böylece ardışık
-        # hareketlerde kol aynı çözüm ailesinde kalır, ani duruş değiştirmez.
-        # Hesap kinematik ikiz üzerinde yapılır, canlı sahne bozulmaz.
         if tohum_acilar is None:
             tohum_acilar, _ = self._eklem_durumlari()
-        self._ikizi_esitle(tohum_acilar)
-        assert self._kinematik_istemci is not None
-        cozum = self._kinematik_istemci.calculateInverseKinematics(
-            self._kinematik_robot,
-            self._uc_link_indeksi,
-            targetPosition=hedef_dunyada.konum_m,
-            targetOrientation=hedef_dunyada.yonelim_quat,
-            maxNumIterations=int(ayarlar.al(self._robot_cfg, "ik.maks_iterasyon")),
-            residualThreshold=float(ayarlar.al(self._robot_cfg, "ik.kalinti_esigi_m")),
-        )
-        hedef_eklem = self._limitlere_oturt(
-            [float(aci) for aci in cozum[: len(self._eklem_indeksleri)]], tohum_acilar
-        )
 
-        # Doğrulama hem konuma hem yönelime bakar. Yalnız konuma bakmak
-        # yetmez: bilek ekseni limite kırpıldığında uç konumu neredeyse
-        # bozulmadan yönelim onlarca derece kayabilir. Bu durum yakalanmazsa
-        # kol hedefe hiç varamaz ve hareket zaman aşımına düşer.
-        sapma_m, sapma_rad = self._cozum_hatasi(hedef_eklem, hedef_dunyada)
+        if self._kol_geometrisi is not None:
+            hedef_eklem = self._analitik_cozum(flans_hedefi, tohum_acilar)
+        else:
+            hedef_eklem = self._sayisal_cozum(hedef_dunyada, tohum_acilar)
+
+        if hedef_eklem is None:
+            sapma_m = sapma_rad = float("inf")
+        else:
+            # KONTROL TCP ÜZERİNDEN YAPILIR, FLANŞ ÜZERİNDEN DEĞİL.
+            # 2026-09-05'te (Faz 8) düzeltildi. Eskiden flanşa bakılıyordu ve
+            # bu, uç ofseti uzadıkça büyüyen gizli bir tavan yaratıyordu:
+            # flanştaki açı hatası ofset boyunca kaldıraçla ucun konumuna
+            # yansıyor. Yapısal tavan kabul_mesafesi_m + |ofset| * kabul_acisi_rad
+            # idi; 60 mm'lik tornavida ucunda 2.2 mm (3.0 mm bütçenin %73'ü),
+            # 200 mm'lik bir tutkal memesinde 5.0 mm — bütçenin tamamından
+            # büyük. Modülerlik (config/tools/) bu düzeltmeyi isteğe bağlı
+            # olmaktan çıkardı: ofset artık ayar dosyasından değişiyor.
+            sapma_m, sapma_rad = self._cozum_hatasi(
+                hedef_eklem, self._tabandan_dunyaya(hedef_poz_robot_tabaninda)
+            )
+
         kabul_m = float(ayarlar.al(self._robot_cfg, "ik.kabul_mesafesi_m"))
         kabul_rad = float(ayarlar.al(self._robot_cfg, "ik.kabul_acisi_rad"))
-        if sapma_m > kabul_m or sapma_rad > kabul_rad:
+        if hedef_eklem is None or sapma_m > kabul_m or sapma_rad > kabul_rad:
             # Durum bozulması ve HATA logu yalnız gerçek bir hareket
             # denemesine aittir. Saf sorguda kol yerinden oynamamıştır ve
             # çağıran taraf (ör. app/kinematik_olcum.py) bu cevabı binlerce
             # kez alıp kendisi sayar; her birine hata satırı basmak gerçek
-            # arızaları gürültüde boğar. Sorgunun tanısı yükseltilen
-            # istisnanın içindedir — sayılar aşağıdaki mesajda duruyor.
+            # arızaları gürültüde boğar.
             if hareket_denemesi:
                 self._durum = DurumKodu.HATA
                 loglama.hata(
@@ -593,6 +595,12 @@ class PyBulletDriver(RobotDriver):
                     kabul_m=kabul_m,
                     kabul_rad=kabul_rad,
                 )
+            if hedef_eklem is None:
+                raise IKCozumsuz(
+                    "hedef erisilemiyor: kapali form cozum uretmedi "
+                    "(alet ekseni kol duzleminin disinda, erisim disinda "
+                    "ya da butun dallar eklem limitlerinin disinda)"
+                )
             raise IKCozumsuz(
                 f"hedef erisilemiyor: konum sapmasi {sapma_m:.4f} m (sinir {kabul_m:.4f}), "
                 f"yonelim sapmasi {sapma_rad:.4f} rad (sinir {kabul_rad:.4f})"
@@ -600,6 +608,64 @@ class PyBulletDriver(RobotDriver):
 
         # Kırpma sonrası limit ihlali kalamaz; ayrıca kontrol edilmez.
         return hedef_eklem
+
+    def _analitik_cozum(
+        self, flans_hedefi_tabanda: Poz, tohum_acilar: Sequence[float]
+    ) -> list[float] | None:
+        """Kapalı form çözüm. Ya doğru cevabı verir ya hedefin erişilemez
+        olduğunu söyler; "çözücü pes etti" diye üçüncü bir hâl yoktur.
+
+        Dönen dallar tohuma yakınlığa göre sıralıdır; en yakını seçmek kolun
+        ardışık hareketlerde aynı duruş ailesinde kalmasını sağlar.
+        """
+        assert self._kol_geometrisi is not None
+        cozumler = analitik.ters(
+            self._kol_geometrisi,
+            flans_hedefi_tabanda,
+            limitler_rad=self.eklem_limitleri_rad(),
+            tohum_acilar_rad=tohum_acilar,
+        )
+        return list(cozumler[0]) if cozumler else None
+
+    def _sayisal_cozum(
+        self, hedef_dunyada: Poz, tohum_acilar: Sequence[float]
+    ) -> list[float]:
+        """PyBullet'in sönümlü en küçük kareler çözücüsü — yedek yol.
+
+        Kendi kolumuz için kullanılmaz (kapalı formu var). Duruyor ki hazır
+        bir URDF ile (ör. eski KUKA iiwa) karşılaştırma koşusu yapılabilsin;
+        PROJE.md §3'teki %47.5 çözümsüzlük ölçümü bu yolla alınmıştı.
+
+        Limitler çözücüye kısıt olarak verilmez. Ölçüldü: PyBullet'in limit
+        kısıtlı (null-space) IK'i ~1.8 mm'de tıkanıyor, kısıtsız çözüm
+        ~0.09 mm'ye iniyor.
+        """
+        self._ikizi_esitle(tohum_acilar)
+        assert self._kinematik_istemci is not None
+        cozum = self._kinematik_istemci.calculateInverseKinematics(
+            self._kinematik_robot,
+            self._uc_link_indeksi,
+            targetPosition=hedef_dunyada.konum_m,
+            targetOrientation=hedef_dunyada.yonelim_quat,
+            maxNumIterations=int(ayarlar.al(self._robot_cfg, "ik.maks_iterasyon")),
+            residualThreshold=float(ayarlar.al(self._robot_cfg, "ik.kalinti_esigi_m")),
+        )
+        return self._limitlere_oturt(
+            [float(aci) for aci in cozum[: len(self._eklem_indeksleri)]], tohum_acilar
+        )
+
+    @staticmethod
+    def _geometri_ayardan(robot_cfg: dict[str, Any]) -> "analitik.KolGeometrisi | None":
+        """Kapalı form çözücünün geometrisi — bildirilmemişse sayısala düşülür.
+
+        Bildirim ayar dosyasında AÇIKÇA durur (robot.tasarim_dosyasi). Sessiz
+        bir varsayılan olsaydı, başka bir URDF yüklendiğinde çözücü yanlış bir
+        geometriyle cevap üretir ve bu hiçbir yerde görünmezdi.
+        """
+        yol = ayarlar.varsa(robot_cfg, "robot.tasarim_dosyasi")
+        if yol is None:
+            return None
+        return analitik.KolGeometrisi.ayardan(ayarlar.yukle(str(yol)))
 
     def _limitlere_oturt(
         self, cozum: list[float], tohum_acilar: Sequence[float]
@@ -635,9 +701,13 @@ class PyBulletDriver(RobotDriver):
         return oturtulmus
 
     def _cozum_hatasi(
-        self, eklem_acilari: list[float], hedef_dunyada: Poz
+        self, eklem_acilari: list[float], hedef_tcp_dunyada: Poz
     ) -> tuple[float, float]:
-        """IK çözümünün ileri kinematiği ile hedef arasındaki konum ve açı farkı.
+        """IK çözümünün UCU ile hedef uç arasındaki konum ve açı farkı.
+
+        KARŞILAŞTIRMA TCP ÜZERİNDENDİR. Flanş üzerinden yapıldığında ölçülen
+        şey önemli olan şey değildi: flanştaki açı hatası uç ofseti boyunca
+        kaldıraçla büyüyor ve asıl sapma ucun sapmasıdır.
 
         PyBullet'in IK'i çözüm bulamadığında da bir sonuç döndürür; erişilemez
         hedefi ancak bu kontrol yakalar.
@@ -651,10 +721,11 @@ class PyBulletDriver(RobotDriver):
             self._kinematik_robot, self._uc_link_indeksi, computeForwardKinematics=True
         )
 
-        cozum_pozu = Poz(konum_m=tuple(cozum_durumu[4]), yonelim_quat=tuple(cozum_durumu[5]))
+        flans_pozu = Poz(konum_m=tuple(cozum_durumu[4]), yonelim_quat=tuple(cozum_durumu[5]))
+        tcp_pozu = self._ofseti_ekle(flans_pozu)
         return (
-            cozum_pozu.konum_farki_m(hedef_dunyada),
-            cozum_pozu.aci_farki_rad(hedef_dunyada),
+            tcp_pozu.konum_farki_m(hedef_tcp_dunyada),
+            tcp_pozu.aci_farki_rad(hedef_tcp_dunyada),
         )
 
     def _limit_kontrolu(self, hedef: list[float]) -> None:
@@ -817,13 +888,22 @@ class PyBulletDriver(RobotDriver):
 
     def _uc_pozu(self) -> Poz:
         """TCP pozu, robot tabanı çerçevesinde (uç ofseti uygulanmış)."""
+        return self._dunyadan_tabana(self._ofseti_ekle(self._flans_dunyada()))
+
+    def _flans_pozu(self) -> Poz:
+        """tool0'ın pozu, robot tabanı çerçevesinde. Uç ofseti UYGULANMAZ.
+
+        Alet değişse de bu poz değişmez; flanşa cıvatalanan kamera braketi
+        bunu kullanır (driver/base.py, RobotDurumu açıklaması).
+        """
+        return self._dunyadan_tabana(self._flans_dunyada())
+
+    def _flans_dunyada(self) -> Poz:
         assert self._istemci is not None
         durum = self._istemci.getLinkState(
             self._robot_kimligi, self._uc_link_indeksi, computeForwardKinematics=True
         )
-        flans_dunyada = Poz(konum_m=tuple(durum[4]), yonelim_quat=tuple(durum[5]))
-        tcp_dunyada = self._ofseti_ekle(flans_dunyada)
-        return self._dunyadan_tabana(tcp_dunyada)
+        return Poz(konum_m=tuple(durum[4]), yonelim_quat=tuple(durum[5]))
 
     def _ofseti_ekle(self, flans_pozu: Poz) -> Poz:
         return cerceveler.carp(flans_pozu, self._uc_ofseti)
@@ -851,8 +931,16 @@ class PyBulletDriver(RobotDriver):
             tuple(float(durum[1]) for durum in durumlar),
         )
 
-    def _ofset_ayardan(self) -> Poz:
-        return self._poz_ayardan(ayarlar.al(self._robot_cfg, "robot.uc_ofseti"))
+    @staticmethod
+    def _ofset_ayardan() -> Poz:
+        """Başlangıç uç ofseti: SIFIR, yani TCP flanşla çakışır.
+
+        Ofset artık robotun tarifinden GELMEZ. Tornavida ucu robotun bir
+        özelliği değildir — aynı kola yarın vantuz takılacaktır — bu yüzden
+        config/tools/*.yaml'da durur ve common/fabrika.py yükler. Sürücü
+        aleti tanımaz, yalnız kendisine söylenen ofseti uygular.
+        """
+        return Poz(konum_m=(0.0, 0.0, 0.0), yonelim_quat=(0.0, 0.0, 0.0, 1.0))
 
     @staticmethod
     def _poz_ayardan(poz_cfg: dict[str, Any]) -> Poz:

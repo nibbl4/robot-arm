@@ -13,7 +13,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Optional
 
 from common import ayarlar
-from driver.base import RobotDriver, SurucuHatasi
+from driver.base import Poz, RobotDriver, SurucuHatasi
 from driver.camera import Camera
 from vision.detector import Detector
 
@@ -35,8 +35,48 @@ def robot_surucusu_yap(
         # olmayabilir, sim uygulaması hiç yüklenmemelidir.
         from sim.pybullet_driver import PyBulletDriver
 
-        return PyBulletDriver(robot_cfg, hucre_cfg)
-    raise SurucuHatasi(f"bilinmeyen surucu tipi: {tip}")
+        surucu: RobotDriver = PyBulletDriver(robot_cfg, hucre_cfg)
+    else:
+        raise SurucuHatasi(f"bilinmeyen surucu tipi: {tip}")
+
+    _aleti_tak(surucu, hucre_cfg)
+    return surucu
+
+
+# TCP flanşla çakışık: alet bildirilmediğinde geçerli olan ofset.
+_OFSETSIZ = Poz(konum_m=(0.0, 0.0, 0.0), yonelim_quat=(0.0, 0.0, 0.0, 1.0))
+
+
+def alet_ofseti(hucre_cfg: dict[str, Any]) -> Poz:
+    """Hücrede flanşa takılı aletin TCP ofseti, flanş çerçevesinde.
+
+    `alet` bölümü yoksa sıfır ofset döner, yani TCP flanşla çakışır. Bu
+    bilinçli bir varsayılandır: kalibrasyon ve ölçüm araçları çıplak kolla
+    da koşabilmeli.
+
+    SÜRÜCÜNÜN DIŞINDA DA GEREKİYOR ve tek kaynak burasıdır. Flanşa
+    cıvatalanmış bir şeyin (kamera braketi) pozunu, kola verilebilecek bir
+    TCP hedefine çevirmek isteyen her araç bu ofseti bilmek zorunda —
+    ör. app/kalibrasyon_ic.py. İkinci bir yerde okunsaydı alet değiştiği
+    gün biri güncellenip diğeri unutulurdu ve fark 60 mm'lik sessiz bir
+    kaymadır.
+    """
+    alet_yolu = ayarlar.varsa(hucre_cfg, "alet.tanim_dosyasi")
+    if alet_yolu is None:
+        return _OFSETSIZ
+    ofset = ayarlar.al(ayarlar.yukle(str(alet_yolu)), "alet.uc_ofseti")
+    return Poz.rpy_den(ayarlar.al(ofset, "konum_m"), ayarlar.al(ofset, "rpy_rad"))
+
+
+def _aleti_tak(surucu: RobotDriver, hucre_cfg: dict[str, Any]) -> None:
+    """Hücrede flanşa takılı olan aletin TCP ofsetini sürücüye bildirir.
+
+    ALETİN YERİ BURASI, robot.yaml DEĞİL. Tornavida ucu robotun bir özelliği
+    değildir; aynı kola yarın vantuz takılır. Hangi aletin takılı olduğunu
+    cell.yaml söyler, ölçüsünü config/tools/*.yaml taşır, sürücü ikisini de
+    bilmez — yalnız kendisine söylenen ofseti uygular (PROJE.md §4).
+    """
+    surucu.uc_ofseti_ayarla(alet_ofseti(hucre_cfg))
 
 
 def parca_sahnesi_yap(

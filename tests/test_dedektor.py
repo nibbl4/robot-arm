@@ -4,10 +4,20 @@ Testler render ettiği için pahalıdır (tek kare ~0.65 s, yazılım oluşturuc
 bu yüzden az sayıda yerleşimle çalışırlar. Yüz turluk asıl ölçüm
 app/olcum.py'nin işidir.
 
-Sapma eşikleri tahminle değil ÖLÇÜLEREK konuldu: 600 tespit üzerinde ortalama
-0.082 mm, en kötü 0.393 mm. Buradaki eşikler bunun birkaç katı; gerçek bir
-bozulma (ör. asal nokta kayması geri gelirse ortalama 0.78 mm'ye çıkıyor)
-eşiği rahatça aşar.
+Sapma eşikleri tahminle değil ÖLÇÜLEREK konuldu. ÖLÇÜM 2026-09-05'te KÜÇÜK
+PLAKA VE YENİ KOLLA TEKRARLANDI (app/olcum.py, 100 tur / 600 tespit):
+
+    ham tespit    ortalama 0.047 mm · medyan 0.042 · en kötü 0.210
+    oturtulmuş    ortalama 0.020 mm · en kötü 0.054
+    kaçırılan 0 · yanlış tespit 0 · yanlış sınıflandırma 0 · kimlik %100
+
+Eski sayı 0.082 / 0.393 mm idi (tam boy plaka, eski kol). Ölçek 0.78'den
+0.54 mm/piksele iyileşti (1.4 kat) ve sapma 1.7-1.9 kat düştü — config/cell.yaml
+tarama bölümünün "benzer oranda düşmesi BEKLENİR" öngörüsü ÖLÇÜLEREK
+doğrulandı, yani değişen tek şey gerçekten ölçekti.
+
+Buradaki eşikler ölçülenin birkaç katı; gerçek bir bozulma (ör. asal nokta
+kayması geri gelirse ortalama 0.78 mm'ye çıkıyor) eşiği rahatça aşar.
 """
 
 from __future__ import annotations
@@ -44,8 +54,16 @@ def hucre_cfg() -> dict:
 
 
 @pytest.fixture(scope="module")
-def parca_cfg() -> dict:
-    return ayarlar.yukle("parts/plaka.yaml")
+def parca_cfg(hucre_cfg: dict) -> dict:
+    """Dedektöre HÜCREDEKİ parçanın tarifi verilir, sabit bir dosya adı değil.
+
+    Sahneyi kuran da (sim/sahne.py) dedektöre ne aradığını söyleyen de aynı
+    dosyayı okumak zorunda. Ayrı yazıldıklarında hiçbir şey patlamaz: dedektör
+    yanlış ölçüde bir plaka arar, kontur alan süzgecini geçemez ve bütün
+    tespit sessizce boşa düşer. Faz 8'de tam bu oldu — hücre plaka_kucuk'e
+    geçti, test dosyası plaka.yaml'da kaldı.
+    """
+    return ayarlar.yukle(ayarlar.al(hucre_cfg, "hucre.parca.tanim_dosyasi"))
 
 
 @pytest.fixture(scope="module")
@@ -99,6 +117,31 @@ def _yatay_sapma_mm(tespit: Tespit, delik) -> float:
         )
         * 1000.0
     )
+
+
+def _yerlesim(hucre_cfg: dict, parca_cfg: dict, kose: str) -> tuple[list[float], float]:
+    """Parçanın gezinme zarfından üç belirlenimci yerleşim türetir.
+
+    Zarf parça tarifinde durur (simulasyon.yerlesim.rastgele); yükseklik
+    hücrenin çalışma yüzeyi artı plaka kalınlığının yarısıdır — sim/sahne.py
+    parçayı tam oraya koyar. Hiçbiri burada elle yazılmaz.
+    """
+    aralik = ayarlar.al(parca_cfg, "simulasyon.yerlesim.rastgele")
+    x_alt, x_ust = (float(deger) for deger in ayarlar.al(aralik, "x_araligi_m"))
+    y_alt, y_ust = (float(deger) for deger in ayarlar.al(aralik, "y_araligi_m"))
+    yaw_alt, yaw_ust = (
+        float(deger) for deger in ayarlar.al(parca_cfg, "parca.yonelim_onceli.yaw_araligi_rad")
+    )
+    z = float(ayarlar.al(hucre_cfg, "hucre.calisma_yuzeyi_yuksekligi_m")) + float(
+        ayarlar.al(parca_cfg, "parca.govde.boyut_m")[2]
+    ) / 2.0
+
+    yerlesimler = {
+        "merkez": ([(x_alt + x_ust) / 2.0, (y_alt + y_ust) / 2.0, z], 0.0),
+        "yakin_kose": ([x_alt, y_alt, z], yaw_ust * 0.8),
+        "uzak_kose": ([x_ust, y_ust, z], yaw_alt * 0.9),
+    }
+    return yerlesimler[kose]
 
 
 def _eslestir(tespitler, gercek_delikler):
@@ -155,20 +198,16 @@ def test_plaka_da_bulunuyor(hucre) -> None:
     assert sum(1 for t in tespitler if t.tip == TIP_PARCA) == 1
 
 
-@pytest.mark.parametrize(
-    "konum_m, yaw_rad",
-    [
-        ([0.56, 0.0, 0.303], 0.0),
-        ([0.52, -0.06, 0.303], 0.4),
-        ([0.60, 0.06, 0.303], -0.45),
-    ],
-)
-def test_bilinen_yerlesimde_sapma_esik_icinde(hucre, konum_m, yaw_rad) -> None:
+@pytest.mark.parametrize("kose", ["merkez", "yakin_kose", "uzak_kose"])
+def test_bilinen_yerlesimde_sapma_esik_icinde(hucre, hucre_cfg, parca_cfg, kose) -> None:
     """Sapma milimetre olarak ölçülür ve eşikle karşılaştırılır.
 
-    Yerleşimler elle verilir ki test rastgeleye bağlı olmasın; üçü birlikte
-    görüş alanının merkezini ve kenarlarını dener.
+    Yerleşimler elle DEĞİL, parça tarifindeki gezinme zarfının köşelerinden
+    türetilir; üçü birlikte görüş alanının merkezini ve kenarlarını dener.
+    Elle yazılmış dünya koordinatları hücre yerleşimi değiştiğinde (Faz 8'de
+    değişti) sessizce zarfın dışına düşüyordu.
     """
+    konum_m, yaw_rad = _yerlesim(hucre_cfg, parca_cfg, kose)
     parca_sahnesi, tespitler = _bul(hucre, Poz.rpy_den(konum_m, [0.0, 0.0, yaw_rad]))
     eslesmeler = _eslestir(tespitler, parca_sahnesi.delikler())
     assert len(eslesmeler) == len(parca_sahnesi.delikler())
@@ -188,8 +227,9 @@ def test_dolu_delikler_bos_sanilmiyor(hucre) -> None:
     assert any(d.durum == DURUM_BOS for d in parca_sahnesi.delikler())
 
 
-def test_plaka_acisi_gercekle_tutarli(hucre) -> None:
-    parca_sahnesi, tespitler = _bul(hucre, Poz.rpy_den([0.56, 0.0, 0.303], [0.0, 0.0, 0.3]))
+def test_plaka_acisi_gercekle_tutarli(hucre, hucre_cfg, parca_cfg) -> None:
+    konum_m, _ = _yerlesim(hucre_cfg, parca_cfg, "merkez")
+    parca_sahnesi, tespitler = _bul(hucre, Poz.rpy_den(konum_m, [0.0, 0.0, 0.3]))
     plaka = next(t for t in tespitler if t.tip == TIP_PARCA)
     fark_derece = math.degrees(
         plaka.poz_dunyada.aci_farki_rad(parca_sahnesi.parca_pozu_dunyada())

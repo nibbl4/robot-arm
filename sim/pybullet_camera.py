@@ -125,17 +125,23 @@ class PyBulletCamera(Camera):
         if self._mod == _MOD_SABIT:
             return self._poz_ayardan(ayarlar.al(self._hucre_cfg, "kamera.sabit.poz_dunyada"))
 
-        # 'ucta': uç pozu robot tabanı çerçevesinde gelir, dünyaya taşınır,
-        # sonra montaj ofseti eklenir.
+        # 'ucta': FLANŞ pozu robot tabanı çerçevesinde gelir, dünyaya taşınır,
+        # sonra braket ofseti eklenir.
+        #
+        # OFSET FLANŞA GÖREDİR, TCP'YE GÖRE DEĞİL. Braket flanşa cıvatalanır;
+        # uçtaki alet değiştiğinde kamera kıpırdamaz. Bu kod bir zamanlar
+        # TCP'ye zincirleniyordu ve o hâliyle "tornavida ucunu 60 mm'den
+        # 200 mm'ye çıkar" gibi bir ayar değişikliği kamerayı da 140 mm
+        # oynatıyordu — gerçekte braket yerinde durduğu hâlde.
         assert self._kol is not None
-        uc_pozu_dunyada = cerceveler.carp(
+        flans_pozu_dunyada = cerceveler.carp(
             self._robot_tabani_dunyada(),
-            self._kol.durum_al().uc_pozu_robot_tabaninda,
+            self._kol.durum_al().flans_pozu_robot_tabaninda,
         )
-        ofset_uc_cercevesinde = self._poz_ayardan(
-            ayarlar.al(self._hucre_cfg, "kamera.ucta.ofset_uc_cercevesinde")
+        ofset_flans_cercevesinde = self._poz_ayardan(
+            ayarlar.al(self._hucre_cfg, "kamera.ucta.ofset_flans_cercevesinde")
         )
-        return cerceveler.carp(uc_pozu_dunyada, ofset_uc_cercevesinde)
+        return cerceveler.carp(flans_pozu_dunyada, ofset_flans_cercevesinde)
 
     def kare_al(self) -> Kare:
         if not self._acik:

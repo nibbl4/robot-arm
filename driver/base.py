@@ -113,11 +113,28 @@ class RobotDurumu:
     zaman_damgasi_s: sürücünün kendi zaman tabanı, saniye. Simülasyonda sim
     zamanı, gerçek donanımda kontrol kartının zamanıdır. Duvar saati değildir;
     yalnızca kendi içinde monoton ve karşılaştırılabilir olduğu garanti edilir.
+
+    UÇ POZU İLE FLANŞ POZU AYRI TAŞINIR ve ayrım bilinçlidir:
+
+      uc_pozu   = TCP, yani uç ofseti uygulanmış hâl. Alet değişince DEĞİŞİR.
+      flans_pozu = tool0, yani flanş yüzü. Alet değişince DEĞİŞMEZ.
+
+    Flanşa cıvatalanmış her şey — en başta kamera braketi — flanş pozunu
+    kullanmak zorundadır. Kamera bir zamanlar TCP'ye zincirleniyordu ve bu,
+    tornavida ucu vantuzla değiştirildiğinde kamerayı sessizce yerinden
+    oynatan bir hataydı: yazılımda kamera taşınmış olurdu, gerçekte braket
+    yerinde duruyor olurdu. İkisinin ayrı taşınması o hatayı yapısal olarak
+    imkânsız kılar.
+
+    İkisi AYNI ANIN fotoğrafıdır. Ayrı çağrılarla alınsalardı kol arada
+    kıpırdayabilirdi; uçtaki kamerada bu, görüntü ile pozun uyuşmaması
+    demektir ve bütün tespitler kayar (yetenek/tarama.py).
     """
 
     eklem_acilari_rad: tuple[float, ...]
     eklem_hizlari_rad_s: tuple[float, ...]
     uc_pozu_robot_tabaninda: Poz
+    flans_pozu_robot_tabaninda: Poz
     durum: DurumKodu
     zaman_damgasi_s: float
 

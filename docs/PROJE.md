@@ -99,6 +99,16 @@ toplam 3.0 mm radyal boşluk bırakır, bu boşluk iki bileşen arasında payla�
 | 2026-08-22 | Aynı koşu, **modele oturtulmuş** delik konumu | **0.039 mm** | — | **0.121 mm** | 0 | 0 |
 | 2026-09-05 | Kamera flanşın **yanına** taşındı, 100 tur / 600 delik | **0.080 mm** | 0.069 mm | **0.384 mm** | 0 | 0 |
 | 2026-09-05 | Aynı koşu, **modele oturtulmuş** delik konumu | **0.038 mm** | — | **0.108 mm** | 0 | 0 |
+| 2026-09-05 | **Küçük makine** (kendi kolumuz + 0.50 ölçekli plaka), 100 tur / 600 delik | **0.047 mm** | 0.042 mm | **0.210 mm** | 0 | 0 |
+| 2026-09-05 | Aynı koşu, **modele oturtulmuş** delik konumu | **0.020 mm** | — | **0.054 mm** | 0 | 0 |
+
+Son iki satır **bir öngörünün sınanmasıdır**, yeni bir ölçüm değil. Küçük
+makineye geçerken `config/cell.yaml` şunu yazıyordu: ölçek 0.78'den
+0.54 mm/piksele iyileşiyor (1.4 kat) çünkü aynı delik örüntüsüne daha
+yakından bakılıyor, *"tespit sapmasının benzer oranda düşmesi BEKLENİR ve
+§3'te sınanacak — düşmezse değişen tek şey ölçek olmadığı için başka bir şey
+kaymış demektir."* Ölçüldü: sapma 1.7 kat (ortalama), 1.8 kat (en kötü) düştü.
+Öngörü tuttu, yani değişen gerçekten yalnız ölçekti.
 
 İkinci satır model eşleştirmesinin kazancıdır: delik konumu tek tespitin
 gürültüsünden değil, bütün deliklerden en küçük karelerle çözülen parça
@@ -115,13 +125,25 @@ ilk kez uçtan uca ölçüldü: **100 tur, 300 iniş, sıfır başarısızlık.*
 | 2026-08-23 | **Toplam sapma (uç ↔ gerçek delik)** | **0.059 mm** | 0.058 mm | **0.163 mm** |
 | 2026-08-23 | → hedef bileşeni (görüntü) | 0.034 mm | — | 0.102 mm |
 | 2026-08-23 | → kol bileşeni (kinematik + kontrol) | 0.073 mm | — | 0.093 mm |
+| 2026-09-05 | **Toplam sapma — küçük makine** (100 tur / 300 iniş, 0 başarısız) | **0.375 mm** | 0.364 mm | **0.611 mm** |
+| 2026-09-05 | → hedef bileşeni (görüntü) | 0.021 mm | — | 0.057 mm |
+| 2026-09-05 | → kol bileşeni (kinematik + kontrol) | 0.359 mm | — | 0.598 mm |
+
+**BİLEŞENLERİN AĞIRLIĞI TERSİNE DÖNDÜ.** 2026-08-23'te iki bileşen aynı
+mertebedeydi; küçük makinede görüntü 1.6 kat iyileşirken (0.034 → 0.021 mm)
+kol 4.9 kat kötüleşti (0.073 → 0.359 mm) ve sapmayı artık kol domine ediyor.
+Sebep boyuttur: aynı kartezyen hareket, küçük kolda daha büyük eklem açısı
+ister, yani servo takip hatası TCP'ye daha büyük büyütmeyle yansır. Bütçenin
+(3.0 mm) kullanımı %5.4'ten **%20.4**'e çıktı — hâlâ rahat, ama iyileştirme
+çabası artık görüntüye değil KOLA harcanmalı.
 
 Bileşenlere ayırmak şart: sapma büyüdüğünde nereye bakılacağı ancak böyle
 bilinir. Toplamın bileşenlerden küçük çıkması tuhaf değil — iki hata farklı
 yönlerde ve kısmen birbirini götürüyor.
 
 **Hata bütçesinin kullanımı:** 12 mm delik ve ~6 mm pim 3.0 mm radyal boşluk
-bırakıyor. En kötü durumda bunun **%5.4'ü** kullanılıyor.
+bırakıyor. En kötü durumda bunun **%20.4'ü** kullanılıyor (küçük makine;
+eski kolda %5.4 idi).
 
 > **UYARI — bu sayılar simülasyondandır.** Boşluk, esneme, sürtünme ve ısıl
 > kayma modellenmiyor (§8), yani basılmış kolun tam olarak zayıf olduğu her
@@ -189,38 +211,121 @@ ters kinematik o pozu çözer, çözüm geri hesaplanıp hedefle karşılaştır
 
 Sonuç tek bir sayı değildir — çözücünün nereden başladığına bağlıdır:
 
-| Tarih | Tohumlama | Çözümsüz | Konum ort. | Konum p95 | Konum en kötü | Duruş sıçraması ort. |
+| Tarih | Çözücü | Tohumlama | Çözümsüz | Konum ort. | Konum en kötü | Duruş sıçraması |
 |---|---|---|---|---|---|---|
-| 2026-09-04 | **uzak** (kol başlangıç duruşunda) | **%47.5** | 0.173 mm | 0.672 mm | **1.280 mm** | 3.01 rad |
-| 2026-09-04 | **yakın** (kol hedefin yakınında) | **%9.0** | 0.189 mm | 0.730 mm | 0.982 mm | 0.034 rad |
+| 2026-09-04 | PyBullet (sayısal, 7 eksen) | **uzak** | **%47.5** | 0.173 mm | **1.280 mm** | 3.01 rad |
+| 2026-09-04 | PyBullet (sayısal, 7 eksen) | **yakın** | **%9.0** | 0.189 mm | 0.982 mm | 0.034 rad |
+| 2026-09-05 | **Kapalı form (kendi kolumuz, 5 eksen)** | **uzak** | **%0.0** | 1e-5 mm | **7e-5 mm** | **0 rad** |
+| 2026-09-05 | **Kapalı form (kendi kolumuz, 5 eksen)** | **yakın** | **%0.0** | 1e-5 mm | **7e-5 mm** | **0 rad** |
 
-1000 tur, tohum 20260904, PyBullet çözücüsü. Hedef duruşun kendisiyle
-tohumlama ölçülmez: o, cevabı çözücüye söylemektir.
+1000 tur, tohum 20260904. Son iki satır 4 ayrı tohumla tekrarlandı (8000
+hedef) ve hepsinde aynı çıktı. Hedef duruşun kendisiyle tohumlama ölçülmez:
+o, cevabı çözücüye söylemektir.
 
-**Üç bulgu, üçü de gerçek kola geçmeden önce ele alınmalı:**
+**2026-09-04'ün üç bulgusundan ikisi ÇÜRÜDÜ, biri düzeltildi:**
 
-1. **Erişilebilir olduğu KESİN olan pozların yarısı çözülemiyor.** Bu bir
-   erişim sınırı değil — hedef bir duruştan üretildi, yani mutlaka bir çözümü
-   var. Çözücü soğuk başlangıçta pes ediyor. Çalışan sistemde bu görünmüyor
-   çünkü `poz_git` daima kolun o anki duruşundan tohumlanır ve hedefler
-   masanın üstündeki küçük bir bölgede; ama kol uzak bir poza ilk kez
-   gönderildiğinde ikide bir başarısız olur.
-2. **Tohum, sapmadan çok başarıyı belirliyor.** Konum sapması iki ilkede
-   neredeyse aynı (0.17 / 0.19 mm); değişen şey çözümün bulunup bulunmadığı
-   (%47.5 / %9.0). Yani "IK ne kadar hassas" değil, "IK çözebiliyor mu"
-   sorusu kritik olan.
-3. **Uç ofseti sapmayı gizlice büyütüyor.** Sürücünün IK kabul kontrolü
-   **flanşa** bakar (`ik.kabul_mesafesi_m` 1 mm, `ik.kabul_acisi_rad` 20 mrad);
-   oysa önemli olan **ucun** sapmasıdır. Flanştaki açı hatası ofset boyunca
-   kaldıraçla ucun konumuna yansır. En kötü tur ölçüldü: flanş 0.83 mm ve
-   7.50 mrad iken **ucun sapması 1.28 mm**. Yapısal tavan
-   `1 mm + 0.06 m × 0.020 rad = 2.2 mm`'dir — yani sürücü, kendi kontrolü
-   "1 mm'nin altında" derken ucu 2.2 mm sapmış bir çözümü kabul edebilir.
-   Bu, 3.0 mm'lik bütçenin %73'üdür ve şu an hiçbir yerde görünmüyor.
+1. ~~Erişilebilir olduğu kesin olan pozların yarısı çözülemiyor.~~ **Çürüdü.**
+   Bu bir kol kusuru değil, sayısal çözücünün kusuruymuş. Kapalı formda
+   "çözücü pes etti" diye bir hâl yoktur: ya çözüm vardır ya hedef gerçekten
+   erişilemezdir. 8000 hedefin 8000'i çözüldü.
+2. ~~Tohum, sapmadan çok başarıyı belirliyor.~~ **Çürüdü.** Kapalı formda tohum
+   çözümün varlığını hiç etkilemiyor. Duruş sıçraması da sıfır çıkıyor, yani
+   soğuk tohum bile hedefi ÜRETEN duruşun kendisini buluyor. Sebebi ölçülmedi,
+   türetildi: j3'ün limit aralığı `[0.5516, 2.7887]` tamamen pozitif olduğu
+   için dirsek aşağı dalı hiçbir zaman limitlerin içine düşmüyor ve poz
+   verilince duruş tek türlü kalıyor. **6. eksen eklenirse bu bulgu geçersiz
+   olur** ve duruş seçimi açık bir karar hâline gelir.
+3. **Uç ofseti sapmayı gizlice büyütüyor** — geçerliydi ve **düzeltildi**
+   (2026-09-05, Faz 8). Sürücünün IK kabul kontrolü artık flanşa değil TCP'ye
+   bakıyor (`sim/pybullet_driver.py`). Eski hâlinde flanş 0.83 mm / 7.50 mrad
+   sapmışken ucun sapması 1.28 mm ölçülmüştü ve yapısal tavan
+   `1 mm + 0.06 m × 0.020 rad = 2.2 mm` idi, yani bütçenin %73'ü.
 
-**Bu sayılar PyBullet çözücüsünün kendi tutarlılığıdır.** Gerçek koldaki
-kinematik hata buradan çıkmaz; o, kalibre edilmiş uzuv uzunluklarıyla Faz
-7'de ölçülür (§9). Buradaki sayı alt sınırdır, üst sınır değil.
+**Bu sayılar çözücünün kendi tutarlılığıdır**, kolun doğruluğu değil. Kapalı
+formda 7e-5 mm çıkması "kolumuz mikron hassasiyetinde" demek DEĞİLDİR; yalnız
+"FK ile IK aynı geometriyi kullanıyor" demektir. Kolun gerçek doğruluğu
+kontrolcüyle birlikte ölçülür (yukarıdaki uç sapması tablosu: 0.351 mm kol
+bileşeni) ve gerçek donanımda kalibre edilmiş uzuv uzunluklarıyla Faz 7'de
+yeniden ölçülür (§9).
+
+#### Ölçülen: DOĞRUSAL YOLU İZLEME — küçük kolun yeni sınırı
+
+Deliğe iniş ve kalkış düz çizgi olmak zorunda (§14, 2026-08-23). Kolun bu
+çizgiyi ne kadar izleyebildiği ilk kez 2026-09-05'te ölçüldü ve **küçük kola
+geçerken ortaya çıkan yeni bir sınır** olduğu görüldü.
+
+0.094 m dik iniş, ara nokta adımı 2 mm, doğrudan sapma (yol ekseninden dik
+uzaklık):
+
+| Yol hızı | 0.020 | 0.030 | 0.040 | 0.050 | 0.060 | 0.070 | 0.0875 |
+|---|---|---|---|---|---|---|---|
+| Sapma (mm) | 1.55 | 1.55 | 1.59 | 1.58 | **3.14** | **7.81** | **15.93** |
+
+Son sütun eski ayarın (`dogrusal_hiz_m_s: 0.25`, KUKA iiwa'dan devralınmış)
+verdiği hızdır. **Diz 0.05-0.06 m/s arasındadır.**
+
+Dizin sebebi **tork ya da kontrolcü kazancı değildir** ve bu ölçülerek elendi:
+kuvvet payını %80'den %100'e çıkarmak sapmayı 15.94'ten 15.96 mm'ye taşıdı
+(yani hiç); kazancı 1.0'dan 2.0/4.0'a çıkarmak sapmayı düşürmedi ve varışı
+bozdu. Kalan açıklama **eklemler arası koordinasyon**: dik inişte j2 açılırken
+j4 aynı oranda kapanmak zorunda, bağımsız PD kontrolcülerde j4 geride kalıyor
+ve uç yarıçap yönünde içeri kayıyor. 0.0875 m/s'de ölçülen kayma 14.2 mm ve
+tamamı radyal.
+
+**Çalışma zarfının iç kenarı kötü şartlanmıştır.** Bütün delik zarfı
+(x 0.117..0.247 m) tarandı; yol geri kalması:
+
+| x (taban ekseninden) | 0.117 | 0.143 | 0.169 | 0.195 | 0.221 | 0.247 |
+|---|---|---|---|---|---|---|
+| Geri kalma (mm) | **11.4** | 2.5 | 2.0 | 2.0 | 2.7 | 4.0 |
+
+Uç taban ekseninin üstüne yaklaştıkça bir mm'lik dikey iniş için gereken eklem
+hareketi büyüyor. Bu bir arıza değil, kolun gerçeğidir — 20 turluk senaryo
+koşusunda düşen tek dokunuş tam orada oldu (x = 0.114). Hız bu yüzden zarfın
+**en kötü noktasına** göre seçildi (0.06 m/s), ortalamasına göre değil.
+
+**Yan bulgu — varış ölçütü hızdan bağımsız olmalı.** `konum_tolerans_m` 3 mm
+iken ölçülen varış sapması 0.3 mm'ydi, ama bu tolerans sayesinde değil kolun
+tesadüfen hedefe dalıp orada sönümlenmesi sayesindeydi. Yavaşlatılınca kol
+sürünerek yaklaşıyor, hız sükûnet eşiğinin altına **1.8 mm uzaktayken**
+düşüyor ve "vardım" deniyor. Tolerans 1.5 mm'ye çekilince varış her yerde
+0.23-0.62 mm'ye indi. Ölçüt gevşek bırakılırsa sonucu şans belirler.
+
+#### Ölçülen: KALİBRASYON POZLARI — 5 eksenin yapısal sınırı
+
+Kamera flanşın 70 mm yanına monte (montaj gerçeği, §4). Alet ekseni ve flanş,
+J1'in belirlediği düşey düzlemin içinde olmak zorunda. İkisi birleşince
+"kamera tahtaya baksın" ile "flanş düzlemde kalsın" **tek bir denklem** olur:
+
+    -Cx·sin(q1) + Cy·cos(q1) = -ox·sin(q5) - oy·cos(q5)
+
+Bilek dönüşü q5 buradan **çözülür, seçilmez**. Çözülebilmesi için
+`|q1| <= asin(braket_yarıçapı / tahta_uzaklığı) = asin(0.07/0.182) = 22.6°`;
+tarandı ve doğrulandı (±25° ve ±30°'de çözüm yok).
+
+Eski araç bu kısıtı hiç bilmiyordu — kamerayı tahtanın üstündeki bir küre
+parçasına dağıtıp rolü keyfi bırakıyordu. 7 eksenli KUKA iiwa'da çalışıyordu;
+**kendi kolumuzda 24 pozun 24'ü de çözümsüz çıktı ve kalibrasyon sıfır kare
+topladı.**
+
+Erişilebilir bölge ayrıca **dikdörtgen değil, köşegen bir banttır**: kol
+uzaklaştıkça eğilebileceği açı daralıyor (0.14 m'de -30°..+20°, 0.22 m'de
+-10°..0°, 0.26 m'de yalnız 0°). Sabit bir eğim aralığıyla taranınca 24 pozun
+13'ü düşüyordu. Eğim aralığı mesafeye bağlandıktan sonra 32 pozun 32'si
+kullanılıyor. Sonuç (32 kare, iç parametreler gerçek):
+
+| Ölçü | Değer | Eşik |
+|---|---|---|
+| fx / fy hatası | %0.071 / %0.086 | %0.5 |
+| cx / cy hatası | 0.06 / 0.57 px | 3.0 px |
+| Uydurulan distorsiyon (gerçekte sıfır) | 0.0104 | 0.10 |
+| Yeniden izdüşüm artığı | 0.261 px | 0.6 px |
+| El-göz konum / açı hatası | 0.204 mm / 1.055 mrad | 1.2 mm / 4.0 mrad |
+| El-göz alt küme saçılması | 1.390 mm | 4.0 mm |
+
+Ölçülen kamera ofseti `[0.070069, -0.000013, -0.000192]`, tasarım
+`[0.07, 0, 0]` — 70 mm'lik gerçek bir yanal ofset 0.2 mm hatayla geri
+bulunuyor.
 
 #### Ölçülen: mercek distorsiyonunun bütçeye etkisi
 
@@ -333,8 +438,8 @@ simülasyonda ya da ölçüm düzeneğiyle elde edilir.
 | Ölçüt | Hedef | Ölçülen (2026-09-05, simülasyon) |
 |---|---|---|
 | Tekrarlanabilirlik | (doldurun) | **ölçülemiyor** — aşağıya bakınız |
-| Çevrim süresi (delik başına) | (doldurun) | **2.40 s** (tur: 11.5 s, 3 delik + tarama) |
-| Ardışık deneme (durmadan) | 100 | **100 tur / 300 iniş, 0 takılma** |
+| Çevrim süresi (delik başına) | (doldurun) | **6.81 s** (tur: 23.2 s, 3 delik + tarama) — küçük makine; doğrusal hız doğruluk için 0.25'ten 0.06 m/s'ye indirildi, bedeli budur |
+| Ardışık deneme (durmadan) | 100 | **100 tur / 300 iniş, 0 takılma** (küçük makineyle yeniden koşuldu 2026-09-05) |
 | Yeni parça tanıtma süresi | 10 dk | **7.0 s** — sistemin payı (`app/ogretme.py`) |
 
 > **DÜZELTME (2026-09-05).** Bu tabloda "Tekrarlanabilirlik (aynı poza 30
@@ -474,6 +579,57 @@ Sanayi yazılımında kodun yarısı hata yönetimidir. Sonradan eklenecek bir �
 
 ## 5. Donanım
 
+### Kol şartnamesi
+
+> **Faz 8'in kapanış belgesi** (§12, Faz 0 belgesi #1). 2026-09-05'te yazıldı.
+>
+> **Buradaki her sayı ÖLÇÜM ya da TÜRETMEDİR, hedef değil.** §10'un kuralı:
+> *"bugünkü ölçümler hedef değil, başlangıç noktası olarak girer."* Gerçek
+> kol basıldığında hepsi yeniden ölçülür (Faz 16) ve bu tabloya **yeni sütun**
+> eklenir; buradaki sayılar silinmez.
+>
+> Sayıların hepsi **simülasyondandır**. Boşluk, esneme, sürtünme ve ısıl kayma
+> modellenmiyor (§8) — yani basılmış kolun tam olarak zayıf olduğu her şey.
+> Hassasiyet ve çevrim satırları gerçek kolda kötüleşecek; erişim ve yük
+> satırları geometrik/statik oldukları için daha az oynayacak.
+
+| Ölçüt | Değer | Nereden geldiği |
+|---|---|---|
+| **Erişim** (omuz → tool0) | **0.376 m** | Türetildi, seçilmedi: görev zarfı → kamera bakış mesafesi → TCP nokta bulutu → taban yerleşimi → uzuv boyları (`app/tasarim_turet.py`) |
+| Uzuvlar | kaide 0.150 · üst kol 0.153 · ön kol 0.153 · bilek 0.070 m | Aynı türetme; `tests/test_tasarim.py` sürüklenmediğini doğrular |
+| Eksen sayısı | **5** (J4 pitch + J5 roll) | 6 eksen bir flanş eklentisi değil, bilek modülü değişimidir (`config/kol_tasarimi.yaml`, `kol.bilek`) |
+| **Yük** — flanşta takılı alet | 0.09 kg (vidalama ucu) | `config/tools/vidalama_ucu.yaml` |
+| **Yük** — azami ek yük, görev zarfında | **0.20 kg** | J2 yerçekimi torku 131 gerçek duruşta ölçüldü; 0.20 kg'da 1.885 Nm, sürücü tavanı 2.0 Nm (marj 1.06x) |
+| **Yük** — azami ek yük, kuramsal en kötü duruşta | **0.09 kg** | Kol tam yatay uzanmışken 1.996 Nm — tavanın **tam sınırında** (marj 1.00x). Görev bu duruşu kullanmıyor ama tahrik seçimi buna göre yapılmalı |
+| Tahrik | 2.5 Nm / 6.0 rad/s (eklem başına) | NEMA17 + 8:1 kayış varsayımı; `limitler.kuvvet_pay_orani` 0.80 ile sürücünün izin verdiği 2.0 Nm |
+| **Hassasiyet** — bütçe | **3.0 mm** radyal | 12 mm delik − ~6 mm pim (§3) |
+| **Hassasiyet** — ölçülen toplam sapma | **0.375 mm ort / 0.611 en kötü** | 100 tur / 300 iniş, sıfır başarısızlık (§3) |
+| → kol bileşeni | 0.359 / 0.598 mm | Bütçenin %19.9'u — **baskın bileşen** |
+| → görüntü bileşeni | 0.021 / 0.057 mm | Bütçenin %1.9'u |
+| **Çevrim süresi** — delik başına | **6.81 s** | 3 hedef + tarama; doğrusal iniş 3.0 s, kalkış 3.0 s |
+| **Çevrim süresi** — tur başına | **23.2 s** | Tarama + 3 delik + başlangıca dönüş |
+| Kartezyen izleme sınırı | **0.05-0.06 m/s** | Üstünde düz çizgi izlenemiyor; diz ölçüldü (§3). Çevrim süresinin bağlayıcı kısıtı budur |
+
+**Şartnamedeki tek "hedef" satırı yok ve bu bilinçli.** Müşteri şartnamesi
+yazılmadan hedef koymak, ölçülen sayıyı hedef ilan etmek olurdu — o da
+tanımı gereği her zaman tutar. Bağlayıcı hedefler ilk gerçek işte belirlenir;
+bu tablo o pazarlığın **başlangıç noktasıdır**.
+
+**Üç sayı bağlayıcı kısıt olarak zaten kullanılıyor:**
+
+1. **Erişim bir çıktıdır, girdi değil.** Parça küçülünce erişim de küçüldü
+   (0.614 → 0.376 m). Yeni bir parça için kol yeniden boyutlandırılır;
+   `app/tasarim_turet.py --parca` tam bunun için var.
+2. **Yük marjı 1.00x'tir ve bu dar.** Kol kendi aletinden başka hiçbir şey
+   taşıyamaz. 6 eksenli bileğe geçilirse J2 torku 2.25 Nm'ye çıkar ve marj
+   negatife düşer — o gün yerçekimi dengeleyici (aşağıda, "Mekanik")
+   pazarlık konusu olmaktan çıkar.
+3. **Çevrim süresini tahrik değil KONTROL sınırlıyor.** Doğrusal izleme dizi
+   0.05-0.06 m/s ve sebebi tork değil, eklemler arası koordinasyon (§3).
+   Gerçek kolda servo döngüsü MCU'da olacak ve eklemler tek bir
+   enterpolatörle sürülebilecek; iyileşme oradan gelir, daha güçlü motordan
+   değil.
+
 ### Mekanik
 
 - Hazır açık kaynak model, **PETG veya ABS** ile basılır (PLA değil — motor ısısı bozar)
@@ -605,14 +761,14 @@ kurulacağını `config/cell.yaml` içindeki `surucu.tip` söyler. Üst katmanla
 
 | # | Adım | Kabul testi | Durum |
 |---|---|---|---|
-| 1 | URDF yüklenir | Her eklem doğru eksende, limitler mantıklı | ☑ (geçici: kuka_iiwa) |
-| 2 | FK/IK doğrulaması | 1000 rastgele pozda geri hesaplama hatası kabul edilebilir | ☑ (ölçüldü: konum ort. 0.17 mm; **çözümsüz %47.5 uzak / %9.0 yakın tohum** — §3) |
+| 1 | URDF yüklenir | Her eklem doğru eksende, limitler mantıklı | ☑ (**kendi kolumuz**; `config/kol_tasarimi.yaml`'dan üretiliyor, `tests/test_urdf.py` sürüklenmediğini doğrular) |
+| 2 | FK/IK doğrulaması | 1000 rastgele pozda geri hesaplama hatası kabul edilebilir | ☑ (kapalı formla yeniden ölçüldü 2026-09-05: konum en kötü **7e-5 mm**, **çözümsüz %0** her iki tohumlamada — §3) |
 | 3 | Kinematik simülasyon sürücüsü | Uygulama kodu uçtan uca çalışıyor | ☑ |
 | 4 | Fizik ve çalışma alanı | Hücre yerleşimi kararı verildi, çarpışma çalışıyor | ☐ |
 | 5 | Sanal kamera | Görüntü işleme donanım gelmeden geliştirilebiliyor | ☑ (sabit + uçta) |
 | 5b | Model eşleştirme ve hedef listesi | Kimlik %100, hedef hatası 0 | ☑ |
 | 6 | Uçtan uca senaryo | 100 ardışık denemede takılma yok | ☑ (100 tur / 300 iniş, 0 takılma) |
-| 7 | Regresyon test seti | Her değişiklikte otomatik koşuyor | ☑ (GitHub Actions; 237 test) |
+| 7 | Regresyon test seti | Her değişiklikte otomatik koşuyor | ☑ (GitHub Actions; **251 test**) |
 | 8 | Donanım-döngüde test | Firmware uç senaryolarda güvenli davranıyor | ☐ |
 
 ### Simülasyonun sınırı
@@ -698,8 +854,8 @@ Bedeli açık ve peşinen kabul ediliyor: simülasyonun modellemediği her şey 
 | 1 | Simülasyon iskeleti, sürücü arayüzü, FK/IK | §8 adım 1-3; FK/IK konum hatası ort. 0.17 mm | ☑ |
 | 2 | Görüntü işleme, model oturtma, kimlik | §8 adım 5/5b; 600 delikte yanlış tespit 0 | ☑ |
 | 3 | Yetenek katmanı ve uçtan uca senaryo | §8 adım 6; 100 tur / 300 iniş, 0 takılma | ☑ |
-| 4 | Sürüm kontrolü, GitHub, CI | §8 adım 7; 237 test, CI yeşil | ☑ |
-| 5 | Kalibrasyon araçları (iç parametre + el-göz) | §9; 0.443 mm · 0.637 mrad | ☑ |
+| 4 | Sürüm kontrolü, GitHub, CI | §8 adım 7; 251 test, CI yeşil | ☑ |
+| 5 | Kalibrasyon araçları (iç parametre + el-göz) | §9; 0.204 mm · 1.055 mrad (32 kare, küçük makine) | ☑ |
 | 6 | Öğretme modu | Öğretme doğruluğu 0.072 mm ort. (§3) | ☑ |
 | 7 | Operatör ekranı | §2 madde 7; §14 (2026-09-04) | ☑ |
 
@@ -709,8 +865,8 @@ Bu yedi faz **2026-08-17 ile 2026-09-05 arasında**, yaklaşık üç haftada bit
 
 | # | Faz | Süre | Dayanağı | Durum |
 |---|---|---|---|---|
-| 8 | Şartname + kendi URDF'imiz | 1-2 hafta | Yazılım işi; ölçülen hıza yakın | ☐ |
-| 9 | Flanş/TCP düzeltmesi, §3 ölçümlerinin yeniden koşulması | 1 hafta | Faz 8 ile birlikte — ikisi de yeniden ölçüm gerektiriyor | ☐ |
+| 8 | Şartname + kendi URDF'imiz | 1-2 hafta | **Bitti 2026-09-05.** Şartname §5'te; URDF `kol_tasarimi.yaml`'dan üretiliyor | ☑ |
+| 9 | Flanş/TCP düzeltmesi, §3 ölçümlerinin yeniden koşulması | 1 hafta | **Bitti 2026-09-05, Faz 8 ile birlikte.** IK kabulü TCP'ye taşındı; kalibrasyon pozları 5 eksenin kısıtına göre yeniden türetildi; §3 tabloları yeni satırlarla güncellendi | ☑ |
 | 10 | Hücre yerleşimi ve çarpışma (§8 adım 4) | 1-2 hafta | Kaide yüksekliği kararı burada verilir (§14, 2026-08-23) | ☐ |
 | 11 | **Operatör arayüzü / kontrol paneli** | 2-3 hafta | Yazılım işi; ölçülen hıza yakın. Kapsamı aşağıda | ☐ |
 | 12 | Mekanik: hazır model seçimi, baskı, montaj | 4-6 hafta | **Tahmin** | ☐ |
@@ -769,24 +925,41 @@ Faz 0-8'lik eski sıralama (Faz 2 elektronik, Faz 5 görüntü işleme, Faz 8 ar
 
 | # | Belge | Nerede | Durum |
 |---|---|---|---|
-| 1 | Şartname (erişim, yük, hassasiyet, çevrim) | — | ☐ Faz 8 |
-| 2 | URDF (eklem eksenleri, uzuvlar, limitler) | `urdf/` boş; bugünkü sayılar kuka_iiwa'dan | ☐ Faz 8 |
+| 1 | Şartname (erişim, yük, hassasiyet, çevrim) | §5 "Kol şartnamesi" | ☑ (2026-09-05, Faz 8) |
+| 2 | URDF (eklem eksenleri, uzuvlar, limitler) | `urdf/kol.urdf`, `config/kol_tasarimi.yaml`'dan üretiliyor | ☑ (2026-09-05, Faz 8) |
 | 3 | Sürücü arayüzü | §4 "Arayüzler" + `driver/` | ☑ |
 | 4 | Haberleşme protokolü | — | ☐ Faz 14 |
 | 5 | Koordinat sistemleri ve birimler | §4 "Koordinat çerçeveleri" | ☑ |
 | 6 | Ayar dosyası formatı | §4 "Yapılandırma" + `config/` | ☑ |
 | 7 | Log formatı | `common/log.py` başlığında tanımlı, belgede yok | ◐ |
 
-**Faz 0 planlandığı gibi olmadı ve olmaması doğruydu.** "Kod yazmadan önce yedi belgeyi çıkar" kuralı, beş kişinin birbirinin arayüzünü beklediği bir ekipte anlamlıdır: orada belge, insanlar arası sözleşmedir. Tek kişide sözleşmenin karşı tarafı yok; arayüzler yazılırken belgelendi (§4) ve testle sabitlendi. Kalan üç belge (1, 2, 4) **donanım kararı gerektirdiği için** açık — belge disiplini gevşediği için değil.
+**Faz 0 planlandığı gibi olmadı ve olmaması doğruydu.** "Kod yazmadan önce yedi belgeyi çıkar" kuralı, beş kişinin birbirinin arayüzünü beklediği bir ekipte anlamlıdır: orada belge, insanlar arası sözleşmedir. Tek kişide sözleşmenin karşı tarafı yok; arayüzler yazılırken belgelendi (§4) ve testle sabitlendi. Belge 1 ve 2 **donanım kararı gerektirdiği için** açık kalmıştı ve o karar Faz 8'de verilince yazıldılar — belge disiplini gevşediği için değil. Kalan tek açık belge (4, haberleşme protokolü) Faz 14'ün kartını bekliyor.
+
+**Belge 1 ve 2 aynı gün kapandı ve sırası önemliydi:** önce URDF üretildi, sonra şartname ondan ÖLÇÜLEREK yazıldı. Tersi yapılsaydı şartname bir dilek listesi olurdu; şu hâlinde her satırının arkasında koşulabilir bir ölçüm var.
 
 ### Sıradaki iş
 
+**FAZ 8 KAPANDI — 2026-09-05.** Altı maddenin altısı da bitti:
+
 - [x] Şartnamedeki üç sayı belirlendi: plaka 240×160, delik çapı ve kabul edilebilir sapma (bütçe 3.0 mm, §3)
-- [ ] Şartname yazılır: erişim, yük, hassasiyet, çevrim süresi — bugünkü ölçümler **hedef değil, başlangıç noktası** olarak girer
-- [ ] `urdf/` doldurulur, hazır açık kaynak model seçilir (§5, Faz 8)
-- [ ] Flanş/TCP düzeltmesi (`sim/pybullet_driver.py`, `_cozum_hatasi`; yapısal tavan 2.2 mm)
-- [ ] Yeni URDF ile bütün §3 ölçümleri yeniden koşulur, tablolar güncellenir
-- [ ] PR #1 birleştirilir ya da kapatılır
+- [x] Şartname yazıldı: erişim, yük, hassasiyet, çevrim süresi — **§5 "Kol şartnamesi"**. Bugünkü ölçümler hedef değil, başlangıç noktası olarak girdi
+- [x] `urdf/` dolduruldu — hazır model SEÇİLMEDİ, kendi kolumuz `config/kol_tasarimi.yaml`'dan üretiliyor (`kinematics/urdf_uret.py`)
+- [x] Flanş/TCP düzeltmesi — IK kabul kontrolü artık TCP'ye bakıyor; yapısal 2.2 mm'lik tavan kalktı
+- [x] Yeni URDF ile bütün §3 ölçümleri yeniden koşuldu, tablolara **yeni satır** eklendi (eskiler duruyor)
+- [x] PR #1 birleştirildi (merge commit `19874b6`)
+
+**Sonradan bulunan ve kapatılan iki boşluk.** `config/robot.yaml`,
+`config/kol_tasarimi.yaml`, `kinematics/urdf_uret.py` ve üretilen URDF'in
+kendi başlığı — dört yer — "tests/test_urdf.py sürüklenmediğini doğrular"
+ve "tests/test_tasarim.py aynı sayıları ürettiğini doğrular" diyordu.
+**İki test de yoktu.** Yani "URDF elle yazılmaz, türetilen sayı sürüklenmez"
+iddiasının dayanağı hiç yazılmamıştı. Yazıldılar (11 test); ikisi de ilk
+koşuda geçti, yani iddia doğruymuş — yalnız doğrulanmıyormuş.
+
+### Sıradaki iş (Faz 10 öncesi)
+
+- [ ] Çevrim süresi hedefi belirlenir (§3 "İkincil ölçütler" hâlâ "(doldurun)") — ilk gerçek işin şartnamesiyle birlikte
+- [ ] Faz 10: hücre yerleşimi ve çarpışma (§8 adım 4) — kaide yüksekliği kararı orada verilir
 
 ---
 
@@ -798,9 +971,9 @@ Rol tablosu kaldırıldı — dağıtılacak kimse yok. Yerine aynı altı alan�
 |---|---|---|
 | Kinematik | FK/IK, kalibrasyon, ölçüm araçları | Yazıldı ve ölçüldü (Faz 1, 5) |
 | Görüntü işleme | Tespit, model oturtma, el-göz kalibrasyonu | Yazıldı ve ölçüldü (Faz 2, 5) |
-| Entegrasyon | Arayüz uyumu, testler, CI | Sürüyor — 237 test (Faz 4) |
+| Entegrasyon | Arayüz uyumu, testler, CI | Sürüyor — 251 test (Faz 4) |
 | Uygulama / operatör arayüzü | Kontrol paneli, durum, müdahale, seans rutini | Yarım — ekran var, arayüz yok (Faz 11) |
-| Mekanik | Hazır model, baskı, montaj, URDF | Başlanmadı (Faz 8, 12) |
+| Mekanik | Hazır model, baskı, montaj, URDF | URDF ve şartname bitti (Faz 8); baskı ve montaj başlanmadı (Faz 12) |
 | Elektronik | Kart, kablolama, güç, güvenlik zinciri | Başlanmadı (Faz 13) |
 | Gömülü | MCU firmware, hareket kontrolü, protokol | Başlanmadı (Faz 14) |
 

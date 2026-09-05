@@ -142,15 +142,39 @@ def test_esikler_asilmiyor(tarama: dict, robot_cfg: dict) -> None:
     assert not asanlar, "kabul esigi asildi: " + "; ".join(asanlar)
 
 
-def test_yakin_tohum_daha_az_cozumsuz_birakir(tarama: dict) -> None:
-    """Tohumun uzaklığı çözücünün başarısını belirler — ölçümün ana bulgusu.
+def test_cozulebilirlik_tohumdan_bagimsiz(tarama: dict) -> None:
+    """Kapalı formda tohum çözümün VARLIĞINI etkilemez — yeni ana bulgu.
 
-    Sayı değişebilir; büyüklük sırası değişirse bu bulgu çürümüş demektir ve
-    §3'teki yorum yeniden yazılmalıdır.
+    BU TEST 2026-09-05'te (Faz 8) YENİDEN YAZILDI. Eskisi "yakın tohum daha
+    az çözümsüz bırakır" diyordu ve sayısal çözücüde doğruydu (KUKA iiwa:
+    uzak %47.5, yakın %9.0). Kapalı formda o bulgu ÇÜRÜDÜ: çözücünün pes
+    etmesi diye bir hâl yok, ya çözüm vardır ya hedef erişilemezdir.
+    Ölçüldü — 4 tohum x 1000 tur x 2 ilke = 8000 hedef, çözümsüz 0.
+
+    Eski testin kendi notu bunu şart koşuyordu: "büyüklük sırası değişirse
+    bu bulgu çürümüş demektir ve §3'teki yorum yeniden yazılmalıdır."
+    Yeniden yazılan yorum §3'tedir.
     """
-    assert (
-        tarama[YAKIN_TOHUM].cozumsuz_orani() < tarama[UZAK_TOHUM].cozumsuz_orani()
-    )
+    assert tarama[UZAK_TOHUM].cozumsuz_orani() == 0.0
+    assert tarama[YAKIN_TOHUM].cozumsuz_orani() == 0.0
+
+
+def test_soguk_tohum_da_ayni_durusu_buluyor(tarama: dict) -> None:
+    """Çözüm, hedefi üreten duruşun ta kendisidir — soğuk tohumdan bile.
+
+    Bu bir şans değil, j3 limitinin sonucu: aralığı [0.5516, 2.7887] tamamen
+    pozitif olduğu için dirsek aşağı dalı hiçbir zaman limitlerin içine
+    düşmüyor ve poz verilince duruş tek türlü kalıyor.
+
+    NEDEN ÖNEMLİ: duruş tek türlü olmazsa kol aynı poza başka bir duruşla
+    giderek çevresine çarpabilir; doğrusal yolda ise ara nokta ortasında dal
+    değiştirip savrulur. 6. eksen eklendiği ya da j3 limiti negatife
+    açıldığı gün bu test DÜŞECEKTİR ve düşmesi doğrudur — o zaman duruş
+    seçimi açık bir karar hâline gelmiş demektir.
+    """
+    for ad in (UZAK_TOHUM, YAKIN_TOHUM):
+        en_kotu = tarama[ad].rapor()["durus_sicramasi_rad_en_kotu"]
+        assert en_kotu == 0.0, f"{ad}: duruş sıçraması {en_kotu} rad"
 
 
 def test_tarama_ayni_tohumda_ayni_sonucu_verir(

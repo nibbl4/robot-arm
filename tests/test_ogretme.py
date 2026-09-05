@@ -389,13 +389,23 @@ def ogretme_kosusu():
     # (~0.65 s/kare) ve buradaki soru "araç çalışıyor mu", "ne kadar iyi" değil.
     vision_cfg["ogretme"]["poz_basina_kare"] = 2
 
+    # Operatörün kumpasla beyan ettiği sayılar. HÜCREDEKİ parçadan okunur,
+    # elle yazılmaz: sahneye hangi plaka konduysa operatör onu ölçer. Elle
+    # yazıldığında ikisi sessizce ayrışıyordu — Faz 8'de hücre plaka_kucuk'e
+    # geçti, buradaki beyan 0.24x0.16'da kaldı ve öğretme plakayı hiç
+    # bulamadı ("plaka_bulunamadi", 0 tur).
+    sahnedeki_parca = ayarlar.yukle(ayarlar.al(hucre_cfg, "hucre.parca.tanim_dosyasi"))
     beyan = {
-        "boyut_m": [0.24, 0.16, 0.006],
-        "cap_m": 0.012,
-        "derinlik_m": 0.004,
-        "dolu_cikinti_m": 0.002,
+        "boyut_m": list(ayarlar.al(sahnedeki_parca, "parca.govde.boyut_m")),
+        "cap_m": float(ayarlar.al(sahnedeki_parca, "parca.delikler.cap_m")),
+        "derinlik_m": float(ayarlar.al(sahnedeki_parca, "parca.delikler.derinlik_m")),
+        "dolu_cikinti_m": float(
+            ayarlar.al(sahnedeki_parca, "parca.delikler.dolu_cikinti_m")
+        ),
         "varsayilan_tip": "vida",
-        "yaw_araligi_rad": [-0.5, 0.5],
+        "yaw_araligi_rad": list(
+            ayarlar.al(sahnedeki_parca, "parca.yonelim_onceli.yaw_araligi_rad")
+        ),
         "tip_atamalari": {"delik_0": "pim"},
         "tipler": {
             "vida": {"hedef": True},

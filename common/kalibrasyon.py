@@ -97,24 +97,25 @@ def ic_parametreler_oku(yol: Optional[Path] = None) -> Optional[IcParametreler]:
 
 
 def el_goz_yaz(
-    kamera_pozu_uc_cercevesinde: Poz,
+    kamera_pozu_flans_cercevesinde: Poz,
     artik_m: float,
     artik_rad: float,
     kare_sayisi: int,
     yol: Optional[Path] = None,
 ) -> Path:
-    """Uç ↔ kamera dönüşümünü diske yazar."""
+    """Flanş ↔ kamera dönüşümünü diske yazar."""
     yol = yol or (calib_koku() / EL_GOZ_DOSYASI)
     yol.parent.mkdir(parents=True, exist_ok=True)
-    konum = kamera_pozu_uc_cercevesinde.konum_m
-    quat = kamera_pozu_uc_cercevesinde.yonelim_quat
+    konum = kamera_pozu_flans_cercevesinde.konum_m
+    quat = kamera_pozu_flans_cercevesinde.yonelim_quat
     yol.write_text(
         "\n".join(
             [
                 "# El-göz kalibrasyonu — app/kalibrasyon_elgoz.py üretti.",
-                "# Kameranın UÇ ÇERÇEVESİNDEKİ pozu. Kamera söküp takılırsa,",
-                "# uç eleman değişirse ya da braket oynarsa yeniden koşulur.",
-                "# Bu dosya cell.yaml'daki kamera.ucta.ofset_uc_cercevesinde",
+                "# Kameranın FLANŞ ÇERÇEVESİNDEKİ pozu. Kamera söküp takılırsa",
+                "# ya da braket oynarsa yeniden koşulur. Uç eleman değişince",
+                "# DEĞİŞMEZ: braket flanşa cıvatalı, alete değil.",
+                "# Bu dosya cell.yaml'daki kamera.ucta.ofset_flans_cercevesinde",
                 "# değerinin ÖLÇÜLMÜŞ karşılığıdır; oradaki değer tasarımdır.",
                 "el_goz:",
                 "  konum_m: ["
@@ -137,7 +138,7 @@ def el_goz_yaz(
 
 
 def el_goz_oku(yol: Optional[Path] = None) -> Optional[Poz]:
-    """Kameranın uç çerçevesindeki ölçülmüş pozunu okur; dosya yoksa None."""
+    """Kameranın flanş çerçevesindeki ölçülmüş pozunu okur; dosya yoksa None."""
     bolum = _oku(yol or (calib_koku() / EL_GOZ_DOSYASI), "el_goz")
     if bolum is None:
         return None

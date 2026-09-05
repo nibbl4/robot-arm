@@ -116,9 +116,21 @@ def test_pim_ve_dolu_delige_gidilmiyor(tur) -> None:
 def test_uc_delik_merkezinin_uzerinde_duruyor(tur) -> None:
     """§3'ün birincil ölçütü: uç indiğinde delik merkezinden sapma.
 
-    Eşik ölçülerek konuldu: 20 turda ortalama 0.058 mm, en kötü 0.118 mm.
-    Buradaki sınır onun birkaç katı — gerçek bir bozulma (ör. yaw hizalaması
-    kaybolursa hedefler hiç çözülemez) bunu rahatça aşar.
+    Eşik ölçülerek konuldu. ÖLÇÜM 2026-09-05'te YENİ KOLLA TEKRARLANDI
+    (app/senaryo.py --tur 20, 60 dokunuş, hepsi başarılı):
+
+        toplam  ortalama 0.366 mm · medyan 0.356 · en kötü 0.506 · std 0.066
+        ├─ hedef bileşeni (görüntü) ortalama 0.020 · en kötü 0.050 mm
+        └─ kol bileşeni            ortalama 0.351 · en kötü 0.488 mm
+
+    Eski sayı (0.058 / 0.118 mm) KUKA iiwa'ya ve tam boy plakaya aitti;
+    taşınamazdı. Sapmayı artık kol domine ediyor, görüntü değil — küçük kolun
+    servo takip hatası büyük kolunkinden büyük. §3'ün 3.0 mm'lik bütçesinde
+    hâlâ rahat yer var.
+
+    Sınır ölçülen en kötünün ~2 katıdır; görevi "kol iyi mi" demek değil,
+    BOZULMAYI yakalamaktır (ör. yaw hizalaması kaybolursa hedefler hiç
+    çözülemez, doğrusal hız eski değerine dönerse iniş yolu 16 mm sapar).
     """
     _, parca_sahnesi, _, dolasma = tur
     gercekler = {d.ad: d for d in parca_sahnesi.delikler()}
@@ -132,7 +144,7 @@ def test_uc_delik_merkezinin_uzerinde_duruyor(tur) -> None:
             )
             * 1000.0
         )
-        assert sapma_mm < 0.5, f"{dokunus.model_adi}: sapma {sapma_mm:.3f} mm"
+        assert sapma_mm < 1.0, f"{dokunus.model_adi}: sapma {sapma_mm:.3f} mm"
 
 
 def test_uc_delik_agzinda_duruyor_icine_girmiyor(tur) -> None:

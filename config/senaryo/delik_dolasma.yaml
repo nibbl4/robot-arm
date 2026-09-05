@@ -9,7 +9,13 @@
 
 senaryo:
   ad: delik_dolasma
-  parca: parts/plaka.yaml
+  # HÜCREDEKİ PARÇAYLA AYNI OLMAK ZORUNDA (config/cell.yaml, hucre.parca).
+  # Burası tarifin beyanıdır — "hatta hangi ürün var"; cell.yaml ise sahneye
+  # o parçayı koyar. İkisi ayrışırsa hiçbir şey patlamaz: dedektör yanlış
+  # ölçüde bir plaka arar, kontur alan süzgecini geçemez ve tarama
+  # 'oturtma_gecersiz' der. Faz 8'de tam bu oldu — kol küçüldü, parça
+  # plaka_kucuk'e geçti, bu satır geride kaldı.
+  parca: parts/plaka_kucuk.yaml
 
   adimlar:
     - yetenek: tara

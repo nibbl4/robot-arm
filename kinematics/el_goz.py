@@ -47,36 +47,36 @@ _AZAMI_DONME_RAD = math.radians(175.0)
 
 
 def coz(
-    uc_pozlari_tabanda: Sequence[Poz],
+    braket_pozlari_tabanda: Sequence[Poz],
     tahta_pozlari_kamerada: Sequence[Poz],
 ) -> Poz:
     """Kameranın uç çerçevesindeki pozunu çözer.
 
-    uc_pozlari_tabanda: her karede ucun robot tabanındaki pozu (koldan)
+    braket_pozlari_tabanda: her karede ucun robot tabanındaki pozu (koldan)
     tahta_pozlari_kamerada: her karede tahtanın kameradaki pozu (solvePnP'den)
 
     İkisi aynı sırada ve aynı uzunlukta olmak zorundadır; i'inci poz ile
     i'inci tahta pozu AYNI kareye ait olmalıdır. Karışırlarsa çözüm sessizce
     anlamsız çıkar — bu yüzden uzunluk denetimi burada yapılır.
     """
-    if len(uc_pozlari_tabanda) != len(tahta_pozlari_kamerada):
+    if len(braket_pozlari_tabanda) != len(tahta_pozlari_kamerada):
         raise ElGozHatasi(
-            f"poz sayilari uyusmuyor: {len(uc_pozlari_tabanda)} uc, "
+            f"poz sayilari uyusmuyor: {len(braket_pozlari_tabanda)} braket, "
             f"{len(tahta_pozlari_kamerada)} tahta"
         )
-    if len(uc_pozlari_tabanda) < 3:
-        raise ElGozHatasi(f"en az 3 poz gerekir, {len(uc_pozlari_tabanda)} verildi")
+    if len(braket_pozlari_tabanda) < 3:
+        raise ElGozHatasi(f"en az 3 poz gerekir, {len(braket_pozlari_tabanda)} verildi")
 
-    uc = [_matris(poz) for poz in uc_pozlari_tabanda]
+    braket = [_matris(poz) for poz in braket_pozlari_tabanda]
     tahta = [_matris(poz) for poz in tahta_pozlari_kamerada]
 
-    # Hareket çiftleri: A uç hareketi, B kamera hareketi.
-    # Hedef tabanda sabit olduğu için  uc_i X tahta_i = uc_j X tahta_j,
-    # yani (uc_j^-1 uc_i) X = X (tahta_j tahta_i^-1).
+    # Hareket çiftleri: A braket hareketi, B kamera hareketi.
+    # Hedef tabanda sabit olduğu için  braket_i X tahta_i = braket_j X tahta_j,
+    # yani (braket_j^-1 braket_i) X = X (tahta_j tahta_i^-1).
     hareketler: list[tuple[np.ndarray, np.ndarray]] = []
-    for i in range(len(uc)):
-        for j in range(i + 1, len(uc)):
-            A = np.linalg.inv(uc[j]) @ uc[i]
+    for i in range(len(braket)):
+        for j in range(i + 1, len(braket)):
+            A = np.linalg.inv(braket[j]) @ braket[i]
             B = tahta[j] @ np.linalg.inv(tahta[i])
             aci = _donme_acisi(A[:3, :3])
             if not (_ASGARI_DONME_RAD <= aci <= _AZAMI_DONME_RAD):
