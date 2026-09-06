@@ -423,3 +423,29 @@ def test_gecersiz_reduksiyon_reddediliyor(tasarim_cfg: dict) -> None:
     kopya["tasarim"]["tahrik"]["reduksiyon"]["j2"] = 0.0
     with pytest.raises(urdf_uret.UrdfHatasi, match="pozitif olmali"):
         urdf_uret.uret(kopya)
+
+
+# --- oran supurmesi araci (Faz 12 adim 0c) ---------------------------------
+
+
+def test_oran_supurmesi_urdfi_uretinden_geciriyor() -> None:
+    """`--oran` kendi tahrik modelini kurmamalı, üreticiyi çağırmalı.
+
+    İkinci bir kopya yazılsaydı araç ile üretici sessizce ayrışabilirdi ve
+    süpürme, hiç inşa edilmeyecek bir kolu ölçerdi — §5'in iki kez kaydettiği
+    hata sınıfı ("ölçen aracın kendisi ölçümün parçasıdır").
+
+    Kaynak ağacından denetleniyor: `tests/test_dedektor.py` ve
+    `tests/test_ekran.py`'deki kalıp.
+    """
+    kaynak = (ayarlar.DEPO_KOKU / "app" / "tork_dinamik_olcum.py").read_text(
+        encoding="utf-8"
+    )
+    assert "urdf_uret.uret(" in kaynak, (
+        "oran supurmesi URDF'i ureticiden gecirmiyor; ikinci bir tahrik "
+        "modeli yazilmis olabilir"
+    )
+    # Tahrik formulunun kopyasi ARACA yazilmamis olmali.
+    assert "motor_tork_nm" not in kaynak, (
+        "tahrik formulu araca kopyalanmis; tek kaynak kinematics/urdf_uret"
+    )
