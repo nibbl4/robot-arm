@@ -35,6 +35,7 @@ from common import ayarlar, fabrika, parca_modeli  # noqa: E402
 from common import log as loglama  # noqa: E402
 from driver.base import SurucuHatasi  # noqa: E402
 from yetenek import cevrim  # noqa: E402
+from yetenek import koruma as koruma_modulu
 from yetenek.hucre import Hucre  # noqa: E402
 
 _kayitci = logging.getLogger("app.senaryo")
@@ -183,6 +184,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         kol.kes()
 
     rapor = sonuc.rapor()
+    koruma_modulu.bosluk_raporu(hucre.koruma)
     loglama.olay(_kayitci, "senaryo_bitti", **rapor)
     return _hedefi_degerlendir(rapor, vision_cfg)
 

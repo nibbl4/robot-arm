@@ -62,6 +62,10 @@ class SahteKol:
         # testler bunu ayırt edemezdi.
         self._varis_kaymasi_m = varis_kaymasi_m
         self._durum = DurumKodu.HAZIR
+        # Kolun bilinen başlangıç duruşu — ters_kinematik açıklamasına bakınız.
+        self._durus = tuple(
+            ayarlar.al(ayarlar.yukle("robot.yaml"), "robot.baslangic_eklem_acilari_rad")
+        )
 
     def _komut(self, ad: str, hedef: Poz) -> None:
         self.komutlar.append((ad, hedef))
@@ -95,10 +99,27 @@ class SahteKol:
     def bitti_mi(self) -> bool:
         return True
 
+    def ters_kinematik(self, hedef: Poz, tohum=None):
+        """Sürücü arayüzünün parçası (driver/base.py) — sahte de uygulamalı.
+
+        2026-09-06'da eklendi: çarpışma koruması (yetenek/koruma.py) yolu
+        taramak için sürücünün kendi çözücüsünü kullanıyor ve sahte kol onu
+        uygulamadığı için on test birden düştü. Sahtenin eksikliği, korumanın
+        hatası değildi — arayüzün bir metodu taklit edilmemişti.
+
+        Sabit duruş döner: bu testler HAREKET MANTIĞINI sınıyor (komut
+        sırası, hata yolları), kinematiği değil. Korumanın kendi testleri
+        gerçek sürücüyle koşuyor (tests/test_koruma.py).
+        """
+        return self._durus
+
+    def eklem_limitleri_rad(self):
+        return tuple((-3.0, 3.0) for _ in self._durus)
+
     def durum_al(self) -> RobotDurumu:
         return RobotDurumu(
-            eklem_acilari_rad=(),
-            eklem_hizlari_rad_s=(),
+            eklem_acilari_rad=self._durus,
+            eklem_hizlari_rad_s=tuple(0.0 for _ in self._durus),
             uc_pozu_robot_tabaninda=self.poz,
             # Sahte sürücüde alet ofseti yok: TCP ile flanş çakışık.
             flans_pozu_robot_tabaninda=self.poz,
@@ -308,8 +329,16 @@ def test_dikey_sapma_bastirmada_negatif(cfgler) -> None:
     kol = SahteKol(varis_kaymasi_m=(0.0, 0.0, -0.003))
     sonuc = dokun(_hucre(kol, cfgler), "delik", _hedef_poz(), DOKUN_CFG)
 
-    assert sonuc.basarili
     assert sonuc.dikey_sapma_m == pytest.approx(-0.003, abs=1e-9)
+
+    # 3 mm'lik bastırma, ayardaki bütçeyi (2 mm) AŞIYOR ve dokunuş bu yüzden
+    # başarısız sayılıyor — 2026-09-06'da eklenen bastırma bütçesi
+    # (config/robot.yaml, carpisma.bastirma_butcesi_m). Test o davranışı
+    # birlikte sınıyor: işaret korunmalı VE bütçe aşımı görünmeli. İkisi ayrı
+    # şeydir; sapma raporlanmadan reddedilseydi, ne kadar bastırdığı
+    # kaybolurdu ve bir sonraki ölçüm dayanaksız kalırdı.
+    assert not sonuc.basarili
+    assert sonuc.sebep == sonuclar.SEBEP_BASTIRMA_BUTCESI
 
 
 def test_dikey_sapma_degmemede_pozitif(cfgler) -> None:

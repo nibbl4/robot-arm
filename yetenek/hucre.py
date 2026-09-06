@@ -21,6 +21,7 @@ from driver.base import Poz, RobotDriver
 from driver.camera import Camera
 from kinematics import cerceveler
 from vision.detector import Detector
+from yetenek.koruma import Koruma
 
 
 @dataclass
@@ -34,6 +35,36 @@ class Hucre:
     robot_cfg: dict[str, Any]
     hucre_cfg: dict[str, Any]
     vision_cfg: dict[str, Any]
+
+    # Çarpışma koruması (Faz 10 adım 3). Ayardan kendisi kurulur; `carpisma`
+    # bölümü yoksa None kalır ve yetenekler korumasız koşar — testlerin
+    # elle kurmak zorunda kalmaması için. None olması SESSİZ değildir:
+    # yetenek/hareket.py korumasız koştuğunu bilir ve öyle davranır.
+    koruma: Optional["Koruma"] = None
+
+    # Parçanın OTURTMADAN gelen pozu — simülasyonun bildiği gerçek poz değil.
+    # Çevrim her taramadan sonra yazar (yetenek/cevrim.py).
+    parca_pozu_dunyada: Optional[Poz] = None
+
+    def __post_init__(self) -> None:
+        if self.koruma is None:
+            self.koruma = Koruma.ayardan(self.robot_cfg, self.hucre_cfg)
+
+    def parcayi_bildir(self, parca_pozu_dunyada: Optional[Poz]) -> None:
+        """Oturtmanın bulduğu parça pozunu korumaya taşır.
+
+        Poz DÜNYA çerçevesinde gelir (dedektörün çerçevesi), korumaya TABAN
+        çerçevesinde verilir (modelin çerçevesi). Dönüşümün burada olması
+        Hucre'nin var oluş sebebidir (modül açıklaması).
+        """
+        self.parca_pozu_dunyada = parca_pozu_dunyada
+        if self.koruma is None:
+            return
+        self.koruma.parcayi_bildir(
+            self.dunyadan_tabana(parca_pozu_dunyada) if parca_pozu_dunyada else None,
+            self.model.govde_boyut_m if self.model is not None else None,
+            self.model,
+        )
 
     def robot_tabani_dunyada(self) -> Poz:
         kayit = ayarlar.al(self.hucre_cfg, "hucre.robot_tabani_dunyada")

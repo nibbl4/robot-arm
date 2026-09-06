@@ -29,6 +29,15 @@ SEBEP_OTURTMA_GECERSIZ = "oturtma_gecersiz"
 SEBEP_HEDEF_YOK = "hedef_yok"
 SEBEP_KALKAMADI = "kalkamadi"
 
+# Koruma (Faz 10 adım 3) hareketi BAŞLAMADAN reddetti: taranan yolun bir ara
+# noktasında bir çift, payın altına iniyordu. Kol hiç kıpırdamadı.
+SEBEP_CARPISMA_RISKI = "carpisma_riski"
+
+# Uç plakaya bütçeden fazla bastırdı. Koruma bunu ÖNCEDEN göremez (bastırma
+# hareket sırasında oluşur); iniş bittikten sonra ölçülen dikey sapma
+# bütçeyle karşılaştırılır. Bir sonraki deliğe geçmeden görünür olsun diye.
+SEBEP_BASTIRMA_BUTCESI = "bastirma_butcesi_asildi"
+
 
 @dataclass(frozen=True)
 class GitSonucu:
