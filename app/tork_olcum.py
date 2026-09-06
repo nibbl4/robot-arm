@@ -48,10 +48,40 @@ kendi pozunda. İkisi tutmuyorsa aletin terimi de yanlıştır ve araç durur.
 Kuramsal en kötü duruş AYRICA aranır: görev zarfı kolun en zorlandığı yeri
 kullanmak zorunda değildir, tahrik seçimi ise ona göre yapılır.
 
+--- IZGARA SIKLIĞI YAKINSAMAYA GÖRE SEÇİLDİ (2026-09-07) ---
+
+En kötü duruş bir IZGARA taramasıyla aranıyor, yani sonuç ızgaranın
+sıklığına bağlı: seyrek ızgara en kötü duruşu ıskalayıp torku olduğundan
+KÜÇÜK raporlar. Varsayılan 9'du ve yakınsamamıştı — §5'in kayıtlı sayısını
+(2.252 Nm, marj 0.888) üretmiyordu:
+
+    izgara  9 -> 2.2432 Nm   marj 0.892   <- eski varsayilan, YAKINSAMAMIS
+    izgara 13 -> 2.2534 Nm   marj 0.888   <- secilen
+    izgara 17 -> 2.2512 Nm   marj 0.888
+    izgara 21 -> 2.2522 Nm   marj 0.888
+
+13'ten sonra sayı 0.002 Nm'lik bir bantta duruyor (arama bir ızgara
+MAKSİMUMU olduğu için tek yönlü yakınsamaz, farklı noktalar örneklenir).
+Sonuç bir kalite iyileştirmesi değil: aracı, belgenin ondan üretildiğini
+söylediği sayıyla yeniden buluşturuyor. Eski varsayılanla koşan biri
+2.2432 görür ve §5'e bakıp "bir şey kaymış" derdi — oysa kayan yalnızca
+aramanın çözünürlüğüydü.
+
 Koşumu:
     .venv/bin/python app/tork_olcum.py
     .venv/bin/python app/tork_olcum.py --braket-kutlesi-kg 0.04 \\
         --braket-kutlesi-kg 0.08 --braket-kutlesi-kg 0.12
+    .venv/bin/python app/tork_olcum.py --motor-yerlesimi ayardan \\
+        --motor-yerlesimi j3=j2 --motor-yerlesimi j3=j2,j4=j2
+
+--- MOTORUN DURDUĞU YER (Faz 12 adım 0a) ---
+
+`--motor-yerlesimi` motorları geriye alıp J2'nin ne kazandığını ölçer.
+PROJE.md §5 "motorlar mümkün olduğunca tabana yakın, kayış redüksiyonla
+sürülür" diyor; model 2026-09-07'ye kadar her motoru kendi ekleminin
+merkezine koyuyordu, yani **şartnamenin yasakladığı montajı** ölçüyordu.
+Yerleşim URDF'in kendi üreticisinden geçer (config/kol_tasarimi.yaml,
+tasarim.tahrik.motor_yerlesimi); burada ikinci bir kütle modeli yoktur.
 """
 
 from __future__ import annotations
@@ -113,17 +143,46 @@ def _istemci_kur(urdf_yolu: str, hucre_cfg: dict[str, Any], robot_cfg: dict[str,
     return istemci, robot, eklemler, taban_pozu
 
 
-def _urdf_yaz(tasarim_cfg: dict[str, Any], braket_kutlesi_kg: float, klasor: Path) -> str:
-    """Verilen braket kütlesiyle URDF üretir — depodaki dosyaya DOKUNMAZ.
+def _urdf_yaz(
+    tasarim_cfg: dict[str, Any],
+    braket_kutlesi_kg: float,
+    klasor: Path,
+    yerlesim: Optional[dict[str, str]] = None,
+    etiket: str = "ayardan",
+) -> str:
+    """Verilen braket kütlesi ve motor yerleşimiyle URDF üretir.
 
-    Ölçüm aracı ölçtüğü şeyi değiştirmez: `urdf/kol.urdf` yerinde kalır,
-    taramanın her adımı geçici bir dosyaya yazılır.
+    Depodaki dosyaya DOKUNMAZ: ölçüm aracı ölçtüğü şeyi değiştirmez,
+    `urdf/kol.urdf` yerinde kalır ve taramanın her adımı geçici bir dosyaya
+    yazılır. Ayar diskten taze okunuyor, çünkü tarama adımları birbirinin
+    sözlüğünü kirletmemeli.
     """
     cfg = ayarlar.yukle("kol_tasarimi.yaml")
     cfg["tasarim"]["kamera_braketi"]["kutle_kg"] = float(braket_kutlesi_kg)
-    yol = klasor / f"kol_braket_{braket_kutlesi_kg:.3f}.urdf"
+    if yerlesim:
+        cfg["tasarim"]["tahrik"]["motor_yerlesimi"].update(yerlesim)
+    yol = klasor / f"kol_braket_{braket_kutlesi_kg:.3f}_{etiket}.urdf"
     yol.write_text(urdf_uret.uret(cfg), encoding="utf-8")
     return str(yol)
+
+
+def _yerlesimi_ayristir(metin: str) -> tuple[str, dict[str, str]]:
+    """"j3=j2,j4=j2" -> (etiket, {"j3": "j2", "j4": "j2"}).
+
+    Etiket dosya adında ve log satırında kullanılır; ham metnin kendisidir,
+    çünkü raporu okuyan kişi hangi yerleşimin ölçüldüğünü tahmin etmemeli.
+    Doğrulama BURADA YAPILMAZ: eklem adlarının geçerliliğini urdf_uret
+    zaten sınıyor ve kural iki yerde durursa ayrışır.
+    """
+    if metin.strip() in ("", "ayardan"):
+        return ("ayardan", {})
+    yerlesim: dict[str, str] = {}
+    for parca in metin.split(","):
+        if "=" not in parca:
+            raise ValueError(f"motor yerlesimi 'surulen=oturan' biciminde olmali: {parca!r}")
+        surulen, oturan = (p.strip() for p in parca.split("=", 1))
+        yerlesim[surulen] = oturan
+    return (metin.strip().replace(",", "_").replace("=", "-"), yerlesim)
 
 
 def _j2_torku_nm(istemci, robot, eklemler: Sequence[int], acilar: Sequence[float]) -> float:
@@ -443,9 +502,12 @@ def main(argv: Optional[list[str]] = None) -> int:
         klasor = Path(gecici)
         _kendini_sina(tasarim_cfg, robot_cfg, hucre_cfg, klasor, duruslar)
 
-        for braket_kg in secenekler.braket_kutlesi_kg:
+        yerlesimler = [_yerlesimi_ayristir(y) for y in secenekler.motor_yerlesimi]
+        for braket_kg, (etiket, yerlesim) in itertools.product(
+            secenekler.braket_kutlesi_kg, yerlesimler
+        ):
             olcer = TorkOlcer(
-                _urdf_yaz(tasarim_cfg, braket_kg, klasor),
+                _urdf_yaz(tasarim_cfg, braket_kg, klasor, yerlesim, etiket),
                 robot_cfg, hucre_cfg, tasarim_cfg,
                 alet_kutlesi, alet_agirlik_merkezi, secenekler.ek_yuk_kg,
             )
@@ -458,6 +520,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 loglama.olay(
                     _kayitci, "j2_torku",
                     braket_kg=braket_kg,
+                    motor_yerlesimi=etiket,
                     alet_kg=alet_kutlesi,
                     ek_yuk_kg=secenekler.ek_yuk_kg,
                     gorev_en_buyuk_nm=round(max(torklar), 4),
@@ -521,6 +584,11 @@ def _secenekleri_oku(argv: Optional[list[str]]) -> argparse.Namespace:
         help="flansta tasinan EK yuk (aletin ustune)",
     )
     ayristirici.add_argument(
+        "--motor-yerlesimi", action="append", dest="motor_yerlesimi",
+        help="taranacak motor yerlesimi, 'j3=j2,j4=j2' biciminde; birden cok "
+             "kez verilebilir. 'ayardan' config'dekini kullanir (varsayilan)",
+    )
+    ayristirici.add_argument(
         "--senaryo", default="senaryo/delik_dolasma.yaml",
         help="gorev duruslarinin turetildigi senaryo tarifi",
     )
@@ -529,10 +597,12 @@ def _secenekleri_oku(argv: Optional[list[str]]) -> argparse.Namespace:
         help="plaka yerlesim zarfi kac adima bolunsun (x, y ve yaw icin ayni)",
     )
     ayristirici.add_argument(
-        "--en-kotu-izgara", type=int, default=9,
+        "--en-kotu-izgara", type=int, default=13,
         help="kuramsal en kotu duruş aramasinda eklem basina adim sayisi",
     )
     secenekler = ayristirici.parse_args(argv)
+    if not secenekler.motor_yerlesimi:
+        secenekler.motor_yerlesimi = ["ayardan"]
     if not secenekler.braket_kutlesi_kg:
         tasarim = ayarlar.yukle("kol_tasarimi.yaml")
         secenekler.braket_kutlesi_kg = [

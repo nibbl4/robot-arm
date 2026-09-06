@@ -16,6 +16,10 @@ görünmez — yalnız sapma büyür.
 
 from __future__ import annotations
 
+import copy
+import re
+from xml.etree import ElementTree
+
 import pytest
 
 from common import ayarlar
@@ -221,3 +225,105 @@ def test_kamera_braketinin_gorsel_govdesi_yok() -> None:
         "oturuyor ve TinyRenderer bu duzende donuyor (CI 20 dk kilitlendi)"
     )
     assert uzuv.find("collision") is not None
+
+
+# --- motor yerlesimi (Faz 12 adim 0a) --------------------------------------
+
+
+def _uzuv_kutleleri(metin: str) -> dict[str, float]:
+    """URDF metnindeki uzuv adı -> kütle. Sıraya değil ADA bakar.
+
+    Yorumlar atılıyor: dosya katı XML değildir, sebebi `_agac()`'ta yazılı
+    (başlıktaki `--yaz` bayrağı XML yorumunda yasak olan çift tireyi taşır).
+    """
+    kok = ElementTree.fromstring(re.sub(r"<!--.*?-->", "", metin, flags=re.S))
+    return {
+        uzuv.get("name"): float(uzuv.find("inertial/mass").get("value"))
+        for uzuv in kok.findall("link")
+    }
+
+
+def _yerlesimi_degistir(tasarim_cfg: dict, **yeni: str) -> dict:
+    kopya = copy.deepcopy(tasarim_cfg)
+    ayarlar.al(kopya, "tasarim.tahrik.motor_yerlesimi").update(yeni)
+    return kopya
+
+
+def test_motor_yerlesimi_kutleyi_KORUYARAK_tasiyor(tasarim_cfg: dict) -> None:
+    """Motoru geriye almak kütleyi TAŞIR, yaratmaz ya da yok etmez.
+
+    Bu testin işi bir hesabı değil bir SINIRI korumak: yerleşim, kolun neyi
+    taşıdığını değiştirmemeli, yalnız NEREDE taşıdığını değiştirmeli. Toplam
+    kütle kayarsa J2'nin torku "iyileşmiş" görünür ama sebebi mekanik değil
+    muhasebe hatası olur — yani tam olarak PROJE.md §5'in düzeltmek için
+    yazıldığı hata sınıfı.
+    """
+    kimlik = _uzuv_kutleleri(urdf_uret.uret(tasarim_cfg))
+    tasinmis = _uzuv_kutleleri(
+        urdf_uret.uret(_yerlesimi_degistir(tasarim_cfg, j3="j2", j4="j2"))
+    )
+
+    # TOLERANS TÜRETİLDİ, SEÇİLMEDİ: kütleler URDF'e METİN olarak yazılıyor ve
+    # urdf_uret._sayi biçimi "%.9g", yani ~1 kg'lik bir değerde mutlak hata
+    # ~1e-9. Sekiz uzvun toplamında ~1e-8. Daha dar bir tolerans metin
+    # yuvarlamasını mekanik bir arıza gibi gösterirdi.
+    assert sum(kimlik.values()) == pytest.approx(sum(tasinmis.values()), abs=1e-8)
+
+    govde = ayarlar.al(tasarim_cfg, "tasarim.govde")
+    motor = float(ayarlar.al(govde, "motor_kutlesi_kg"))
+    bilek_motor = float(ayarlar.al(govde, "bilek_motor_kutlesi_kg"))
+
+    # j3'un motoru link_3'ten, j4'unki link_4'ten CIKIP link_2'ye eklenmeli.
+    assert tasinmis["link_2"] - kimlik["link_2"] == pytest.approx(motor + bilek_motor, abs=1e-9)
+    assert kimlik["link_3"] - tasinmis["link_3"] == pytest.approx(motor, abs=1e-9)
+    assert kimlik["link_4"] - tasinmis["link_4"] == pytest.approx(bilek_motor, abs=1e-9)
+
+
+def test_kimlik_yerlesimi_eski_urdfi_uretir(tasarim_cfg: dict) -> None:
+    """Kimlik yerleşimi ("j3: j3") 2026-09-07 ÖNCESİYLE birebir aynı olmalı.
+
+    Mekanizma bilinçli olarak ölçüm değiştirmeden eklendi: §3'ün bütün
+    sayıları kimlik yerleşimiyle ölçüldü ve karşılaştırılabilir kalmalı.
+    Bu testin işi, yerleşim ayarı ileride değiştiğinde bile üreticinin
+    kimlik dalının kaymadığını sabitlemek.
+
+    Not: `test_urdf_ureticinin_ciktisiyla_ayni` bugün aynı şeyi diskteki
+    dosya üzerinden söylüyor — ama yalnız `config`'de kimlik yazdığı SÜRECE.
+    Yerleşim değiştirilip URDF yeniden üretildiği gün o test yeni dosyayı
+    doğrular ve kimlik dalını kimse sınamaz olur. Bu test o boşluğu kapatır.
+    """
+    kimlik = _yerlesimi_degistir(
+        tasarim_cfg, **{f"j{n}": f"j{n}" for n in range(1, 7)}
+    )
+    beklenen = _uzuv_kutleleri(urdf_uret.uret(kimlik))
+
+    # Faz 12 oncesi uretilmis URDF'in kutleleri — ELLE YAZILDI ve bilincli:
+    # ureticinin kendi ciktisindan alinsa test kendini dogrulardi.
+    assert beklenen["link_1"] == pytest.approx(0.992513214, abs=1e-9)
+    assert beklenen["link_2"] == pytest.approx(0.40852, abs=1e-9)
+    assert beklenen["link_3"] == pytest.approx(0.38178784, abs=1e-9)
+    assert beklenen["link_4"] == pytest.approx(0.12413714, abs=1e-9)
+    assert beklenen["link_5"] == pytest.approx(0.172412454, abs=1e-9)
+
+
+def test_motor_surdugu_eklemin_otesine_konamaz(tasarim_cfg: dict) -> None:
+    """"j2: j4" reddedilmeli — motor kendini kaldıramaz.
+
+    Sessizce kabul edilseydi model fiziksel olarak imkânsız bir montajı
+    tarif eder ve J2'nin torku olduğundan KÜÇÜK çıkardı: motorun kütlesi
+    J2'nin taşıdığı bir uzva yazılmış olmasına rağmen orada J2'yi süren
+    bir şey duramaz.
+    """
+    with pytest.raises(urdf_uret.UrdfHatasi, match="OTESINDE"):
+        urdf_uret.uret(_yerlesimi_degistir(tasarim_cfg, j2="j4"))
+
+
+def test_yerlesimde_yazim_hatasi_sessizce_kimlige_dusmez(tasarim_cfg: dict) -> None:
+    """Bilinmeyen eklem adı hata vermeli, varsayılana düşmemeli.
+
+    Sessiz varsayılan burada özellikle tehlikeli: "j3: j@" yazan biri motoru
+    taşıdığını sanır, model taşımaz, ve fark yalnız tork ölçümünde —
+    beklenenden 0.42 Nm yüksek bir sayı olarak — görünür.
+    """
+    with pytest.raises(urdf_uret.UrdfHatasi, match="bilinmeyen eklem"):
+        urdf_uret.uret(_yerlesimi_degistir(tasarim_cfg, j3="j9"))

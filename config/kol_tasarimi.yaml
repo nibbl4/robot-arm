@@ -175,6 +175,48 @@ tasarim:
     # dengeleyici (PROJE.md §5) zorunlu olur.
     azami_kuvvet_nm: 2.5
 
+    # MOTORUN DURDUĞU YER, SÜRDÜĞÜ EKLEMDEN AYRIDIR.
+    #
+    # NEDEN EKLENDİ (2026-09-07, Faz 12 adım 0a): URDF her motoru kendi
+    # ekleminin merkezine nokta kütle olarak koyuyordu (govde.motor_kutlesi_kg
+    # açıklaması). PROJE.md §5 "Mekanik" ise bunun tersini şart koşuyor:
+    # "Motorlar mümkün olduğunca tabana yakın, KAYIŞ REDÜKSİYONLA sürülür."
+    # Yani model kendi şartnamesini ihlal ediyordu ve §5'in ölçtüğü 2.252 Nm,
+    # yapmayacağımızı yazdığımız bir montajın torkuydu.
+    #
+    # Kaldıraç x ağırlık (bu dosyadaki kütlelerle, kol yatay uzanmışken):
+    #     j3 motoru  0.28 kg @ 0.153 m  ->  0.420 Nm
+    #     j4 motoru  0.10 kg @ 0.306 m  ->  0.300 Nm
+    #     j5 motoru  0.10 kg @ 0.306 m  ->  0.300 Nm
+    # (j5 j4 ile AYNI yerdedir: j5'in eklem başlangıcı link_4'e göre sıfırdır.)
+    #
+    # BİÇİM: <sürülen eklem>: <motorun oturduğu eklemin çerçevesi>. Kütle,
+    # adı verilen eklemin SÜRDÜĞÜ uzvun başlangıcına konur — yani "j3: j2"
+    # demek "J3'ün motoru üst kolun omuz ucunda oturur, J3'ü kayışla sürer"
+    # demektir. Adı verilen eklem, sürülen eklemin kendisi ya da ondan ÖNCE
+    # gelen bir eklem olmak zorundadır; sonrası fiziksel olarak anlamsızdır
+    # (motor süreceği eklemin ötesinde duramaz) ve üretici bunu reddeder.
+    #
+    # BUGÜNKÜ DEĞER KİMLİKTİR VE BU BİLİNÇLİDİR. Mekanizma önce ÖLÇÜM
+    # DEĞİŞTİRMEDEN eklendi: kimlik yerleşimi eski URDF'i birebir üretir
+    # (tests/test_urdf.py), yani §3'ün bütün sayıları karşılaştırılabilir
+    # kalır. Yerleşim seçimi app/tork_olcum.py --motor-yerlesimi ile
+    # ÖLÇÜLDÜKTEN sonra değiştirilecek; bugün değiştirmek ölçümü değil
+    # varsayımı değiştirmek olurdu (§14, 2026-09-06 ile aynı gerekçe).
+    #
+    # KAYIŞLA UZAKTAN SÜRMENİN BEDELİ VAR ve peşinen kayda geçiyor: J3'ü J2
+    # çerçevesinden sürmek iki ekseni EŞLER (paralelkenar etkisi — J2 dönünce
+    # J3 de döner). Ya avara kasnakla mekanik olarak sıfırlanır ya da eklem
+    # eşlemesinde doğrusal bir terimle karşılanır. Terim doğrusal olduğu için
+    # kapalı form IK bundan etkilenmez (kinematics/analitik.py).
+    motor_yerlesimi:
+      j1: j1
+      j2: j2
+      j3: j3
+      j4: j4
+      j5: j5
+      j6: j6        # yalnız rpr bileğinde kullanılır
+
   eklem_payi:
     # Ölçülen çalışma aralığının üstüne konan pay. Limit, ölçülen aralığın
     # tam sınırına konmaz: IK ara noktalarda bir tık dışarı taşabilir.
