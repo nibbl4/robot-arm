@@ -399,12 +399,20 @@ kalibrasyon:
     # panelde süre bütçenin yanında görünür — şart tutmadıysa görülsün.
     butce_s: 60.0
 
-    # Kaç poza gidileceği burada YAZMAZ: referans dosyası (config/calib/
-    # kontrol_referansi.yaml) kalibrasyon gününde hangi pozların kullanıldığını
-    # kaydeder ve kontrol aynı yerlerden bakar. Başka bir açıdan ölçülen sapma
-    # kaymayı değil bakış geometrisini gösterirdi.
+    # Referans üretilirken kalibrasyon pozlarından kaç tanesi kullanılacak.
+    # HANGİLERİ olduğu burada yazmaz: referans dosyası (config/calib/
+    # kontrol_referansi.yaml) o günkü pozları KAYDEDER ve kontrol aynı
+    # yerlerden bakar. Başka bir açıdan ölçülen sapma kaymayı değil bakış
+    # geometrisini gösterirdi.
     #
-    # Poz sayısı bütçeden türetilir (app/kalibrasyon_elgoz.py --yaz).
+    # SAYI ÖLÇÜLEREK SEÇİLDİ (2026-09-06, Faz 11):
+    #   6 poz -> 5.86 s (poz başına 0.98 s), bütçenin %10'u
+    # Bütçe 32 pozun hepsine yeterdi (~31 s) ama fazlası bir şey kazandırmıyor:
+    # ölçüldü, braket 10 mrad döndürüldüğünde altı pozun sapması
+    # 0.543-0.583 mm arasında, yani %7'lik bir yayılma. Pozlar tahtaya benzer
+    # mesafeden baktığı için çeşitlilik burada bilgi eklemiyor.
+    # Kalan %90 GERÇEK KOL İÇİN pay: orada duruş salınımı ve kamera pozlama
+    # süresi var, simülasyonda ikisi de yok.
     poz_sayisi: 6
 
     # Kaç pozda işaret görülemezse kontrol "ölçemedim" der. Görülemeyen poz
@@ -417,9 +425,25 @@ kalibrasyon:
     # bir eşik her seans yanlış alarm verirdi; çok üstündeki bir eşik ise
     # gerçek kaymayı kaçırırdı.
     #
-    # Kat 3.0: bugünkü ölçülmüş saçılma 1.390 mm (aşağıdaki el_goz notu),
-    # yani eşik ~4.2 mm. Bu, kabul edilebilir sapma bütçesinin (3.0 mm, §3)
-    # mertebesinde ve ölçüm gürültüsünün üç katı.
+    # KONTROLÜN YAKALADIĞI DOĞRULANDI (2026-09-06, Faz 11). Braketin oynaması
+    # el_goz.yaml'daki ölçülmüş ofset kaydırılarak taklit edildi:
+    #
+    #     kaydırma    kontrolün ölçtüğü    sonuç
+    #     0.00 mm     0.000 mm             geçti
+    #     1.00 mm     1.000 mm             geçti   (eşiğin altında)
+    #     3.00 mm     3.000 mm             SAPMA BÜYÜDÜ
+    #     5.00 mm     5.000 mm             SAPMA BÜYÜDÜ
+    #
+    # Yani ölçüm doğrusal ve yansız: enjekte edilen kayma birebir geri okunuyor.
+    # Dönme için de ölçüldü: 10 mrad -> 0.570 mm, 50 mrad -> 2.852 mm.
+    #
+    # BU EŞİĞİN BİLİNEN SINIRI: kat 3.0 ve o günkü saçılma 0.707 mm ile eşik
+    # 2.12 mm çıkıyor. Yani 2 mm'lik bir kayma FARK EDİLMEDEN geçer ve §3'ün
+    # 3.0 mm'lik sapma bütçesinin üçte ikisini yer. Katı düşürmek yanlış alarm
+    # riskini artırır ve doğru değeri SİMÜLASYON SÖYLEYEMEZ: buradaki kontrolün
+    # kendi tekrarlanabilirliği 0.000 mm (belirlenimci sahne), gerçek hücrede
+    # olmayacak. Kat, gerçek kolda kontrol arka arkaya koşulup kendi
+    # saçılması ölçüldüğünde yeniden türetilecek (§9, Faz 16).
     esik_kati: 3.0
 
   # El-göz: kameranın uç çerçevesindeki pozu (app/kalibrasyon_elgoz.py).

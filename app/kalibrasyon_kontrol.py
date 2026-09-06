@@ -135,25 +135,13 @@ def kontrol_et(
         loglama.hata(_kayitci, "el_goz_dosyasi_yok", sebep="zincirin ortasi eksik")
         return KontrolSonucu(DURUM_REFERANS_YOK, butce_s=butce_s)
 
-    ic, _ = kalibrasyon_elgoz.ic_parametreleri_sec(kamera)
-    hedef = fabrika.kalibrasyon_hedefi_yap(hucre_cfg, kol)
-    if hedef is not None:
-        # Simülasyonda tahtayı sahne koyar; gerçek hücrede operatör koymuştur.
-        hedef.yerlestir(_poz_ayardan(ayarlar.al(hucre_cfg, "kalibrasyon.ic.poz_dunyada")))
-
-    kalib_cfg = ayarlar.al(hucre_cfg, "kalibrasyon.ic")
-    ic_kose = tuple(ayarlar.al(kalib_cfg, "ic_kose"))
-    nesne_sablonu = kalibrasyon.nesne_noktalari(kalib_cfg)
-    taban_dunyada = _poz_ayardan(ayarlar.al(hucre_cfg, "hucre.robot_tabani_dunyada"))
+    baglam = _Baglam.kur(kol, kamera, hucre_cfg, kamera_flansta)
 
     baslangic_s = kol.durum_al().zaman_damgasi_s
     sapmalar_mm: list[float] = []
 
     for kayit in referans["pozlar"]:
-        olculen = _tek_pozda_olc(
-            kol, kamera, hucre_cfg, kayit["kamera_pozu_dunyada"],
-            ic, ic_kose, nesne_sablonu, kamera_flansta, taban_dunyada,
-        )
+        olculen = baglam.olc(kayit["kamera_pozu_dunyada"])
         if olculen is None:
             continue
         sapmalar_mm.append(
@@ -205,40 +193,136 @@ def kontrol_et(
     return sonuc
 
 
-# --- tek poz --------------------------------------------------------------
+# --- ölçüm bağlamı --------------------------------------------------------
 
 
-def _tek_pozda_olc(
-    kol, kamera, hucre_cfg, kamera_pozu_dunyada, ic, ic_kose,
-    nesne_sablonu, kamera_flansta, taban_dunyada,
-) -> Optional[Poz]:
-    """Bir pozdan işaretin dünya pozunu ölçer; görülemezse None."""
-    try:
-        kol.poz_git(kalibrasyon_ic._uc_pozu_tabanda(kamera_pozu_dunyada, hucre_cfg))
-    except SurucuHatasi:
-        return None
-    while not kol.bitti_mi():
-        pass
+class _Baglam:
+    """Bir poza gidip işaretin DÜNYA pozunu ölçen zincir.
 
-    # Poz ve görüntü AYNI ANDAN alınır; arası açılırsa zincir kayar.
-    flans_tabanda = kol.durum_al().flans_pozu_robot_tabaninda
-    gri = cv2.cvtColor(kamera.kare_al().renk, cv2.COLOR_BGR2GRAY)
-    bulundu, koseler = cv2.findChessboardCorners(gri, ic_kose, None)
-    if not bulundu:
-        return None
+    Sınıf olmasının sebebi kapsülleme değil, **referans ile kontrolün aynı
+    kodu koşmasını yapısal olarak garanti etmek.** İkisi ayrı yazılsaydı
+    aralarındaki en küçük fark (başka bir iç parametre kaynağı, başka bir
+    alt piksel penceresi) ilk seansta sahte bir kayma olarak raporlanırdı ve
+    operatör olmayan bir arızayı arardı.
+    """
 
-    koseler = cv2.cornerSubPix(
-        gri, koseler, kalibrasyon_ic._ALT_PIKSEL_PENCERE, (-1, -1),
-        kalibrasyon_ic._ALT_PIKSEL_OLCUT,
+    def __init__(self, kol, kamera, hucre_cfg, ic, ic_kose, nesne_sablonu,
+                 kamera_flansta, taban_dunyada) -> None:
+        self._kol = kol
+        self._kamera = kamera
+        self._hucre_cfg = hucre_cfg
+        self._ic = ic
+        self._ic_kose = ic_kose
+        self._nesne_sablonu = nesne_sablonu
+        self._kamera_flansta = kamera_flansta
+        self._taban_dunyada = taban_dunyada
+
+    @classmethod
+    def kur(cls, kol, kamera, hucre_cfg, kamera_flansta) -> "_Baglam":
+        ic, _ = kalibrasyon_elgoz.ic_parametreleri_sec(kamera)
+        hedef = fabrika.kalibrasyon_hedefi_yap(hucre_cfg, kol)
+        if hedef is not None:
+            # Simülasyonda tahtayı sahne koyar; gerçek hücrede operatör koymuştur.
+            hedef.yerlestir(
+                _poz_ayardan(ayarlar.al(hucre_cfg, "kalibrasyon.ic.poz_dunyada"))
+            )
+        kalib_cfg = ayarlar.al(hucre_cfg, "kalibrasyon.ic")
+        return cls(
+            kol, kamera, hucre_cfg, ic,
+            tuple(ayarlar.al(kalib_cfg, "ic_kose")),
+            kalibrasyon.nesne_noktalari(kalib_cfg),
+            kamera_flansta,
+            _poz_ayardan(ayarlar.al(hucre_cfg, "hucre.robot_tabani_dunyada")),
+        )
+
+    def olc(self, kamera_pozu_dunyada: Poz) -> Optional[Poz]:
+        """Bir pozdan işaretin dünya pozunu ölçer; görülemezse None."""
+        try:
+            self._kol.poz_git(
+                kalibrasyon_ic._uc_pozu_tabanda(kamera_pozu_dunyada, self._hucre_cfg)
+            )
+        except SurucuHatasi:
+            return None
+        while not self._kol.bitti_mi():
+            pass
+
+        # Poz ve görüntü AYNI ANDAN alınır; arası açılırsa zincir kayar.
+        flans_tabanda = self._kol.durum_al().flans_pozu_robot_tabaninda
+        gri = cv2.cvtColor(self._kamera.kare_al().renk, cv2.COLOR_BGR2GRAY)
+        bulundu, koseler = cv2.findChessboardCorners(gri, self._ic_kose, None)
+        if not bulundu:
+            return None
+
+        koseler = cv2.cornerSubPix(
+            gri, koseler, kalibrasyon_ic._ALT_PIKSEL_PENCERE, (-1, -1),
+            kalibrasyon_ic._ALT_PIKSEL_OLCUT,
+        )
+        cozum = kalibrasyon_elgoz.tahta_pozu_kamerada(
+            self._nesne_sablonu, koseler, self._ic
+        )
+        if cozum is None:
+            return None
+
+        # ZİNCİR: taban(ayar) · flanş(kol) · kamera(el_goz.yaml) · işaret(solvePnP)
+        isaret_kamerada = cerceveler.matristen(cozum[0], np.asarray(cozum[1]).ravel())
+        flans_dunyada = cerceveler.carp(self._taban_dunyada, flans_tabanda)
+        kamera_dunyada = cerceveler.carp(flans_dunyada, self._kamera_flansta)
+        return cerceveler.carp(kamera_dunyada, isaret_kamerada)
+
+
+# --- referansın üretilmesi ------------------------------------------------
+
+
+def kontrol_pozlari(hucre_cfg: dict[str, Any]) -> list[Poz]:
+    """Kontrolün kullanacağı kamera pozları — kalibrasyon pozlarının alt kümesi.
+
+    Kalibrasyon listesinden EŞİT ARALIKLA seçilir: baştan N tane alınsaydı
+    hepsi aynı azimut/mesafe bölgesinden gelirdi ve kontrol, kolun yalnız bir
+    köşesindeki kaymayı görürdü.
+
+    Poz sayısı 60 saniyelik bütçeden gelir (config/cell.yaml
+    kalibrasyon.kontrol.poz_sayisi) ve o sayı ÖLÇÜLEREK belirlenmiştir.
+    """
+    kalib_cfg = ayarlar.al(hucre_cfg, "kalibrasyon.ic")
+    tahta_pozu = _poz_ayardan(ayarlar.al(kalib_cfg, "poz_dunyada"))
+    hepsi = kalibrasyon_ic.kamera_pozlari(kalib_cfg, tahta_pozu, hucre_cfg)
+    istenen = int(ayarlar.al(hucre_cfg, "kalibrasyon.kontrol.poz_sayisi"))
+    if istenen >= len(hepsi):
+        return hepsi
+    adim = len(hepsi) / istenen
+    return [hepsi[int(sira * adim)] for sira in range(istenen)]
+
+
+def referans_uret(
+    kol: RobotDriver,
+    kamera: Camera,
+    hucre_cfg: dict[str, Any],
+    kamera_flansta: Poz,
+) -> list[dict]:
+    """Kontrolün karşılaştıracağı referansı ölçer — kalibrasyon gününde.
+
+    Kontrolün KENDİ ölçüm zinciriyle (`_Baglam`) üretilir. Bu bir kolaylık
+    değil şart: referans başka bir yolla hesaplansaydı, iki yol arasındaki
+    fark ilk seansta "kayma" diye raporlanırdı.
+
+    İşaretin görülemediği poz referansa GİRMEZ. Girseydi kontrol her seans
+    o pozu deneyip göremeyecek ve "işaret görülmedi" sayısını şişirecekti.
+    """
+    baglam = _Baglam.kur(kol, kamera, hucre_cfg, kamera_flansta)
+    kayitlar: list[dict] = []
+    for kamera_pozu in kontrol_pozlari(hucre_cfg):
+        olculen = baglam.olc(kamera_pozu)
+        if olculen is None:
+            continue
+        kayitlar.append(
+            {"kamera_pozu_dunyada": kamera_pozu, "isaret_pozu_dunyada": olculen}
+        )
+    loglama.olay(
+        _kayitci, "kontrol_referansi_olculdu",
+        istenen=int(ayarlar.al(hucre_cfg, "kalibrasyon.kontrol.poz_sayisi")),
+        kaydedilen=len(kayitlar),
     )
-    cozum = kalibrasyon_elgoz.tahta_pozu_kamerada(nesne_sablonu, koseler, ic)
-    if cozum is None:
-        return None
-
-    isaret_kamerada = cerceveler.matristen(cozum[0], np.asarray(cozum[1]).ravel())
-    flans_dunyada = cerceveler.carp(taban_dunyada, flans_tabanda)
-    kamera_dunyada = cerceveler.carp(flans_dunyada, kamera_flansta)
-    return cerceveler.carp(kamera_dunyada, isaret_kamerada)
+    return kayitlar
 
 
 def _poz_ayardan(bolum: dict[str, Any]) -> Poz:

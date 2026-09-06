@@ -271,6 +271,11 @@ def main() -> int:
 
     try:
         sonuc = kalibre_et(kol, kamera, hedef, hucre_cfg)
+        referans_kayitlari = (
+            _referansi_olc(kol, kamera, hucre_cfg, sonuc)
+            if (secenekler.yaz and sonuc is not None)
+            else []
+        )
     finally:
         kamera.kes()
         kol.kes()
@@ -300,7 +305,46 @@ def main() -> int:
         )
         loglama.olay(_kayitci, "yazildi", yol=str(yazilan))
 
+        # Seans başı kontrolünün referansı AYNI GÜN yazılır (§9). Başka bir
+        # gün alınsaydı arada gerçekleşmiş bir kayma referansın içine girer
+        # ve kontrol onu bir daha göremezdi.
+        if referans_kayitlari:
+            yazilan = kalibrasyon.kontrol_referansi_yaz(
+                referans_kayitlari, el_goz_artik_m=sonuc["saclima_m"]
+            )
+            loglama.olay(
+                _kayitci, "kontrol_referansi_yazildi",
+                yol=str(yazilan), poz=len(referans_kayitlari),
+            )
+        else:
+            loglama.uyari(
+                _kayitci, "kontrol_referansi_yazilamadi",
+                sebep="hicbir kontrol pozunda isaret gorulemedi",
+            )
+
     return 1 if esikleri_degerlendir(sonuc, hucre_cfg) else 0
+
+
+def _referansi_olc(
+    kol: RobotDriver, kamera: Camera, hucre_cfg: dict[str, Any], sonuc
+) -> list[dict]:
+    """Seans başı kontrolünün referansını ölçer (§9).
+
+    Çözülen el-göz dönüşümü DOSYADAN değil buradan verilir: dosya bu
+    fonksiyondan sonra yazılıyor ve okumaya kalkışmak bir önceki
+    kalibrasyonun değerini kullanmak olurdu — yani referans, ölçüldüğü
+    zincirden BAŞKA bir zincirle hesaplanırdı.
+
+    İçe aktarma fonksiyonun içinde: app/kalibrasyon_kontrol.py bu modülü
+    zaten aktarıyor ve tepede yazılsaydı döngüsel olurdu.
+    """
+    from app import kalibrasyon_kontrol
+
+    if sonuc is None:
+        return []
+    return kalibrasyon_kontrol.referans_uret(
+        kol, kamera, hucre_cfg, sonuc["kamera_pozu_flans_cercevesinde"]
+    )
 
 
 if __name__ == "__main__":

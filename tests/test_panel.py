@@ -17,7 +17,9 @@ import math
 
 import pytest
 
-from common import ayarlar
+from app import kalibrasyon_ic, kalibrasyon_kontrol
+from app.seans import GecersizGecis, Seans, SeansDurumu
+from common import ayarlar, kalibrasyon
 from driver.base import DurumKodu, IKCozumsuz, Poz, RobotDurumu
 from yetenek import sonuclar
 from yetenek import hedefler as hedefler_modulu
@@ -444,3 +446,175 @@ def test_tarifin_siniflandirmasi_gercek_sebeplere_denk_dusuyor() -> None:
     }
     tanimsiz = sorted(set(siniflar.eslesme) - bilinen)
     assert tanimsiz == [], f"tarifte kodda olmayan sebep(ler): {tanimsiz}"
+
+
+# --- seans durum makinesi (PROJE.md §4) ---------------------------------
+
+
+def test_seans_kapalidan_baslar() -> None:
+    assert Seans().durum is SeansDurumu.KAPALI
+
+
+def test_seans_normal_akisi() -> None:
+    seans = Seans()
+    for hedef in (
+        SeansDurumu.KALIBRASYON, SeansDurumu.HAZIR, SeansDurumu.CALISIYOR,
+        SeansDurumu.DURDURULDU, SeansDurumu.CALISIYOR, SeansDurumu.HAZIR,
+    ):
+        seans.gec(hedef)
+    assert seans.durum is SeansDurumu.HAZIR
+
+
+def test_yasak_gecis_reddedilir() -> None:
+    """Sessizce yok sayılsaydı panel gerçekte olmayan bir durumu gösterirdi."""
+    seans = Seans()
+    with pytest.raises(GecersizGecis):
+        seans.gec(SeansDurumu.CALISIYOR)
+    assert seans.durum is SeansDurumu.KAPALI
+
+
+def test_hatadan_cikis_yalniz_kapaliya() -> None:
+    """§4 ölümcül hata için 'dur ve kilitlen' diyor."""
+    seans = Seans()
+    seans.gec(SeansDurumu.KALIBRASYON)
+    seans.gec(SeansDurumu.HATA, "surucu_hatasi")
+    assert not seans.gecebilir_mi(SeansDurumu.HAZIR)
+    assert not seans.gecebilir_mi(SeansDurumu.CALISIYOR)
+    assert seans.gecebilir_mi(SeansDurumu.KAPALI)
+
+
+def test_acil_stop_hicbir_gecisin_hedefi_degil() -> None:
+    """Acil stop DONANIMSALDIR (§5, §13); yazılım oraya geçiremez.
+
+    Operatörün durdurma tuşu DURDURULDU'ya götürür. Bu ayrım kaybolursa
+    panel, olmayan bir donanım korumasını varmış gibi gösterir.
+    """
+    seans = Seans()
+    for durum in SeansDurumu:
+        if durum is SeansDurumu.ACIL_STOP:
+            continue
+        yeni = Seans()
+        yeni._durum = durum  # noqa: SLF001 — geçiş tablosunun kendisi sınanıyor
+        assert not yeni.gecebilir_mi(SeansDurumu.ACIL_STOP), durum
+    assert seans.durum is SeansDurumu.KAPALI
+
+
+def test_seans_satiri_sebebi_tasir() -> None:
+    seans = Seans()
+    seans.gec(SeansDurumu.KALIBRASYON)
+    seans.gec(SeansDurumu.HATA, "referans_yok")
+    assert "referans_yok" in seans.satir()
+
+
+# --- kalibrasyon kontrolü (PROJE.md §9) ---------------------------------
+
+
+def test_referans_yoksa_gecti_denmez(monkeypatch) -> None:
+    """Kalibre edilmemiş bir hücreyi kalibre saymak, hiç ölçmemekten kötüdür."""
+    monkeypatch.setattr(kalibrasyon, "kontrol_referansi_oku", lambda: None)
+    hucre_cfg = ayarlar.yukle("cell.yaml")
+
+    sonuc = kalibrasyon_kontrol.kontrol_et(None, None, hucre_cfg)
+
+    assert sonuc.durum == kalibrasyon_kontrol.DURUM_REFERANS_YOK
+    assert not sonuc.gecti
+
+
+def test_el_goz_dosyasi_yoksa_gecti_denmez(monkeypatch) -> None:
+    """Zincirin ortası eksikken tasarım değerine düşülmez."""
+    monkeypatch.setattr(kalibrasyon, "el_goz_oku", lambda: None)
+    hucre_cfg = ayarlar.yukle("cell.yaml")
+    referans = {"el_goz_artik_m": 0.001, "pozlar": []}
+
+    sonuc = kalibrasyon_kontrol.kontrol_et(None, None, hucre_cfg, referans)
+
+    assert not sonuc.gecti
+
+
+def _kontrol_kos(monkeypatch, sapmalar_m, esik_kati=3.0, artik_m=0.001):
+    """Ölçüm zincirini sahteleyip kontrolü koşar — simülatör açılmadan.
+
+    Sahtelenen tek şey `_Baglam.olc`: kola gitme, kamera ve solvePnP. Geri
+    kalan (eşik hesabı, asgari poz, bütçe) gerçek koddur.
+    """
+    hucre_cfg = ayarlar.yukle("cell.yaml")
+    hucre_cfg["kalibrasyon"]["kontrol"]["esik_kati"] = esik_kati
+
+    referans_pozu = Poz(konum_m=(0.2, 0.0, 0.3), yonelim_quat=(0.0, 0.0, 0.0, 1.0))
+    referans = {
+        "el_goz_artik_m": artik_m,
+        "pozlar": [
+            {"kamera_pozu_dunyada": referans_pozu, "isaret_pozu_dunyada": referans_pozu}
+            for _ in sapmalar_m
+        ],
+    }
+
+    sirali = iter(sapmalar_m)
+    monkeypatch.setattr(kalibrasyon, "el_goz_oku", lambda: referans_pozu)
+    monkeypatch.setattr(
+        kalibrasyon_kontrol._Baglam, "kur",
+        classmethod(lambda cls, *a, **k: cls.__new__(cls)),
+    )
+    monkeypatch.setattr(
+        kalibrasyon_kontrol._Baglam, "olc",
+        lambda self, poz: (
+            None if (sapma := next(sirali)) is None
+            else Poz(
+                konum_m=(referans_pozu.konum_m[0] + sapma, 0.0, 0.3),
+                yonelim_quat=(0.0, 0.0, 0.0, 1.0),
+            )
+        ),
+    )
+
+    class SabitKol:
+        def durum_al(self):
+            from driver.base import RobotDurumu
+
+            return RobotDurumu((), (), referans_pozu, referans_pozu, DurumKodu.HAZIR, 0.0)
+
+    return kalibrasyon_kontrol.kontrol_et(SabitKol(), None, hucre_cfg, referans)
+
+
+def test_esik_altindaki_kayma_gecer(monkeypatch) -> None:
+    # Eşik = 1000 * 0.001 * 3.0 = 3.0 mm
+    sonuc = _kontrol_kos(monkeypatch, [0.001, 0.0012, 0.0009, 0.001])
+    assert sonuc.gecti
+    assert sonuc.en_kotu_mm == pytest.approx(1.2, abs=1e-3)
+    assert sonuc.esik_mm == pytest.approx(3.0)
+
+
+def test_esigin_ustundeki_kayma_kontrolu_dusurur(monkeypatch) -> None:
+    sonuc = _kontrol_kos(monkeypatch, [0.001, 0.005, 0.001, 0.001])
+    assert sonuc.durum == kalibrasyon_kontrol.DURUM_SAPMA_BUYUDU
+    assert not sonuc.gecti
+
+
+def test_esik_referanstaki_artiktan_turer(monkeypatch) -> None:
+    """Eşik uydurulmuş bir sayı değil, kalibrasyonun kendi gürültüsünün katı."""
+    sonuc = _kontrol_kos(monkeypatch, [0.001] * 4, esik_kati=2.0, artik_m=0.0007)
+    assert sonuc.esik_mm == pytest.approx(1.4, abs=1e-3)
+
+
+def test_isaret_yeterince_gorulmezse_olcemedim_denir(monkeypatch) -> None:
+    """Hepsinin görülememesi 'sapma yok' değil 'ölçüm yok' demektir."""
+    sonuc = _kontrol_kos(monkeypatch, [None, None, None, 0.001])
+    assert sonuc.durum == kalibrasyon_kontrol.DURUM_ISARET_GORULMEDI
+    assert not sonuc.gecti
+    assert sonuc.olculen_poz == 1
+
+
+def test_kontrol_pozlari_esit_aralikla_secilir() -> None:
+    """Baştan N tane alınsaydı hepsi aynı azimut bölgesinden gelirdi."""
+    hucre_cfg = ayarlar.yukle("cell.yaml")
+    pozlar = kalibrasyon_kontrol.kontrol_pozlari(hucre_cfg)
+    istenen = int(ayarlar.al(hucre_cfg, "kalibrasyon.kontrol.poz_sayisi"))
+    assert len(pozlar) == istenen
+
+    kalib_cfg = ayarlar.al(hucre_cfg, "kalibrasyon.ic")
+    tahta = Poz.rpy_den(
+        ayarlar.al(kalib_cfg, "poz_dunyada.konum_m"),
+        ayarlar.al(kalib_cfg, "poz_dunyada.rpy_rad"),
+    )
+    hepsi = kalibrasyon_ic.kamera_pozlari(kalib_cfg, tahta, hucre_cfg)
+    # Seçilenler listenin BAŞINA yığılmamış olmalı.
+    assert pozlar[-1] in hepsi[len(hepsi) // 2:]
