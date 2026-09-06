@@ -70,6 +70,7 @@ class PyBulletDriver(RobotDriver):
         self._ust_limitler_rad: list[float] = []
         self._maks_hizlar_rad_s: list[float] = []
         self._maks_kuvvetler: list[float] = []
+        self._kutu_kimlikleri: dict[str, int] = {}
 
         self._durum = DurumKodu.KAPALI
         self._sim_zamani_s = 0.0
@@ -114,6 +115,7 @@ class PyBulletDriver(RobotDriver):
 
         self._sahneyi_kur()
         self._robotu_yukle()
+        self._civatali_temaslari_ele()
         self._kinematik_ikizi_kur()
         self._limitleri_oku()
         self._baslangic_durusuna_git()
@@ -341,13 +343,79 @@ class PyBulletDriver(RobotDriver):
                 halfExtents=yari_boyut,
                 rgbaColor=ayarlar.al(kutu, "renk_rgba"),
             )
-            self._istemci.createMultiBody(
+            self._kutu_kimlikleri[str(ayarlar.al(kutu, "ad"))] = self._istemci.createMultiBody(
                 baseMass=0.0,  # sabit mobilya
                 baseCollisionShapeIndex=carpisma,
                 baseVisualShapeIndex=gorsel,
                 basePosition=poz.konum_m,
                 baseOrientation=poz.yonelim_quat,
             )
+
+    def _civatali_temaslari_ele(self) -> None:
+        """Robotun CIVATALI olduğu mobilyayla arasındaki teması kapatır.
+
+        NEDEN — ölçülerek bulundu (2026-09-06, Faz 10 adım 1c) ve bulunana
+        kadar bambaşka bir şey sanıldı:
+
+        Kaide sütunu (silindir) çalışma yüzeyine tam oturur, ama PyBullet
+        URDF silindirlerine 1 mm marj koyuyor (PROJE.md §3, ölçüldü). Sonuç,
+        robotun cıvatalandığı masaya SÜREKLİ 1 mm gömülü durmasıdır. Temasın
+        kuvveti sıfır görünür, `getContactPoints` onu zararsız gösterir —
+        ama kalıcı temas kısıtı, motor kısıtlarıyla aynı çözücüde çözülür ve
+        çözücünün artığını büyütür. Artık, flanştaki YÜKLE ÖLÇEKLENİR.
+
+        Ölçüm (aynı hedef, aynı kazanç, kamera braketi takılı):
+            masa sahnede, süzgeç yok    -> j4 hedefin 71.87 mrad gerisinde,
+                                           uçta 5.2-9.7 mm, varış hiç olmuyor
+            masa <-> link_1 süzüldü     -> 0.00 mrad, 0.000 mm
+            masa sahnede değil          -> 0.000 mm
+        Yani "kol kamerasını taşıyamıyor" görüntüsü tork ya da servo
+        yetersizliği DEĞİLDİ: hiçbir eklem doymuyordu (en yüksek %52.5),
+        kazancı ve süreyi artırmak da düzeltmiyordu.
+
+        FİZİKSEL GEREKÇE: cıvatalı bağlantı bir temas çifti değildir. Gerçek
+        hücrede kaide plakası masaya cıvatalanır; orada sürtünen, çarpan,
+        ayrılan bir yüzey yoktur. Temas modellemek fazladan gerçekçilik değil,
+        YANLIŞ modelleme.
+
+        HANGİ UZUVLARIN SÜZÜLECEĞİ ELLE YAZILMAZ, ÖLÇÜLÜR: başlangıç
+        duruşunda montaj kutusuna değen uzuvlar taranır. Kol tasarımı
+        değişirse (başka kaide, başka yükseklik) liste kendiliğinden değişir
+        ve loga yazılır — sessizce yanlış uzuv süzülmez.
+        """
+        assert self._istemci is not None
+        kutu_adi = ayarlar.varsa(
+            self._hucre_cfg, "hucre.robot_tabani_dunyada.monte_edildigi_kutu"
+        )
+        if kutu_adi is None:
+            return
+        kutu = self._kutu_kimlikleri.get(str(kutu_adi))
+        if kutu is None:
+            raise SurucuHatasi(
+                f"robotun monte edildigi kutu sahnede yok: {kutu_adi}. "
+                "hucre.kutular icindeki bir ad olmali."
+            )
+
+        elenen: list[str] = []
+        for indeks in range(-1, self._istemci.getNumJoints(self._robot_kimligi)):
+            if not self._istemci.getClosestPoints(
+                self._robot_kimligi, kutu, 0.0, linkIndexA=indeks
+            ):
+                continue
+            self._istemci.setCollisionFilterPair(
+                self._robot_kimligi, kutu, indeks, -1, 0
+            )
+            elenen.append(self._link_adi(indeks))
+
+        loglama.olay(
+            _kayitci, "civatali_temas_elendi", kutu=str(kutu_adi), uzuv=elenen
+        )
+
+    def _link_adi(self, indeks: int) -> str:
+        assert self._istemci is not None
+        if indeks < 0:
+            return self._istemci.getBodyInfo(self._robot_kimligi)[0].decode()
+        return self._istemci.getJointInfo(self._robot_kimligi, indeks)[12].decode()
 
     def _robotu_yukle(self) -> None:
         assert self._istemci is not None
