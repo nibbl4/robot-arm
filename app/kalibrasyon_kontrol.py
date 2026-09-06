@@ -140,13 +140,17 @@ def kontrol_et(
     baslangic_s = kol.durum_al().zaman_damgasi_s
     sapmalar_mm: list[float] = []
 
-    for kayit in referans["pozlar"]:
-        olculen = baglam.olc(kayit["kamera_pozu_dunyada"])
-        if olculen is None:
-            continue
-        sapmalar_mm.append(
-            1000.0 * olculen.konum_farki_m(kayit["isaret_pozu_dunyada"])
-        )
+    try:
+        for kayit in referans["pozlar"]:
+            olculen = baglam.olc(kayit["kamera_pozu_dunyada"])
+            if olculen is None:
+                continue
+            sapmalar_mm.append(
+                1000.0 * olculen.konum_farki_m(kayit["isaret_pozu_dunyada"])
+            )
+    finally:
+        # Kontrol düşse de tahta masada bırakılmaz.
+        baglam.isareti_kaldir()
 
     sure_s = kol.durum_al().zaman_damgasi_s - baslangic_s
     poz_sayisi = len(referans["pozlar"])
@@ -207,7 +211,7 @@ class _Baglam:
     """
 
     def __init__(self, kol, kamera, hucre_cfg, ic, ic_kose, nesne_sablonu,
-                 kamera_flansta, taban_dunyada) -> None:
+                 kamera_flansta, taban_dunyada, hedef=None) -> None:
         self._kol = kol
         self._kamera = kamera
         self._hucre_cfg = hucre_cfg
@@ -216,6 +220,7 @@ class _Baglam:
         self._nesne_sablonu = nesne_sablonu
         self._kamera_flansta = kamera_flansta
         self._taban_dunyada = taban_dunyada
+        self._hedef = hedef
 
     @classmethod
     def kur(cls, kol, kamera, hucre_cfg, kamera_flansta) -> "_Baglam":
@@ -233,7 +238,21 @@ class _Baglam:
             kalibrasyon.nesne_noktalari(kalib_cfg),
             kamera_flansta,
             _poz_ayardan(ayarlar.al(hucre_cfg, "hucre.robot_tabani_dunyada")),
+            hedef,
         )
+
+    def isareti_kaldir(self) -> None:
+        """Tahtayı masadan alır.
+
+        GERÇEK HÜCREDE BUNU OPERATÖR YAPAR ve kontrol bittiğinde yapması
+        gerekir; simülasyonda kaldıran olmayınca tahta masada kalıyordu ve
+        dedektör onu SAHTE LEKE olarak görüyordu (ölçüldü: operatör ekranında
+        "modelde olmayan leke 10"). Simülasyonun gerçeği taklit etmesi
+        gereken yer tam olarak burası — tahta orada bırakılırsa gerçek
+        hücrede olmayan bir bozulma ölçülür.
+        """
+        if self._hedef is not None:
+            self._hedef.kaldir()
 
     def olc(self, kamera_pozu_dunyada: Poz) -> Optional[Poz]:
         """Bir pozdan işaretin dünya pozunu ölçer; görülemezse None."""
@@ -310,13 +329,16 @@ def referans_uret(
     """
     baglam = _Baglam.kur(kol, kamera, hucre_cfg, kamera_flansta)
     kayitlar: list[dict] = []
-    for kamera_pozu in kontrol_pozlari(hucre_cfg):
-        olculen = baglam.olc(kamera_pozu)
-        if olculen is None:
-            continue
-        kayitlar.append(
-            {"kamera_pozu_dunyada": kamera_pozu, "isaret_pozu_dunyada": olculen}
-        )
+    try:
+        for kamera_pozu in kontrol_pozlari(hucre_cfg):
+            olculen = baglam.olc(kamera_pozu)
+            if olculen is None:
+                continue
+            kayitlar.append(
+                {"kamera_pozu_dunyada": kamera_pozu, "isaret_pozu_dunyada": olculen}
+            )
+    finally:
+        baglam.isareti_kaldir()
     loglama.olay(
         _kayitci, "kontrol_referansi_olculdu",
         istenen=int(ayarlar.al(hucre_cfg, "kalibrasyon.kontrol.poz_sayisi")),

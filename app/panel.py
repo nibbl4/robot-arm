@@ -1,0 +1,463 @@
+"""Operatör paneli — Faz 11'in tek giriş noktası.
+
+PROJE.md §10 (Faz 11 neden ayrı bir faz): *"Bugün bir ekran var, arayüz yok."*
+Bu dosya o cümlenin karşılığıdır ve belgenin dört yerde söz verip yazmadığı
+işi tek kapıda toplar:
+
+    §4 katman şeması       en üstteki "Operatör arayüzü" katmanı burası
+    §4 durum makinesi      seans durumu panelde, sürücününki yanında (app/seans.py)
+    §4 müdahale sınıfı     hata operatöre SORULUR (yetenek/hatalar.py + kapı)
+    §9 seans başı rutini   kalibrasyon kontrolü açılışta koşar
+
+Buna §14'ün (2026-08-23) şartı ekleniyor: *"tarif yazacak kişinin programcı
+olmaması gerekiyor."* Bir seans artık altı Python betiği değil, bu tek komut.
+
+**cv2 YALNIZ BURADADIR.** Yetenek katmanı sunum bilmez (§4); kapı sözleşmesi
+`yetenek/kapi.py`'de soyut durur, penceresi burada. FastAPI günü gelirse
+değişecek tek dosya budur — ekran VERİSİ zaten `yetenek/ozet.py`'de sunumdan
+ayrı (§10).
+
+**KALİBRASYON VE ÖĞRETME BETİKLERİ YERİNDE KALIR.** Panelin kapattığı boşluk
+"araç çok" değil, bir SEANSIN altı betik gerektirmesiydi (§10). Kalibrasyonun
+kendisi mühendis işidir ve seans başında koşulmaz; koşulan şey kontrolüdür.
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import sys
+import time
+from pathlib import Path
+from typing import Any, Optional
+
+import cv2
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from app import ekran, kalibrasyon_kontrol  # noqa: E402
+from app.seans import Seans, SeansDurumu, surucu_satiri  # noqa: E402
+from common import ayarlar, fabrika, parca_modeli  # noqa: E402
+from common import log as loglama  # noqa: E402
+from driver.base import SurucuHatasi  # noqa: E402
+from vision import cizim  # noqa: E402
+from yetenek import cevrim, ozet as ozet_modulu  # noqa: E402
+from yetenek import kapi as kapi_modulu  # noqa: E402
+from yetenek.hucre import Hucre  # noqa: E402
+from yetenek.kapi import Cevap, Karar, OperatorKapisi, Soru  # noqa: E402
+
+_kayitci = logging.getLogger("app.panel")
+
+# Tuş adı -> OpenCV kodu (app/demo.py ile aynı tablo).
+_OZEL_TUSLAR = {"esc": 27, "bosluk": 32}
+
+
+# --- cv2 kapısı -----------------------------------------------------------
+
+
+class CviKapisi(OperatorKapisi):
+    """`yetenek/kapi.py` sözleşmesinin cv2 penceresiyle uygulanması.
+
+    **YOKLAMA KISILIR.** `yokla()` bekleme döngüsünün içinden çağrılır ve
+    `cv2.waitKey(1)` çağrı başına ~1 ms sürer; her turda çağrılsaydı çevrim
+    süresini domine ederdi. Kısma DUVAR SAATİNDEDİR, sürücünün zaman
+    tabanında değil: operatörün parmağı duvar saatinde çalışıyor ve
+    simülasyon gerçek zamansız koşabiliyor.
+
+    Kısmanın bedeli gecikmedir ve ölçülebilir: tuşa basma ile kolun durması
+    arasında en fazla `yoklama_araligi_s` geçer. Donanımsal acil stop bu
+    gecikmeye tabi değildir — o zaten yazılımdan bağımsızdır (§5, §13).
+    """
+
+    def __init__(self, tuslar: dict[str, set], aralik_s: float, ciz) -> None:
+        self._tuslar = tuslar
+        self._aralik_s = aralik_s
+        self._ciz = ciz
+        self._son_yoklama = 0.0
+        self.son_soru: Optional[Soru] = None
+        self.son_cevap: str = ""
+        self.cikis_istendi = False
+
+    # --- sözleşme --------------------------------------------------------
+
+    def yokla(self) -> Karar:
+        simdi = time.monotonic()
+        if simdi - self._son_yoklama < self._aralik_s:
+            return Karar.DEVAM
+        self._son_yoklama = simdi
+        return self._tusu_karara_cevir(cv2.waitKey(1) & 0xFF)
+
+    def devam_bekle(self) -> Karar:
+        """Kol durmuş hâlde bekler. BLOKLAR — ve bloklaması doğrudur."""
+        loglama.olay(_kayitci, "operator_bekleniyor")
+        while True:
+            self._ciz(("DURDURULDU", "devam / cik"))
+            karar = self._tusu_karara_cevir(cv2.waitKey(30) & 0xFF)
+            if karar is Karar.DEVAM or karar is Karar.DURDUR:
+                return karar
+
+    def sor(self, soru: Soru) -> Cevap:
+        """Müdahale sınıfı hatada operatöre sorar (PROJE.md §4).
+
+        Seçenekler numaralanır: sebep metinleri uzun ve birbirine benziyor,
+        harf ataması ezberlenemez. Numara tuşları her seçenek listesinde
+        aynı yerde durur.
+        """
+        self.son_soru = soru
+        loglama.olay(_kayitci, "operatore_soruluyor", sebep=soru.sebep, delik=soru.model_adi)
+        while True:
+            self._ciz((f"MUDAHALE: {soru.sebep}", soru.model_adi or "-"), soru.secenekler)
+            tus = cv2.waitKey(30) & 0xFF
+            if ord("1") <= tus <= ord("9"):
+                sira = tus - ord("1")
+                if sira < len(soru.secenekler):
+                    self.son_cevap = soru.secenekler[sira]
+                    loglama.olay(_kayitci, "operator_cevapladi", cevap=self.son_cevap)
+                    return Cevap(self.son_cevap)
+
+    # --- tuş çevirisi ----------------------------------------------------
+
+    def _tusu_karara_cevir(self, tus: int) -> Karar:
+        if tus in self._tuslar["cik"]:
+            self.cikis_istendi = True
+            return Karar.DURDUR
+        if tus in self._tuslar["durdur"]:
+            return Karar.DURDUR
+        if tus in self._tuslar["duraklat"]:
+            return Karar.DURAKLA
+        if tus in self._tuslar["devam"]:
+            return Karar.DEVAM
+        return Karar.DEVAM
+
+
+# --- panel ----------------------------------------------------------------
+
+
+class Panel:
+    """Seansı yürüten şey: durum makinesi + pencere + çevrim."""
+
+    def __init__(self, secenekler, cfgler: dict[str, Any]) -> None:
+        self._secenekler = secenekler
+        self._robot_cfg = cfgler["robot"]
+        self._hucre_cfg = cfgler["hucre"]
+        self._vision_cfg = cfgler["vision"]
+        self._senaryo_cfg = cfgler["senaryo"]
+        self._parca_cfg = cfgler["parca"]
+        self._operator_cfg = ayarlar.al(self._hucre_cfg, "operator")
+
+        self._seans = Seans()
+        self._pencere_adi = str(ayarlar.al(self._operator_cfg, "pencere_adi"))
+        self._son_ekran = None
+        self._kontrol_sonucu: Optional[kalibrasyon_kontrol.KontrolSonucu] = None
+
+        self._kol = None
+        self._kamera = None
+        self._hucre = None
+        self._kapi = None
+
+    # --- yaşam döngüsü ---------------------------------------------------
+
+    def kos(self) -> int:
+        self._bagla()
+        try:
+            if not self._kalibrasyonu_kontrol_et():
+                # Kontrol düştü: seans HATA'da ve §4'e göre KİLİTLİ. Ekran
+                # yine de gösterilir — operatörün sebebi görmesi gerekiyor.
+                self._ekrani_sun(None, None, 0)
+                self._son_ekrani_bekle()
+                return 1
+            return self._turlari_kos()
+        except SurucuHatasi as hatasi:
+            self._seans.gec(SeansDurumu.HATA, type(hatasi).__name__)
+            loglama.hata(
+                _kayitci, "panel_kesildi",
+                sebep=type(hatasi).__name__, mesaj=str(hatasi),
+            )
+            return 1
+        finally:
+            self._kes()
+
+    def _bagla(self) -> None:
+        self._hucre_cfg["simulasyon"]["gui"] = self._secenekler.gui
+        self._hucre_cfg["simulasyon"]["gercek_zamanli"] = self._secenekler.gui
+
+        self._kol = fabrika.robot_surucusu_yap(self._robot_cfg, self._hucre_cfg)
+        self._kol.baglan()
+        self._kamera = fabrika.kamera_yap(self._hucre_cfg, self._kol)
+        self._kamera.baglan()
+
+        self._kapi = self._kapiyi_kur()
+        self._hucre = Hucre(
+            kol=self._kol,
+            kamera=self._kamera,
+            dedektor=fabrika.dedektor_yap(
+                self._vision_cfg, self._parca_cfg, self._hucre_cfg
+            ),
+            model=parca_modeli.yukle(self._parca_cfg),
+            robot_cfg=self._robot_cfg,
+            hucre_cfg=self._hucre_cfg,
+            vision_cfg=self._vision_cfg,
+            kapi=self._kapi,
+        )
+        self._parca_sahnesi = fabrika.parca_sahnesi_yap(self._hucre_cfg, self._kol)
+        loglama.olay(
+            _kayitci, "panel_basladi",
+            parca=self._hucre.model.ad, tur=self._secenekler.tur,
+            kapi=type(self._kapi).__name__,
+        )
+
+    def _kapiyi_kur(self):
+        """Başsız koşuda OTOMATİK kapı: `--kaydet` yolunda pencere yok.
+
+        Pencere olmadan `cv2.waitKey` tuş yakalayamaz; cv2 kapısı takılsaydı
+        panel operatörü bekler ve CI donardı.
+        """
+        if self._secenekler.kaydet:
+            return kapi_modulu.ayardan(self._senaryo_cfg)
+        return CviKapisi(
+            self._tuslari_oku(),
+            float(ayarlar.al(self._operator_cfg, "yoklama_araligi_s")),
+            self._durum_seridini_ciz,
+        )
+
+    def _tuslari_oku(self) -> dict[str, set]:
+        kayit = ayarlar.al(self._operator_cfg, "tuslar")
+        return {ad: _tus_kodlari(kayit[ad]) for ad in ("baslat", "duraklat", "durdur", "devam", "cik")}
+
+    def _kes(self) -> None:
+        if self._kamera is not None:
+            self._kamera.kes()
+        if self._kol is not None:
+            self._kol.kes()
+        self._seans.gec(SeansDurumu.KAPALI)
+        if not self._secenekler.kaydet:
+            cv2.destroyAllWindows()
+
+    # --- seans başı kontrolü (§9) ----------------------------------------
+
+    def _kalibrasyonu_kontrol_et(self) -> bool:
+        """§9'un seans başı rutini. Geçmezse seans HAZIR'a çıkmaz."""
+        self._seans.gec(SeansDurumu.KALIBRASYON)
+        if self._secenekler.kontrolsuz:
+            # Kontrolü ATLAMAK bir seçenektir ama sessiz değildir: loga
+            # yazılır ve panelde satırı "atlandi" der. Gerçek hücrede bu
+            # bayrak, kalibrasyonu bozuk bir hücreyle çalışmak demektir.
+            loglama.uyari(_kayitci, "kalibrasyon_kontrolu_atlandi", sebep="--kontrolsuz")
+            self._seans.gec(SeansDurumu.HAZIR, "kontrol atlandi")
+            return True
+
+        self._kontrol_sonucu = kalibrasyon_kontrol.kontrol_et(
+            self._kol, self._kamera, self._hucre_cfg
+        )
+        if self._kontrol_sonucu.gecti:
+            self._seans.gec(SeansDurumu.HAZIR)
+            return True
+
+        # §9: "Sapma büyümüşse mekanik oynamıştır — yazılımda hata aranmaz."
+        self._seans.gec(SeansDurumu.HATA, self._kontrol_sonucu.durum)
+        return False
+
+    # --- turlar ----------------------------------------------------------
+
+    def _turlari_kos(self) -> int:
+        for tur_sirasi in range(1, self._secenekler.tur + 1):
+            if self._parca_sahnesi is not None:
+                self._parca_sahnesi.yerlestir()
+
+            self._seans.gec(SeansDurumu.CALISIYOR)
+            tur = cevrim.bir_tur_kos(self._hucre, self._senaryo_cfg)
+            ozet = ozet_modulu.ozetle(tur)
+
+            durduruldu = _durduruldu_mu(self._kapi)
+            self._seans.gec(
+                SeansDurumu.DURDURULDU if durduruldu else SeansDurumu.HAZIR,
+                ozet.sebep if not ozet.tamamlandi else "",
+            )
+            loglama.olay(
+                _kayitci, "tur_bitti", tur=tur_sirasi, **_log_alanlari(ozet)
+            )
+
+            self._ekrani_sun(tur, ozet, tur_sirasi)
+            if self._cikildi_mi():
+                break
+
+        loglama.olay(_kayitci, "panel_bitti", durum=self._seans.durum.value)
+        return 0
+
+    def _cikildi_mi(self) -> bool:
+        if getattr(self._kapi, "cikis_istendi", False):
+            loglama.olay(_kayitci, "kullanici_cikisi")
+            return True
+        return False
+
+    # --- sunum -----------------------------------------------------------
+
+    def _ekrani_sun(self, tur, ozet, tur_sirasi: int) -> None:
+        gorunum = None
+        if tur is not None and ozet is not None:
+            gorunum = ekran.ekrani_ciz(
+                tur, ozet, self._hucre.model, self._kamera.ic_parametreler(),
+                self._operator_cfg, tur_sirasi, self._secenekler.tur,
+                ek_satirlar=self._durum_satirlari(),
+            )
+        if gorunum is None:
+            # Kare yoksa (tarama poza hiç gidemedi, ya da kontrol düştü)
+            # DURUM PANELİ yine de çizilir. Boş bir pencere "sistem dondu mu"
+            # sorusunu doğurur; oysa sebebi söylenebilir bir durum var.
+            gorunum = self._yalniz_panel(ozet, tur_sirasi)
+
+        self._son_ekran = gorunum
+        if self._secenekler.kaydet:
+            _kaydet(gorunum, Path(self._secenekler.kaydet), tur_sirasi, self._secenekler.tur)
+        else:
+            cv2.imshow(self._pencere_adi, gorunum)
+            cv2.waitKey(1)
+
+    def _yalniz_panel(self, ozet, tur_sirasi: int):
+        yukseklik = int(ayarlar.al(self._hucre_cfg, "kamera.cozunurluk.yukseklik"))
+        satirlar = self._durum_satirlari()
+        if ozet is not None:
+            satirlar += [("", "")] + ekran.panel_satirlari(
+                ozet, None, tur_sirasi, self._secenekler.tur
+            )
+        return cizim.panel_ciz(
+            max(yukseklik, cizim.gereken_yukseklik(
+                satirlar, self._operator_cfg, self._pencere_adi)),
+            satirlar, self._operator_cfg, baslik=self._pencere_adi,
+        )
+
+    def _durum_satirlari(self) -> list[tuple[str, str]]:
+        """Seans ve sürücü durumu — İKİ AYRI SATIR (app/seans.py).
+
+        Seans DURDURULDU iken sürücü HAZIR'dır: kol komut kabul eder ama
+        operatör istemiyor. Tek satıra indirilseydi "kol neden kıpırdamıyor"
+        sorusunun cevabı kaybolurdu.
+        """
+        onek = "!" if self._seans.durum in (SeansDurumu.HATA, SeansDurumu.DURDURULDU) else ""
+        satirlar = [
+            (f"{onek}seans", self._seans.satir()),
+            ("surucu", surucu_satiri(
+                self._kol.durum_al().durum if self._kol is not None else None
+            )),
+        ]
+        if self._kontrol_sonucu is not None:
+            satirlar += [("", "")] + self._kontrol_sonucu.satirlar()
+        elif self._secenekler.kontrolsuz:
+            satirlar.append(("!kalibrasyon kontrolu", "atlandi"))
+        if getattr(self._kapi, "son_soru", None) is not None:
+            satirlar += [
+                ("", ""),
+                ("son mudahale", self._kapi.son_soru.sebep),
+                ("  cevap", self._kapi.son_cevap or "-"),
+            ]
+        return satirlar
+
+    def _durum_seridini_ciz(self, baslik: tuple[str, str], secenekler=()) -> None:
+        """Kol dururken gösterilen şerit: durum + varsa seçenekler.
+
+        Son ekranın ÜSTÜNE çizilmez, yanına konur: operatörün en son gördüğü
+        tespit görüntüsü kaybolmamalı — durduran şeyin ne olduğuna bakacağı
+        yer orası.
+        """
+        satirlar = [baslik, ("", "")] + self._durum_satirlari()
+        if secenekler:
+            satirlar += [("", ""), ("secenekler", "")]
+            satirlar += [(f"  {sira}", ad) for sira, ad in enumerate(secenekler, 1)]
+
+        yukseklik = (
+            self._son_ekran.shape[0] if self._son_ekran is not None
+            else int(ayarlar.al(self._hucre_cfg, "kamera.cozunurluk.yukseklik"))
+        )
+        serit = cizim.panel_ciz(
+            max(yukseklik, cizim.gereken_yukseklik(
+                satirlar, self._operator_cfg, baslik[0])),
+            satirlar, self._operator_cfg, baslik=baslik[0],
+        )
+        gorunum = serit if self._son_ekran is None else cizim.yan_yana(self._son_ekran, serit)
+        cv2.imshow(self._pencere_adi, gorunum)
+
+    def _son_ekrani_bekle(self) -> None:
+        """Hata ekranını operatör bir tuşa basana kadar açık tutar."""
+        if self._secenekler.kaydet:
+            return
+        cv2.waitKey(0)
+
+
+# --- küçük yardımcılar ----------------------------------------------------
+
+
+def _durduruldu_mu(kapi) -> bool:
+    return bool(getattr(kapi, "cikis_istendi", False))
+
+
+def _log_alanlari(ozet) -> dict:
+    return {
+        "bulunan": ozet.bulunan_delik,
+        "islenen": ozet.islenen,
+        "atlanan": ozet.atlanan_sayisi(),
+        "ortalama_sapma_mm": ozet.ortalama_sapma_mm,
+        "sure_s": round(ozet.tur_suresi_s, 2),
+        "sebepler": dict(ozet.sebepler),
+    }
+
+
+def _kaydet(gorunum, yol: Path, tur_sirasi: int, tur_sayisi: int) -> None:
+    """Pencere açmadan diske yazar. Birden çok turda dosya adına sıra eklenir."""
+    hedef = yol if tur_sayisi == 1 else yol.with_name(f"{yol.stem}_{tur_sirasi}{yol.suffix}")
+    hedef.parent.mkdir(parents=True, exist_ok=True)
+    if not cv2.imwrite(str(hedef), gorunum):
+        raise SurucuHatasi(f"ekran yazilamadi: {hedef}")
+    loglama.olay(_kayitci, "ekran_kaydedildi", yol=str(hedef))
+
+
+def _tus_kodlari(tus_adlari) -> set:
+    return {_OZEL_TUSLAR.get(str(ad).lower(), ord(str(ad)[:1])) for ad in tus_adlari}
+
+
+def _secenekleri_oku(argv: Optional[list[str]]) -> argparse.Namespace:
+    ayristirici = argparse.ArgumentParser(
+        description="Operatör paneli: seans başı kontrol, çevrim, durdur/devam, müdahale"
+    )
+    ayristirici.add_argument("--tur", type=int, default=5, help="kaç çevrim koşulacak")
+    ayristirici.add_argument(
+        "--senaryo", default="senaryo/delik_dolasma.yaml", help="senaryo tarif dosyası"
+    )
+    ayristirici.add_argument(
+        "--parca", help="parça tarifini senaryodakinin yerine buradan al"
+    )
+    ayristirici.add_argument(
+        "--gui", action="store_true", help="simülasyon penceresini de aç"
+    )
+    ayristirici.add_argument(
+        "--kaydet", help="pencere açma, ekranı bu PNG yoluna yaz (başsız ortam / CI)"
+    )
+    ayristirici.add_argument(
+        "--kontrolsuz", action="store_true",
+        help="seans başı kalibrasyon kontrolünü ATLA (§9 rutini koşulmaz)",
+    )
+    return ayristirici.parse_args(argv)
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    secenekler = _secenekleri_oku(argv)
+
+    hucre_cfg = ayarlar.yukle("cell.yaml")
+    senaryo_cfg = ayarlar.yukle(secenekler.senaryo)
+    loglama.kur(ayarlar.al(hucre_cfg, "log"))
+
+    return Panel(
+        secenekler,
+        {
+            "robot": ayarlar.yukle("robot.yaml"),
+            "hucre": hucre_cfg,
+            "vision": ayarlar.yukle("vision.yaml"),
+            "senaryo": senaryo_cfg,
+            "parca": ayarlar.yukle(
+                secenekler.parca or ayarlar.al(senaryo_cfg, "senaryo.parca")
+            ),
+        },
+    ).kos()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

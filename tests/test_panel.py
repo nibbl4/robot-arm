@@ -551,9 +551,16 @@ def _kontrol_kos(monkeypatch, sapmalar_m, esik_kati=3.0, artik_m=0.001):
 
     sirali = iter(sapmalar_m)
     monkeypatch.setattr(kalibrasyon, "el_goz_oku", lambda: referans_pozu)
+    def _sahte_kur(cls, *a, **k):
+        baglam = cls.__new__(cls)
+        # Gerçek `kur` bunu kalibrasyon hedefiyle doldurur; testte sahne yok.
+        # getattr ile yumuşatılmadı: alan eksikse AttributeError gelmeli,
+        # yoksa gerçek bir kurulum hatası sessizce geçerdi.
+        baglam._hedef = None
+        return baglam
+
     monkeypatch.setattr(
-        kalibrasyon_kontrol._Baglam, "kur",
-        classmethod(lambda cls, *a, **k: cls.__new__(cls)),
+        kalibrasyon_kontrol._Baglam, "kur", classmethod(_sahte_kur)
     )
     monkeypatch.setattr(
         kalibrasyon_kontrol._Baglam, "olc",

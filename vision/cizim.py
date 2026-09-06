@@ -188,6 +188,25 @@ def _cakisiyor(a: tuple[int, int, int, int], b: tuple[int, int, int, int]) -> bo
     return not (a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1])
 
 
+def gereken_yukseklik(
+    satirlar: Sequence[tuple[str, str]], cizim_cfg: dict[str, Any], baslik: str = ""
+) -> int:
+    """Bütün satırların sığacağı panel yüksekliği.
+
+    panel_ciz() ile AYNI yerleşimi sayar; ikisi ayrışırsa panel ya boşuna
+    büyür ya satır gizler. Çağıran bunu görüntü yüksekliğiyle birlikte
+    max()'a sokar (app/panel.py).
+    """
+    bosluk = int(ayarlar.al(cizim_cfg, "yazi.kenar_boslugu_px"))
+    satir_h = int(ayarlar.al(cizim_cfg, "yazi.satir_yuksekligi_px"))
+    y = bosluk + satir_h
+    if baslik:
+        y += int(satir_h * 1.6)
+    for etiket, deger in satirlar:
+        y += satir_h // 2 if (not etiket and not deger) else satir_h
+    return y + bosluk
+
+
 def panel_ciz(
     yukseklik_px: int,
     satirlar: Sequence[tuple[str, str]],
@@ -222,9 +241,20 @@ def panel_ciz(
         )
         y += int(satir_h * 1.6)
 
-    for etiket, deger in satirlar:
+    for sira, (etiket, deger) in enumerate(satirlar):
         if y > yukseklik_px - bosluk:
-            break  # panel doldu; kalan satırlar sessizce düşer
+            # PANEL DOLDU. Eskiden kalan satırlar SESSİZCE düşerdi ve bu,
+            # gizlenecek ilk şeyin uyarılar olması demekti: uyarılar
+            # listenin SONUNDA duruyor (app/ekran.py panel_satirlari).
+            # Operatörün görmesi en gerekli satır, görünmeyen ilk satırdı.
+            # Çağıran taraf gereken_yukseklik() ile paneli büyütebilir;
+            # büyütemiyorsa kaybın kendisi yazılır.
+            cv2.putText(
+                tuval, f"+{len(satirlar) - sira} satir gizlendi",
+                (bosluk, yukseklik_px - bosluk), cv2.FONT_HERSHEY_SIMPLEX,
+                olcek, _renk(cizim_cfg, "uyari"), kalinlik, lineType=cv2.LINE_AA,
+            )
+            break
         if not etiket and not deger:
             y += satir_h // 2
             continue

@@ -385,13 +385,19 @@ def test_panel_tasan_satirlarda_cokmez(cizim_cfg) -> None:
 # --- araç: uçtan uca (render eder, bir kez koşar) ------------------------
 
 
-def test_kaydet_calisan_bir_ekran_uretir(tmp_path) -> None:
+def test_panel_kaydet_calisan_bir_ekran_uretir(tmp_path) -> None:
     """`--kaydet` başsız ortamda ekranı diske yazar.
 
     Aracın tek uçtan uca testi. Pahalıdır (render) ama gerekli: yetenek ve
     çizim katmanları ayrı ayrı test edilse de aralarındaki köprü — tarama
     sonucunun işaretlere çevrilmesi, kameranın iç parametreleri, kare ile
     pozun aynı ana ait olması — yalnız burada koşuyor.
+
+    Faz 11'de `app/ekran.py`'den `app/panel.py`'ye taşındı: ekran artık
+    betik değil modül. `--kontrolsuz` veriliyor çünkü seans başı kontrolü
+    config/calib/ altındaki KALİBRASYON DOSYALARINA bağlıdır; o dosyalar
+    makineye özeldir ve depoda yoktur (.gitignore). Varlıklarına bağlı bir
+    test temiz bir klonda başka sonuç verirdi.
 
     Ayrıca içe aktarma zincirini sınar. `app/ekran.py` bir zamanlar
     `app/operator.py` idi ve standart kütüphanenin `operator` modülünü
@@ -400,10 +406,11 @@ def test_kaydet_calisan_bir_ekran_uretir(tmp_path) -> None:
     """
     import cv2
 
-    from app import ekran as ekran_araci
+    from app import panel as panel_araci
 
     yol = tmp_path / "ekran.png"
-    assert ekran_araci.main(["--tur", "1", "--kaydet", str(yol)]) == 0
+    cikis = panel_araci.main(["--tur", "1", "--kontrolsuz", "--kaydet", str(yol)])
+    assert cikis == 0
     assert yol.is_file(), "ekran dosyasi yazilmadi"
 
     goruntu = cv2.imread(str(yol))
@@ -415,4 +422,28 @@ def test_kaydet_calisan_bir_ekran_uretir(tmp_path) -> None:
         + int(ayarlar.al(hucre_cfg, "operator.panel_genisligi_px"))
     )
     assert goruntu.shape[1] == beklenen_genislik, "goruntu + panel genisligi tutmuyor"
-    assert goruntu.shape[0] == int(ayarlar.al(hucre_cfg, "kamera.cozunurluk.yukseklik"))
+    # Panel satır sayısına göre BÜYÜYEBİLİR (vision/cizim.py); görüntü
+    # yüksekliğinin altına ise asla inmez.
+    assert goruntu.shape[0] >= int(ayarlar.al(hucre_cfg, "kamera.cozunurluk.yukseklik"))
+
+
+def test_ekran_modulu_betik_degil() -> None:
+    """app/ekran.py saf çizim modülüdür; akış app/panel.py'de (Faz 11).
+
+    Ayrım geri alınırsa iki kapı olur ve operatör hangisini açacağını
+    bilemez — §10'un kapattığı boşluk tam olarak buydu.
+    """
+    from app import ekran as ekran_modulu
+
+    assert not hasattr(ekran_modulu, "main")
+    kaynak = (_DEPO_KOKU / "app" / "ekran.py").read_text(encoding="utf-8")
+    assert "import cv2" not in kaynak, "cizim modulu pencere acmamali"
+    assert "__main__" not in kaynak
+
+
+def test_panel_satirlari_ekran_modulunde_acik() -> None:
+    """Panelin kullandığı üç fonksiyon açık adla durmalı."""
+    from app import ekran as ekran_modulu
+
+    for ad in ("ekrani_ciz", "panel_satirlari", "isaretler"):
+        assert hasattr(ekran_modulu, ad), ad

@@ -537,6 +537,30 @@ operator:
   pencere_adi: operator ekrani
   cikis_tuslari: [q, esc]
 
+  # Panelin tuşları (app/panel.py, Faz 11). Kodda tuş sabiti YOKTUR.
+  #
+  # duraklat ile durdur AYRI: duraklatma kolu durdurup devam etmeyi bekler
+  # (devam yeniden komutlar, koruma yeniden koşar), durdurma ise hareketi
+  # başarısız sayar ve aleti güvenli yüksekliğe çeker. İkisi tek tuşa
+  # bağlansaydı operatör "biraz bakayım" ile "bu işi iptal et" arasında
+  # seçim yapamazdı.
+  tuslar:
+    baslat: [s]
+    duraklat: [bosluk]
+    durdur: [d]
+    devam: [c, bosluk]
+    cik: [q, esc]
+
+  # Bekleme döngüsünün kapıyı kaç saniyede bir yoklayacağı — DUVAR SAATİ.
+  # Operatörün parmağı duvar saatinde çalışıyor; simülasyon gerçek zamansız
+  # koşabildiği için sürücü zaman tabanı burada yanlış ölçü olurdu.
+  #
+  # BEDELİ GECİKMEDİR: tuşa basma ile kolun durması arasında en fazla bu
+  # kadar geçer. Donanımsal acil stop bu gecikmeye tabi değildir (§5, §13).
+  # cv2.waitKey(1) çağrı başına ~1 ms sürer; kısılmasaydı çevrim süresini
+  # domine ederdi (ölçüldü: kapı tur başına 1370 kez yoklanıyor).
+  yoklama_araligi_s: 0.05
+
   # Sayı panelinin genişliği. Görüntü solda, panel sağda birleştirilir.
   panel_genisligi_px: 380
 
