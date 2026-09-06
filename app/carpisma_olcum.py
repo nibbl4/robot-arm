@@ -11,10 +11,16 @@ Boşluklar üretim sahnesinde değil, ayrı bir DIRECT istemcide ("ikiz") ölç�
 İkiz aynı ayarlardan kurulur ve her örnekte üretim kolunun duruşuna getirilir;
 hiç adımlanmaz.
 
-Sebep: kamera braketinin kaba gövdesi bugün hiçbir sahnede YOK ve onu üretim
-sahnesine eklemek ölçülen yörüngenin kendisini değiştirebilir — hayalet bir
-gövde kolu itebilir. Ölçüm aracı ölçtüğü şeyi kıpırdatmaz (app/senaryo.py'nin
-gerçek delik konumlarını yalnız OKUMASI ile aynı ilke).
+Sebep: ölçüme giren gövdelerin bir kısmı üretim sahnesinde YOK ve onları
+oraya eklemek ölçülen yörüngenin kendisini değiştirebilir — hayalet bir gövde
+kolu itebilir. Ölçüm aracı ölçtüğü şeyi kıpırdatmaz (app/senaryo.py'nin gerçek
+delik konumlarını yalnız OKUMASI ile aynı ilke).
+
+BU LİSTE 2026-09-06'DA (adım 1c) KISALDI: kamera braketi artık URDF'in bir
+uzvudur (`kamera_braketi`, tool0'a cıvatalı) ve her sahnede vardır, kütlesiyle
+birlikte. İkize özel kalan tek gövde ALETTİR — alet geometrisi bilinçli olarak
+robotun tarifinde değil config/tools/*.yaml'dadır ve onu üretim sahnesine
+koymak §3'ün bütün sapma sayılarını değiştirirdi (PROJE.md §3).
 
 İkizin üretimden ayrışmadığı her örnekte SINANIR: iki sahnedeki flanş pozu
 birbirini tutmazsa ölçüm durur. Sessizce yanlış sahneyi ölçmek, hiç ölçmemekten
@@ -73,6 +79,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import math
 import random
 import statistics
 import sys
@@ -89,8 +96,10 @@ from pybullet_utils import bullet_client  # noqa: E402
 from common import ayarlar, fabrika, parca_modeli  # noqa: E402
 from common import log as loglama  # noqa: E402
 from driver.base import Poz, RobotDriver, RobotDurumu, SurucuHatasi  # noqa: E402
-from kinematics import cerceveler  # noqa: E402
+from kinematics import carpisma, cerceveler  # noqa: E402
+from kinematics.analitik import KolGeometrisi  # noqa: E402
 from yetenek import cevrim  # noqa: E402
+from yetenek import koruma as koruma_modulu  # noqa: E402
 from yetenek.hucre import Hucre  # noqa: E402
 
 _kayitci = logging.getLogger("app.carpisma_olcum")
@@ -147,9 +156,9 @@ class Segment:
 class Ikiz:
     """Ölçüm sahnesi: aynı ayarlardan kurulmuş, adımlanmayan ikinci dünya.
 
-    Üretim sahnesinde OLMAYAN tek şey buraya eklenir: kamera braketinin kaba
-    gövdesi. Geri kalan her şey (zemin, mobilya, parça, robot) aynı ayar
-    dosyalarından, aynı pozlarla kurulur.
+    Üretim sahnesinde OLMAYAN tek şey buraya eklenir: tornavida ucunun kaba
+    gövdesi. Geri kalan her şey (zemin, mobilya, parça, robot — braket dahil,
+    o artık URDF'in uzvu) aynı ayar dosyalarından, aynı pozlarla kurulur.
     """
 
     def __init__(
@@ -176,8 +185,6 @@ class Ikiz:
         )
 
         self._engeller = self._engelleri_yukle()
-        self._braket = self._braketi_yukle()
-        self._braket_ofseti_flansta = self._braket_ofsetini_coz()
         self._alet, self._alet_ofseti_flansta = self._aleti_yukle()
         self._parca: Optional[int] = None
 
@@ -241,14 +248,6 @@ class Ikiz:
             )
         return engeller
 
-    def _braketi_yukle(self) -> int:
-        """Kamera gövdesinin kaba kutusu — üretim sahnesinde OLMAYAN tek şey."""
-        tasarim = ayarlar.yukle(
-            str(ayarlar.al(self._robot_cfg, "robot.tasarim_dosyasi"))
-        )
-        boyut = ayarlar.al(tasarim, "tasarim.kamera_braketi.govde_boyut_m")
-        return self._kutu_yap(boyut, Poz(konum_m=(0.0, 0.0, 0.0), yonelim_quat=(0.0, 0.0, 0.0, 1.0)))
-
     def _aleti_yukle(self) -> tuple[Optional[int], Optional[Poz]]:
         """Tornavida ucunun kaba gövdesi — bu da hiçbir sahnede YOK.
 
@@ -278,16 +277,6 @@ class Ikiz:
             ),
         )
         return govde, Poz.rpy_den([0.0, 0.0, boy_m / 2.0], [0.0, 0.0, 0.0])
-
-    def _braket_ofsetini_coz(self) -> Poz:
-        """Braketin FLANŞ çerçevesindeki pozu.
-
-        cell.yaml'daki `kamera.ucta.ofset_flans_cercevesinde` ile aynı sayı;
-        braket flanşa cıvatalıdır, alet değişince kıpırdamaz (driver/base.py,
-        flans_pozu ile uc_pozu ayrımının sebebi).
-        """
-        kayit = ayarlar.al(self._hucre_cfg, "kamera.ucta.ofset_flans_cercevesinde")
-        return Poz.rpy_den(ayarlar.al(kayit, "konum_m"), ayarlar.al(kayit, "rpy_rad"))
 
     def _kutu_yap(self, boyut_m: Sequence[float], poz_dunyada: Poz) -> int:
         yari = [float(olcu) / 2.0 for olcu in boyut_m]
@@ -330,10 +319,8 @@ class Ikiz:
         flans_dunyada = Poz(
             konum_m=tuple(durum[4]), yonelim_quat=tuple(durum[5])
         )
-        braket_dunyada = cerceveler.carp(flans_dunyada, self._braket_ofseti_flansta)
-        self._istemci.resetBasePositionAndOrientation(
-            self._braket, braket_dunyada.konum_m, braket_dunyada.yonelim_quat
-        )
+        # Braket taşınmaz: URDF'in uzvu olduğu için eklem açıları verilince
+        # kendiliğinden doğru yere gider (adım 1c). Alet hâlâ ayrı gövdedir.
         if self._alet is not None:
             alet_dunyada = cerceveler.carp(flans_dunyada, self._alet_ofseti_flansta)
             self._istemci.resetBasePositionAndOrientation(
@@ -344,14 +331,17 @@ class Ikiz:
     def _govdeler(self) -> list[tuple[str, int, int]]:
         """Boşluğu ölçülecek her gövde: (ad, pybullet gövdesi, link indeksi).
 
-        Kolun uzuvları tek bir gövdenin linkleridir; braket ve alet ayrı
-        gövdelerdir (URDF'te yokturlar). Ayrım yalnız sorgunun biçimini
-        değiştirir, ölçülen şeyi değil.
+        Kolun uzuvları — kamera braketi DAHİL — tek bir gövdenin linkleridir;
+        yalnız alet ayrı bir gövdedir (URDF'te yoktur). Ayrım yalnız sorgunun
+        biçimini değiştirir, ölçülen şeyi değil.
+
+        Braket 2026-09-06'ya kadar burada elle eklenen bir kutuydu; adım 1c'de
+        URDF'e girince bu liste onu `_link_adlari`'ndan kendiliğinden alıyor.
+        Çift adı da o yüzden "braket" değil "kamera_braketi" oldu.
         """
         govdeler = [
             (ad, self._robot, link) for link, ad in sorted(self._link_adlari.items())
         ]
-        govdeler.append(("braket", self._braket, -1))
         if self._alet is not None:
             govdeler.append(("alet", self._alet, -1))
         return govdeler
@@ -717,6 +707,141 @@ class OrneklenenKol(RobotDriver):
         return self._kol.eklem_limitleri_rad()
 
 
+def _engelleri_kutuya_cevir(
+    hucre_cfg: dict[str, Any], parca_cfg: dict[str, Any], parca_pozu_dunyada: Poz
+) -> list["carpisma.Kutu"]:
+    """Mobilya ve parça — taşınabilir modelin beklediği ROBOT TABANI çerçevesinde.
+
+    Model taban çerçevesinde çalışır (kinematics/analitik.py zinciri oradan
+    başlar); ikiz ve sahne dünya çerçevesindedir. Dönüşüm burada bir kez
+    yapılır ki iki çerçeve karışmasın (docs/CODING_RULES.md: her koordinat hangi
+    çerçevede olduğunu adında taşır).
+    """
+    taban = _poz_ayardan(ayarlar.al(hucre_cfg, "hucre.robot_tabani_dunyada"))
+    engeller = []
+    for kutu in ayarlar.varsa(hucre_cfg, "hucre.kutular", []):
+        poz_dunyada = _poz_ayardan(ayarlar.al(kutu, "poz_dunyada"))
+        engeller.append(
+            carpisma.Kutu.pozdan(
+                str(ayarlar.al(kutu, "ad")),
+                cerceveler.cerceveye_al(poz_dunyada, taban),
+                ayarlar.al(kutu, "boyut_m"),
+            )
+        )
+    engeller.append(
+        carpisma.Kutu.pozdan(
+            "parca",
+            cerceveler.cerceveye_al(parca_pozu_dunyada, taban),
+            ayarlar.al(parca_cfg, "parca.govde.boyut_m"),
+        )
+    )
+    return engeller
+
+
+def _cift_anahtari(ad: str) -> frozenset:
+    """Çift adını sıralamadan bağımsız hâle getirir.
+
+    İkiz çiftleri link indeksine göre, model kendi gövde sırasına göre
+    adlandırıyor; "a <-> b" ile "b <-> a" aynı çifttir.
+    """
+    return frozenset(parca.strip() for parca in ad.split("<->"))
+
+
+def modeli_dogrula(
+    ikiz: Ikiz,
+    model: "carpisma.KolModeli",
+    engeller: Sequence["carpisma.Kutu"],
+    limitler: Sequence[tuple[float, float]],
+    baslangic_acilari: Sequence[float],
+    secenekler: argparse.Namespace,
+) -> int:
+    """Taşınabilir modeli PyBullet'e karşı sınar — Faz 10 adım 2'nin kabulü.
+
+    ÖLÇÜT TEK YÖNLÜDÜR: model, PyBullet'in çarpışma dediği hiçbir duruşa
+    temiz diyemez (YANLIŞ-TEMİZ SIFIR). Ters yön serbesttir ve ölçülür:
+    model karamsardır (kutu kesitli uzuvlar çevrel yarıçapla sarılır,
+    kapsül-kutu mesafesinden örnekleme payı düşülür), bu yüzden gerçek
+    boşluktan küçük sayılar vermesi BEKLENİR. Beklenen şeyin ne kadar
+    olduğu ise ölçülür, varsayılmaz.
+    """
+    secici = random.Random(secenekler.tohum)
+    yapisal = model.yapisal_ciftler(baslangic_acilari) | carpisma.civatali_ciftler(
+        model, baslangic_acilari, engeller[0], secenekler.model_adimi
+    )
+    ikiz.yapisal_ciftleri_bul(limitler, secenekler.yapisal_ornek, secenekler.tohum)
+
+    # BÖLGEYE GÖRE AYRILIYOR ve bu ayrım ölçülerek gerekli oldu. Model,
+    # İKİSİNİN DE ÇARPIŞMA DEDİĞİ derin girmelerde PyBullet'ten daha SIĞ bir
+    # girme raporlayabiliyor (ölçüldü: 14.1 mm) — çünkü nokta-kutu ölçüsü
+    # "en yakın yüze uzaklık", PyBullet'inki ise temas normali boyunca ayırma
+    # mesafesidir. İkisi negatif bölgede farklı büyüklüklerdir.
+    #
+    # BU ZARARSIZDIR ama tek bir sayıya bakılsaydı model "iyimser" görünürdü.
+    # Kararı belirleyen bölge sıfırın civarıdır: orada işaret dönerse koruma
+    # kirliye temiz der. Ölçülen (500 duruş): karar bölgesinde en büyük
+    # iyimserlik -0.021 mm, yani model orada HİÇBİR ZAMAN PyBullet'in
+    # üstünde değil.
+    _KARAR_BANDI_M = 0.005
+    yanlis_temiz: list[tuple[str, float, float]] = []
+    en_iyimser_karar_bandi = (-math.inf, "")
+    en_iyimser_derin = (-math.inf, "")
+    karamsarliklar: list[float] = []
+    karar_bandi_ornegi = 0
+    karsilastirilan = 0
+
+    for ornek in range(secenekler.model_ornek):
+        durus = [secici.uniform(alt, ust) for alt, ust in limitler]
+        ikiz.durusa_getir(durus)
+        gercek = {
+            _cift_anahtari(ad): bosluk
+            for ad, bosluk in ikiz.bosluklar(secenekler.tarama_mesafesi)
+        }
+        tahmin = carpisma.bosluklar(
+            model, durus, engeller, secenekler.model_adimi, yapisal
+        )
+        for ad, model_m in tahmin.items():
+            anahtar = _cift_anahtari(ad)
+            if anahtar not in gercek:
+                continue
+            pybullet_m = gercek[anahtar]
+            karsilastirilan += 1
+            fark = model_m - pybullet_m
+            karamsarliklar.append(-fark)
+            if pybullet_m > -_KARAR_BANDI_M:
+                karar_bandi_ornegi += 1
+                if fark > en_iyimser_karar_bandi[0]:
+                    en_iyimser_karar_bandi = (fark, ad)
+            elif fark > en_iyimser_derin[0]:
+                en_iyimser_derin = (fark, ad)
+            if pybullet_m < 0.0 <= model_m:
+                yanlis_temiz.append((ad, pybullet_m, model_m))
+
+    loglama.olay(
+        _kayitci, "model_dogrulamasi",
+        durus=secenekler.model_ornek,
+        karsilastirilan_cift=karsilastirilan,
+        yanlis_temiz=len(yanlis_temiz),
+        karar_bandi_ornegi=karar_bandi_ornegi,
+        karar_bandinda_en_iyimser_mm=round(en_iyimser_karar_bandi[0] * 1000.0, 4),
+        karar_bandinda_en_iyimser_cift=en_iyimser_karar_bandi[1],
+        derin_girmede_en_iyimser_mm=round(en_iyimser_derin[0] * 1000.0, 4)
+        if en_iyimser_derin[0] > -math.inf else None,
+        karamsarlik_ortalama_mm=round(statistics.mean(karamsarliklar) * 1000.0, 3)
+        if karamsarliklar else None,
+        karamsarlik_en_buyuk_mm=round(max(karamsarliklar) * 1000.0, 3)
+        if karamsarliklar else None,
+        ornekleme_adimi_mm=secenekler.model_adimi * 1000.0,
+    )
+    for ad, pybullet_m, model_m in yanlis_temiz[:10]:
+        loglama.hata(
+            _kayitci, "yanlis_temiz",
+            cift=ad,
+            pybullet_mm=round(pybullet_m * 1000.0, 3),
+            model_mm=round(model_m * 1000.0, 3),
+        )
+    return 1 if yanlis_temiz else 0
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     secenekler = _secenekleri_oku(argv)
 
@@ -749,6 +874,31 @@ def main(argv: Optional[list[str]] = None) -> int:
     )
 
     ikiz = Ikiz(robot_cfg, hucre_cfg, parca_cfg)
+
+    if secenekler.modeli_dogrula:
+        # Doğrulama çevrimi KOŞMAZ: karşılaştırılan şey yörünge değil,
+        # geometri. Parça bir kez konur, duruşlar eklem limitleri içinden
+        # rastgele çekilir — adım 0'ın %42.1'i çarpışan taramasıyla aynı
+        # kaynak, aynı tohum.
+        parca_pozu = parca_sahnesi.yerlestir()
+        ikiz.parcayi_koy(parca_pozu)
+        alet_yolu = ayarlar.varsa(hucre_cfg, "alet.tanim_dosyasi")
+        model = carpisma.KolModeli.ayardan(
+            ayarlar.yukle(str(ayarlar.al(robot_cfg, "robot.tasarim_dosyasi"))),
+            ayarlar.yukle(str(alet_yolu)) if alet_yolu else None,
+        )
+        engeller = _engelleri_kutuya_cevir(hucre_cfg, parca_cfg, parca_pozu)
+        try:
+            return modeli_dogrula(
+                ikiz, model, engeller, kol.eklem_limitleri_rad(),
+                ayarlar.al(robot_cfg, "robot.baslangic_eklem_acilari_rad"),
+                secenekler,
+            )
+        finally:
+            kamera.kes()
+            kol.kes()
+            ikiz.kes()
+
     olcum = Olcum(
         ikiz, secenekler.tarama_mesafesi, secenekler.orneklem, secenekler.izlenen_cift
     )
@@ -810,6 +960,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         kamera.kes()
         kol.kes()
 
+    koruma_modulu.bosluk_raporu(hucre.koruma)
     rapor = olcum.rapor()
     loglama.olay(_kayitci, "carpisma_olcumu_bitti", **rapor)
     _ciftleri_yaz(olcum, secenekler.cift_sayisi)
@@ -905,6 +1056,21 @@ def _secenekleri_oku(argv: Optional[list[str]]) -> argparse.Namespace:
         "--izlenen-cift", default="alet <-> parca",
         help="dikey profili cikarilacak cift; bu ciftin boslugu, ucun "
              "komutlanan duzleme gore isaretli konumudur",
+    )
+    ayristirici.add_argument(
+        "--modeli-dogrula", action="store_true",
+        help="kinematics/carpisma.py'yi PyBullet'e karsi sinar (Faz 10 adim 2). "
+             "Cevrim kosmaz; kabul olcutu YANLIS-TEMIZ SIFIR",
+    )
+    ayristirici.add_argument(
+        "--model-ornek", type=int, default=500,
+        help="dogrulamada kac rastgele durus taransin",
+    )
+    ayristirici.add_argument(
+        "--model-adimi", type=float, default=0.002,
+        help="kapsul-kutu mesafesinde dogru parcasi ornekleme araligi (m). "
+             "Yarisi sonuctan pay olarak DUSULUR; kucultmek modeli "
+             "keskinlestirir, buyutmek karamsarlastirir",
     )
     ayristirici.add_argument(
         "--yapisal-ornek", type=int, default=200,

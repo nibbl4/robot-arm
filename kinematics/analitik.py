@@ -133,23 +133,57 @@ def ileri(geom: KolGeometrisi, eklem_acilari_rad: Sequence[float]) -> Poz:
             f"eklem sayisi {EKSEN_SAYISI} olmali, {len(eklem_acilari_rad)} verildi"
         )
     q1, q2, q3, q4, q5 = (float(a) for a in eklem_acilari_rad)
-
-    # Kol düzlemi içindeki konum: r yatay, z düşey.
-    t2, t3, t4 = q2, q2 + q3, q2 + q3 + q4
-    r = (
-        geom.ust_kol_m * math.sin(t2)
-        + geom.on_kol_m * math.sin(t3)
-        + geom.bilek_m * math.sin(t4)
-    )
-    z = (
-        geom.kaide_m
-        + geom.ust_kol_m * math.cos(t2)
-        + geom.on_kol_m * math.cos(t3)
-        + geom.bilek_m * math.cos(t4)
-    )
-    konum = _rz(q1) @ np.array([r, 0.0, z])
+    t4 = q2 + q3 + q4
+    konum = zincir_noktalari(geom, eklem_acilari_rad)[-1]
     donme = _rz(q1) @ _ry(t4) @ _rz(q5) @ _FLANS_DONMESI
     return cerceveler.matristen(donme, konum)
+
+
+def zincir_noktalari(
+    geom: KolGeometrisi, eklem_acilari_rad: Sequence[float]
+) -> np.ndarray:
+    """Zincirin eklem noktaları, robot tabanı çerçevesinde — (5, 3) dizi.
+
+        [0] taban   (j1 ekseni, yüzey)
+        [1] omuz    (j2 ekseni)
+        [2] dirsek  (j3 ekseni)
+        [3] bilek   (j4 ekseni)
+        [4] flanş   (tool0 yüzü)
+
+    NEDEN AYRI: çarpışma modeli (kinematics/carpisma.py) uzuvları bu noktalar
+    arasındaki DOĞRU PARÇALARI olarak taşır. `ileri()` yalnız son noktayı
+    döndürüyordu ve ara noktalar hiçbir yerde yoktu; model kendi zincirini
+    yazsaydı aynı geometri iki yerde durur ve er geç ayrışırdı.
+
+    `ileri()` de bu fonksiyonu kullanır — toplama sırası bilinçli olarak
+    korunmuştur, yani sonuç bit düzeyinde eskisiyle aynıdır (tests/
+    test_kinematik.py FK'yi PyBullet'e karşı 2.7e-8 m'de sınıyor).
+    """
+    if len(eklem_acilari_rad) != EKSEN_SAYISI:
+        raise GeometriHatasi(
+            f"eklem sayisi {EKSEN_SAYISI} olmali, {len(eklem_acilari_rad)} verildi"
+        )
+    q1, q2, q3, q4, _ = (float(a) for a in eklem_acilari_rad)
+    t2, t3, t4 = q2, q2 + q3, q2 + q3 + q4
+
+    # Kol düzlemi içinde: r yatay, z düşey. Toplama soldan sağa birikir.
+    r_dirsek = geom.ust_kol_m * math.sin(t2)
+    r_bilek = r_dirsek + geom.on_kol_m * math.sin(t3)
+    r_flans = r_bilek + geom.bilek_m * math.sin(t4)
+    z_dirsek = geom.kaide_m + geom.ust_kol_m * math.cos(t2)
+    z_bilek = z_dirsek + geom.on_kol_m * math.cos(t3)
+    z_flans = z_bilek + geom.bilek_m * math.cos(t4)
+
+    duzlemde = np.array(
+        [
+            [0.0, 0.0, 0.0],
+            [0.0, 0.0, geom.kaide_m],
+            [r_dirsek, 0.0, z_dirsek],
+            [r_bilek, 0.0, z_bilek],
+            [r_flans, 0.0, z_flans],
+        ]
+    )
+    return duzlemde @ _rz(q1).T
 
 
 def ters(
