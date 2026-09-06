@@ -198,7 +198,7 @@ def _turu_kos(hucre: Hucre, senaryo_cfg: dict, parca_sahnesi: Any, sonuc: Sonuc)
 
     Çevrimin kendisi yetenek/cevrim.py'dedir ve gerçek delik konumlarını
     görmez; ölçüm burada, sonucun üstüne eklenir. Ayrım sayesinde operatör
-    ekranı (app/operator.py) aynı çevrimi ölçüm olmadan koşabiliyor — gerçek
+    ekranı (app/panel.py) aynı çevrimi ölçüm olmadan koşabiliyor — gerçek
     hücrede ölçülecek bir "gerçek konum" yoktur.
     """
     tur = cevrim.bir_tur_kos(hucre, senaryo_cfg)

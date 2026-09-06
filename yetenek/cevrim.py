@@ -5,7 +5,7 @@ sonuç nesnesiyle bildirir. Sebebi iki ayrı tüketicisi olması:
 
     app/senaryo.py  → sonuca GERÇEK delik konumlarını katıp sapmayı ölçer
                       (yalnız simülasyonda mümkün, §3'ün birincil ölçütü)
-    app/operator.py → aynı sonucu operatör ekranına çevirir
+    app/panel.py    → aynı sonucu operatör ekranına çevirir
                       (gerçek hücrede de çalışmak zorunda)
 
 Çevrim ikisinde ayrı ayrı yazılsaydı biri değişip diğeri unutulduğunda ekran

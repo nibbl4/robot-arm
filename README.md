@@ -70,7 +70,7 @@ Bu depodaki komutlar **daima `.venv/bin/` üzerinden** koşulur; çıplak
 ```bash
 .venv/bin/pytest tests/ -q               # 326 test, ~54 s
 .venv/bin/python app/senaryo.py --tur 20 # uçtan uca: tara, git, dokun, ölç
-.venv/bin/python app/ekran.py --gui      # operatör ekranı (§2 madde 7)
+.venv/bin/python app/panel.py --tur 5    # operatör paneli (§2 madde 7)
 .venv/bin/python app/demo.py --gui       # pencerede canlı izle
 ```
 

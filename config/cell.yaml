@@ -526,7 +526,8 @@ demo:
       tip: eklem
       eklem_acilari_rad: [0.0, 0.6981, 1.3963, 1.0472, 0.0]
 
-# Operatör ekranı (PROJE.md §2 madde 7, app/operator.py).
+# Operatör ekranı (PROJE.md §2 madde 7). Akış app/panel.py'de, çizim
+# app/ekran.py'de (Faz 11'de ayrıldılar).
 #
 # Ekran YALNIZ gerçek hücrede de elde edilebilen sayıları gösterir. Toplam
 # sapma (ucun gerçek delik merkezinden uzaklığı) burada YOKTUR: o sayı

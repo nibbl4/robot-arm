@@ -1342,7 +1342,7 @@ robot-kol/
   app/           uygulama mantığı, operatör paneli, ölçüm ve kalibrasyon araçları
   config/senaryo/  senaryo tarifleri (kod değil, yeteneklerin dizilimi)
   config/        robot.yaml, cell.yaml, parts/, calib/
-  firmware/      STM32 kodu
+  firmware/      STM32 kodu (Faz 14'te açılacak, bugün yok)
   tests/         otomatik testler
   requirements.txt
 ```
@@ -1752,6 +1752,13 @@ olması gerekir.
 ### Eski numaralandırma
 
 Faz 0-8'lik eski sıralama (Faz 2 elektronik, Faz 5 görüntü işleme, Faz 8 arayüz) kaldırıldı. Paralel çalışan beş kişiye göre dizilmişti ve fiilen yapılan iş sırası ona uymadı: görüntü işleme bitti, elektroniğe hiç başlanmadı. Belgenin başka yerlerindeki ileriye dönük "Faz N" atıfları yeni tabloya göre güncellendi. §14 karar defterindeki atıflar **kayıt oldukları için** dokunulmadan bırakıldı; oradaki numaralar eski şemayı gösterir.
+
+
+**İkinci kayma, 2026-09-07:** öğretme arayüzü Faz 17 olarak araya girdi ve
+demo/teslim 17'den **18'e** kaydı. Aynı kural burada da geçerli — §14'teki
+kayıtlar dokunulmadan bırakıldı, dolayısıyla 2026-09-05 tarihli kayıttaki
+"Faz 17 (demo)" ifadesi **o günkü** numaralandırmayı gösterir; bugünkü
+karşılığı Faz 18'dir.
 
 ### Faz 0'ın yedi belgesi
 

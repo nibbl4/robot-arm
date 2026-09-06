@@ -108,7 +108,7 @@ class TaramaSonucu:
     kare / kamera_pozu_dunyada: kararın çıktığı GÖRÜNTÜ ve o anki kamera pozu.
         Sunum verisi değil, kararın girdisidir — "sistem neye bakarak böyle
         dedi" sorusunun cevabı. Operatör ekranı tespitleri bu karenin üstüne
-        çizer (app/operator.py) ve bir sapma büyüdüğünde bakılacak ilk yer
+        çizer (app/ekran.py) ve bir sapma büyüdüğünde bakılacak ilk yer
         burasıdır.
 
         Karar bunlardan TÜREMEZ: hedefler ve oturtma zaten hesaplanmıştır,
