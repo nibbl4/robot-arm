@@ -58,7 +58,7 @@ Sistem şunu yapar:
 5. Kol sırayla her deliğin üstüne gider, iner, temas eder, kalkar
 6. Her inişte merkezden sapmayı ölçüp kaydeder
 7. Ekranda gösterir: bulunan delik sayısı, işlenen, atlanan ve sebebi, ortalama sapma, çevrim süresi
-8. Operatör yeni bir plaka tipini 10 dakika içinde tanıtabilir
+8. Operatör yeni bir plaka tipini 10 dakika içinde tanıtabilir *(yarım: araç var — `app/ogretme.py` — ama 12 bayraklı komut satırı; ekrandan yapılması **Faz 17**)*
 
 **Vida fiilen sıkılmaz.** Sıkma dışındaki her şey gerçektir.
 
@@ -1287,7 +1287,7 @@ MCU'da adım üretimi **timer + DMA** ile yapılır, yazılım döngüsüyle de�
 | Firmware | C, STM32CubeIDE veya PlatformIO | Faz 14 |
 | Sinyal hata ayıklama | Mantık analizörü | Faz 13 (atlamayın) |
 | Otomatik test | GitHub Actions | ☑ kuruldu (Faz 4) |
-| Arayüz | cv2 penceresi — `app/panel.py` (§14); FastAPI gerekirse yalnız sunum yeniden yazılır, ekran verisi `yetenek/ozet.py`'de sunumdan ayrı | ☑ Faz 11 |
+| Arayüz | cv2 penceresi — `app/panel.py` (§14). **Faz 17'de sunum katmanı değişecek**: öğretme metin girişi ister, `cv2.waitKey` onu veremez. Ekran verisi `yetenek/ozet.py`'de sunumdan ayrı olduğu için değişen yalnız sunum olur | ☑ Faz 11 · ☐ Faz 17 |
 
 ### Değerlendirilecekler (şimdi değil)
 
@@ -1568,9 +1568,10 @@ Bu yedi faz **2026-08-17 ile 2026-09-05 arasında**, yaklaşık üç haftada bit
 | 14 | MCU firmware ve haberleşme protokolü | 5-6 hafta | **Tahmin.** Faz 13 kartı olmadan sınanamaz | ☐ |
 | 15 | Gerçek sürücü (`driver/`) + donanım-döngüde test (§8 adım 8) | 3-4 hafta | Sürücü arayüzü hazır (§4); iş uyum ve hata yönetimi | ☐ |
 | 16 | Gerçek kolda kalibrasyon ve tekrarlanabilirlik ölçümü (§9) | 2-3 hafta | Araçlar hazır (Faz 5); ölçülecek olan mekaniğin kendisi | ☐ |
-| 17 | Demo, video, teslim paketi | 2-3 hafta | Ekran yazıldı (Faz 7), kalan çekim ve paketleme | ☐ |
+| 17 | **Öğretme arayüzü** — operatör yeni parça tipini ekrandan tanıtır | 2-3 hafta | **Tahmin.** §2 madde 8'in tutulmamış yarısı; kapsamı aşağıda | ☐ |
+| 18 | Demo, video, teslim paketi | 2-3 hafta | Ekran yazıldı (Faz 7), kalan çekim ve paketleme | ☐ |
 
-**Toplam kalan: 27-38 hafta — yaklaşık 6-9 ay.** Örtüşme yok, hepsi seri.
+**Toplam kalan: 29-41 hafta — yaklaşık 7-10 ay.** Örtüşme yok, hepsi seri.
 
 Bu toplamın dürüst okunuşu şudur: **Faz 12-14 (mekanik + elektronik + firmware) 15-20 hafta ile toplamın yarısından fazlası ve hiçbirinin süresi ölçülmedi.** O üç sayı eski ekip tablosundan devralındı; o tablo da ölçüme değil tahmine dayanıyordu. Tek kişide iki karşıt etki var — öğrenme yükü süreyi uzatır, koordinasyon yokluğu kısaltır — ve net etkisi ölçülmedi. İlk gerçek sayı çıktığında bu tablo güncellenir.
 
@@ -1698,6 +1699,56 @@ yolunu değiştirir ve sayılar geçmişle karşılaştırılamaz olur.
 
 Test: **284 → 326**, CI yeşil.
 
+### Faz 17 neden ayrı bir faz
+
+**§2 madde 8 bir söz ve yarısı tutulmadı.** Belge diyor ki: *"Operatör yeni bir
+plaka tipini 10 dakika içinde tanıtabilir."* §14 (2026-08-23) şartı daha da
+netleştiriyor: *"tarif yazacak kişinin programcı olmaması gerekiyor."*
+
+Bugün o iş şöyle yapılıyor:
+
+```bash
+.venv/bin/python app/ogretme.py --ad plaka_v2 \
+    --boy 0.24 0.16 0.006 --cap 0.012 --derinlik 0.004 --tip delik_0=pim --olc
+```
+
+**12 bayraklı bir komut satırı**, ve `app/panel.py` onu hiç çağırmıyor. Faz 11
+"bir seans altı betik gerektiriyor" boşluğunu kapattı ama kapsamı beş maddeydi
+ve öğretme onlardan biri değildi — bilerek dışarıda bırakıldı (§10, Faz 11
+kapsamı: "kalibrasyon ve öğretme kendi betikleri olarak kalır").
+
+Yani ölçülen ile beyan edilen ayrışıyor: **beyan** "operatör 10 dakikada
+tanıtır", **ölçülen** "12 bayraklı komut satırı yazmayı bilen biri tanıtır".
+
+**Bu faz `cv2`'den çıkmayı zorunlu kılıyor ve sebebi teknik.** Operatörün
+plaka boyunu, delik çapını, derinliği ve her deliğin tipini **yazması**
+gerekiyor. `cv2.waitKey` tuş kodu döndürür; onunla kullanılabilir bir sayı
+giriş alanı yapılamaz. Faz 11'de cv2 yetti çünkü orada girdi dört tuştan
+ibaretti (durdur, duraklat, devam, çık); burada yetmiyor.
+
+Kapı zaten bilinçli açık bırakılmıştı (§14, 2026-09-04): **ekran verisi
+`yetenek/ozet.py`'de sunumdan ayrı tutuldu, böylece yeni bir sunum yazmak
+mantığa dokunmayı gerektirmiyor.** Bu fazda yazılacak olan yeni sunum
+katmanıdır, yeni sistem değil.
+
+**Kapsam** — teknoloji tartışması değil, tek bir cümlenin karşılığı:
+parça tarifinin ekrandan girilmesi · ölçülen delik konumlarının onaylanması ·
+tarifin `config/parts/` altına yazılması · panelden tek tuşla açılması.
+
+**Kapsam DIŞI: operatörün eşik ve ayar değiştirmesi.** Bu hiçbir yerde söz
+verilmedi ve ucuz değil. §4'ün kuralı bütün ayarların `config/` altında,
+sürüm kontrolünde durması; §3'ün her ölçümü **belirli bir ayar dosyasına**
+bağlı. Operatör eşikleri ekrandan değiştirebilirse YAML makine tarafından
+yazılır hâle gelir ve "ortalama sapma 0.037 mm" cümlesi hangi ayarla ölçüldüğü
+bilinmeyen bir sayıya döner. Yapılacaksa önce değişikliğin KAYDI ve ölçümle
+bağı tasarlanmalı — bu ayrı bir iştir ve fikir defterinde durur.
+
+**Yeri neden burada.** Öğretme arayüzü donanım bağımsızlık çizgisinin
+üstündedir, yani Faz 12-16 onu bozmaz. Demo ve teslimden (Faz 18) **önce**
+gelmesinin sebebi teslim paketinin parçası olması: müşteriye "yeni parçayı
+kendiniz tanıtırsınız" denecekse o akışın demo çekilmeden önce çalışıyor
+olması gerekir.
+
 ### Eski numaralandırma
 
 Faz 0-8'lik eski sıralama (Faz 2 elektronik, Faz 5 görüntü işleme, Faz 8 arayüz) kaldırıldı. Paralel çalışan beş kişiye göre dizilmişti ve fiilen yapılan iş sırası ona uymadı: görüntü işleme bitti, elektroniğe hiç başlanmadı. Belgenin başka yerlerindeki ileriye dönük "Faz N" atıfları yeni tabloya göre güncellendi. §14 karar defterindeki atıflar **kayıt oldukları için** dokunulmadan bırakıldı; oradaki numaralar eski şemayı gösterir.
@@ -1769,6 +1820,10 @@ masayla arasındaki KALICI TEMAS çıktı. Düzeltilince §3'ün birincil ölç�
 - [ ] Çevrim süresi hedefi belirlenir (§3 "İkincil ölçütler" hâlâ "(doldurun)") — ilk gerçek işin şartnamesiyle birlikte
 - [ ] §4'ün kurtarılabilir sınıfı için "tekrar dene" yazılır (Faz 11'de bilerek bırakıldı; §3 ölçümleri yeniden koşulacak)
 - [ ] **Faz 12: mekanik** — hazır model seçimi, baskı, montaj. Yazılım sırası bitti; buradan sonrası kargo, baskı süresi ve yeniden yapım (§10 giriş)
+
+**Yazılımda kalan tek iş Faz 17'dir (öğretme arayüzü)** ve donanım bağımsızlık
+çizgisinin üstünde olduğu için Faz 12-16 onu bozmaz; sırası teslimden hemen
+öncedir (gerekçesi yukarıda).
 
 ---
 
@@ -1929,6 +1984,8 @@ Verilen kararlar ve gerekçeleri. Bir karar değişirse eskisi silinmez, üstü 
 | 2026-08-22 | Delik lekesi ağız düzlemine düşürülür | Gömülü delik varsayımıyla dip düzlemi denendi ve ölçüldü: agiz 0.78 / dip 1.07 mm. Sahnedeki delik yüzeyle hizalı, ortada kayacak derinlik yok | 'dip' seçeneği duruyor; gerçek kör delikte doğru seçim odur |
 | 2026-09-06 | Dikey sapma ölçütün **YANINA** eklendi, yatay olan değiştirilmedi | §3'ün birincil ölçütü kurulduğundan beri yalnız yataydı (`_yatay_uzaklik_m`) ve dikey bileşen HİÇ ölçülmemişti; ölçülünce en derin bastırma 3.124 mm çıktı — en kötü yatay kol bileşeninin (0.488 mm) altı katı ve temas kuvvetini belirleyen bileşen o. `DokunSonucu.dikey_sapma_m` **işaretli**: negatif = bastırma, pozitif = değmemiş; ikisi bambaşka arızalardır ve mutlak değerde birbirini götürürler | Birincil ölçütü 3B mesafeye çevirmek daha dürüst tek sayı verirdi ama §3'teki bütün tablo (0.375/0.611 dahil) yataydır ve hiçbir satırı eskisiyle karşılaştırılamaz hâle gelirdi |
 | 2026-09-06 | Bastırmanın tork kısmı **şartnameye şart olarak yazıldı**, bugün kod değiştirilmedi | Sebep ölçülerek mekanizmaya indirildi: J2 iniş süresinin %56'sında tork sınırında, kol frenleyemiyor. Tork bağlayıcı olmaktan 3.5 Nm'de çıkıyor (aşma 0.897 mm'de doyuyor). Bu bir kontrol ayarı değil §5'teki 1.00x marjın davranışa yansıması; motor ve redüksiyon kararı Faz 12/13'ün işidir ve bugün sim'de çözülmüş gibi göstermek gerçek kolda geri gelirdi | `kuvvet_pay_orani` 0.80 -> 1.00 tek satırdı ve 2.493 -> 1.283 mm kazandırıyordu; reddedildi çünkü o oran motorun anma torkunda sürülmemesi için var (step motor anma torkuna yakın adım kaçırır) ve neyi koruduğu hiç ölçülmedi. Ölçülmemiş bir güvenlik marjını 1.2 mm için harcamak sim'de kazanıp gerçekte kaybetmektir |
+| 2026-09-07 | **Öğretme arayüzü ayrı ve numaralı faz oldu (Faz 17)**, demo/teslim 18'e kaydı | §2 madde 8 ("operatör yeni bir plaka tipini 10 dakika içinde tanıtabilir") bir SÖZ ve yarısı tutulmamıştı: araç var ama 12 bayraklı bir komut satırı ve `app/panel.py` onu hiç çağırmıyor. §14'ün (2026-08-23) "tarif yazacak kişinin programcı olmaması gerekiyor" şartı da tutulmuyor. Ölçülen ile beyan edilen ayrışması: beyan "10 dakikada tanıtır", ölçülen "komut satırı yazmayı bilen biri tanıtır" | Fikir defterine yazılabilirdi (§2 kapsam kuralı yeni fikirler için bunu söylüyor) ve reddedildi: bu yeni bir fikir değil, belgede duran bir sözün karşılığı. Faz 12'nin önüne de alınmadı — §10'un sıralama gerekçesi yazılımın kendini ispat etmesiydi ve etti; asıl ölçülmemiş risk artık mekanikte (Faz 12-14, toplamın yarısından fazlası ve hiçbirinin süresi ölçülmedi). Faz 18'den önce olması ise şart: teslim paketinde "yeni parçayı kendiniz tanıtırsınız" denecekse o akış demo çekilmeden çalışıyor olmalı |
+| 2026-09-07 | Operatörün **eşik ve ayar değiştirmesi** kapsam dışı bırakıldı | Hiçbir yerde söz verilmedi ve ucuz değil: §4 bütün ayarların `config/` altında sürüm kontrolünde durmasını, §3'ün her ölçümü de BELİRLİ bir ayar dosyasını şart koşuyor. Operatör eşikleri ekrandan değiştirebilirse YAML makine tarafından yazılır hâle gelir ve "ortalama sapma 0.037 mm" hangi ayarla ölçüldüğü bilinmeyen bir sayıya döner | Yapılacaksa önce değişikliğin KAYDI ve ölçümle bağı tasarlanmalı. Fikir defterine yazıldı; gerçek müşteri işi çıkınca karara bağlanır |
 | 2026-09-06 | §4'ün altı durumlu makinesi **SEANS** makinesi oldu, sürücüninki dört durumda kaldı | Faz 11'de sayıldı: altı durumun ikisi (`KALIBRASYON`, `ACIL_STOP`) kodun hiçbir yerinde ATANMIYORDU — yalnız tanımlandıkları satırda geçiyorlardı. Ayrım bir düzeltme değil doğrunun bulunmasıydı: kalibrasyon bir sürücü durumu değil, seans durumudur; sürücü kalibre edildiğini bilmez ve donanım bağımsızlık sınırının altında öyle bir kavram yoktur | Alternatif `DurumKodu`'na durum eklemekti ve reddedildi: sınırın ALTINA yeni sözleşme koyar, Faz 14'te MCU firmware'ine uygulaması zorunlu bir durum dayatırdı. Panel ikisini ayrı satırda gösteriyor — seans DURDURULDU iken sürücü HAZIR'dır ve bu ayrım "kol neden kıpırdamıyor" sorusunun cevabı |
 | 2026-09-06 | **`ACIL_STOP` yazılımdan asla atanmaz** | Acil stop donanımsaldır (§5, §13) ve `driver/base.py`'nin `dur()` açıklaması bunu zaten söylüyordu. Operatörün durdurma tuşu `DURDURULDU`'ya götürür. Yazılımın `ACIL_STOP`'a geçebilmesi, olmayan bir donanım korumasını panelde varmış gibi göstermek olurdu | Durum tanımdan SİLİNMEDİ: gerçek hücrede acil stop zinciri bir geri besleme hattı olacak (Faz 13) ve o gün oraya dışarıdan gelinecek. Bir test her durumdan `ACIL_STOP`'a geçişin reddedildiğini doğruluyor |
 | 2026-09-06 | Duraklamadan sonra **koruma yeniden koşar**, hareket yeniden komutlanır | `dur()` aktif komutu iptal eder; kaldığı yerden sürdürme yok. Devam etmek kalan yolu baştan komutlamaktır ve durulan noktadan hedefe olan doğru, ilk taranan doğru DEĞİLDİR. İlk taramanın sonucuna güvenmek, taranmamış bir yolu taranmış saymak olurdu | Bedeli: doğrusal iniş duraklamadan sonra farklı bir doğru parçası izler. Kabul edildi — alternatif, taranmamış yolda hareket etmek |
@@ -1955,7 +2012,15 @@ Verilen kararlar ve gerekçeleri. Bir karar değişirse eskisi silinmez, üstü 
 
 Faza alınmayan ama kaybedilmemesi gereken fikirler:
 
-- (buraya yazın)
+- **Operatörün ayar/eşik değiştirebildiği arayüz.** Kapsam dışı bırakıldı
+  (§14, 2026-09-07). Yapılacaksa çözülmesi gereken şey ekran değil KAYIT:
+  hangi ayar ne zaman kim tarafından değiştirildi ve o andan sonraki ölçümler
+  hangi ayara ait. Bu çözülmeden eklenirse §3'ün bütün tabloları anlamını
+  kaybeder. Gerçek müşteri işi çıkınca karara bağlanır.
+- **Web arayüzü (FastAPI + tarayıcı).** §14 (2026-09-04) cv2 lehine
+  reddetmişti; Faz 17 metin girişi gerektirdiği için soru yeniden açılacak.
+  Maliyeti düşüren şey şu: ekran verisi `yetenek/ozet.py`'de sunumdan ayrı,
+  yani değişen yalnız sunum olur. Uzaktan izleme gerekirse tek gerekçe budur.
 
 ---
 

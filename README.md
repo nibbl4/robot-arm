@@ -140,6 +140,14 @@ gösterilir: ekrandaki sapma komutlanan hedef ile ucun vardığı yer arasındak
 farktır. Gerçeğe karşı ölçülen toplam sapma `sim/sahne.py`'den gelir ve gerçek
 hücrede karşılığı yoktur — o ölçüm aracının işidir.
 
+### Öğretme — bugün komut satırı, ekrandan yapılması Faz 17
+
+§2 madde 8 *"operatör yeni bir plaka tipini 10 dakika içinde tanıtabilir"*
+diyor ve bu sözün yarısı tutulmadı: araç var ama **12 bayraklı bir komut
+satırı** ve `app/panel.py` onu çağırmıyor. Ekrandan yapılması ayrı bir faz
+(PROJE.md §10, "Faz 17 neden ayrı bir faz"); metin girişi gerektirdiği için
+sunum katmanının cv2'den çıkmasını da o faz getirecek.
+
 Öğretme modu **ölçülen ile beyan edileni** ayırır: operatör plaka ölçüsünü,
 delik çapını ve her deliğin tipini kumpasla/ürün bilgisinden bildirir, sistem
 delik konumlarını ölçer. Kamera bir deliğin pim mi vida mı olduğunu göremez.
