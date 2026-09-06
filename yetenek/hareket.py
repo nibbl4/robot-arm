@@ -193,8 +193,16 @@ def dokun(hucre: Hucre, model_adi: str, hedef_poz_dunyada: Poz, dokun_cfg: dict[
 
     if temas_bekleme_s > 0.0:
         if bekleme.sure_bekle(hucre, temas_bekleme_s) is not Karar.DEVAM:
-            # Uç plakanın içindeyken durduruldu: ölçüm alınmaz, kol
-            # kalkış yoluyla güvenli yüksekliğe çekilir.
+            # UÇ PLAKANIN İÇİNDEYKEN DURDURULDU. Ölçüm alınmaz ve kol
+            # güvenli yüksekliğe ÇEKİLİR: bırakılırsa alet delikte kalır,
+            # sonraki tur oradan başlar ve tek durdurma bütün çevrimi
+            # götürür (bu fonksiyonun docstring'indeki gerekçe).
+            #
+            # Çekme hareketi de yoklanır, yani operatör tuşu basılı
+            # tutuyorsa o da durur. Doğrusu budur: kolun kıpırdamamasını
+            # isteyen operatörün kararı, kurtarma girişiminden önce gelir.
+            # Çekilemezse `_guvenli_yukseklige_cek` loga yazar.
+            _guvenli_yukseklige_cek(hucre, yaklasma)
             return _dokun_basarisiz(
                 hucre, model_adi, yaklasma, SEBEP_OPERATOR_DURDURDU, baslangic_s
             )

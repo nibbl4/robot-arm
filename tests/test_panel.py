@@ -291,6 +291,37 @@ def test_durdurulan_dokunus_kolu_guvenli_yukseklige_ceker(cfgler) -> None:
     )
 
 
+def test_temas_beklemesinde_durdurulunca_alet_delikte_kalmaz(cfgler) -> None:
+    """Uç plakanın İÇİNDEYKEN durdurulursa kol yine de çekilir.
+
+    Bu yol 2026-09-06'da gerçek sürücüyle denenirken bulundu: kod yoruma
+    göre kolu güvenli yüksekliğe çekiyor olmalıydı ama ÇEKMİYORDU — alet
+    delikte kalıyordu. Bırakılsaydı sonraki tur oradan başlar ve tek bir
+    durdurma bütün çevrimi götürürdü (`dokun` docstring'indeki gerekçe).
+
+    Diğer durdurma testleri bu yolu göremezdi: `temas_bekleme_s` orada
+    sıfır ve bekleme döngüsüne hiç girilmiyor.
+    """
+    kol = YavasKol(adim_sayisi=3)
+    dokun_cfg = dict(DOKUN_CFG, temas_bekleme_s=0.5, inis_derinligi_m=0.004)
+    # Yaklaşma 2, iniş 2 yoklama tüketir; beşincisi temas beklemesindedir.
+    kapi = ScriptliKapi(kararlar=[Karar.DEVAM] * 4 + [Karar.DURDUR])
+    hucre = _hucre(kol, cfgler, kapi)
+
+    sonuc = dokun(hucre, "d1", _hedef_poz(), dokun_cfg)
+
+    assert not sonuc.basarili
+    assert sonuc.sebep == sonuclar.SEBEP_OPERATOR_DURDURDU
+
+    delik_agzi_tabanda_z = hucre.dunyadan_tabana(_hedef_poz()).konum_m[2]
+    inis_z = delik_agzi_tabanda_z - dokun_cfg["inis_derinligi_m"]
+    son_hedefler = [hedef for _, hedef in kol.komutlar if hedef is not None]
+    assert son_hedefler[-1].konum_m[2] > inis_z, "alet delikte birakildi"
+    assert son_hedefler[-1].konum_m[2] == pytest.approx(
+        delik_agzi_tabanda_z + dokun_cfg["yaklasma_yuksekligi_m"]
+    )
+
+
 # --- otomatik kapının cevabı --------------------------------------------
 
 
