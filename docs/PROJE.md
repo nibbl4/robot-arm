@@ -1377,6 +1377,45 @@ Boşluk, esneme, sürtünme ve ısıl kayma **modellenmez** — yani basılmış
 
 Gerçek koldan ölçülen parametreler (kalibre uzuv uzunlukları, gerçek hızlanma limitleri, sürtünme) düzenli olarak modele geri yazılır. Bu döngü kurulmazsa simülasyon zamanla süslü bir animasyona dönüşür.
 
+#### Sanal kamera YAVAŞ — canlı görüntü yok (ölçüldü 2026-09-07)
+
+Soru şuydu: "kol iniyor ama ne PyBullet'ta ne operatör ekranında kamera
+görüntüsü hareket etmiyor, normal mi?" Cevap: **kamerada arıza yok, hız
+sınırı var.**
+
+Önce arıza olmadığı gösterildi: kol 20 mm'lik adımlarla indirildiğinde kamera
+her adımda tam 20 mm indi ve kare de değişti (kareler arası ortalama fark
+3.17 → 4.06 → 5.21 → 6.36; plaka yaklaştıkça büyüyor). Kol da PyBullet
+penceresinde **gerçekten hareket ediyor**: bir tur boyunca ölçüldü, sürenin
+**%85'i akıyor**, tek uzun donma başta 1.76 s (tarama karesi + tespit).
+
+Donuk olan **kamera görüntüsüdür** ve sebebi tek bir sayı:
+
+| Çözünürlük | Kare süresi | fps | Piksel başına |
+|---|---|---|---|
+| 640×480 (bugünkü iş kamerası) | 565 ms | 1.8 | 1.84 µs |
+| 320×240 | 143 ms | 7.0 | 1.87 µs |
+| 160×120 | 37 ms | 26.7 | 1.95 µs |
+
+Bir fizik adımı 0.107 ms, yani **bir kare = 5269 fizik adımı**. Operatör
+ekranı bu yüzden turda bir kez çizilir ve gösterdiği kare taramada çekilendir.
+
+**Donanım hızlandırma kurtarmıyor.** `ER_BULLET_HARDWARE_OPENGL` ölçüldü:
+GUI'de 913 ms (tiny 1160 ms), DIRECT kipinde hiç devreye girmiyor (562 vs
+565 ms — GL bağlamı yok). Maliyet piksel sayısıyla **doğrusal** ve piksel
+başına süre üç çözünürlükte de aynı: bu saf yazılım rasterleştirmedir.
+
+**Canlı görüntü teknik olarak mümkün ve şimdilik YAPILMADI.** 160×120'de 37 ms
+(27 fps) yeterli olurdu, ama iş kamerasının çözünürlüğünü düşürmek dedektörün
+girdisini değiştirir — piksel başına düşen mm iki katına çıkar ve §3'ün bütün
+tabloları yeniden koşulmak zorunda kalır. Doğru çözüm, iş kamerasına
+dokunmadan yalnız gösterim için ikinci bir düşük çözünürlüklü sanal kamera
+eklemektir; gerektiğinde yapılacak iş budur.
+
+**Gerçek hücrede bu sınır YOKTUR:** USB kamera 30 fps verir ve görüntüyü
+üreten şey bilgisayarın rasterleştiricisi değil, sensörün kendisidir. Yani bu
+sayılar simülasyonun sınırıdır, sistemin değil.
+
 ---
 
 ## 9. Ölçüm ve kalibrasyon
@@ -1639,18 +1678,12 @@ tur boyunca kol durdurulamıyordu** ve güvenlik şartı tam da en çok gerekti�
 yerde tutmuyordu. Pencere artık bağlantıdan hemen sonra açılıyor ve kapının
 her yoklamasında durum paneli tazeleniyor.
 
-**Tazelenen şey yalnız durum panelidir, kamera karesi DEĞİL.** Ölçüldü:
-
-| İşlem | Süre |
-|---|---|
-| durum paneli çizimi | 0.66 ms |
-| `kamera.kare_al()` | 565 ms (`--gui` ile 1152 ms) |
-| bir fizik adımı | 0.107 ms |
-
-Yani bu makinede **bir kare = 5269 fizik adımı**. Canlı görüntü akışı 20 Hz'de
-tek turun duvar saatine ~251 s eklerdi. Operatör ekranındaki görüntü bu yüzden
-**taramada çekilen karedir** ve tur boyunca değişmez; kolun hareketini canlı
-izlemek isteyen `--gui` ile PyBullet'in kendi 3B penceresini açar.
+**Tazelenen şey yalnız durum panelidir, kamera karesi DEĞİL:** durum paneli
+çizimi 0.66 ms, bir kamera karesi 565 ms (ölçüldü). Operatör ekranındaki
+görüntü bu yüzden **taramada çekilen karedir** ve tur boyunca değişmez; kolun
+hareketini canlı izlemek isteyen `--gui` ile PyBullet'in kendi 3B penceresini
+açar. Sayıların tamamı ve neden canlı görüntü yapılmadığı §8 "Sanal kamera
+yavaş" başlığında.
 
 **Bu deneme bir arıza da buldu.** Temas beklemesi sırasında durdurulduğunda
 kod, yorumunun söylediğinin aksine kolu güvenli yüksekliğe **çekmiyordu** —

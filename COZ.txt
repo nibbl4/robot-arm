@@ -1,0 +1,1 @@
+ 160x120  ->    37.4 ms/kare ( 26.7 fps)  piksel basina 1.95 us

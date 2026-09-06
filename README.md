@@ -120,11 +120,17 @@ panel **operatöre sorar**: `yeniden_dene · atla · turu_bitir · durdur`.
 Hangi sebebin hangi sınıfa girdiği tarifte yazar
 (`config/senaryo/*.yaml` → `senaryo.hata_siniflari`), kodda değil.
 
-**Ekrandaki görüntü CANLI DEĞİL:** taramada çekilen karedir ve tur boyunca
-değişmez. Sebebi ölçüldü — bu makinede bir kare almak 565 ms, bir fizik adımı
-0.107 ms, yani tek kare 5269 adıma bedel. Kolun hareketini canlı izlemek için
-`--gui` verin; PyBullet'in kendi 3B penceresi gerçek zamanlı açılır. Durum
-satırları ise saniyede 20 kez tazelenir (panel çizimi 0.66 ms).
+**Ekrandaki görüntü CANLI DEĞİL** — taramada çekilen karedir ve tur boyunca
+değişmez. PyBullet'in köşesindeki kamera önizlemesi de aynı sebeple donuktur.
+Kamerada arıza yok, simülasyonun rasterleştiricisi yavaş (ölçüldü: 640×480'de
+**565 ms/kare**, bir fizik adımı 0.107 ms — yani bir kare 5269 adıma bedel).
+Ayrıntı ve çözünürlük tablosu PROJE.md §8 "Sanal kamera yavaş".
+
+**Kolun hareketini canlı izlemek için `--gui` verin** — PyBullet'in 3B
+penceresi gerçek zamanlı açılır ve ölçüldüğü kadarıyla turun %85'i akar.
+Operatör panelinin durum satırları da saniyede 20 kez tazelenir (0.66 ms);
+donuk olan yalnız kamera karesidir. Gerçek hücrede bu sınır yoktur: USB kamera
+30 fps verir.
 
 Ekran solda kameranın gördüğü kareyi ve üstüne çizilmiş tespitleri, sağda
 sayıları gösterir; en üstte **seans ve sürücü durumu** ayrı satırlarda durur
