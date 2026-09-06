@@ -15,7 +15,13 @@ from typing import Any, Sequence
 from common import log as loglama
 from yetenek.hareket import dokun
 from yetenek.hucre import Hucre
-from yetenek.sonuclar import SEBEP_HEDEF_YOK, SEBEP_TAMAM, DokunSonucu, DolasmaSonucu
+from yetenek.sonuclar import (
+    SEBEP_HEDEF_YOK,
+    SEBEP_OPERATOR_DURDURDU,
+    SEBEP_TAMAM,
+    DokunSonucu,
+    DolasmaSonucu,
+)
 
 _kayitci = logging.getLogger(__name__)
 
@@ -54,7 +60,10 @@ def hedefleri_dolas(
         loglama.uyari(
             _kayitci, "hedef_atlandi", delik=sonuc.model_adi, sebep=sonuc.sebep
         )
-        if hata_davranisi == HATA_DURDUR:
+        # OPERATÖR DURDURMASI hata davranışını DİNLEMEZ (Faz 11). Varsayılan
+        # `atla_devam_et` burada da uygulansaydı kol durdurulduktan hemen sonra
+        # bir sonraki deliğe gider ve tuşun anlamı kalmazdı.
+        if sonuc.sebep == SEBEP_OPERATOR_DURDURDU or hata_davranisi == HATA_DURDUR:
             break
 
     sure_s = hucre.kol.durum_al().zaman_damgasi_s - baslangic_s

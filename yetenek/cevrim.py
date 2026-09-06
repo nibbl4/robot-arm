@@ -27,7 +27,12 @@ from driver.base import SurucuHatasi
 from yetenek import tarama as tarama_yetenegi
 from yetenek.dolasma import hedefleri_dolas
 from yetenek.hucre import Hucre
-from yetenek.sonuclar import DolasmaSonucu, TaramaSonucu
+from yetenek.sonuclar import (
+    SEBEP_OPERATOR_DURDURDU,
+    SEBEP_TAMAM,
+    DolasmaSonucu,
+    TaramaSonucu,
+)
 
 _kayitci = logging.getLogger(__name__)
 
@@ -58,12 +63,17 @@ class TurSonucu:
         (hata mı, olağan mı) kendi kararıdır.
     basarisiz_tarama: turu yarıda bırakan tarama. Dolu olması tek başına
         "arıza" demek değildir — masada parça olmayabilir.
+    sebep: tur tamamlanmadıysa NİÇİN. Tarama sebebinden ayrı bir alan olması
+        şart: operatör turun sonunda, tarama çoktan başarıyla bittikten sonra
+        da durdurabilir. O anda `tarama.sebep` "tamam" der ve turun neden
+        yarım kaldığını söyleyemez.
     """
 
     tamamlandi: bool
     tur_suresi_s: float
     dolasmalar: tuple[DolasmaKaydi, ...] = field(default_factory=tuple)
     basarisiz_tarama: Optional[TaramaSonucu] = None
+    sebep: str = SEBEP_TAMAM
 
     def son_kayit(self) -> Optional[DolasmaKaydi]:
         """En son tarama+dolaşma çifti — operatör ekranının gösterdiği şey."""
@@ -102,6 +112,7 @@ def bir_tur_kos(hucre: Hucre, senaryo_cfg: dict[str, Any]) -> TurSonucu:
                     tur_suresi_s=_gecen_s(hucre, tur_baslangici_s),
                     dolasmalar=tuple(dolasmalar),
                     basarisiz_tarama=tarama_sonucu,
+                    sebep=tarama_sonucu.sebep,
                 )
 
         elif yetenek_adi == _YETENEK_DOLAS:
@@ -109,26 +120,39 @@ def bir_tur_kos(hucre: Hucre, senaryo_cfg: dict[str, Any]) -> TurSonucu:
                 raise SurucuHatasi(
                     f"tarifte {_YETENEK_DOLAS!r} oncesinde {_YETENEK_TARA!r} yok"
                 )
-            dolasmalar.append(
-                DolasmaKaydi(
-                    tarama=tarama_sonucu,
-                    dolasma=hedefleri_dolas(
-                        hucre,
-                        tarama_sonucu.hedefler,
-                        ayarlar.al(adim, "her_hedefte"),
-                        hata_davranisi,
-                    ),
-                )
+            dolasma_sonucu = hedefleri_dolas(
+                hucre,
+                tarama_sonucu.hedefler,
+                ayarlar.al(adim, "her_hedefte"),
+                hata_davranisi,
             )
+            dolasmalar.append(
+                DolasmaKaydi(tarama=tarama_sonucu, dolasma=dolasma_sonucu)
+            )
+            if dolasma_sonucu.sebep == SEBEP_OPERATOR_DURDURDU:
+                # Tur ORADA biter ve başlangıç duruşuna dönüş de yapılmaz:
+                # dönüş bir harekettir ve operatör kolun durmasını istedi.
+                return TurSonucu(
+                    tamamlandi=False,
+                    tur_suresi_s=_gecen_s(hucre, tur_baslangici_s),
+                    dolasmalar=tuple(dolasmalar),
+                    sebep=SEBEP_OPERATOR_DURDURDU,
+                )
 
         else:
             raise SurucuHatasi(f"tarifte bilinmeyen yetenek: {yetenek_adi!r}")
 
+    donus_sebebi = SEBEP_TAMAM
     if bool(ayarlar.varsa(senaryo_cfg, "senaryo.tur_sonunda_baslangica_don", True)):
-        tarama_yetenegi.baslangic_durusuna_don(hucre)
+        donus_sebebi = tarama_yetenegi.baslangic_durusuna_don(hucre)
 
     return TurSonucu(
-        tamamlandi=True,
+        # Başlangıca dönüş DURDURULDUYSA tur tamamlanmış sayılmaz: kol
+        # bilinmeyen bir yerde duruyor ve sonraki tur oraya kendi gideceğini
+        # varsayamaz. Sürücü hatası eski davranışta da turu düşürmüyordu ve
+        # düşürmemeye devam eder — orada kol en azından komutu almıştı.
+        tamamlandi=donus_sebebi != SEBEP_OPERATOR_DURDURDU,
+        sebep=donus_sebebi,
         tur_suresi_s=_gecen_s(hucre, tur_baslangici_s),
         dolasmalar=tuple(dolasmalar),
     )
