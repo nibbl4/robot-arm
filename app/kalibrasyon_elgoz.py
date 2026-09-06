@@ -72,7 +72,7 @@ def ic_parametreleri_sec(kamera: Camera) -> tuple[IcParametreler, str]:
     return kamera.ic_parametreler(), "kameranin_kendi_degeri"
 
 
-def _tahta_pozu_kamerada(
+def tahta_pozu_kamerada(
     nesne_noktalari: np.ndarray, koseler: np.ndarray, ic: IcParametreler
 ) -> Optional[tuple[np.ndarray, np.ndarray]]:
     """Tahtanın kamera çerçevesindeki pozu (donme_matrisi, oteleme)."""
@@ -164,7 +164,7 @@ def kalibre_et(
     tahta_kamerada: list[Poz] = []
 
     for nesne_noktalari, koseler, flans_pozu in zip(nesne, goruntu, flans_pozlari):
-        cozum = _tahta_pozu_kamerada(nesne_noktalari, koseler, ic)
+        cozum = tahta_pozu_kamerada(nesne_noktalari, koseler, ic)
         if cozum is None:
             continue
         tahta_kamerada.append(cerceveler.matristen(cozum[0], np.asarray(cozum[1]).ravel()))

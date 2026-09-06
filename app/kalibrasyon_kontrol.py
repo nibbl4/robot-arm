@@ -1,0 +1,278 @@
+"""Seans başı kalibrasyon kontrolü — PROJE.md §9.
+
+    "Ayrıca her seans başında 60 saniyelik kalibrasyon kontrol rutini
+     çalıştırılır: sabit işaretlere git, sapmayı ekrana yaz. Sapma
+     büyümüşse mekanik oynamıştır — yazılımda hata aranmaz."
+
+Bu cümle 2026-08-17'den beri belgede duruyordu ve karşılığı yazılmamıştı
+(§10, Faz 11'in dört boşluğundan biri).
+
+**NE ÖLÇÜLÜYOR.** Kalibrasyon gününde kaydedilmiş pozlara gidilir, her pozda
+sabit işaret (satranç tahtası) görülür ve zincirden işaretin DÜNYA pozu
+hesaplanır:
+
+    işaret_dünyada = taban_dünyada · flanş_tabanda · kamera_flansta · işaret_kamerada
+                       (ayar)        (koldan)       (el_goz.yaml)     (solvePnP)
+
+Bugünkü sonuç, referanstaki aynı poza ait sonuçla karşılaştırılır. Fark
+büyümüşse zincirin bir halkası oynamıştır — braket, kamera vidası ya da kolun
+kendisi. **Yazılım oynamamıştır**: aynı kod, aynı ayar, aynı çözücü.
+
+**NEDEN KOL TEKRARLANABİLİRLİĞİ DEĞİL.** "Poza git, komutlananla varılanı
+karşılaştır" çok daha ucuzdur ve kamera bile gerektirmez; ama braketin
+oynamasını GÖREMEZ — kol hedefine gitmeye devam eder, yalnız kamera başka
+yere bakar. §9'un yakalamak istediği arıza tam olarak budur.
+
+**NEDEN yetenek/ ALTINDA DEĞİL.** Satranç tahtası tespiti cv2 işidir ve
+yetenek katmanı cv2 bilmez (PROJE.md §4). Kontrol, diğer iki kalibrasyon
+aracıyla aynı katmanda ve aynı kalıpta durur.
+
+**EŞİK UYDURULMAZ.** Kalibrasyonun kendi ölçülmüş saçılmasının katıdır
+(config/cell.yaml → kalibrasyon.kontrol.esik_kati). Kontrol "iyi mi" demez,
+"DEĞİŞTİ Mİ" der; eşiğin dayanağı da o yüzden bir kalite hedefi değil,
+ölçümün kendi gürültüsüdür.
+
+**REFERANS YOKSA KONTROL GEÇMEZ.** `config/calib/kontrol_referansi.yaml`
+bulunamazsa sonuç `referans_yok`'tur ve seans HAZIR'a geçmez. Sessizce
+"tamam" demek, kalibre edilmemiş bir hücreyi kalibre sanmaktır
+(common/kalibrasyon.py'nin doktrini).
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Optional
+
+import cv2
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from app import kalibrasyon_elgoz, kalibrasyon_ic  # noqa: E402
+from common import ayarlar, fabrika, kalibrasyon  # noqa: E402
+from common import log as loglama  # noqa: E402
+from driver.base import Poz, RobotDriver, SurucuHatasi  # noqa: E402
+from driver.camera import Camera  # noqa: E402
+from kinematics import cerceveler  # noqa: E402
+
+_kayitci = logging.getLogger("app.kalibrasyon_kontrol")
+
+DURUM_GECTI = "gecti"
+DURUM_SAPMA_BUYUDU = "sapma_buyudu"
+DURUM_REFERANS_YOK = "referans_yok"
+DURUM_ISARET_GORULMEDI = "isaret_gorulmedi"
+
+
+@dataclass(frozen=True)
+class KontrolSonucu:
+    """Bir kontrol koşusunun sonucu.
+
+    `gecti` tek başına bakılacak alandır; geri kalanı operatöre NİÇİN
+    sorusunun cevabını verir. Sapmalar mm cinsindendir (§3'ün bütün
+    tablolarıyla aynı birim).
+    """
+
+    durum: str
+    poz_sayisi: int = 0
+    olculen_poz: int = 0
+    sapmalar_mm: tuple[float, ...] = field(default_factory=tuple)
+    ortalama_mm: Optional[float] = None
+    en_kotu_mm: Optional[float] = None
+    esik_mm: Optional[float] = None
+    sure_s: float = 0.0
+    butce_s: float = 0.0
+
+    @property
+    def gecti(self) -> bool:
+        return self.durum == DURUM_GECTI
+
+    def satirlar(self) -> list[tuple[str, str]]:
+        """Operatör paneline çıkacak satırlar (app/ekran.py biçimi)."""
+        onek = "" if self.gecti else "!"
+        satirlar = [
+            (f"{onek}kalibrasyon kontrolu", self.durum),
+            ("  gorulen poz", f"{self.olculen_poz} / {self.poz_sayisi}"),
+        ]
+        if self.ortalama_mm is not None:
+            satirlar.append(("  ortalama kayma", f"{self.ortalama_mm:.3f} mm"))
+            satirlar.append(("  en kotu kayma", f"{self.en_kotu_mm:.3f} mm"))
+            satirlar.append(("  esik", f"{self.esik_mm:.3f} mm"))
+        satirlar.append(("  sure", f"{self.sure_s:.1f} / {self.butce_s:.0f} s"))
+        return satirlar
+
+
+def kontrol_et(
+    kol: RobotDriver,
+    kamera: Camera,
+    hucre_cfg: dict[str, Any],
+    referans: Optional[dict] = None,
+) -> KontrolSonucu:
+    """Referans pozlara gidip işaretin kaymasını ölçer.
+
+    `referans` verilmezse diskten okunur. Testler açıkça verir: kalibrasyon
+    dosyaları makineye özeldir (.gitignore) ve varlığına bağlı bir test temiz
+    bir klonda başka sonuç verir.
+    """
+    kontrol_cfg = ayarlar.al(hucre_cfg, "kalibrasyon.kontrol")
+    butce_s = float(ayarlar.al(kontrol_cfg, "butce_s"))
+
+    referans = referans if referans is not None else kalibrasyon.kontrol_referansi_oku()
+    if referans is None:
+        loglama.hata(
+            _kayitci, "kontrol_referansi_yok",
+            sebep="once app/kalibrasyon_elgoz.py --yaz kosulmali",
+        )
+        return KontrolSonucu(DURUM_REFERANS_YOK, butce_s=butce_s)
+
+    kamera_flansta = kalibrasyon.el_goz_oku()
+    if kamera_flansta is None:
+        # El-göz ölçümü yoksa zincirin ortası eksiktir. Tasarım değerine
+        # düşmek, ölçülmemiş bir montajı ölçülmüş gibi göstermek olurdu.
+        loglama.hata(_kayitci, "el_goz_dosyasi_yok", sebep="zincirin ortasi eksik")
+        return KontrolSonucu(DURUM_REFERANS_YOK, butce_s=butce_s)
+
+    ic, _ = kalibrasyon_elgoz.ic_parametreleri_sec(kamera)
+    hedef = fabrika.kalibrasyon_hedefi_yap(hucre_cfg, kol)
+    if hedef is not None:
+        # Simülasyonda tahtayı sahne koyar; gerçek hücrede operatör koymuştur.
+        hedef.yerlestir(_poz_ayardan(ayarlar.al(hucre_cfg, "kalibrasyon.ic.poz_dunyada")))
+
+    kalib_cfg = ayarlar.al(hucre_cfg, "kalibrasyon.ic")
+    ic_kose = tuple(ayarlar.al(kalib_cfg, "ic_kose"))
+    nesne_sablonu = kalibrasyon.nesne_noktalari(kalib_cfg)
+    taban_dunyada = _poz_ayardan(ayarlar.al(hucre_cfg, "hucre.robot_tabani_dunyada"))
+
+    baslangic_s = kol.durum_al().zaman_damgasi_s
+    sapmalar_mm: list[float] = []
+
+    for kayit in referans["pozlar"]:
+        olculen = _tek_pozda_olc(
+            kol, kamera, hucre_cfg, kayit["kamera_pozu_dunyada"],
+            ic, ic_kose, nesne_sablonu, kamera_flansta, taban_dunyada,
+        )
+        if olculen is None:
+            continue
+        sapmalar_mm.append(
+            1000.0 * olculen.konum_farki_m(kayit["isaret_pozu_dunyada"])
+        )
+
+    sure_s = kol.durum_al().zaman_damgasi_s - baslangic_s
+    poz_sayisi = len(referans["pozlar"])
+    asgari = int(ayarlar.al(kontrol_cfg, "asgari_poz"))
+
+    if len(sapmalar_mm) < asgari:
+        loglama.hata(
+            _kayitci, "kontrol_isareti_gorulemedi",
+            gorulen=len(sapmalar_mm), asgari=asgari, istenen=poz_sayisi,
+        )
+        return KontrolSonucu(
+            DURUM_ISARET_GORULMEDI, poz_sayisi=poz_sayisi,
+            olculen_poz=len(sapmalar_mm), sure_s=sure_s, butce_s=butce_s,
+        )
+
+    esik_mm = (
+        1000.0 * float(referans["el_goz_artik_m"])
+        * float(ayarlar.al(kontrol_cfg, "esik_kati"))
+    )
+    en_kotu = max(sapmalar_mm)
+    sonuc = KontrolSonucu(
+        durum=DURUM_GECTI if en_kotu <= esik_mm else DURUM_SAPMA_BUYUDU,
+        poz_sayisi=poz_sayisi,
+        olculen_poz=len(sapmalar_mm),
+        sapmalar_mm=tuple(round(deger, 4) for deger in sapmalar_mm),
+        ortalama_mm=round(sum(sapmalar_mm) / len(sapmalar_mm), 4),
+        en_kotu_mm=round(en_kotu, 4),
+        esik_mm=round(esik_mm, 4),
+        sure_s=round(sure_s, 2),
+        butce_s=butce_s,
+    )
+    loglama.olay(
+        _kayitci, "kalibrasyon_kontrolu",
+        durum=sonuc.durum, gorulen=sonuc.olculen_poz, istenen=poz_sayisi,
+        ortalama_mm=sonuc.ortalama_mm, en_kotu_mm=sonuc.en_kotu_mm,
+        esik_mm=sonuc.esik_mm, sure_s=sonuc.sure_s, butce_s=butce_s,
+    )
+    if sonuc.sure_s > butce_s:
+        # Bütçe bir ŞARTTIR (§9: "60 saniyelik rutin"). Aşılırsa kontrol
+        # yine de geçerlidir ama şart tutmamıştır ve operatör bunu görmeli.
+        loglama.uyari(
+            _kayitci, "kontrol_butcesi_asildi", sure_s=sonuc.sure_s, butce_s=butce_s
+        )
+    return sonuc
+
+
+# --- tek poz --------------------------------------------------------------
+
+
+def _tek_pozda_olc(
+    kol, kamera, hucre_cfg, kamera_pozu_dunyada, ic, ic_kose,
+    nesne_sablonu, kamera_flansta, taban_dunyada,
+) -> Optional[Poz]:
+    """Bir pozdan işaretin dünya pozunu ölçer; görülemezse None."""
+    try:
+        kol.poz_git(kalibrasyon_ic._uc_pozu_tabanda(kamera_pozu_dunyada, hucre_cfg))
+    except SurucuHatasi:
+        return None
+    while not kol.bitti_mi():
+        pass
+
+    # Poz ve görüntü AYNI ANDAN alınır; arası açılırsa zincir kayar.
+    flans_tabanda = kol.durum_al().flans_pozu_robot_tabaninda
+    gri = cv2.cvtColor(kamera.kare_al().renk, cv2.COLOR_BGR2GRAY)
+    bulundu, koseler = cv2.findChessboardCorners(gri, ic_kose, None)
+    if not bulundu:
+        return None
+
+    koseler = cv2.cornerSubPix(
+        gri, koseler, kalibrasyon_ic._ALT_PIKSEL_PENCERE, (-1, -1),
+        kalibrasyon_ic._ALT_PIKSEL_OLCUT,
+    )
+    cozum = kalibrasyon_elgoz.tahta_pozu_kamerada(nesne_sablonu, koseler, ic)
+    if cozum is None:
+        return None
+
+    isaret_kamerada = cerceveler.matristen(cozum[0], np.asarray(cozum[1]).ravel())
+    flans_dunyada = cerceveler.carp(taban_dunyada, flans_tabanda)
+    kamera_dunyada = cerceveler.carp(flans_dunyada, kamera_flansta)
+    return cerceveler.carp(kamera_dunyada, isaret_kamerada)
+
+
+def _poz_ayardan(bolum: dict[str, Any]) -> Poz:
+    return Poz.rpy_den(ayarlar.al(bolum, "konum_m"), ayarlar.al(bolum, "rpy_rad"))
+
+
+# --- betik ----------------------------------------------------------------
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    ayristirici = argparse.ArgumentParser(
+        description="Seans başı kalibrasyon kontrolü (§9)"
+    )
+    ayristirici.add_argument("--gui", action="store_true", help="pencere aç")
+    secenekler = ayristirici.parse_args(argv)
+
+    robot_cfg = ayarlar.yukle("robot.yaml")
+    hucre_cfg = ayarlar.yukle("cell.yaml")
+    loglama.kur(ayarlar.al(hucre_cfg, "log"))
+    hucre_cfg["simulasyon"]["gui"] = secenekler.gui
+    hucre_cfg["simulasyon"]["gercek_zamanli"] = secenekler.gui
+
+    kol = fabrika.robot_surucusu_yap(robot_cfg, hucre_cfg)
+    kol.baglan()
+    kamera = fabrika.kamera_yap(hucre_cfg, kol)
+    kamera.baglan()
+    try:
+        sonuc = kontrol_et(kol, kamera, hucre_cfg)
+    finally:
+        kamera.kes()
+        kol.kes()
+
+    return 0 if sonuc.gecti else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

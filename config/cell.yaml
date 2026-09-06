@@ -386,6 +386,42 @@ kalibrasyon:
       azami_artik_piksel: 0.6
       asgari_kare: 10
 
+  # Seans başı kalibrasyon kontrolü — PROJE.md §9 (app/kalibrasyon_kontrol.py).
+  #
+  #   "Her seans başında 60 saniyelik kalibrasyon kontrol rutini çalıştırılır:
+  #    sabit işaretlere git, sapmayı ekrana yaz. Sapma büyümüşse mekanik
+  #    oynamıştır — yazılımda hata aranmaz."
+  #
+  # Kontrol bir KALİTE ölçütü değil bir DEĞİŞİM ölçütüdür: "iyi mi" değil,
+  # "dün neredeyse bugün de orada mı" sorusunu sorar.
+  kontrol:
+    # §9'un şartı. Aşılırsa kontrol yine geçerlidir ama loga uyarı düşer ve
+    # panelde süre bütçenin yanında görünür — şart tutmadıysa görülsün.
+    butce_s: 60.0
+
+    # Kaç poza gidileceği burada YAZMAZ: referans dosyası (config/calib/
+    # kontrol_referansi.yaml) kalibrasyon gününde hangi pozların kullanıldığını
+    # kaydeder ve kontrol aynı yerlerden bakar. Başka bir açıdan ölçülen sapma
+    # kaymayı değil bakış geometrisini gösterirdi.
+    #
+    # Poz sayısı bütçeden türetilir (app/kalibrasyon_elgoz.py --yaz).
+    poz_sayisi: 6
+
+    # Kaç pozda işaret görülemezse kontrol "ölçemedim" der. Görülemeyen poz
+    # tek başına arıza değildir (gölge, parlama); hepsinin görülememesi ise
+    # ölçüm yapılmadığı anlamına gelir ve "geçti" denmemeli.
+    asgari_poz: 3
+
+    # EŞİK UYDURULMAZ: el-göz kalibrasyonunun KENDİ ölçülmüş saçılmasının
+    # katıdır ve o sayı referans dosyasında durur. Ölçüm gürültüsünün altında
+    # bir eşik her seans yanlış alarm verirdi; çok üstündeki bir eşik ise
+    # gerçek kaymayı kaçırırdı.
+    #
+    # Kat 3.0: bugünkü ölçülmüş saçılma 1.390 mm (aşağıdaki el_goz notu),
+    # yani eşik ~4.2 mm. Bu, kabul edilebilir sapma bütçesinin (3.0 mm, §3)
+    # mertebesinde ve ölçüm gürültüsünün üç katı.
+    esik_kati: 3.0
+
   # El-göz: kameranın uç çerçevesindeki pozu (app/kalibrasyon_elgoz.py).
   # Aynı tarama ve aynı tahta kullanılır; ayrı poz listesi yoktur.
   el_goz:
