@@ -33,6 +33,13 @@ SEBEP_KALKAMADI = "kalkamadi"
 # noktasında bir çift, payın altına iniyordu. Kol hiç kıpırdamadı.
 SEBEP_CARPISMA_RISKI = "carpisma_riski"
 
+# Operatör hareketin ORTASINDA durdurdu (Faz 11). Bir arıza değil bir
+# KARARDIR ve öyle raporlanır: kol durduruldu, alet güvenli yüksekliğe
+# çekildi, tur orada bitti. `atla_devam_et` bu sebepte uygulanmaz — operatör
+# durdurduktan sonra bir sonraki deliğe gitmek tuşun anlamını yok ederdi
+# (yetenek/dolasma.py).
+SEBEP_OPERATOR_DURDURDU = "operator_durdurdu"
+
 # Uç plakaya bütçeden fazla bastırdı. Koruma bunu ÖNCEDEN göremez (bastırma
 # hareket sırasında oluşur); iniş bittikten sonra ölçülen dikey sapma
 # bütçeyle karşılaştırılır. Bir sonraki deliğe geçmeden görünür olsun diye.
@@ -101,7 +108,7 @@ class TaramaSonucu:
     kare / kamera_pozu_dunyada: kararın çıktığı GÖRÜNTÜ ve o anki kamera pozu.
         Sunum verisi değil, kararın girdisidir — "sistem neye bakarak böyle
         dedi" sorusunun cevabı. Operatör ekranı tespitleri bu karenin üstüne
-        çizer (app/operator.py) ve bir sapma büyüdüğünde bakılacak ilk yer
+        çizer (app/ekran.py) ve bir sapma büyüdüğünde bakılacak ilk yer
         burasıdır.
 
         Karar bunlardan TÜREMEZ: hedefler ve oturtma zaten hesaplanmıştır,

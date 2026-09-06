@@ -386,6 +386,66 @@ kalibrasyon:
       azami_artik_piksel: 0.6
       asgari_kare: 10
 
+  # Seans başı kalibrasyon kontrolü — PROJE.md §9 (app/kalibrasyon_kontrol.py).
+  #
+  #   "Her seans başında 60 saniyelik kalibrasyon kontrol rutini çalıştırılır:
+  #    sabit işaretlere git, sapmayı ekrana yaz. Sapma büyümüşse mekanik
+  #    oynamıştır — yazılımda hata aranmaz."
+  #
+  # Kontrol bir KALİTE ölçütü değil bir DEĞİŞİM ölçütüdür: "iyi mi" değil,
+  # "dün neredeyse bugün de orada mı" sorusunu sorar.
+  kontrol:
+    # §9'un şartı. Aşılırsa kontrol yine geçerlidir ama loga uyarı düşer ve
+    # panelde süre bütçenin yanında görünür — şart tutmadıysa görülsün.
+    butce_s: 60.0
+
+    # Referans üretilirken kalibrasyon pozlarından kaç tanesi kullanılacak.
+    # HANGİLERİ olduğu burada yazmaz: referans dosyası (config/calib/
+    # kontrol_referansi.yaml) o günkü pozları KAYDEDER ve kontrol aynı
+    # yerlerden bakar. Başka bir açıdan ölçülen sapma kaymayı değil bakış
+    # geometrisini gösterirdi.
+    #
+    # SAYI ÖLÇÜLEREK SEÇİLDİ (2026-09-06, Faz 11):
+    #   6 poz -> 5.86 s (poz başına 0.98 s), bütçenin %10'u
+    # Bütçe 32 pozun hepsine yeterdi (~31 s) ama fazlası bir şey kazandırmıyor:
+    # ölçüldü, braket 10 mrad döndürüldüğünde altı pozun sapması
+    # 0.543-0.583 mm arasında, yani %7'lik bir yayılma. Pozlar tahtaya benzer
+    # mesafeden baktığı için çeşitlilik burada bilgi eklemiyor.
+    # Kalan %90 GERÇEK KOL İÇİN pay: orada duruş salınımı ve kamera pozlama
+    # süresi var, simülasyonda ikisi de yok.
+    poz_sayisi: 6
+
+    # Kaç pozda işaret görülemezse kontrol "ölçemedim" der. Görülemeyen poz
+    # tek başına arıza değildir (gölge, parlama); hepsinin görülememesi ise
+    # ölçüm yapılmadığı anlamına gelir ve "geçti" denmemeli.
+    asgari_poz: 3
+
+    # EŞİK UYDURULMAZ: el-göz kalibrasyonunun KENDİ ölçülmüş saçılmasının
+    # katıdır ve o sayı referans dosyasında durur. Ölçüm gürültüsünün altında
+    # bir eşik her seans yanlış alarm verirdi; çok üstündeki bir eşik ise
+    # gerçek kaymayı kaçırırdı.
+    #
+    # KONTROLÜN YAKALADIĞI DOĞRULANDI (2026-09-06, Faz 11). Braketin oynaması
+    # el_goz.yaml'daki ölçülmüş ofset kaydırılarak taklit edildi:
+    #
+    #     kaydırma    kontrolün ölçtüğü    sonuç
+    #     0.00 mm     0.000 mm             geçti
+    #     1.00 mm     1.000 mm             geçti   (eşiğin altında)
+    #     3.00 mm     3.000 mm             SAPMA BÜYÜDÜ
+    #     5.00 mm     5.000 mm             SAPMA BÜYÜDÜ
+    #
+    # Yani ölçüm doğrusal ve yansız: enjekte edilen kayma birebir geri okunuyor.
+    # Dönme için de ölçüldü: 10 mrad -> 0.570 mm, 50 mrad -> 2.852 mm.
+    #
+    # BU EŞİĞİN BİLİNEN SINIRI: kat 3.0 ve o günkü saçılma 0.707 mm ile eşik
+    # 2.12 mm çıkıyor. Yani 2 mm'lik bir kayma FARK EDİLMEDEN geçer ve §3'ün
+    # 3.0 mm'lik sapma bütçesinin üçte ikisini yer. Katı düşürmek yanlış alarm
+    # riskini artırır ve doğru değeri SİMÜLASYON SÖYLEYEMEZ: buradaki kontrolün
+    # kendi tekrarlanabilirliği 0.000 mm (belirlenimci sahne), gerçek hücrede
+    # olmayacak. Kat, gerçek kolda kontrol arka arkaya koşulup kendi
+    # saçılması ölçüldüğünde yeniden türetilecek (§9, Faz 16).
+    esik_kati: 3.0
+
   # El-göz: kameranın uç çerçevesindeki pozu (app/kalibrasyon_elgoz.py).
   # Aynı tarama ve aynı tahta kullanılır; ayrı poz listesi yoktur.
   el_goz:
@@ -466,7 +526,8 @@ demo:
       tip: eklem
       eklem_acilari_rad: [0.0, 0.6981, 1.3963, 1.0472, 0.0]
 
-# Operatör ekranı (PROJE.md §2 madde 7, app/operator.py).
+# Operatör ekranı (PROJE.md §2 madde 7). Akış app/panel.py'de, çizim
+# app/ekran.py'de (Faz 11'de ayrıldılar).
 #
 # Ekran YALNIZ gerçek hücrede de elde edilebilen sayıları gösterir. Toplam
 # sapma (ucun gerçek delik merkezinden uzaklığı) burada YOKTUR: o sayı
@@ -476,6 +537,30 @@ demo:
 operator:
   pencere_adi: operator ekrani
   cikis_tuslari: [q, esc]
+
+  # Panelin tuşları (app/panel.py, Faz 11). Kodda tuş sabiti YOKTUR.
+  #
+  # duraklat ile durdur AYRI: duraklatma kolu durdurup devam etmeyi bekler
+  # (devam yeniden komutlar, koruma yeniden koşar), durdurma ise hareketi
+  # başarısız sayar ve aleti güvenli yüksekliğe çeker. İkisi tek tuşa
+  # bağlansaydı operatör "biraz bakayım" ile "bu işi iptal et" arasında
+  # seçim yapamazdı.
+  tuslar:
+    baslat: [s]
+    duraklat: [bosluk]
+    durdur: [d]
+    devam: [c, bosluk]
+    cik: [q, esc]
+
+  # Bekleme döngüsünün kapıyı kaç saniyede bir yoklayacağı — DUVAR SAATİ.
+  # Operatörün parmağı duvar saatinde çalışıyor; simülasyon gerçek zamansız
+  # koşabildiği için sürücü zaman tabanı burada yanlış ölçü olurdu.
+  #
+  # BEDELİ GECİKMEDİR: tuşa basma ile kolun durması arasında en fazla bu
+  # kadar geçer. Donanımsal acil stop bu gecikmeye tabi değildir (§5, §13).
+  # cv2.waitKey(1) çağrı başına ~1 ms sürer; kısılmasaydı çevrim süresini
+  # domine ederdi (ölçüldü: kapı tur başına 1370 kez yoklanıyor).
+  yoklama_araligi_s: 0.05
 
   # Sayı panelinin genişliği. Görüntü solda, panel sağda birleştirilir.
   panel_genisligi_px: 380

@@ -36,6 +36,7 @@ from common import log as loglama  # noqa: E402
 from driver.base import SurucuHatasi  # noqa: E402
 from yetenek import cevrim  # noqa: E402
 from yetenek import koruma as koruma_modulu
+from yetenek import kapi as kapi_modulu  # noqa: E402
 from yetenek.hucre import Hucre  # noqa: E402
 
 _kayitci = logging.getLogger("app.senaryo")
@@ -153,6 +154,9 @@ def main(argv: Optional[list[str]] = None) -> int:
         robot_cfg=robot_cfg,
         hucre_cfg=hucre_cfg,
         vision_cfg=vision_cfg,
+        # Kapı TARİFTEN kurulur: müdahale sınıfı bir hatada operatörsüz
+        # koşunun ne yapacağını senaryo söyler (senaryo.otomatik_cevap).
+        kapi=kapi_modulu.ayardan(senaryo_cfg),
     )
 
     sonuc = Sonuc()
@@ -194,7 +198,7 @@ def _turu_kos(hucre: Hucre, senaryo_cfg: dict, parca_sahnesi: Any, sonuc: Sonuc)
 
     Çevrimin kendisi yetenek/cevrim.py'dedir ve gerçek delik konumlarını
     görmez; ölçüm burada, sonucun üstüne eklenir. Ayrım sayesinde operatör
-    ekranı (app/operator.py) aynı çevrimi ölçüm olmadan koşabiliyor — gerçek
+    ekranı (app/panel.py) aynı çevrimi ölçüm olmadan koşabiliyor — gerçek
     hücrede ölçülecek bir "gerçek konum" yoktur.
     """
     tur = cevrim.bir_tur_kos(hucre, senaryo_cfg)

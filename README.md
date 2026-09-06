@@ -30,7 +30,7 @@ elle düzenlenerek değil, **ölçülerek** tanıtılıyor.
 | Yeni parça tanıtma (sistem payı) | **7.0 s** | Hedef 10 dk; kalanı operatörün kumpası |
 | Erişim (omuz → flanş) | **0.376 m** | Girdi değil, görev zarfından türetildi |
 | Çarpışma koruması | 1000 hareket, **0 reddedilen** | Görev yolunda en dar boşluk 4.762 mm |
-| Test | **284 yeşil** (~54 s) | |
+| Test | **326 yeşil** (~54 s) | |
 
 Sayılar 2026-09-06'da, Faz 10'un bulduğu bir **modelleme hatası düzeltildikten
 sonra** ölçüldü: robot cıvatalandığı masaya sürekli 1 mm gömülü duruyordu ve o
@@ -68,9 +68,9 @@ Bu depodaki komutlar **daima `.venv/bin/` üzerinden** koşulur; çıplak
 ## Koşturma
 
 ```bash
-.venv/bin/pytest tests/ -q               # 284 test, ~54 s
+.venv/bin/pytest tests/ -q               # 326 test, ~54 s
 .venv/bin/python app/senaryo.py --tur 20 # uçtan uca: tara, git, dokun, ölç
-.venv/bin/python app/ekran.py --gui      # operatör ekranı (§2 madde 7)
+.venv/bin/python app/panel.py --tur 5    # operatör paneli (§2 madde 7)
 .venv/bin/python app/demo.py --gui       # pencerede canlı izle
 ```
 
@@ -88,18 +88,65 @@ Bu depodaki komutlar **daima `.venv/bin/` üzerinden** koşulur; çıplak
 | `app/kalibrasyon_ic.py` | Kameranın iç parametreleri (§9) |
 | `app/kalibrasyon_elgoz.py` | Uç ↔ kamera dönüşümü (§9) |
 | `app/ogretme.py` | Yeni parça tipini tanıtır — delik konumlarını ölçer (§2 madde 8) |
-| `app/ekran.py` | Operatör ekranı — bulunan/işlenen/atlanan + sebebi, sapma, süre (§2 madde 7) |
+| `app/kalibrasyon_kontrol.py` | Seans başı kalibrasyon kontrolü — işaretin kayması (§9) |
 
-Operatör ekranı solda kameranın gördüğü kareyi ve üstüne çizilmiş tespitleri,
-sağda sayıları gösterir. **Yalnız gerçek hücrede de elde edilebilen sayıları**
-gösterir: ekrandaki sapma komutlanan hedef ile ucun vardığı yer arasındaki
+## Bir seans: tek komut
+
+**Operatörün çalıştırdığı tek şey `app/panel.py`'dir.** Yukarıdaki araçlar
+mühendis araçlarıdır ve seans başında koşulmazlar.
+
+```bash
+.venv/bin/python app/panel.py --tur 5                      # normal seans
+.venv/bin/python app/panel.py --tur 1 --kaydet ekran.png   # başsız, PNG'ye yaz
+.venv/bin/python app/panel.py --tur 5 --kontrolsuz         # kalibrasyon kontrolünü atla
+```
+
+Panel açılışta **seans başı kalibrasyon kontrolünü** koşar (§9): kayıtlı
+pozlara gider, sabit işaretin kaymasını ölçer, eşiği aşarsa seans HAZIR'a
+geçmez. Kontrolün referansı `app/kalibrasyon_elgoz.py --yaz` ile aynı gün
+yazılır; referans yoksa panel "geçti" demez.
+
+Tuşlar `config/cell.yaml` → `operator.tuslar`:
+
+| Tuş | Ne yapar |
+|---|---|
+| boşluk | **duraklat** — kol durur; devam edilince koruma yeniden koşar ve hareket yeniden komutlanır |
+| `d` | **durdur** — hareket başarısız sayılır, alet güvenli yüksekliğe çekilir |
+| `c` | devam et |
+| `q` / esc | çık |
+
+Müdahale gerektiren bir hatada (IK çözümsüz, tepsi boş, çarpışma riski…)
+panel **operatöre sorar**: `yeniden_dene · atla · turu_bitir · durdur`.
+Hangi sebebin hangi sınıfa girdiği tarifte yazar
+(`config/senaryo/*.yaml` → `senaryo.hata_siniflari`), kodda değil.
+
+**Ekrandaki görüntü CANLI DEĞİL** — taramada çekilen karedir ve tur boyunca
+değişmez. PyBullet'in köşesindeki kamera önizlemesi de aynı sebeple donuktur.
+Kamerada arıza yok, simülasyonun rasterleştiricisi yavaş (ölçüldü: 640×480'de
+**565 ms/kare**, bir fizik adımı 0.107 ms — yani bir kare 5269 adıma bedel).
+Ayrıntı ve çözünürlük tablosu PROJE.md §8 "Sanal kamera yavaş".
+
+**Kolun hareketini canlı izlemek için `--gui` verin** — PyBullet'in 3B
+penceresi gerçek zamanlı açılır ve ölçüldüğü kadarıyla turun %85'i akar.
+Operatör panelinin durum satırları da saniyede 20 kez tazelenir (0.66 ms);
+donuk olan yalnız kamera karesidir. Gerçek hücrede bu sınır yoktur: USB kamera
+30 fps verir.
+
+Ekran solda kameranın gördüğü kareyi ve üstüne çizilmiş tespitleri, sağda
+sayıları gösterir; en üstte **seans ve sürücü durumu** ayrı satırlarda durur
+(ikisi ayrı: seans DURDURULDU iken sürücü HAZIR'dır — kol komut kabul eder
+ama operatör istemiyor). **Yalnız gerçek hücrede de elde edilebilen sayılar**
+gösterilir: ekrandaki sapma komutlanan hedef ile ucun vardığı yer arasındaki
 farktır. Gerçeğe karşı ölçülen toplam sapma `sim/sahne.py`'den gelir ve gerçek
 hücrede karşılığı yoktur — o ölçüm aracının işidir.
 
-```bash
-.venv/bin/python app/ekran.py --tur 5                      # pencerede izle
-.venv/bin/python app/ekran.py --tur 1 --kaydet ekran.png   # başsız, PNG'ye yaz
-```
+### Öğretme — bugün komut satırı, ekrandan yapılması Faz 17
+
+§2 madde 8 *"operatör yeni bir plaka tipini 10 dakika içinde tanıtabilir"*
+diyor ve bu sözün yarısı tutulmadı: araç var ama **12 bayraklı bir komut
+satırı** ve `app/panel.py` onu çağırmıyor. Ekrandan yapılması ayrı bir faz
+(PROJE.md §10, "Faz 17 neden ayrı bir faz"); metin girişi gerektirdiği için
+sunum katmanının cv2'den çıkmasını da o faz getirecek.
 
 Öğretme modu **ölçülen ile beyan edileni** ayırır: operatör plaka ölçüsünü,
 delik çapını ve her deliğin tipini kumpasla/ürün bilgisinden bildirir, sistem

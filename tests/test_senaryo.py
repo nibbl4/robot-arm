@@ -20,6 +20,7 @@ import pytest
 from common import ayarlar, fabrika, parca_modeli
 from driver.base import DurumKodu
 from yetenek import tarama as tarama_yetenegi
+from yetenek.sonuclar import SEBEP_TAMAM
 from yetenek.dolasma import hedefleri_dolas
 from yetenek.hucre import Hucre
 
@@ -161,7 +162,7 @@ def test_tur_sonunda_baslangic_durusuna_donuluyor(tur) -> None:
     """Bilinen bir noktadan başlamak ters kinematiği belirlenimci kılar."""
     hucre, _, _, _ = tur
 
-    assert tarama_yetenegi.baslangic_durusuna_don(hucre)
+    assert tarama_yetenegi.baslangic_durusuna_don(hucre) == SEBEP_TAMAM
     durum = hucre.kol.durum_al()
     assert durum.durum is DurumKodu.HAZIR
     beklenen = ayarlar.al(hucre.robot_cfg, "robot.baslangic_eklem_acilari_rad")

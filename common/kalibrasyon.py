@@ -7,10 +7,18 @@ ise **o kameranın, o merceğin, o montajın** ölçülmüş hâlidir. İkisi
 karışırsa bir kişinin kalibrasyonu başkasının deposuna sızar ve sessizce
 yanlış ölçüm üretir.
 
-İki dosya vardır ve §9'un iki ayrı işine karşılık gelir:
+Üç dosya vardır:
 
-  kamera_ic.yaml  — merceğin kendi parametreleri (app/kalibrasyon_ic.py)
-  el_goz.yaml     — uç ile kamera arasındaki dönüşüm (app/kalibrasyon_elgoz.py)
+  kamera_ic.yaml           merceğin kendi parametreleri (app/kalibrasyon_ic.py)
+  el_goz.yaml              uç ile kamera arasındaki dönüşüm (app/kalibrasyon_elgoz.py)
+  kontrol_referansi.yaml   seans başı kontrolün karşılaştıracağı ÖLÇÜM
+                           (§9: "her seans başında 60 saniyelik kalibrasyon
+                           kontrol rutini... sapma büyümüşse mekanik oynamıştır")
+
+Üçüncüsü ilk ikisiyle AYNI ANDA yazılır ve sebebi şu: kontrolün ölçtüğü şey
+"bugünkü zincir kalibrasyon günündekinden ne kadar saptı" sorusudur. Referans
+başka bir gün alınırsa arada gerçekleşmiş bir kayma referansın içine girer ve
+kontrol onu bir daha göremez.
 
 Dosya yoksa None döner; çağıran taraf kalibre edilmemiş bir sistemle
 çalıştığını bilerek karar verir. Sessizce varsayılan değer uydurulmaz —
@@ -22,6 +30,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Optional
 
+import numpy as np
 import yaml
 
 from common import ayarlar
@@ -30,6 +39,7 @@ from driver.camera import IcParametreler
 
 IC_DOSYASI = "kamera_ic.yaml"
 EL_GOZ_DOSYASI = "el_goz.yaml"
+KONTROL_DOSYASI = "kontrol_referansi.yaml"
 
 
 def calib_koku() -> Path:
@@ -159,3 +169,115 @@ def _oku(yol: Path, anahtar: str) -> Optional[dict]:
     if not isinstance(icerik, dict) or anahtar not in icerik:
         raise ayarlar.AyarHatasi(f"kalibrasyon dosyasi bozuk: {yol} ({anahtar} yok)")
     return icerik[anahtar]
+
+
+# --- seans başı kontrolün referansı --------------------------------------
+
+
+def kontrol_referansi_yaz(
+    kayitlar: list[dict],
+    el_goz_artik_m: float,
+    yol: Optional[Path] = None,
+) -> Path:
+    """Kontrol pozlarını ve o pozlarda ÖLÇÜLEN işaret pozunu diske yazar.
+
+    Her kayıt bir sözlüktür::
+
+        {"kamera_pozu_dunyada": Poz, "isaret_pozu_dunyada": Poz}
+
+    Kamera pozu da yazılır çünkü kontrol AYNI yerlerden bakmak zorunda: başka
+    bir açıdan ölçülen sapma, kaymayı değil bakış geometrisini gösterir.
+    Poz üretecinin (app/kalibrasyon_ic.py kamera_pozlari) yarın değişmesi
+    kontrolü bozmasın diye pozlar üretilmez, KAYDEDİLİR.
+
+    `el_goz_artik_m` kalibrasyonun kendi saçılmasıdır ve eşiğin dayanağıdır:
+    kontrol eşiği bu sayının katıdır (config/cell.yaml kalibrasyon.kontrol),
+    uydurulmuş bir sayı değil.
+    """
+    yol = yol or (calib_koku() / KONTROL_DOSYASI)
+    yol.parent.mkdir(parents=True, exist_ok=True)
+    satirlar = [
+        "# Seans başı kalibrasyon kontrolünün referansı — PROJE.md §9.",
+        "# app/kalibrasyon_elgoz.py --yaz üretti, ELLE DÜZENLENMEZ.",
+        "#",
+        "# Bu dosya bir TASARIM değil bir ÖLÇÜMDÜR: kalibrasyonun koşulduğu gün",
+        "# işaretin nerede göründüğü. Kontrol bugünkü ölçümü buna karşı",
+        "# karşılaştırır; fark büyümüşse MEKANİK oynamıştır (§9).",
+        "kontrol_referansi:",
+        f"  el_goz_artik_m: {el_goz_artik_m:.8f}",
+        f"  poz_sayisi: {len(kayitlar)}",
+        "  pozlar:",
+    ]
+    for kayit in kayitlar:
+        for ad in ("kamera_pozu_dunyada", "isaret_pozu_dunyada"):
+            poz = kayit[ad]
+            onek = "    - " if ad == "kamera_pozu_dunyada" else "      "
+            satirlar.append(f"{onek}{ad}:")
+            satirlar.append(
+                "        konum_m: [" + ", ".join(f"{d:.8f}" for d in poz.konum_m) + "]"
+            )
+            satirlar.append(
+                "        yonelim_quat: ["
+                + ", ".join(f"{d:.8f}" for d in poz.yonelim_quat)
+                + "]"
+            )
+    satirlar.append("")
+    yol.write_text("\n".join(satirlar), encoding="utf-8")
+    return yol
+
+
+def kontrol_referansi_oku(yol: Optional[Path] = None) -> Optional[dict]:
+    """Kontrol referansını okur; dosya yoksa None.
+
+    None dönmesi "kontrol geçti" DEĞİLDİR ve çağıran taraf bunu böyle
+    yorumlamak zorundadır: referansı olmayan bir kontrol hiçbir şey ölçmez.
+    Modül başlığındaki kural burada da geçerli — kalibre edilmemiş bir
+    sistemle ölçüm yapmak, ölçüm yapmamaktan kötüdür.
+    """
+    bolum = _oku(yol or (calib_koku() / KONTROL_DOSYASI), "kontrol_referansi")
+    if bolum is None:
+        return None
+    return {
+        "el_goz_artik_m": float(bolum["el_goz_artik_m"]),
+        "pozlar": [
+            {
+                "kamera_pozu_dunyada": _poz_oku(kayit["kamera_pozu_dunyada"]),
+                "isaret_pozu_dunyada": _poz_oku(kayit["isaret_pozu_dunyada"]),
+            }
+            for kayit in bolum["pozlar"]
+        ],
+    }
+
+
+def _poz_oku(kayit: dict) -> Poz:
+    return Poz(
+        konum_m=tuple(float(d) for d in kayit["konum_m"]),
+        yonelim_quat=tuple(float(d) for d in kayit["yonelim_quat"]),
+    )
+
+
+# --- tahtanın geometrisi --------------------------------------------------
+
+
+def nesne_noktalari(kalib_cfg: dict) -> "np.ndarray":
+    """İç köşelerin TAHTA çerçevesindeki 3B konumları (z = 0).
+
+    cv2.calibrateCamera / solvePnP'nin beklediği düzen: satır satır, (0,0)
+    köşesinden başlayarak. Bu sıralama findChessboardCorners'ın döndürdüğü
+    sırayla eşleşmek zorundadır; ikisi ayrışırsa kalibrasyon sessizce yanlış
+    çıkar ve hata piksel değil METRE mertebesinde olur.
+
+    ORTAK YERDE DURMASININ SEBEBİ BU CÜMLE. Hesap 2026-09-06'ya kadar iki
+    yerdeydi (sim/sahne.py ve seans kontrolü); ikisinin ayrışması yukarıdaki
+    hatayı üretirdi ve hiçbir test yakalamazdı — çünkü her iki taraf da kendi
+    içinde tutarlı kalırdı.
+
+    Simülasyondaki tahta nesnesi bunu kendi ayarından çağırır; gerçek hücrede
+    tahta nesnesi YOKTUR (operatör masaya koyar) ve ölçüm araçları aynı
+    fonksiyonu doğrudan çağırır.
+    """
+    sutun, satir = (int(deger) for deger in ayarlar.al(kalib_cfg, "ic_kose"))
+    kare_m = float(ayarlar.al(kalib_cfg, "kare_m"))
+    noktalar = np.zeros((sutun * satir, 3), dtype=np.float32)
+    noktalar[:, :2] = np.mgrid[0:sutun, 0:satir].T.reshape(-1, 2)
+    return noktalar * kare_m

@@ -53,6 +53,7 @@ from vision import ogretme  # noqa: E402
 from yetenek import tarama as tarama_yetenegi  # noqa: E402
 from yetenek.hareket import git  # noqa: E402
 from yetenek.hucre import Hucre  # noqa: E402
+from yetenek.sonuclar import SEBEP_TAMAM  # noqa: E402
 
 _kayitci = logging.getLogger("app.ogretme")
 
@@ -217,7 +218,7 @@ def _tarama_pozuna_git(hucre: Hucre, tarama_pozu: dict) -> bool:
     bir tarama pozundan diğerine doğrudan geçildiğinde bilek limite dayanıp
     çözüm bulunamayabiliyor (config/cell.yaml'daki ölçülmüş not).
     """
-    if not tarama_yetenegi.baslangic_durusuna_don(hucre):
+    if tarama_yetenegi.baslangic_durusuna_don(hucre) != SEBEP_TAMAM:
         return False
     hedef = Poz.rpy_den(
         ayarlar.al(tarama_pozu, "konum_m"), ayarlar.al(tarama_pozu, "rpy_rad")

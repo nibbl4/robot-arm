@@ -24,7 +24,7 @@ import numpy as np
 import pybullet as pb
 from pybullet_utils import bullet_client
 
-from common import ayarlar
+from common import ayarlar, kalibrasyon
 from common import log as loglama
 from common.parca_modeli import DelikModeli, ParcaModeli
 from common import parca_modeli as parca_modeli_modulu
@@ -373,15 +373,12 @@ class SatrancTahtasi:
     def nesne_noktalari(self) -> np.ndarray:
         """İç köşelerin tahta çerçevesindeki 3B konumları (z = 0).
 
-        cv2.calibrateCamera'nın beklediği düzen: satır satır, (0,0) köşesinden
-        başlayarak. Bu sıralama findChessboardCorners'ın döndürdüğü sırayla
-        eşleşmek zorundadır; ikisi ayrışırsa kalibrasyon sessizce yanlış
-        çıkar ve hata piksel değil metre mertebesinde olur.
+        Hesap common/kalibrasyon.py'de: gerçek hücrede tahta NESNESİ yoktur
+        (operatör masaya koyar) ve ölçüm araçları aynı sayıları oradan alır.
+        İki kopya olsaydı ayrışabilirlerdi ve sonuç metre mertebesinde hata
+        olurdu (o dosyadaki açıklama).
         """
-        sutun, satir = self._ic_kose
-        noktalar = np.zeros((sutun * satir, 3), dtype=np.float32)
-        noktalar[:, :2] = np.mgrid[0:sutun, 0:satir].T.reshape(-1, 2)
-        return noktalar * self._kare_m
+        return kalibrasyon.nesne_noktalari(self._cfg)
 
     def yerlestir(self, poz_dunyada: Poz) -> Poz:
         """Tahtayı sahneye koyar. Yeniden çağrılırsa öncekini kaldırır."""

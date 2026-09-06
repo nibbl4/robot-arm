@@ -21,6 +21,7 @@ from driver.base import Poz, RobotDriver
 from driver.camera import Camera
 from kinematics import cerceveler
 from vision.detector import Detector
+from yetenek.kapi import OperatorKapisi, OtomatikKapi
 from yetenek.koruma import Koruma
 
 
@@ -42,6 +43,12 @@ class Hucre:
     # yetenek/hareket.py korumasız koştuğunu bilir ve öyle davranır.
     koruma: Optional["Koruma"] = None
 
+    # Operatör kapısı (Faz 11). None ise OtomatikKapi takılır: hiç bloklamaz,
+    # hiç durdurmaz — yani kapısız hücrenin davranışı bugünküyle birebir aynı
+    # kalır. app/senaryo.py, CI ve testler bu yoldan koşar; pencereli koşuda
+    # app/panel.py kendi kapısını verir.
+    kapi: Optional["OperatorKapisi"] = None
+
     # Parçanın OTURTMADAN gelen pozu — simülasyonun bildiği gerçek poz değil.
     # Çevrim her taramadan sonra yazar (yetenek/cevrim.py).
     parca_pozu_dunyada: Optional[Poz] = None
@@ -49,6 +56,8 @@ class Hucre:
     def __post_init__(self) -> None:
         if self.koruma is None:
             self.koruma = Koruma.ayardan(self.robot_cfg, self.hucre_cfg)
+        if self.kapi is None:
+            self.kapi = OtomatikKapi()
 
     def parcayi_bildir(self, parca_pozu_dunyada: Optional[Poz]) -> None:
         """Oturtmanın bulduğu parça pozunu korumaya taşır.

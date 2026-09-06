@@ -58,7 +58,7 @@ Sistem şunu yapar:
 5. Kol sırayla her deliğin üstüne gider, iner, temas eder, kalkar
 6. Her inişte merkezden sapmayı ölçüp kaydeder
 7. Ekranda gösterir: bulunan delik sayısı, işlenen, atlanan ve sebebi, ortalama sapma, çevrim süresi
-8. Operatör yeni bir plaka tipini 10 dakika içinde tanıtabilir
+8. Operatör yeni bir plaka tipini 10 dakika içinde tanıtabilir *(yarım: araç var — `app/ogretme.py` — ama 12 bayraklı komut satırı; ekrandan yapılması **Faz 17**)*
 
 **Vida fiilen sıkılmaz.** Sıkma dışındaki her şey gerçektir.
 
@@ -1026,13 +1026,42 @@ Tanımlı çerçeveler: `dunya`, `robot_tabani`, `uc`, `kamera`, `tepsi`, `parca
 
 Bu üç kural, projelerin sessizce battığı yerdir. Ciddiye alın.
 
-### Durum makinesi
+### Durum makinesi — İKİ TANE, ve ayrımı Faz 11'de ölçülerek bulundu
 
 ```
-KAPALI → KALIBRASYON → HAZIR → CALISIYOR → HATA → ACIL_STOP
+seans  (app/seans.py)    KAPALI → KALIBRASYON → HAZIR → CALISIYOR ⇄ DURDURULDU → HATA
+sürücü (driver/base.py)  KAPALI → HAZIR → CALISIYOR → HATA
 ```
 
-Her geçiş loglanır. Her durum hangi komutları kabul ettiğini bilir.
+Yukarıdaki altı durumlu makine 2026-08-17'den beri belgede duruyordu ve
+`driver/base.py`'deki `DurumKodu` onun karşılığı sayılıyordu. **Faz 11'de
+sayıldığında altı durumun ikisinin kodun hiçbir yerinde ATANMADIĞI görüldü:**
+`KALIBRASYON` ve `ACIL_STOP` yalnız tanımlandıkları satırda geçiyordu.
+
+Ayrım düzeltme değil, doğrunun bulunmasıydı: **kalibrasyon bir sürücü durumu
+değil bir seans durumudur.** Sürücü kalibre edildiğini bilmez, bilmesi de
+gerekmez — donanım bağımsızlık sınırının altında öyle bir kavram yok. Sürücü
+kendi dört durumunu korudu; Faz 14'te MCU firmware'inin uygulayacağı sözleşme
+büyütülmedi.
+
+Panel ikisini **ayrı satırda** gösterir. Ayrı olmaları gerekiyor: seans
+`DURDURULDU` iken sürücü `HAZIR`'dır — kol komut kabul eder ama operatör
+istemiyor — ve bu ayrım "kol neden kıpırdamıyor" sorusunun cevabıdır.
+
+**`ACIL_STOP` tanımda durur ve yazılımdan ASLA atanmaz.** Acil stop
+donanımsaldır (§5 elektronik şartnamesi, §13); `driver/base.py`'nin `dur()`
+açıklaması da bunu söyler. Operatörün durdurma tuşu `DURDURULDU`'ya götürür.
+Yazılımın oraya geçebilmesi, olmayan bir donanım korumasını varmış gibi
+göstermek olurdu. Durum tanımda kalıyor çünkü gerçek hücrede acil stop zinciri
+bir geri besleme hattı olacak (Faz 13) ve o gün oraya DIŞARIDAN gelinecek.
+
+`HATA`'dan çıkış yalnız `KAPALI`'yadır: aşağıdaki tablo ölümcül hata için
+"dur ve kilitlen" diyor ve bir tuşla `HAZIR`'a dönülebilseydi o söz tutulmamış
+olurdu.
+
+Her geçiş loglanır. İzinsiz geçiş istisna yükseltir, sessizce yok sayılmaz:
+panel gerçekte olmayan bir durumu gösterirse operatörün gördüğü ile kolun
+yaptığı ayrışır ve ekranın var oluş sebebi çöker.
 
 ### Hata sınıfları
 
@@ -1043,6 +1072,27 @@ Her geçiş loglanır. Her durum hangi komutları kabul ettiğini bilir.
 | Ölümcül | Haberleşme koptu, limit aşıldı | Dur ve kilitlen |
 
 Sanayi yazılımında kodun yarısı hata yönetimidir. Sonradan eklenecek bir şey değildir.
+
+**Bu tablo Faz 11'e kadar kodda YOKTU** (§10): bütün sebepler tek düzlemdeydi
+ve hepsine `atla_devam_et` uygulanıyordu, yani "müdahale gerektiren" sınıfı
+fiilen "atla ve devam et" demekti. Şimdi `yetenek/hatalar.py` sınıflandırmayı
+**tariften** okur (`config/senaryo/*.yaml` → `senaryo.hata_siniflari`), koda
+gömmez: hangi hatanın operatörü çağıracağı işten işe değişir. Aynı
+`carpisma_riski` bir işte "atla, sonra bakarız", başka işte "kimse kola
+dokunmasın, gel bak" demektir.
+
+Müdahale sınıfında operatöre dört seçenek sunulur: `yeniden_dene · atla ·
+turu_bitir · durdur`. Yeniden deneme tarifle sınırlıdır
+(`azami_yeniden_deneme`, yukarıdaki "iki kez olmadıysa" cümlesinin karşılığı).
+Tarifte adı geçmeyen sebep kurtarılabilir sayılır ve bir test tarifteki her
+sebebin kodda gerçekten var olduğunu doğrular — yazım hatası sessizce o sınıfa
+düşerdi.
+
+**AÇIK KALAN BOŞLUK:** tablo kurtarılabilir sınıf için "tekrar dene, sonra
+atla" diyor; kod yalnız atlıyor, tekrar denemiyor. Faz 11 bunu bilerek
+değiştirmedi — deneme eklemek §3'ün ölçüm yolunu değiştirir ve sayılar
+geçmişle karşılaştırılamaz hâle gelir. Kapatılması ayrı ve ölçüm gerektiren
+bir iştir.
 
 ### Kaçınılacak kalıplar
 
@@ -1237,7 +1287,7 @@ MCU'da adım üretimi **timer + DMA** ile yapılır, yazılım döngüsüyle de�
 | Firmware | C, STM32CubeIDE veya PlatformIO | Faz 14 |
 | Sinyal hata ayıklama | Mantık analizörü | Faz 13 (atlamayın) |
 | Otomatik test | GitHub Actions | ☑ kuruldu (Faz 4) |
-| Arayüz | cv2 penceresi (§14); FastAPI gerekirse | Faz 11 |
+| Arayüz | cv2 penceresi — `app/panel.py` (§14). **Faz 17'de sunum katmanı değişecek**: öğretme metin girişi ister, `cv2.waitKey` onu veremez. Ekran verisi `yetenek/ozet.py`'de sunumdan ayrı olduğu için değişen yalnız sunum olur | ☑ Faz 11 · ☐ Faz 17 |
 
 ### Değerlendirilecekler (şimdi değil)
 
@@ -1289,10 +1339,10 @@ robot-kol/
   kinematics/    FK, IK, kalibrasyon
   vision/        görüntü işleme
   yetenek/       yetenek katmanı (tara, git, dokun, hedef seçimi)
-  app/           uygulama mantığı, senaryolar
+  app/           uygulama mantığı, operatör paneli, ölçüm ve kalibrasyon araçları
   config/senaryo/  senaryo tarifleri (kod değil, yeteneklerin dizilimi)
   config/        robot.yaml, cell.yaml, parts/, calib/
-  firmware/      STM32 kodu
+  firmware/      STM32 kodu (Faz 14'te açılacak, bugün yok)
   tests/         otomatik testler
   requirements.txt
 ```
@@ -1316,7 +1366,7 @@ kurulacağını `config/cell.yaml` içindeki `surucu.tip` söyler. Üst katmanla
 | 5 | Sanal kamera | Görüntü işleme donanım gelmeden geliştirilebiliyor | ☑ (sabit + uçta) |
 | 5b | Model eşleştirme ve hedef listesi | Kimlik %100, hedef hatası 0 | ☑ |
 | 6 | Uçtan uca senaryo | 100 ardışık denemede takılma yok | ☑ (100 tur / 300 iniş, 0 takılma) |
-| 7 | Regresyon test seti | Her değişiklikte otomatik koşuyor | ☑ (GitHub Actions; **284 test**) |
+| 7 | Regresyon test seti | Her değişiklikte otomatik koşuyor | ☑ (GitHub Actions; **326 test**) |
 | 8 | Donanım-döngüde test | Firmware uç senaryolarda güvenli davranıyor | ☐ |
 
 ### Simülasyonun sınırı
@@ -1326,6 +1376,45 @@ Boşluk, esneme, sürtünme ve ısıl kayma **modellenmez** — yani basılmış
 **Hassasiyet iddiaları simülasyondan değil, ölçüm düzeneğinden üretilir.**
 
 Gerçek koldan ölçülen parametreler (kalibre uzuv uzunlukları, gerçek hızlanma limitleri, sürtünme) düzenli olarak modele geri yazılır. Bu döngü kurulmazsa simülasyon zamanla süslü bir animasyona dönüşür.
+
+#### Sanal kamera YAVAŞ — canlı görüntü yok (ölçüldü 2026-09-07)
+
+Soru şuydu: "kol iniyor ama ne PyBullet'ta ne operatör ekranında kamera
+görüntüsü hareket etmiyor, normal mi?" Cevap: **kamerada arıza yok, hız
+sınırı var.**
+
+Önce arıza olmadığı gösterildi: kol 20 mm'lik adımlarla indirildiğinde kamera
+her adımda tam 20 mm indi ve kare de değişti (kareler arası ortalama fark
+3.17 → 4.06 → 5.21 → 6.36; plaka yaklaştıkça büyüyor). Kol da PyBullet
+penceresinde **gerçekten hareket ediyor**: bir tur boyunca ölçüldü, sürenin
+**%85'i akıyor**, tek uzun donma başta 1.76 s (tarama karesi + tespit).
+
+Donuk olan **kamera görüntüsüdür** ve sebebi tek bir sayı:
+
+| Çözünürlük | Kare süresi | fps | Piksel başına |
+|---|---|---|---|
+| 640×480 (bugünkü iş kamerası) | 565 ms | 1.8 | 1.84 µs |
+| 320×240 | 143 ms | 7.0 | 1.87 µs |
+| 160×120 | 37 ms | 26.7 | 1.95 µs |
+
+Bir fizik adımı 0.107 ms, yani **bir kare = 5269 fizik adımı**. Operatör
+ekranı bu yüzden turda bir kez çizilir ve gösterdiği kare taramada çekilendir.
+
+**Donanım hızlandırma kurtarmıyor.** `ER_BULLET_HARDWARE_OPENGL` ölçüldü:
+GUI'de 913 ms (tiny 1160 ms), DIRECT kipinde hiç devreye girmiyor (562 vs
+565 ms — GL bağlamı yok). Maliyet piksel sayısıyla **doğrusal** ve piksel
+başına süre üç çözünürlükte de aynı: bu saf yazılım rasterleştirmedir.
+
+**Canlı görüntü teknik olarak mümkün ve şimdilik YAPILMADI.** 160×120'de 37 ms
+(27 fps) yeterli olurdu, ama iş kamerasının çözünürlüğünü düşürmek dedektörün
+girdisini değiştirir — piksel başına düşen mm iki katına çıkar ve §3'ün bütün
+tabloları yeniden koşulmak zorunda kalır. Doğru çözüm, iş kamerasına
+dokunmadan yalnız gösterim için ikinci bir düşük çözünürlüklü sanal kamera
+eklemektir; gerektiğinde yapılacak iş budur.
+
+**Gerçek hücrede bu sınır YOKTUR:** USB kamera 30 fps verir ve görüntüyü
+üreten şey bilgisayarın rasterleştiricisi değil, sensörün kendisidir. Yani bu
+sayılar simülasyonun sınırıdır, sistemin değil.
 
 ---
 
@@ -1342,6 +1431,63 @@ Her mekanik değişiklikten sonra tekrarlanır. Sonuçlar aşağıdaki tabloya y
 | | | | | |
 
 Ayrıca **her seans başında 60 saniyelik kalibrasyon kontrol rutini** çalıştırılır: sabit işaretlere git, sapmayı ekrana yaz. Sapma büyümüşse mekanik oynamıştır — yazılımda hata aranmaz.
+
+#### Kontrol rutini YAZILDI ve yakaladığı ÖLÇÜLDÜ (2026-09-06, Faz 11)
+
+`app/kalibrasyon_kontrol.py`. Kalibrasyon gününde kaydedilmiş pozlara gidilir,
+her pozda sabit işaret (satranç tahtası) görülür ve zincirden işaretin **dünya
+pozu** hesaplanır:
+
+```
+işaret_dünyada = taban_dünyada · flanş_tabanda · kamera_flanşta · işaret_kamerada
+                   (ayar)        (koldan)       (el_goz.yaml)     (solvePnP)
+```
+
+Bugünkü sonuç, referanstaki **aynı poza** ait sonuçla karşılaştırılır. Referans
+`config/calib/kontrol_referansi.yaml`'dır, kalibrasyonla **aynı gün** yazılır
+(`app/kalibrasyon_elgoz.py --yaz`) ve kontrolün **kendi ölçüm zinciriyle**
+üretilir. Başka bir gün alınsaydı arada gerçekleşmiş bir kayma referansın
+içine girerdi; başka bir kodla üretilseydi iki yol arasındaki fark ilk seansta
+"kayma" diye raporlanırdı.
+
+**Neden kol tekrarlanabilirliği değil.** "Poza git, komutlananla varılanı
+karşılaştır" çok daha ucuzdur, kamera bile gerektirmez — ama braketin
+oynamasını **göremez**: kol hedefine gitmeye devam eder, yalnız kamera başka
+yere bakar. Yukarıdaki cümlenin yakalamak istediği arıza tam olarak budur.
+
+**Yakaladığı ölçüldü.** Braketin oynaması, `el_goz.yaml`'daki ölçülmüş ofset
+kaydırılarak taklit edildi:
+
+| Enjekte edilen kayma | Kontrolün ölçtüğü | Sonuç |
+|---|---|---|
+| 0.00 mm | 0.000 mm | geçti |
+| 1.00 mm | 1.000 mm | geçti (eşiğin altında) |
+| 3.00 mm | 3.000 mm | **sapma büyüdü** |
+| 5.00 mm | 5.000 mm | **sapma büyüdü** |
+
+Ölçüm doğrusal ve yansız: enjekte edilen kayma birebir geri okunuyor. Dönme
+için de ölçüldü — 10 mrad → 0.570 mm, 50 mrad → 2.852 mm.
+
+**Bu tablo olmasaydı kontrolün geçtiği söylenemezdi.** Belirlenimci sahnede
+referanstan hemen sonra koşulduğunda sapma 0.000 mm çıkıyor; o sayı tek başına
+kontrolün bir şey ölçtüğünü değil, yalnız çökmediğini gösterir.
+
+**Süre ölçüldü: 6 poz, 5.86 s** — 60 saniyelik bütçenin %10'u. Poz sayısı da
+ölçümle seçildi: 10 mrad dönmede altı pozun sapması 0.543-0.583 mm arasında
+(yayılma %7), yani fazla poz bilgi eklemiyor. Kalan %90 gerçek kola pay —
+orada duruş salınımı ve kamera pozlama süresi var, simülasyonda ikisi de yok.
+
+**Eşik uydurulmaz:** el-göz kalibrasyonunun kendi ölçülmüş saçılmasının katıdır
+ve o sayı referans dosyasında durur. **Bilinen sınırı da yazıyoruz:** kat 3.0
+ve o günkü saçılma 0.707 mm ile eşik 2.12 mm çıkıyor, yani 2 mm'lik bir kayma
+fark edilmeden geçer ve §3'ün 3.0 mm'lik sapma bütçesinin üçte ikisini yer.
+Doğru kat **simülasyondan çıkarılamaz** — kontrolün kendi tekrarlanabilirliği
+burada 0.000 mm ve gerçek hücrede olmayacak; kat, gerçek kolda kontrol arka
+arkaya koşulup kendi saçılması ölçüldüğünde yeniden türetilecek (Faz 16).
+
+**Referans yoksa kontrol GEÇMEZ.** Durum `referans_yok` olur ve seans HAZIR'a
+çıkmaz. Sessizce "tamam" demek, kalibre edilmemiş bir hücreyi kalibre saymak
+olurdu — `common/kalibrasyon.py`'nin doktrini bu.
 
 ### Kalibrasyon — üç ayrı iş, sırayla
 
@@ -1402,10 +1548,10 @@ Bedeli açık ve peşinen kabul ediliyor: simülasyonun modellemediği her şey 
 | 1 | Simülasyon iskeleti, sürücü arayüzü, FK/IK | §8 adım 1-3; FK/IK konum hatası ort. 0.17 mm | ☑ |
 | 2 | Görüntü işleme, model oturtma, kimlik | §8 adım 5/5b; 600 delikte yanlış tespit 0 | ☑ |
 | 3 | Yetenek katmanı ve uçtan uca senaryo | §8 adım 6; 100 tur / 300 iniş, 0 takılma | ☑ |
-| 4 | Sürüm kontrolü, GitHub, CI | §8 adım 7; 284 test, CI yeşil | ☑ |
+| 4 | Sürüm kontrolü, GitHub, CI | §8 adım 7; 326 test, CI yeşil | ☑ |
 | 5 | Kalibrasyon araçları (iç parametre + el-göz) | §9; 0.204 mm · 1.055 mrad (32 kare, küçük makine) | ☑ |
 | 6 | Öğretme modu | Öğretme doğruluğu 0.072 mm ort. (§3) | ☑ |
-| 7 | Operatör ekranı | §2 madde 7; §14 (2026-09-04) | ☑ |
+| 7 | Operatör ekranı | §2 madde 7; §14 (2026-09-04). **Faz 11'de arayüze dönüştü** — o gün yalnız okunurdu | ☑ |
 
 Bu yedi faz **2026-08-17 ile 2026-09-05 arasında**, yaklaşık üç haftada bitti. Bu bir ölçümdür ama **kalan fazlara taşınmaz**: hepsi klavyeden çıkan, aynı dakikada test edilebilen iştir. Kart lehimlemek, parça basmak ve mekanik ayar aynı hızda gitmez — kargo, baskı süresi ve yeniden yapım yazılımda yoktur.
 
@@ -1416,15 +1562,16 @@ Bu yedi faz **2026-08-17 ile 2026-09-05 arasında**, yaklaşık üç haftada bit
 | 8 | Şartname + kendi URDF'imiz | 1-2 hafta | **Bitti 2026-09-05.** Şartname §5'te; URDF `kol_tasarimi.yaml`'dan üretiliyor | ☑ |
 | 9 | Flanş/TCP düzeltmesi, §3 ölçümlerinin yeniden koşulması | 1 hafta | **Bitti 2026-09-05, Faz 8 ile birlikte.** IK kabulü TCP'ye taşındı; kalibrasyon pozları 5 eksenin kısıtına göre yeniden türetildi; §3 tabloları yeni satırlarla güncellendi | ☑ |
 | 10 | Hücre yerleşimi ve çarpışma (§8 adım 4) | 1-2 hafta | **Bitti 2026-09-06.** Kaide yüksekliği zaten Faz 8'de türetilmişti (0.150 m); bu faz onu testle bağladı, kamera braketini modele soktu ve korumayı yazdı | ☑ |
-| 11 | **Operatör arayüzü / kontrol paneli** | 2-3 hafta | Yazılım işi; ölçülen hıza yakın. Kapsamı aşağıda | ☐ |
+| 11 | **Operatör arayüzü / kontrol paneli** | 2-3 hafta | **Bitti 2026-09-06.** Beş maddenin beşi de kapandı; `app/panel.py` tek kapı. Kapanış aşağıda | ☑ |
 | 12 | Mekanik: hazır model seçimi, baskı, montaj | 4-6 hafta | **Tahmin** | ☐ |
 | 13 | Elektronik: kart, kablolama, güç, acil stop zinciri | 6-8 hafta | **Tahmin.** Kart dönüşü + revizyon; en belirsiz kalem | ☐ |
 | 14 | MCU firmware ve haberleşme protokolü | 5-6 hafta | **Tahmin.** Faz 13 kartı olmadan sınanamaz | ☐ |
 | 15 | Gerçek sürücü (`driver/`) + donanım-döngüde test (§8 adım 8) | 3-4 hafta | Sürücü arayüzü hazır (§4); iş uyum ve hata yönetimi | ☐ |
 | 16 | Gerçek kolda kalibrasyon ve tekrarlanabilirlik ölçümü (§9) | 2-3 hafta | Araçlar hazır (Faz 5); ölçülecek olan mekaniğin kendisi | ☐ |
-| 17 | Demo, video, teslim paketi | 2-3 hafta | Ekran yazıldı (Faz 7), kalan çekim ve paketleme | ☐ |
+| 17 | **Öğretme arayüzü** — operatör yeni parça tipini ekrandan tanıtır | 2-3 hafta | **Tahmin.** §2 madde 8'in tutulmamış yarısı; kapsamı aşağıda | ☐ |
+| 18 | Demo, video, teslim paketi | 2-3 hafta | Ekran yazıldı (Faz 7), kalan çekim ve paketleme | ☐ |
 
-**Toplam kalan: 27-38 hafta — yaklaşık 6-9 ay.** Örtüşme yok, hepsi seri.
+**Toplam kalan: 29-41 hafta — yaklaşık 7-10 ay.** Örtüşme yok, hepsi seri.
 
 Bu toplamın dürüst okunuşu şudur: **Faz 12-14 (mekanik + elektronik + firmware) 15-20 hafta ile toplamın yarısından fazlası ve hiçbirinin süresi ölçülmedi.** O üç sayı eski ekip tablosundan devralındı; o tablo da ölçüme değil tahmine dayanıyordu. Tek kişide iki karşıt etki var — öğrenme yükü süreyi uzatır, koordinasyon yokluğu kısaltır — ve net etkisi ölçülmedi. İlk gerçek sayı çıktığında bu tablo güncellenir.
 
@@ -1465,9 +1612,153 @@ sürücüde var ama operatörün basacağı bir tuş yok, ve gerçek kol takıld
 durdurulamayan bir çevrim penceresi güvenlik sorunudur. Donanımsal acil
 stop'un yerine geçmez (§5, §13), onun yanında durur.
 
+#### FAZ 11 KAPANDI — 2026-09-06
+
+| Boşluk | Ne yazıldı |
+|---|---|
+| §4 arayüz katmanı | `app/panel.py` — operatörün tek kapısı; `app/ekran.py` saf çizim modülüne indi |
+| §4 durum makinesi | `app/seans.py` — seans makinesi app katmanında, sürücününki yanında; ikisi panelde ayrı satır |
+| §4 müdahale sınıfı | `yetenek/hatalar.py` — sınıflandırma tarifte, operatöre dört seçenek soruluyor |
+| §9 seans başı rutini | `app/kalibrasyon_kontrol.py` — el-göz kayması, referansa karşı, 5.86 s |
+| durdur / devam | `yetenek/kapi.py` + `yetenek/bekleme.py` — hareketin ORTASINDA |
+
+**Teknik çekirdek planda bir döngüydü, dört çıktı.** `cevrim.bir_tur_kos()`
+bloklayan bir çağrı ve bloklama tek yerde değildi: `yetenek/hareket.py`'de iki,
+`yetenek/tarama.py`'de iki kopya. Faz 11'in ilk adımı bu yüzden yine bir
+AYRIM oldu (Faz B ve C'deki gibi) ve kabul ölçütü de aynıydı — **yeniden
+düzenleme ölçümü kıpırdatmamalı.** 20 turluk raporun her sayısı birebir aynı
+çıktı ve fazın sonuna kadar öyle kaldı.
+
+**Durdurma neden yeniden komutluyor.** `dur()` aktif komutu İPTAL eder
+(driver/base.py); kaldığı yerden sürdürme diye bir şey yok. Bu yüzden "devam
+et" hareketi baştan komutlar ve komutlamadan önce **çarpışma koruması yeniden
+koşar**: durulan noktadan hedefe olan doğru, ilk taranan doğru değildir. İlk
+taramanın sonucuna güvenmek, taranmamış bir yolu taranmış saymak olurdu.
+
+**Operatör durdurması hata davranışını dinlemez.** Varsayılan
+`atla_devam_et` sanayide doğrudur (bir deliğin tutmaması olağandır) ama
+operatör durdurması bir arıza değil bir KARARDIR; uygulansaydı kol
+durdurulduktan hemen sonra sıradaki deliğe giderdi.
+
+**Kapının maliyeti ölçüldü:** tur başına 1370 yoklama, çağrı başına 60 ns —
+koşunun %0.0004'ü. Kısma cv2 kapısındadır, yetenek katmanında değil; bedeli
+gecikmedir ve `yoklama_araligi_s` kadardır (donanımsal acil stop bu gecikmeye
+tabi değildir).
+
+**Ekrana bakınca iki arıza çıktı** ve ikisi de kodu okuyarak değil, üretilen
+PNG'ye bakarak bulundu:
+
+1. Kalibrasyon kontrolünün masaya koyduğu satranç tahtası **orada kalıyordu**
+   ve dedektör onu 10 sahte leke olarak görüyordu. Gerçek hücrede tahtayı
+   operatör kaldırır; simülasyonda kaldıran yoktu — yani simülasyon gerçek
+   hücrede olmayan bir bozulma üretiyordu.
+2. Panel dolunca kalan satırları **sessizce düşürüyordu** ve uyarılar listenin
+   sonunda olduğu için gizlenen ilk şey tam olarak operatörün görmesi gereken
+   satırdı. Faz 11'in eklediği durum satırları bu hatayı erişilebilir hâle
+   getirdi. Panel artık satır sayısına göre büyüyor ve yine de sığmıyorsa
+   kaybın kendisi yazılıyor.
+
+**Durdurma gerçek sürücüyle de gösterildi.** Testler sahte kolla koşuyor
+(orada hareket sayaçla taklit ediliyor); güvenlik şartı olduğu için zincirin
+tamamı simülatörle de denendi:
+
+| Ne yapıldı | Sonuç |
+|---|---|
+| kesilmemiş tur | tamamlandı, 3 iniş |
+| taramanın ortasında durdur | tur yarım, `operator_durdurdu`, 0 iniş |
+| dolaşmanın ortasında durdur | tur yarım, 1/3 iniş — sıradaki deliğe GİDİLMEDİ |
+| duraklat + devam | tur TAMAMLANDI, 3/3 iniş, uç kesilmemiş turla **aynı yerde (0.0000 mm)** |
+
+Son satır duraklatmanın sonuca saydam olduğunu gösteriyor: koruma yeniden
+koşup hareket yeniden komutlandığında kol aynı yere varıyor.
+
+**Panel penceresi çevrim başlamadan açılır.** İlk yazımda `cv2.imshow` yalnız
+tur sonunda çağrılıyordu, yani pencere ilk tur bitene kadar hiç açılmıyordu.
+`cv2.waitKey` ancak açık bir pencere varken tuş yakalar — dolayısıyla **ilk
+tur boyunca kol durdurulamıyordu** ve güvenlik şartı tam da en çok gerektiği
+yerde tutmuyordu. Pencere artık bağlantıdan hemen sonra açılıyor ve kapının
+her yoklamasında durum paneli tazeleniyor.
+
+**Tazelenen şey yalnız durum panelidir, kamera karesi DEĞİL:** durum paneli
+çizimi 0.66 ms, bir kamera karesi 565 ms (ölçüldü). Operatör ekranındaki
+görüntü bu yüzden **taramada çekilen karedir** ve tur boyunca değişmez; kolun
+hareketini canlı izlemek isteyen `--gui` ile PyBullet'in kendi 3B penceresini
+açar. Sayıların tamamı ve neden canlı görüntü yapılmadığı §8 "Sanal kamera
+yavaş" başlığında.
+
+**Bu deneme bir arıza da buldu.** Temas beklemesi sırasında durdurulduğunda
+kod, yorumunun söylediğinin aksine kolu güvenli yüksekliğe **çekmiyordu** —
+alet delikte kalıyordu ve sonraki tur oradan başlayacaktı, yani tek bir
+durdurma bütün çevrimi götürecekti. Düzeltildi; testi önce hatayı yakaladığı
+doğrulanarak yazıldı. Diğer durdurma testleri bu yolu göremezdi çünkü
+`temas_bekleme_s` orada sıfır ve bekleme döngüsüne hiç girilmiyor.
+
+**Açık kalan:** §4'ün kurtarılabilir sınıfı "tekrar dene, sonra atla" diyor,
+kod yalnız atlıyor. Bilerek değiştirilmedi — deneme eklemek §3'ün ölçüm
+yolunu değiştirir ve sayılar geçmişle karşılaştırılamaz olur.
+
+Test: **284 → 326**, CI yeşil.
+
+### Faz 17 neden ayrı bir faz
+
+**§2 madde 8 bir söz ve yarısı tutulmadı.** Belge diyor ki: *"Operatör yeni bir
+plaka tipini 10 dakika içinde tanıtabilir."* §14 (2026-08-23) şartı daha da
+netleştiriyor: *"tarif yazacak kişinin programcı olmaması gerekiyor."*
+
+Bugün o iş şöyle yapılıyor:
+
+```bash
+.venv/bin/python app/ogretme.py --ad plaka_v2 \
+    --boy 0.24 0.16 0.006 --cap 0.012 --derinlik 0.004 --tip delik_0=pim --olc
+```
+
+**12 bayraklı bir komut satırı**, ve `app/panel.py` onu hiç çağırmıyor. Faz 11
+"bir seans altı betik gerektiriyor" boşluğunu kapattı ama kapsamı beş maddeydi
+ve öğretme onlardan biri değildi — bilerek dışarıda bırakıldı (§10, Faz 11
+kapsamı: "kalibrasyon ve öğretme kendi betikleri olarak kalır").
+
+Yani ölçülen ile beyan edilen ayrışıyor: **beyan** "operatör 10 dakikada
+tanıtır", **ölçülen** "12 bayraklı komut satırı yazmayı bilen biri tanıtır".
+
+**Bu faz `cv2`'den çıkmayı zorunlu kılıyor ve sebebi teknik.** Operatörün
+plaka boyunu, delik çapını, derinliği ve her deliğin tipini **yazması**
+gerekiyor. `cv2.waitKey` tuş kodu döndürür; onunla kullanılabilir bir sayı
+giriş alanı yapılamaz. Faz 11'de cv2 yetti çünkü orada girdi dört tuştan
+ibaretti (durdur, duraklat, devam, çık); burada yetmiyor.
+
+Kapı zaten bilinçli açık bırakılmıştı (§14, 2026-09-04): **ekran verisi
+`yetenek/ozet.py`'de sunumdan ayrı tutuldu, böylece yeni bir sunum yazmak
+mantığa dokunmayı gerektirmiyor.** Bu fazda yazılacak olan yeni sunum
+katmanıdır, yeni sistem değil.
+
+**Kapsam** — teknoloji tartışması değil, tek bir cümlenin karşılığı:
+parça tarifinin ekrandan girilmesi · ölçülen delik konumlarının onaylanması ·
+tarifin `config/parts/` altına yazılması · panelden tek tuşla açılması.
+
+**Kapsam DIŞI: operatörün eşik ve ayar değiştirmesi.** Bu hiçbir yerde söz
+verilmedi ve ucuz değil. §4'ün kuralı bütün ayarların `config/` altında,
+sürüm kontrolünde durması; §3'ün her ölçümü **belirli bir ayar dosyasına**
+bağlı. Operatör eşikleri ekrandan değiştirebilirse YAML makine tarafından
+yazılır hâle gelir ve "ortalama sapma 0.037 mm" cümlesi hangi ayarla ölçüldüğü
+bilinmeyen bir sayıya döner. Yapılacaksa önce değişikliğin KAYDI ve ölçümle
+bağı tasarlanmalı — bu ayrı bir iştir ve fikir defterinde durur.
+
+**Yeri neden burada.** Öğretme arayüzü donanım bağımsızlık çizgisinin
+üstündedir, yani Faz 12-16 onu bozmaz. Demo ve teslimden (Faz 18) **önce**
+gelmesinin sebebi teslim paketinin parçası olması: müşteriye "yeni parçayı
+kendiniz tanıtırsınız" denecekse o akışın demo çekilmeden önce çalışıyor
+olması gerekir.
+
 ### Eski numaralandırma
 
 Faz 0-8'lik eski sıralama (Faz 2 elektronik, Faz 5 görüntü işleme, Faz 8 arayüz) kaldırıldı. Paralel çalışan beş kişiye göre dizilmişti ve fiilen yapılan iş sırası ona uymadı: görüntü işleme bitti, elektroniğe hiç başlanmadı. Belgenin başka yerlerindeki ileriye dönük "Faz N" atıfları yeni tabloya göre güncellendi. §14 karar defterindeki atıflar **kayıt oldukları için** dokunulmadan bırakıldı; oradaki numaralar eski şemayı gösterir.
+
+
+**İkinci kayma, 2026-09-07:** öğretme arayüzü Faz 17 olarak araya girdi ve
+demo/teslim 17'den **18'e** kaydı. Aynı kural burada da geçerli — §14'teki
+kayıtlar dokunulmadan bırakıldı, dolayısıyla 2026-09-05 tarihli kayıttaki
+"Faz 17 (demo)" ifadesi **o günkü** numaralandırmayı gösterir; bugünkü
+karşılığı Faz 18'dir.
 
 ### Faz 0'ın yedi belgesi
 
@@ -1529,8 +1820,17 @@ masayla arasındaki KALICI TEMAS çıktı. Düzeltilince §3'ün birincil ölç�
       3.124 → 0.810 mm" satırının bir ORTALAMAYI bir EN DERİN ile
       karşılaştırdığı bulundu ve eşit uzunlukta yeniden ölçüldü (§3)
 
+- [x] Faz 11: operatör arayüzü / kontrol paneli — **bitti 2026-09-06** (kapanış yukarıda)
+
+### Sıradaki iş (Faz 12 öncesi)
+
 - [ ] Çevrim süresi hedefi belirlenir (§3 "İkincil ölçütler" hâlâ "(doldurun)") — ilk gerçek işin şartnamesiyle birlikte
-- [ ] Faz 11: operatör arayüzü / kontrol paneli (kapsamı yukarıda)
+- [ ] §4'ün kurtarılabilir sınıfı için "tekrar dene" yazılır (Faz 11'de bilerek bırakıldı; §3 ölçümleri yeniden koşulacak)
+- [ ] **Faz 12: mekanik** — hazır model seçimi, baskı, montaj. Yazılım sırası bitti; buradan sonrası kargo, baskı süresi ve yeniden yapım (§10 giriş)
+
+**Yazılımda kalan tek iş Faz 17'dir (öğretme arayüzü)** ve donanım bağımsızlık
+çizgisinin üstünde olduğu için Faz 12-16 onu bozmaz; sırası teslimden hemen
+öncedir (gerekçesi yukarıda).
 
 ---
 
@@ -1542,8 +1842,8 @@ Rol tablosu kaldırıldı — dağıtılacak kimse yok. Yerine aynı altı alan�
 |---|---|---|
 | Kinematik | FK/IK, kalibrasyon, ölçüm araçları | Yazıldı ve ölçüldü (Faz 1, 5) |
 | Görüntü işleme | Tespit, model oturtma, el-göz kalibrasyonu | Yazıldı ve ölçüldü (Faz 2, 5) |
-| Entegrasyon | Arayüz uyumu, testler, CI | Sürüyor — 284 test (Faz 4) |
-| Uygulama / operatör arayüzü | Kontrol paneli, durum, müdahale, seans rutini | Yarım — ekran var, arayüz yok (Faz 11) |
+| Entegrasyon | Arayüz uyumu, testler, CI | Sürüyor — 326 test (Faz 4) |
+| Uygulama / operatör arayüzü | Kontrol paneli, durum, müdahale, seans rutini | ☑ **Bitti 2026-09-06** — `app/panel.py` (Faz 11) |
 | Mekanik | Hazır model, baskı, montaj, URDF | URDF ve şartname bitti (Faz 8); baskı ve montaj başlanmadı (Faz 12) |
 | Elektronik | Kart, kablolama, güç, güvenlik zinciri | Başlanmadı (Faz 13) |
 | Gömülü | MCU firmware, hareket kontrolü, protokol | Başlanmadı (Faz 14) |
@@ -1614,7 +1914,7 @@ Toplantının tek kişideki karşılığı. Haftada bir, 30 dakika, sabit gün �
 | Simülasyon-gerçek boşluğu | Parametreler gerçek ölçümden modele geri yazılır. Seri sırada bu boşluk tek seferde ve en sonda açılır (§10) | Faz 15-16 |
 | Tek kişi durursa proje durur (bus factor 1) | Sigortası yok, hasar azaltması var: `main` her zaman çalışır, kararlar defterde gerekçeli, ölçümler yeniden üretilebilir (§11) | Sürekli |
 | Donanım fazlarının süresi ölçülmedi | Tahmin olarak işaretlendi; ilk gerçek sayıda §10 tablosu güncellenir | Faz 12-14 |
-| Operatör müdahale edemiyor | Faz 11 kontrol paneli; gerçek sürücüden (Faz 15) önce bitmesi şart | Faz 11 |
+| ~~Operatör müdahale edemiyor~~ **KAPANDI 2026-09-06** | `app/panel.py`: durdur/devam hareketin ortasında, müdahale sınıfı hatada operatöre soruluyor, seans başı kalibrasyon kontrolü koşuyor. Kapının maliyeti ölçüldü (koşunun %0.0004'ü); tuş ile kolun durması arasındaki gecikme `yoklama_araligi_s` kadar. **Donanımsal acil stop'un yerine geçmez** — o hâlâ Faz 13'te | ☑ Faz 11 |
 | **Yabancı cisim, kayan plaka, motor stall** | **Çarpışma koruması (Faz 10) BUNLARI ÖNLEMEZ** ve önlediğini iddia etmez: hareket öncesi kontrol yalnız modellediği dünyayı bilir. Sigortası akım/kuvvet ölçümüdür (§5 elektronik şartnamesi) ve MCU'daki servo döngüsüdür | Faz 13-14 |
 | **Uç plakaya bastırıyor ve sebebi J2'nin torku** | Yeniden ölçüldü (2026-09-06): bugünkü 2.0 Nm'de en derin aşma 3.571 mm — 3.0 mm'lik bütçenin tamamı. Tork tavanı yükseldikçe tek yönlü düşüyor ve **diz yok**, yani yazılımla kapatılacak bir şey değil. Bağlayıcı karar Faz 12/13'te motor ve redüksiyon seçimidir (§5) | Faz 12-13 |
 | Sapmanın en kötü durumu ortalamadan 17 kat büyük | 2026-09-06'da ölçüldü ve **sebebi bulunmadı**: cıvatalı temas düzeltilince ortalama 0.359 → 0.032 mm indi, en kötü 0.598 → 0.555 mm'de kaldı. Kuyruğu yapan şey ayrı bir mekanizmadır (§3) | Açık soru |
@@ -1691,6 +1991,15 @@ Verilen kararlar ve gerekçeleri. Bir karar değişirse eskisi silinmez, üstü 
 | 2026-08-22 | Delik lekesi ağız düzlemine düşürülür | Gömülü delik varsayımıyla dip düzlemi denendi ve ölçüldü: agiz 0.78 / dip 1.07 mm. Sahnedeki delik yüzeyle hizalı, ortada kayacak derinlik yok | 'dip' seçeneği duruyor; gerçek kör delikte doğru seçim odur |
 | 2026-09-06 | Dikey sapma ölçütün **YANINA** eklendi, yatay olan değiştirilmedi | §3'ün birincil ölçütü kurulduğundan beri yalnız yataydı (`_yatay_uzaklik_m`) ve dikey bileşen HİÇ ölçülmemişti; ölçülünce en derin bastırma 3.124 mm çıktı — en kötü yatay kol bileşeninin (0.488 mm) altı katı ve temas kuvvetini belirleyen bileşen o. `DokunSonucu.dikey_sapma_m` **işaretli**: negatif = bastırma, pozitif = değmemiş; ikisi bambaşka arızalardır ve mutlak değerde birbirini götürürler | Birincil ölçütü 3B mesafeye çevirmek daha dürüst tek sayı verirdi ama §3'teki bütün tablo (0.375/0.611 dahil) yataydır ve hiçbir satırı eskisiyle karşılaştırılamaz hâle gelirdi |
 | 2026-09-06 | Bastırmanın tork kısmı **şartnameye şart olarak yazıldı**, bugün kod değiştirilmedi | Sebep ölçülerek mekanizmaya indirildi: J2 iniş süresinin %56'sında tork sınırında, kol frenleyemiyor. Tork bağlayıcı olmaktan 3.5 Nm'de çıkıyor (aşma 0.897 mm'de doyuyor). Bu bir kontrol ayarı değil §5'teki 1.00x marjın davranışa yansıması; motor ve redüksiyon kararı Faz 12/13'ün işidir ve bugün sim'de çözülmüş gibi göstermek gerçek kolda geri gelirdi | `kuvvet_pay_orani` 0.80 -> 1.00 tek satırdı ve 2.493 -> 1.283 mm kazandırıyordu; reddedildi çünkü o oran motorun anma torkunda sürülmemesi için var (step motor anma torkuna yakın adım kaçırır) ve neyi koruduğu hiç ölçülmedi. Ölçülmemiş bir güvenlik marjını 1.2 mm için harcamak sim'de kazanıp gerçekte kaybetmektir |
+| 2026-09-07 | **Öğretme arayüzü ayrı ve numaralı faz oldu (Faz 17)**, demo/teslim 18'e kaydı | §2 madde 8 ("operatör yeni bir plaka tipini 10 dakika içinde tanıtabilir") bir SÖZ ve yarısı tutulmamıştı: araç var ama 12 bayraklı bir komut satırı ve `app/panel.py` onu hiç çağırmıyor. §14'ün (2026-08-23) "tarif yazacak kişinin programcı olmaması gerekiyor" şartı da tutulmuyor. Ölçülen ile beyan edilen ayrışması: beyan "10 dakikada tanıtır", ölçülen "komut satırı yazmayı bilen biri tanıtır" | Fikir defterine yazılabilirdi (§2 kapsam kuralı yeni fikirler için bunu söylüyor) ve reddedildi: bu yeni bir fikir değil, belgede duran bir sözün karşılığı. Faz 12'nin önüne de alınmadı — §10'un sıralama gerekçesi yazılımın kendini ispat etmesiydi ve etti; asıl ölçülmemiş risk artık mekanikte (Faz 12-14, toplamın yarısından fazlası ve hiçbirinin süresi ölçülmedi). Faz 18'den önce olması ise şart: teslim paketinde "yeni parçayı kendiniz tanıtırsınız" denecekse o akış demo çekilmeden çalışıyor olmalı |
+| 2026-09-07 | Operatörün **eşik ve ayar değiştirmesi** kapsam dışı bırakıldı | Hiçbir yerde söz verilmedi ve ucuz değil: §4 bütün ayarların `config/` altında sürüm kontrolünde durmasını, §3'ün her ölçümü de BELİRLİ bir ayar dosyasını şart koşuyor. Operatör eşikleri ekrandan değiştirebilirse YAML makine tarafından yazılır hâle gelir ve "ortalama sapma 0.037 mm" hangi ayarla ölçüldüğü bilinmeyen bir sayıya döner | Yapılacaksa önce değişikliğin KAYDI ve ölçümle bağı tasarlanmalı. Fikir defterine yazıldı; gerçek müşteri işi çıkınca karara bağlanır |
+| 2026-09-06 | §4'ün altı durumlu makinesi **SEANS** makinesi oldu, sürücüninki dört durumda kaldı | Faz 11'de sayıldı: altı durumun ikisi (`KALIBRASYON`, `ACIL_STOP`) kodun hiçbir yerinde ATANMIYORDU — yalnız tanımlandıkları satırda geçiyorlardı. Ayrım bir düzeltme değil doğrunun bulunmasıydı: kalibrasyon bir sürücü durumu değil, seans durumudur; sürücü kalibre edildiğini bilmez ve donanım bağımsızlık sınırının altında öyle bir kavram yoktur | Alternatif `DurumKodu`'na durum eklemekti ve reddedildi: sınırın ALTINA yeni sözleşme koyar, Faz 14'te MCU firmware'ine uygulaması zorunlu bir durum dayatırdı. Panel ikisini ayrı satırda gösteriyor — seans DURDURULDU iken sürücü HAZIR'dır ve bu ayrım "kol neden kıpırdamıyor" sorusunun cevabı |
+| 2026-09-06 | **`ACIL_STOP` yazılımdan asla atanmaz** | Acil stop donanımsaldır (§5, §13) ve `driver/base.py`'nin `dur()` açıklaması bunu zaten söylüyordu. Operatörün durdurma tuşu `DURDURULDU`'ya götürür. Yazılımın `ACIL_STOP`'a geçebilmesi, olmayan bir donanım korumasını panelde varmış gibi göstermek olurdu | Durum tanımdan SİLİNMEDİ: gerçek hücrede acil stop zinciri bir geri besleme hattı olacak (Faz 13) ve o gün oraya dışarıdan gelinecek. Bir test her durumdan `ACIL_STOP`'a geçişin reddedildiğini doğruluyor |
+| 2026-09-06 | Duraklamadan sonra **koruma yeniden koşar**, hareket yeniden komutlanır | `dur()` aktif komutu iptal eder; kaldığı yerden sürdürme yok. Devam etmek kalan yolu baştan komutlamaktır ve durulan noktadan hedefe olan doğru, ilk taranan doğru DEĞİLDİR. İlk taramanın sonucuna güvenmek, taranmamış bir yolu taranmış saymak olurdu | Bedeli: doğrusal iniş duraklamadan sonra farklı bir doğru parçası izler. Kabul edildi — alternatif, taranmamış yolda hareket etmek |
+| 2026-09-06 | Hata sınıflandırması **tarifte**, kodda değil | §4'ün üç sınıfı 2026-08-17'den beri belgedeydi ve kodda yoktu: bütün sebepler tek düzlemdeydi, hepsine `atla_devam_et` uygulanıyordu, yani "müdahale gerektiren" sınıfı fiilen "atla ve devam et"ti. Hangi hatanın operatörü çağıracağı işten işe değişir: aynı `carpisma_riski` bir işte "atla, sonra bakarız", başka işte "kimse kola dokunmasın" demektir | Tanımsız sebep kurtarılabilir sayılır — tarifte adı geçmeyen yeni bir sebep çevrimi durdurmamalı. Yazım hatası sessizce o sınıfa düşerdi; bir test tarifteki her sebebin kodda gerçekten var olduğunu doğruluyor |
+| 2026-09-06 | Seans başı kontrolü **el-göz kaymasını** ölçer, kol tekrarlanabilirliğini değil | "Poza git, komutlananla varılanı karşılaştır" çok daha ucuz ve kamerasız — ama braketin oynamasını GÖREMEZ: kol hedefine gitmeye devam eder, yalnız kamera başka yere bakar. §9'un yakalamak istediği arıza tam olarak budur | Yakaladığı ÖLÇÜLDÜ: `el_goz.yaml`'a enjekte edilen 1/3/5 mm kayma birebir geri okundu (§9 tablosu). O tablo olmasaydı "kontrol geçti" denemezdi: belirlenimci sahnede sapma 0.000 mm çıkıyor ve bu, kontrolün bir şey ölçtüğünü değil çökmediğini gösterir |
+| 2026-09-06 | Kontrol eşiğinin **bilinen sınırı belgeye yazıldı** | Kat 3.0 ve o günkü saçılma 0.707 mm ile eşik 2.12 mm; yani 2 mm'lik bir kayma fark edilmeden geçer ve §3'ün 3.0 mm bütçesinin üçte ikisini yer. Doğru kat simülasyondan ÇIKARILAMAZ: kontrolün kendi tekrarlanabilirliği burada 0.000 mm ve gerçek hücrede olmayacak | Katı şimdi düşürmek yanlış alarm riskini ölçmeden artırmak olurdu. Gerçek kolda kontrol arka arkaya koşulup kendi saçılması ölçüldüğünde yeniden türetilecek (Faz 16) |
+| 2026-09-06 | Panel dolunca satır gizlemek yerine **büyür**; gizlerse söyler | Eski davranış kalan satırları sessizce düşürüyordu ve uyarılar listenin SONUNDA duruyor — gizlenecek ilk şey, operatörün görmesi en gerekli satırdı. Faz 11'in eklediği durum satırları bu hatayı erişilebilir hâle getirdi | Kodu okuyarak değil, üretilen PNG'ye BAKARAK bulundu. Aynı bakış, kalibrasyon tahtasının masada kalıp dedektöre 10 sahte leke ürettiğini de gösterdi |
 | 2026-09-06 | ~~Doğrusal yola yavaşlama profili~~ **iki biçimde denendi, ölçülerek reddedildi, kodu bırakılmadı** | (a) Ara nokta zamanlamasına yamuk profil: yavaşlama 0/5/10/20 mm -> aşma 2.298/2.351/2.358/2.358 mm, etkisiz. Sebebi de ölçüldü: `_motor_hedefi_gonder` her ara noktada servoya tam `maxVelocity` veriyor, yani servo her 2 mm'lik basamağa TAM HIZLA saldırıyor; ara noktanın ne zaman verildiği önemsiz (kol daima bir adım geride, 1.920 mm). (b) Servonun `maxVelocity`'sine rampa: 5 mm'de hiçbir iniş tamamlanmadı, 10 mm'de aşma 7.057 mm — daha kötü, çünkü yavaşlayan kol sükûnet eşiğini konum eşiğinden önce sağlıyor | Faz 10'un planı bu çözümü öngörüyordu ve gerekçesi sağlamdı ("gerçek MCU'nun zaten yapması gereken şey"). Ölçüm gerekçeyi çürüttü: kol frenleyemiyorsa sebep komutun hızı değil, frenleyecek torkun olmamasıdır. Etkisiz kod çevrim süresine mal olacağı için depoda bırakılmadı |
 | 2026-09-06 | Kamera braketi robotun tarifine (URDF) girdi, kütlesiyle | Braket flanşa cıvatalı, alete değil: alet değişince kıpırdamaz. 2026-09-06'ya kadar yalnız ölçüm ikizinde ve KÜTLESİZ vardı, yani §5'in yük tablosu kolun taşıdığı gerçek bir kütleyi saymıyordu | Ölçüm ikizinde bırakmak ucuzdu ama üretim sahnesi gerçeği görmezdi; kütlesiz eklemek de aynı körlüğü sürdürürdü |
 | 2026-09-06 | Braket uzvuna `<visual>` KONMADI, yalnız `<collision>` | Kameranın origin'i tam o kutunun merkezindedir; görsel gövde konsa kamera kendi mesh'inin içinde kalırdı ve TinyRenderer o düzende `getCameraImage`'da kilitleniyor (CI'ı 20 dk donduran arıza). Çarpışma gövdesi oluşturucuya görünmez | Görsel eklemek GUI'de güzel dururdu; yakın düzlemi büyütmek daha önce denendi ve ÇÖZMEDİ |
@@ -1710,7 +2019,15 @@ Verilen kararlar ve gerekçeleri. Bir karar değişirse eskisi silinmez, üstü 
 
 Faza alınmayan ama kaybedilmemesi gereken fikirler:
 
-- (buraya yazın)
+- **Operatörün ayar/eşik değiştirebildiği arayüz.** Kapsam dışı bırakıldı
+  (§14, 2026-09-07). Yapılacaksa çözülmesi gereken şey ekran değil KAYIT:
+  hangi ayar ne zaman kim tarafından değiştirildi ve o andan sonraki ölçümler
+  hangi ayara ait. Bu çözülmeden eklenirse §3'ün bütün tabloları anlamını
+  kaybeder. Gerçek müşteri işi çıkınca karara bağlanır.
+- **Web arayüzü (FastAPI + tarayıcı).** §14 (2026-09-04) cv2 lehine
+  reddetmişti; Faz 17 metin girişi gerektirdiği için soru yeniden açılacak.
+  Maliyeti düşüren şey şu: ekran verisi `yetenek/ozet.py`'de sunumdan ayrı,
+  yani değişen yalnız sunum olur. Uzaktan izleme gerekirse tek gerekçe budur.
 
 ---
 

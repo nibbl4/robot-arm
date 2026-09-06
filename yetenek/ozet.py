@@ -138,7 +138,7 @@ def ozetle(tur: TurSonucu) -> OperatorOzeti:
         oturtma_artigi_mm=_artik_mm(tarama),
         kimlik_belirsiz=_belirsiz(tarama),
         tamamlandi=tur.tamamlandi,
-        sebep=tarama.sebep if not tur.tamamlandi else SEBEP_TAMAM,
+        sebep=tur.sebep if not tur.tamamlandi else SEBEP_TAMAM,
     )
 
 

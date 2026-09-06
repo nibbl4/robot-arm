@@ -22,7 +22,9 @@ from typing import Any, Optional
 from common import ayarlar
 from common import log as loglama
 from driver.base import DurumKodu, IKCozumsuz, LimitIhlali, Poz, SurucuHatasi
+from yetenek import bekleme
 from yetenek import koruma as koruma_modulu
+from yetenek.kapi import Karar
 from yetenek.hucre import Hucre
 from yetenek.sonuclar import (
     SEBEP_BASTIRMA_BUTCESI,
@@ -30,6 +32,7 @@ from yetenek.sonuclar import (
     SEBEP_IK_COZUMSUZ,
     SEBEP_KALKAMADI,
     SEBEP_LIMIT_IHLALI,
+    SEBEP_OPERATOR_DURDURDU,
     SEBEP_SURUCU_HATASI,
     SEBEP_TAMAM,
     SEBEP_VARILAMADI,
@@ -57,38 +60,57 @@ def git(
     kıpırdamaz ve sebep `carpisma_riski` olur. `izinli_delik` yalnız
     `dokun` tarafından verilir: aletin plakaya girmesine izin verilen tek
     yer komutlanan hedef deliktir (yetenek/koruma.py).
+
+    OPERATÖR HAREKETİN ORTASINDA DURDURABİLİR (Faz 11). İki yol var ve ikisi
+    de aşağıdaki döngüde birleşiyor:
+
+        duraklat → kol durur, operatör devam derse hareket YENİDEN KOMUTLANIR
+        durdur   → kol durur, sebep `operator_durdurdu` ile başarısız dönülür
+
+    Duraklamadan sonra koruma denetimi YENİDEN koşar ve bu bir ayrıntı değil:
+    `dur()` komutu iptal ettiği için (driver/base.py) devam etmek kalan yolu
+    baştan komutlamaktır, ve durulan noktadan hedefe olan doğru ilk taranan
+    doğru DEĞİLDİR. İlk taramanın sonucuna güvenmek, taranmamış bir yolu
+    taranmış saymak olurdu.
     """
     hedef_tabanda = hucre.dunyadan_tabana(hedef_poz_dunyada)
     baslangic_s = hucre.kol.durum_al().zaman_damgasi_s
 
-    engel = _koruma_denetimi(hucre, hedef_tabanda, dogrusal, izinli_delik)
-    if engel is not None:
-        loglama.uyari(
-            _kayitci, "koruma_hareketi_reddetti",
-            cift=engel.cift,
-            bosluk_mm=round(engel.bosluk_m * 1000.0, 3),
-            ara_nokta=engel.ara_nokta,
-            dogrusal=dogrusal,
-        )
-        return _basarisiz(hucre, SEBEP_CARPISMA_RISKI, baslangic_s)
+    while True:
+        engel = _koruma_denetimi(hucre, hedef_tabanda, dogrusal, izinli_delik)
+        if engel is not None:
+            loglama.uyari(
+                _kayitci, "koruma_hareketi_reddetti",
+                cift=engel.cift,
+                bosluk_mm=round(engel.bosluk_m * 1000.0, 3),
+                ara_nokta=engel.ara_nokta,
+                dogrusal=dogrusal,
+            )
+            return _basarisiz(hucre, SEBEP_CARPISMA_RISKI, baslangic_s)
 
-    try:
-        if dogrusal:
-            hucre.kol.dogrusal_git(hedef_tabanda)
-        else:
-            hucre.kol.poz_git(hedef_tabanda)
-    except IKCozumsuz:
-        return _basarisiz(hucre, SEBEP_IK_COZUMSUZ, baslangic_s)
-    except LimitIhlali:
-        return _basarisiz(hucre, SEBEP_LIMIT_IHLALI, baslangic_s)
-    except SurucuHatasi:
-        return _basarisiz(hucre, SEBEP_SURUCU_HATASI, baslangic_s)
+        try:
+            if dogrusal:
+                hucre.kol.dogrusal_git(hedef_tabanda)
+            else:
+                hucre.kol.poz_git(hedef_tabanda)
+        except IKCozumsuz:
+            return _basarisiz(hucre, SEBEP_IK_COZUMSUZ, baslangic_s)
+        except LimitIhlali:
+            return _basarisiz(hucre, SEBEP_LIMIT_IHLALI, baslangic_s)
+        except SurucuHatasi:
+            return _basarisiz(hucre, SEBEP_SURUCU_HATASI, baslangic_s)
 
-    try:
-        while not hucre.kol.bitti_mi():
-            pass
-    except SurucuHatasi:
-        return _basarisiz(hucre, SEBEP_SURUCU_HATASI, baslangic_s)
+        try:
+            karar = bekleme.hareket_bitene_kadar(hucre)
+        except SurucuHatasi:
+            return _basarisiz(hucre, SEBEP_SURUCU_HATASI, baslangic_s)
+
+        if karar is Karar.DEVAM:
+            break
+        if karar is Karar.DURDUR or hucre.kapi.devam_bekle() is Karar.DURDUR:
+            return _basarisiz(hucre, SEBEP_OPERATOR_DURDURDU, baslangic_s)
+
+        loglama.olay(_kayitci, "hareket_yeniden_komutlaniyor", dogrusal=dogrusal)
 
     durum = hucre.kol.durum_al()
     if durum.durum is not DurumKodu.HAZIR:
@@ -170,7 +192,20 @@ def dokun(hucre: Hucre, model_adi: str, hedef_poz_dunyada: Poz, dokun_cfg: dict[
         )
 
     if temas_bekleme_s > 0.0:
-        _bekle(hucre, temas_bekleme_s)
+        if bekleme.sure_bekle(hucre, temas_bekleme_s) is not Karar.DEVAM:
+            # UÇ PLAKANIN İÇİNDEYKEN DURDURULDU. Ölçüm alınmaz ve kol
+            # güvenli yüksekliğe ÇEKİLİR: bırakılırsa alet delikte kalır,
+            # sonraki tur oradan başlar ve tek durdurma bütün çevrimi
+            # götürür (bu fonksiyonun docstring'indeki gerekçe).
+            #
+            # Çekme hareketi de yoklanır, yani operatör tuşu basılı
+            # tutuyorsa o da durur. Doğrusu budur: kolun kıpırdamamasını
+            # isteyen operatörün kararı, kurtarma girişiminden önce gelir.
+            # Çekilemezse `_guvenli_yukseklige_cek` loga yazar.
+            _guvenli_yukseklige_cek(hucre, yaklasma)
+            return _dokun_basarisiz(
+                hucre, model_adi, yaklasma, SEBEP_OPERATOR_DURDURDU, baslangic_s
+            )
 
     kalkis_sonucu = git(hucre, yaklasma, dogrusal=True, izinli_delik=izinli_delik)
     if not kalkis_sonucu.basarili:
@@ -370,17 +405,6 @@ def _dikey_fark_m(uc_pozu: Poz, hedef: Poz) -> float:
     İşaret bilerek korunuyor; gerekçesi yetenek/sonuclar.py DokunSonucu.
     """
     return uc_pozu.konum_m[2] - hedef.konum_m[2]
-
-
-def _bekle(hucre: Hucre, sure_s: float) -> None:
-    """Sürücünün kendi zaman tabanında bekler — duvar saatinde değil.
-
-    Simülasyon gerçek zamansız koştuğunda time.sleep() saatlerce beklemek
-    ya da hiç beklememek anlamına gelirdi.
-    """
-    baslangic = hucre.kol.durum_al().zaman_damgasi_s
-    while hucre.kol.durum_al().zaman_damgasi_s - baslangic < sure_s:
-        hucre.kol.bitti_mi()
 
 
 def _guvenli_yukseklige_cek(hucre: Hucre, guvenli_poz: Poz) -> None:
