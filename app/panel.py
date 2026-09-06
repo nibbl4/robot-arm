@@ -85,6 +85,15 @@ class CviKapisi(OperatorKapisi):
         if simdi - self._son_yoklama < self._aralik_s:
             return Karar.DEVAM
         self._son_yoklama = simdi
+        # EKRAN BURADA TAZELENİR ve bu bir süs değil ŞART: `cv2.waitKey`
+        # ancak açık bir pencere varken tuş yakalar. Tazeleme olmasaydı
+        # pencere ilk tur bitene kadar hiç açılmaz ve o tur boyunca
+        # durdurma tuşu çalışmazdı — güvenlik şartının tam tersi.
+        #
+        # Tazelenen şey yalnız DURUM PANELİDİR, kamera karesi değil:
+        # panel çizimi 0.66 ms, kare almak 565 ms (ölçüldü). Canlı
+        # görüntü bu makinede bir kare = 5269 fizik adımı demek.
+        self._ciz(None)
         return self._tusu_karara_cevir(cv2.waitKey(1) & 0xFF)
 
     def devam_bekle(self) -> Karar:
@@ -159,6 +168,7 @@ class Panel:
 
     def kos(self) -> int:
         self._bagla()
+        self._pencereyi_ac()
         try:
             if not self._kalibrasyonu_kontrol_et():
                 # Kontrol düştü: seans HATA'da ve §4'e göre KİLİTLİ. Ekran
@@ -205,6 +215,22 @@ class Panel:
             parca=self._hucre.model.ad, tur=self._secenekler.tur,
             kapi=type(self._kapi).__name__,
         )
+
+    def _pencereyi_ac(self) -> None:
+        """Pencereyi ÇEVRİM BAŞLAMADAN açar.
+
+        İki sebep, ikisi de zorunlu:
+
+        1. `cv2.waitKey` ancak açık bir pencere varken tuş yakalar. Pencere
+           ilk tur bittiğinde açılsaydı o tur boyunca kol DURDURULAMAZDI
+           ve Faz 11'in güvenlik şartı ilk turda tutmazdı.
+        2. Seans başı kalibrasyon kontrolü saniyeler sürüyor; operatör o
+           süre boyunca boş ekrana bakmamalı, ne olduğunu görmeli.
+        """
+        if self._secenekler.kaydet:
+            return
+        self._durum_seridini_ciz(("BASLIYOR", ""))
+        cv2.waitKey(1)
 
     def _kapiyi_kur(self):
         """Başsız koşuda OTOMATİK kapı: `--kaydet` yolunda pencere yok.
@@ -352,14 +378,19 @@ class Panel:
             ]
         return satirlar
 
-    def _durum_seridini_ciz(self, baslik: tuple[str, str], secenekler=()) -> None:
-        """Kol dururken gösterilen şerit: durum + varsa seçenekler.
+    def _durum_seridini_ciz(self, baslik=None, secenekler=()) -> None:
+        """Durum şeridi: başlık + seans/sürücü satırları + varsa seçenekler.
 
         Son ekranın ÜSTÜNE çizilmez, yanına konur: operatörün en son gördüğü
         tespit görüntüsü kaybolmamalı — durduran şeyin ne olduğuna bakacağı
         yer orası.
+
+        `baslik` verilmezse seansın kendi durumu başlık olur. Bu yol
+        hareket sırasında saniyede 20 kez koşuyor (CviKapisi.yokla) ve
+        panelin canlı kalmasını sağlayan şey odur.
         """
-        satirlar = [baslik, ("", "")] + self._durum_satirlari()
+        satirlar = [baslik or (self._seans.durum.value.upper(), ""), ("", "")]
+        satirlar += self._durum_satirlari()
         if secenekler:
             satirlar += [("", ""), ("secenekler", "")]
             satirlar += [(f"  {sira}", ad) for sira, ad in enumerate(secenekler, 1)]
@@ -368,10 +399,11 @@ class Panel:
             self._son_ekran.shape[0] if self._son_ekran is not None
             else int(ayarlar.al(self._hucre_cfg, "kamera.cozunurluk.yukseklik"))
         )
+        ust_satir = satirlar[0][0]
         serit = cizim.panel_ciz(
             max(yukseklik, cizim.gereken_yukseklik(
-                satirlar, self._operator_cfg, baslik[0])),
-            satirlar, self._operator_cfg, baslik=baslik[0],
+                satirlar, self._operator_cfg, ust_satir)),
+            satirlar, self._operator_cfg, baslik=ust_satir,
         )
         gorunum = serit if self._son_ekran is None else cizim.yan_yana(self._son_ekran, serit)
         cv2.imshow(self._pencere_adi, gorunum)

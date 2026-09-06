@@ -747,3 +747,42 @@ def test_yoklama_kisilir(monkeypatch) -> None:
     saat["t"] += 0.06
     kapi.yokla()
     assert sayac["n"] == 2, "aralik dolunca yoklanmadi"
+
+
+def test_yoklama_ekrani_da_tazeler(monkeypatch) -> None:
+    """`yokla()` waitKey'den ÖNCE ekranı tazelemeli.
+
+    Süs değil şart: `cv2.waitKey` ancak açık bir pencere varken tuş yakalar.
+    Tazeleme olmasaydı pencere ilk tur bitene kadar hiç açılmaz ve o tur
+    boyunca kol durdurulamazdı — Faz 11'in güvenlik şartının tam tersi.
+
+    Tazelenen şey yalnız durum panelidir: panel çizimi 0.66 ms, kamera
+    karesi almak 565 ms (ölçüldü).
+    """
+    from app import panel as panel_modulu
+
+    cagrilar = []
+    saat = {"t": 1000.0}
+    monkeypatch.setattr(panel_modulu.cv2, "waitKey", lambda _: cagrilar.append("waitKey") or 255)
+    monkeypatch.setattr(panel_modulu.time, "monotonic", lambda: saat["t"])
+
+    kapi = panel_modulu.CviKapisi(
+        {"cik": set(), "durdur": set(), "duraklat": set(), "devam": set()},
+        0.05,
+        lambda *a, **k: cagrilar.append("ciz"),
+    )
+
+    kapi.yokla()
+    assert cagrilar == ["ciz", "waitKey"], cagrilar
+
+    # Kısma dolmadan ne çizim ne waitKey.
+    kapi.yokla()
+    assert cagrilar == ["ciz", "waitKey"], cagrilar
+
+
+def test_panel_pencereyi_cevrimden_once_acar() -> None:
+    """Pencere açma çağrısı `kos()` içinde, tur döngüsünden ÖNCE olmalı."""
+    kaynak = (_DEPO_KOKU / "app" / "panel.py").read_text(encoding="utf-8")
+    ac = kaynak.index("self._pencereyi_ac()")
+    turlar = kaynak.index("self._turlari_kos()")
+    assert ac < turlar, "pencere ilk turdan sonra aciliyor"

@@ -1366,7 +1366,7 @@ kurulacağını `config/cell.yaml` içindeki `surucu.tip` söyler. Üst katmanla
 | 5 | Sanal kamera | Görüntü işleme donanım gelmeden geliştirilebiliyor | ☑ (sabit + uçta) |
 | 5b | Model eşleştirme ve hedef listesi | Kimlik %100, hedef hatası 0 | ☑ |
 | 6 | Uçtan uca senaryo | 100 ardışık denemede takılma yok | ☑ (100 tur / 300 iniş, 0 takılma) |
-| 7 | Regresyon test seti | Her değişiklikte otomatik koşuyor | ☑ (GitHub Actions; **324 test**) |
+| 7 | Regresyon test seti | Her değişiklikte otomatik koşuyor | ☑ (GitHub Actions; **326 test**) |
 | 8 | Donanım-döngüde test | Firmware uç senaryolarda güvenli davranıyor | ☐ |
 
 ### Simülasyonun sınırı
@@ -1509,7 +1509,7 @@ Bedeli açık ve peşinen kabul ediliyor: simülasyonun modellemediği her şey 
 | 1 | Simülasyon iskeleti, sürücü arayüzü, FK/IK | §8 adım 1-3; FK/IK konum hatası ort. 0.17 mm | ☑ |
 | 2 | Görüntü işleme, model oturtma, kimlik | §8 adım 5/5b; 600 delikte yanlış tespit 0 | ☑ |
 | 3 | Yetenek katmanı ve uçtan uca senaryo | §8 adım 6; 100 tur / 300 iniş, 0 takılma | ☑ |
-| 4 | Sürüm kontrolü, GitHub, CI | §8 adım 7; 324 test, CI yeşil | ☑ |
+| 4 | Sürüm kontrolü, GitHub, CI | §8 adım 7; 326 test, CI yeşil | ☑ |
 | 5 | Kalibrasyon araçları (iç parametre + el-göz) | §9; 0.204 mm · 1.055 mrad (32 kare, küçük makine) | ☑ |
 | 6 | Öğretme modu | Öğretme doğruluğu 0.072 mm ort. (§3) | ☑ |
 | 7 | Operatör ekranı | §2 madde 7; §14 (2026-09-04). **Faz 11'de arayüze dönüştü** — o gün yalnız okunurdu | ☑ |
@@ -1632,6 +1632,26 @@ tamamı simülatörle de denendi:
 Son satır duraklatmanın sonuca saydam olduğunu gösteriyor: koruma yeniden
 koşup hareket yeniden komutlandığında kol aynı yere varıyor.
 
+**Panel penceresi çevrim başlamadan açılır.** İlk yazımda `cv2.imshow` yalnız
+tur sonunda çağrılıyordu, yani pencere ilk tur bitene kadar hiç açılmıyordu.
+`cv2.waitKey` ancak açık bir pencere varken tuş yakalar — dolayısıyla **ilk
+tur boyunca kol durdurulamıyordu** ve güvenlik şartı tam da en çok gerektiği
+yerde tutmuyordu. Pencere artık bağlantıdan hemen sonra açılıyor ve kapının
+her yoklamasında durum paneli tazeleniyor.
+
+**Tazelenen şey yalnız durum panelidir, kamera karesi DEĞİL.** Ölçüldü:
+
+| İşlem | Süre |
+|---|---|
+| durum paneli çizimi | 0.66 ms |
+| `kamera.kare_al()` | 565 ms (`--gui` ile 1152 ms) |
+| bir fizik adımı | 0.107 ms |
+
+Yani bu makinede **bir kare = 5269 fizik adımı**. Canlı görüntü akışı 20 Hz'de
+tek turun duvar saatine ~251 s eklerdi. Operatör ekranındaki görüntü bu yüzden
+**taramada çekilen karedir** ve tur boyunca değişmez; kolun hareketini canlı
+izlemek isteyen `--gui` ile PyBullet'in kendi 3B penceresini açar.
+
 **Bu deneme bir arıza da buldu.** Temas beklemesi sırasında durdurulduğunda
 kod, yorumunun söylediğinin aksine kolu güvenli yüksekliğe **çekmiyordu** —
 alet delikte kalıyordu ve sonraki tur oradan başlayacaktı, yani tek bir
@@ -1643,7 +1663,7 @@ doğrulanarak yazıldı. Diğer durdurma testleri bu yolu göremezdi çünkü
 kod yalnız atlıyor. Bilerek değiştirilmedi — deneme eklemek §3'ün ölçüm
 yolunu değiştirir ve sayılar geçmişle karşılaştırılamaz olur.
 
-Test: **284 → 324**, CI yeşil.
+Test: **284 → 326**, CI yeşil.
 
 ### Eski numaralandırma
 
@@ -1727,7 +1747,7 @@ Rol tablosu kaldırıldı — dağıtılacak kimse yok. Yerine aynı altı alan�
 |---|---|---|
 | Kinematik | FK/IK, kalibrasyon, ölçüm araçları | Yazıldı ve ölçüldü (Faz 1, 5) |
 | Görüntü işleme | Tespit, model oturtma, el-göz kalibrasyonu | Yazıldı ve ölçüldü (Faz 2, 5) |
-| Entegrasyon | Arayüz uyumu, testler, CI | Sürüyor — 324 test (Faz 4) |
+| Entegrasyon | Arayüz uyumu, testler, CI | Sürüyor — 326 test (Faz 4) |
 | Uygulama / operatör arayüzü | Kontrol paneli, durum, müdahale, seans rutini | ☑ **Bitti 2026-09-06** — `app/panel.py` (Faz 11) |
 | Mekanik | Hazır model, baskı, montaj, URDF | URDF ve şartname bitti (Faz 8); baskı ve montaj başlanmadı (Faz 12) |
 | Elektronik | Kart, kablolama, güç, güvenlik zinciri | Başlanmadı (Faz 13) |

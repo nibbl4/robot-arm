@@ -30,7 +30,7 @@ elle düzenlenerek değil, **ölçülerek** tanıtılıyor.
 | Yeni parça tanıtma (sistem payı) | **7.0 s** | Hedef 10 dk; kalanı operatörün kumpası |
 | Erişim (omuz → flanş) | **0.376 m** | Girdi değil, görev zarfından türetildi |
 | Çarpışma koruması | 1000 hareket, **0 reddedilen** | Görev yolunda en dar boşluk 4.762 mm |
-| Test | **324 yeşil** (~54 s) | |
+| Test | **326 yeşil** (~54 s) | |
 
 Sayılar 2026-09-06'da, Faz 10'un bulduğu bir **modelleme hatası düzeltildikten
 sonra** ölçüldü: robot cıvatalandığı masaya sürekli 1 mm gömülü duruyordu ve o
@@ -68,7 +68,7 @@ Bu depodaki komutlar **daima `.venv/bin/` üzerinden** koşulur; çıplak
 ## Koşturma
 
 ```bash
-.venv/bin/pytest tests/ -q               # 324 test, ~54 s
+.venv/bin/pytest tests/ -q               # 326 test, ~54 s
 .venv/bin/python app/senaryo.py --tur 20 # uçtan uca: tara, git, dokun, ölç
 .venv/bin/python app/ekran.py --gui      # operatör ekranı (§2 madde 7)
 .venv/bin/python app/demo.py --gui       # pencerede canlı izle
@@ -119,6 +119,12 @@ Müdahale gerektiren bir hatada (IK çözümsüz, tepsi boş, çarpışma riski�
 panel **operatöre sorar**: `yeniden_dene · atla · turu_bitir · durdur`.
 Hangi sebebin hangi sınıfa girdiği tarifte yazar
 (`config/senaryo/*.yaml` → `senaryo.hata_siniflari`), kodda değil.
+
+**Ekrandaki görüntü CANLI DEĞİL:** taramada çekilen karedir ve tur boyunca
+değişmez. Sebebi ölçüldü — bu makinede bir kare almak 565 ms, bir fizik adımı
+0.107 ms, yani tek kare 5269 adıma bedel. Kolun hareketini canlı izlemek için
+`--gui` verin; PyBullet'in kendi 3B penceresi gerçek zamanlı açılır. Durum
+satırları ise saniyede 20 kez tazelenir (panel çizimi 0.66 ms).
 
 Ekran solda kameranın gördüğü kareyi ve üstüne çizilmiş tespitleri, sağda
 sayıları gösterir; en üstte **seans ve sürücü durumu** ayrı satırlarda durur
