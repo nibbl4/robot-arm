@@ -411,6 +411,13 @@ plaka kutusu) 0.117/0.231 mm.
 
 #### Ölçülen: AŞMANIN SEBEBİ — J2'nin TORKU BİTİYOR
 
+> **BU BÖLÜM CIVATALI TEMAS DÜZELTMESİNDEN ÖNCE ÖLÇÜLDÜ.** Süpürme
+> 2026-09-06'da `app/tork_dinamik_olcum.py` ile yeniden koşuldu; ana bulgu
+> (J2 doyuyor, tork bağlayıcı) AYAKTA, ama aşağıdaki üç sonuç ÇÜRÜDÜ:
+> 3.5 Nm'deki "diz", 0.897 mm'lik "indirgenemez taban" ve J3'ün %74'ü.
+> Kayıt olduğu için silinmedi; yenisi aşağıda, *"J2 TORKU DÜZELTMEDEN SONRA
+> YENİDEN SÜPÜRÜLDÜ"* başlığında.
+
 Sebep varsayılmadı, tek değişkenli süpürmeyle elendi (5 tur / 15 iniş):
 
 | Değiştirilen | Aşma ortalaması | Sonuç |
@@ -418,7 +425,7 @@ Sebep varsayılmadı, tek değişkenli süpürmeyle elendi (5 tur / 15 iniş):
 | adım boyu 1 / 2 / 5 mm | 0.941 / 1.010 / 0.792 | **yay sagittası ELENDİ** |
 | iniş hızı ×0.5 / ×1 / ×2 | 0.283 / 1.010 / 1.279 | hızla ölçekleniyor |
 | konum kazancı 0.3 / 1.0 / 2.0 | 0.322 / 1.010 / (kol salınıyor) | kazançla ölçekleniyor |
-| **tork payı 0.40 / 0.80 / 1.00** | **25.703 / 1.010 / 0.570** | **en güçlü etki** |
+| **tork payı 0.40 / 0.80 / 1.00** | **25.703 / 1.010 / 0.570** | **en güçlü etki** — ama 0.40 bir ölçüm DEĞİL, kolun çökmesidir (aşağıda) |
 
 Tork bilinçli olarak yeniden sınandı: `config/robot.yaml` onu ölçerek elemişti
 ("2.5 / 5 / 10 / 30 Nm dördü de birebir aynı") ama o ölçüm **oturmuş hata**
@@ -436,13 +443,16 @@ sınırlarına oranlanarak ölçüldü:
 | 3.00 | 7.5 Nm | 0 | 0.897 mm |
 
 Başka hiçbir eklem doymuyor (J3 en fazla %74, J4 %7, J1 ve J5 sıfır).
+~~J3 %74~~ — yeniden ölçümde %0.5 çıktı.
 
-**İki sonuç birden:**
+**İki sonuç birden — İKİSİ DE SONRADAN ÇÜRÜDÜ:**
 
-1. **Aşmanın 1.596 mm'si (%64) torktandır** ve tork bağlayıcı olmaktan
-   ~3.5 Nm'de çıkıyor — bugünkü iznin **1.75 katı**.
-2. **Kalan 0.897 mm tork DEĞİLDİR**: sonsuz torkta bile duruyor. Kaynağı
-   servo/basamak dinamiğidir ve ayrı bir iştir.
+1. ~~**Aşmanın 1.596 mm'si (%64) torktandır** ve tork bağlayıcı olmaktan
+   ~3.5 Nm'de çıkıyor — bugünkü iznin **1.75 katı**.~~ Tork bağlayıcı
+   olmaktan hiçbir yerde çıkmıyor; eğri sürekli, diz yok.
+2. ~~**Kalan 0.897 mm tork DEĞİLDİR**: sonsuz torkta bile duruyor. Kaynağı
+   servo/basamak dinamiğidir ve ayrı bir iştir.~~ Böyle bir taban yok:
+   7.5 Nm'de aşma 0.0002 mm. O kalıntı cıvatalı temasın kendisiymiş.
 
 **Bu bir kontrol ayarı sorunu değil, §5'teki şartnamenin davranışa
 yansımasıdır.** §5 J2 marjını aletle birlikte **1.00x** olarak kaydetmişti;
@@ -523,7 +533,7 @@ taranır ve loga yazılır.
 | Uç indiğinde toplam sapma | 0.375 / 0.611 mm | **0.0498 / 0.5722 mm** |
 | → görüntü bileşeni | 0.021 / 0.057 | 0.0185 / 0.0493 |
 | → **kol bileşeni** | 0.359 / 0.598 | **0.0319 / 0.5553** |
-| Dikey en derin bastırma | 3.124 mm | **0.810 mm** |
+| ~~Dikey en derin bastırma~~ | ~~3.124 mm~~ | ~~**0.810 mm**~~ **BU SATIR YANLIŞ: bir ORTALAMAYI bir EN DERİN ile karşılaştırıyor — aşağıdaki düzeltmeye bakınız** |
 | Çevrim süresi | 6.81 s/delik | 6.69 s/delik |
 | Başarısız iniş / yanlış delik | 0 / 0 | **0 / 0** |
 
@@ -540,6 +550,98 @@ bulunmadı. Ortalama ile en kötünün 17 kat ayrışması yeni bir sorudur.
 zararsız olmayabilir. Kuvveti sıfır olan bir kısıt bile çözücünün artığını
 büyütür ve o artık yükle ölçeklenir — yani arıza, yük değiştiği gün başka bir
 şeyin suçu gibi görünür.
+
+#### Ölçülen: J2 TORKU DÜZELTMEDEN SONRA YENİDEN SÜPÜRÜLDÜ (2026-09-06)
+
+Yukarıdaki tork süpürmesi (`kuvvet_pay_orani` 0.40..3.00) **cıvatalı temas
+düzeltmesinden ÖNCE** koşulmuştu ve sonucu §5'e bağlayıcı bir şartname satırı
+olarak yazılmıştı: *"J2 için ölçülmüş alt sınır 3.5 Nm."* O satır Faz 12/13'te
+motor seçecek. Düzeltme aşmayı doğrudan etkilediği için süpürme geçersiz hâle
+geldi ve **yeniden koşuldu.**
+
+Süpürmeyi yapan araç depoya girmemişti — §5'in kendi kaydettiği hatanın
+tekrarı (*"ölçen araç depoya girmemişti ve yeniden ölçmek için elde
+tekrarlanabilir hiçbir şey yoktu"*). Bu yüzden önce araç yazıldı:
+**`app/tork_dinamik_olcum.py`**. Duruş ve uygulanan motor torku üretim
+istemcisinden **adım atmadan** okunur (`getJointStates` simülasyonu
+ilerletmez); tavan, sürücünün özel alanından değil URDF'in eklem `effort`
+değerinden türetilir ve türetmenin doğruluğu koşu boyunca sınanır — uygulanan
+tork tavanı aşarsa ölçüm durur.
+
+**20 tur / 60 iniş, her pay için ayrı sahne:**
+
+| `kuvvet_pay_orani` | J2 tavanı | J2 doyum oranı | Aşma ort. | **Aşma en derin** | Oturmuş en derin | İniş |
+|---|---|---|---|---|---|---|
+| 0.40 | 1.0 Nm | %100 | — | — | — | **0** |
+| **0.80 (bugün)** | **2.0 Nm** | **%21.9** | 0.810 mm | **2.935 mm** | −0.668 mm | 60 |
+| 1.00 | 2.5 Nm | %12.1 | 0.356 mm | 1.380 mm | −0.374 mm | 60 |
+| 1.40 | 3.5 Nm | %4.8 | 0.082 mm | **0.411 mm** | −0.0001 mm | 60 |
+| 2.00 | 5.0 Nm | %1.5 | 0.006 mm | 0.063 mm | −0.0002 mm | 60 |
+| 3.00 | 7.5 Nm | %0.2 | 0.000 mm | **0.0002 mm** | −0.0002 mm | 60 |
+
+**BAĞINTI AYAKTA — mekanizma düzeltmenin eseri değilmiş.** Tork tavanı
+yükseldikçe hem doyum hem aşma tek yönlü düşüyor. Yani "J2 doyuyor, kol
+frenleyemiyor" açıklaması cıvatalı temas artefaktından bağımsız olarak
+geçerli.
+
+**AMA ÜÇ SONUÇ ÇÜRÜDÜ:**
+
+1. ~~"Tork bağlayıcı olmaktan ~3.5 Nm'de çıkıyor."~~ **Çıkmıyor.** 3.5 Nm'de
+   J2 hâlâ inişin %4.8'inde doymuş ve aşma 0.411 mm. 5.0 Nm'ye çıkmak aşmayı
+   6.6 kat daha düşürüyor (0.411 → 0.063). **Diz yok**; eğri sürekli.
+   Sonuç: ne kadar tork alınacağı bir EŞİK sorusu değil, bir **bütçe**
+   sorusudur ve §5 buna göre yeniden yazıldı.
+2. ~~"Kalan 0.897 mm tork DEĞİLDİR: sonsuz torkta bile duruyor. Kaynağı
+   servo/basamak dinamiğidir ve ayrı bir iştir."~~ **Böyle bir taban yok.**
+   7.5 Nm'de aşma **0.0002 mm**'ye iniyor. O 0.897 mm'lik "indirgenemez
+   kalıntı" cıvatalı temasın kendisiymiş — yani §10'a ayrı bir iş kalemi
+   olarak yazılacak bir şey YOK.
+3. ~~"J3 en fazla %74 doyuyor."~~ Bugün ölçülen **%0.5**. Doyan tek eklem
+   J2'dir ve bu her koşuda yeniden yazılıyor, varsayılmıyor (0.80'de
+   j1 %0.1 · **j2 %21.9** · j3 %0.5 · j4 %0 · j5 %0).
+
+**`pay = 0.40` BİR ÖLÇÜM DEĞİL, BİR ÇÖKMEDİR.** 1.0 Nm tavanla kol kendi
+ağırlığını tutamıyor (yerçekimi torku 1.9-2.3 Nm, yukarıdaki yük tablosu):
+tarama pozuna gidemiyor, hedef üretilmiyor, **hiçbir iniş olmuyor**. Çöken kol
+düzlemin altına geçtiği için ölçüm aracı bunu ilk sürümünde 12.46 mm'lik bir
+"aşma" olarak raporladı. O sayı bir bastırma değil, kolun düşmesidir; aşma
+sütununa yazılırsa torkun etkisi olduğundan büyük görünür. Araç artık iniş
+tamamlanmamışsa aşma raporlamıyor (`olculemedi=hicbir_inis_tamamlanmadi`).
+**§3'ün ESKİ süpürme tablosundaki `0.40 -> 25.703 mm` satırı aynı sınıftandır
+ve orada böyle bir uyarı yoktur.**
+
+#### DÜZELTME: "dikey en derin bastırma 3.124 -> 0.810 mm" bir ORTALAMAYI bir EN DERİN ile karşılaştırıyor
+
+Yukarıdaki düzeltme-sonrası tablo *"Dikey en derin bastırma | 3.124 mm |
+**0.810 mm**"* diyor ve bundan 3.9 katlık bir iyileşme okunuyor. **İki hücre
+aynı büyüklük değil.** 3.124 mm, düzeltme öncesi ölçülen geçici aşmanın **en
+derin** değeridir (yukarıda, "Geçici aşma (552.738 örnek) 1.010 mm ort /
+3.124 mm en derin"). 0.810 ise aşmanın **ortalaması** mertebesindedir.
+
+Eşit uzunlukta, düzeltme sonrası yeniden ölçüldü — `app/carpisma_olcum.py
+--tur 100`, 300 iniş (159 temas inişi + 141 dalıp üstünde biten):
+
+| Ölçü (100 tur / 300 iniş) | Düzeltme öncesi | **Düzeltme sonrası** |
+|---|---|---|
+| Geçici aşma — ortalama | 1.010 mm | **0.750 mm** |
+| Geçici aşma — **en derin** | 3.124 mm | **3.571 mm** |
+| Oturmuş bastırma — ortalama | 0.117 mm | **0.271 mm** |
+| Oturmuş bastırma — **en derin** | 0.231 mm | **1.252 mm** |
+
+**BASTIRMA İYİLEŞMEDİ.** Eşdeğer sayılarla bakıldığında en derin aşma %14
+ARTTI (3.124 → 3.571) ve oturmuş bastırmanın en derini 5.4 kat kötüleşti
+(0.231 → 1.252). İyileşen tek şey aşmanın ortalamasıdır (1.35 kat).
+
+Bu, düzeltmenin işe yaramadığı anlamına gelmez — §3'ün birincil ölçütü olan
+YATAY sapma gerçekten 7 kat iyileşti ve o tablo ayakta. Anlamı şudur:
+**düzeltme yatay sapmayı iyileştirdi, dikey bastırmayı iyileştirmedi**, ve
+bastırmanın sebebi (J2'nin doyması) hâlâ orada duruyor. Karşılaştırma
+düzeltilmeseydi §5'in tork satırı gereksiz yere gevşetilebilirdi.
+
+> **Ders — bu belgede ikinci kez:** bir tabloda yan yana duran iki sayı, aynı
+> ADI taşıdığı için aynı ŞEY olmuyor. Birincisi tek turdan alınmış ortalamaydı
+> (2026-09-05, öğretme artığı); bu ikincisi ortalama ile en kötünün
+> karışmasıdır. İkisinde de sayı doğruydu, karşılaştırma yanlıştı.
 
 #### Ölçülen: TAŞINABİLİR ÇARPIŞMA MODELİ (Faz 10 adım 2)
 
@@ -978,12 +1080,19 @@ Sanayi yazılımında kodun yarısı hata yönetimidir. Sonradan eklenecek bir �
 | ~~**Yük** — azami ek yük, kuramsal en kötü duruşta~~ | ~~0.09 kg~~ | ~~Kol tam yatay uzanmışken 1.996 Nm — marj 1.00x~~ **Bu satır 2026-09-06'da düzeltildi, aşağıya bakınız: o duruşa ERİŞİLEMİYOR** |
 | **Yük** — kamera braketi dahil, erişilebilir en kötü duruş | **2.252 Nm** | Tavan 2.0 Nm, **marj 0.888 — TAVANIN ÜSTÜNDE**. Braket (0.08 kg) modele girince ölçüldü; aşağıdaki tabloya bakınız |
 | Tahrik | 2.5 Nm / 6.0 rad/s (eklem başına) | NEMA17 + 8:1 kayış varsayımı; `limitler.kuvvet_pay_orani` 0.80 ile sürücünün izin verdiği 2.0 Nm |
-| **Tahrik — J2 için ÖLÇÜLMÜŞ ALT SINIR** | **3.5 Nm** (sürücünün izin verdiği) | Altında J2 iniş boyunca doyuyor ve kol frenleyemiyor: 2.0 Nm'de temas noktasında **1.6 mm fazladan bastırma** (§3, 2026-09-06). Bugünkü tahrik bu sınırın ALTINDA |
+| ~~**Tahrik — J2 için ÖLÇÜLMÜŞ ALT SINIR**~~ | ~~3.5 Nm~~ | ~~Altında J2 doyuyor ve kol frenleyemiyor; tork bağlayıcı olmaktan 3.5 Nm'de çıkıyor~~ **Yeniden ölçüldü ve ÇÜRÜDÜ: 3.5 Nm bir eşik değil, sürekli bir eğrinin üstünde bir nokta (aşağıya bakınız)** |
+| **Tahrik — J2, ÖLÇÜLEN BAĞIMLILIK** | Tork **bütün aralıkta bağlayıcı** | 2.0 Nm'de aşma 2.935 mm, 3.5 Nm'de 0.411 mm, 5.0 Nm'de 0.063 mm, 7.5 Nm'de ~0. **Diz yok, taban yok** (§3, 2026-09-06 yeniden ölçüm). Ne kadar tork alınacağı bir eşik değil **bütçe kararıdır** — Faz 12/13 |
+| **Tahrik — J2, alt sınır olarak kullanılabilecek nokta** | 3.5 Nm'de **0.411 mm** aşma | Bütçenin (3.0 mm) %13.7'si. Bugünkü 2.0 Nm'de aynı süpürmede 2.935 mm (%97.8) ve 100 turluk ayrı ölçümde **3.571 mm — bütçenin TAMAMINDAN fazla**. Sayı bir öneri değil, seçimin bedelini gösteren ölçüm |
 | **Hassasiyet** — bütçe | **3.0 mm** radyal | 12 mm delik − ~6 mm pim (§3) |
-| **Hassasiyet** — ölçülen toplam sapma | **0.375 mm ort / 0.611 en kötü** | 100 tur / 300 iniş, sıfır başarısızlık (§3) |
-| → kol bileşeni | 0.359 / 0.598 mm | Bütçenin %19.9'u — **baskın bileşen** |
-| → görüntü bileşeni | 0.021 / 0.057 mm | Bütçenin %1.9'u |
-| **Çevrim süresi** — delik başına | **6.81 s** | 3 hedef + tarama; doğrusal iniş 3.0 s, kalkış 3.0 s |
+| ~~**Hassasiyet** — ölçülen toplam sapma~~ | ~~0.375 mm ort / 0.611 en kötü~~ | ~~100 tur / 300 iniş~~ **Cıvatalı temas düzeltilmeden önce ölçüldü, aşağıdaki satırla değişti** |
+| ~~→ kol bileşeni~~ | ~~0.359 / 0.598 mm~~ | ~~Bütçenin %19.9'u — baskın bileşen~~ **"Baskın bileşen" ÇÜRÜDÜ (§3)** |
+| ~~→ görüntü bileşeni~~ | ~~0.021 / 0.057 mm~~ | ~~Bütçenin %1.9'u~~ |
+| **Hassasiyet** — ölçülen toplam sapma | **0.0498 mm ort / 0.5722 en kötü** | 100 tur / 300 iniş, sıfır başarısızlık; cıvatalı temas düzeltmesinden SONRA (§3, 2026-09-06) |
+| → kol bileşeni | 0.0319 / 0.5553 mm | Ortalamada artık baskın DEĞİL; **en kötü durumu yine bu belirliyor** |
+| → görüntü bileşeni | 0.0185 / 0.0493 mm | |
+| **Hassasiyet** — bütçe kullanımı | ort. **%1.7**, en kötü **%19.1** | 3.0 mm bütçenin; ortalama 12 kat iyileşti, en kötü durum İYİLEŞMEDİ (§13 açık soru) |
+| ~~**Çevrim süresi** — delik başına~~ | ~~6.81 s~~ | ~~3 hedef + tarama~~ |
+| **Çevrim süresi** — delik başına | **6.69 s** | 3 hedef + tarama; doğrusal iniş 3.0 s, kalkış 3.0 s. Korumanın payı 61 ms (binde 9) |
 | **Çevrim süresi** — tur başına | **23.2 s** | Tarama + 3 delik + başlangıca dönüş |
 | Kartezyen izleme sınırı | **0.05-0.06 m/s** | Üstünde düz çizgi izlenemiyor; diz ölçüldü (§3). Çevrim süresinin bağlayıcı kısıtı budur |
 
@@ -1207,7 +1316,7 @@ kurulacağını `config/cell.yaml` içindeki `surucu.tip` söyler. Üst katmanla
 | 5 | Sanal kamera | Görüntü işleme donanım gelmeden geliştirilebiliyor | ☑ (sabit + uçta) |
 | 5b | Model eşleştirme ve hedef listesi | Kimlik %100, hedef hatası 0 | ☑ |
 | 6 | Uçtan uca senaryo | 100 ardışık denemede takılma yok | ☑ (100 tur / 300 iniş, 0 takılma) |
-| 7 | Regresyon test seti | Her değişiklikte otomatik koşuyor | ☑ (GitHub Actions; **251 test**) |
+| 7 | Regresyon test seti | Her değişiklikte otomatik koşuyor | ☑ (GitHub Actions; **284 test**) |
 | 8 | Donanım-döngüde test | Firmware uç senaryolarda güvenli davranıyor | ☐ |
 
 ### Simülasyonun sınırı
@@ -1293,7 +1402,7 @@ Bedeli açık ve peşinen kabul ediliyor: simülasyonun modellemediği her şey 
 | 1 | Simülasyon iskeleti, sürücü arayüzü, FK/IK | §8 adım 1-3; FK/IK konum hatası ort. 0.17 mm | ☑ |
 | 2 | Görüntü işleme, model oturtma, kimlik | §8 adım 5/5b; 600 delikte yanlış tespit 0 | ☑ |
 | 3 | Yetenek katmanı ve uçtan uca senaryo | §8 adım 6; 100 tur / 300 iniş, 0 takılma | ☑ |
-| 4 | Sürüm kontrolü, GitHub, CI | §8 adım 7; 251 test, CI yeşil | ☑ |
+| 4 | Sürüm kontrolü, GitHub, CI | §8 adım 7; 284 test, CI yeşil | ☑ |
 | 5 | Kalibrasyon araçları (iç parametre + el-göz) | §9; 0.204 mm · 1.055 mrad (32 kare, küçük makine) | ☑ |
 | 6 | Öğretme modu | Öğretme doğruluğu 0.072 mm ort. (§3) | ☑ |
 | 7 | Operatör ekranı | §2 madde 7; §14 (2026-09-04) | ☑ |
@@ -1411,6 +1520,15 @@ görev kırıldı ve sebebi tork sanıldı; ölçüldüğünde robotun cıvatala
 masayla arasındaki KALICI TEMAS çıktı. Düzeltilince §3'ün birincil ölçütü
 7 kat iyileşti ve "sapmayı kol domine ediyor" sonucu çürüdü (aşağıda §3).
 
+**FAZ 10 KAPANIŞININ İKİ ARTIĞI KAPATILDI — 2026-09-06:**
+
+- [x] §5'in tork alt sınırı yeniden ölçüldü (`app/tork_dinamik_olcum.py`,
+      yeni araç): mekanizma ayakta, ama "3.5 Nm'de diz" ve "0.897 mm
+      indirgenemez taban" sonuçları çürüdü. §5 buna göre yeniden yazıldı
+- [x] §5 ve README'nin sayıları §3 ile eşitlendi; "dikey en derin bastırma
+      3.124 → 0.810 mm" satırının bir ORTALAMAYI bir EN DERİN ile
+      karşılaştırdığı bulundu ve eşit uzunlukta yeniden ölçüldü (§3)
+
 - [ ] Çevrim süresi hedefi belirlenir (§3 "İkincil ölçütler" hâlâ "(doldurun)") — ilk gerçek işin şartnamesiyle birlikte
 - [ ] Faz 11: operatör arayüzü / kontrol paneli (kapsamı yukarıda)
 
@@ -1424,7 +1542,7 @@ Rol tablosu kaldırıldı — dağıtılacak kimse yok. Yerine aynı altı alan�
 |---|---|---|
 | Kinematik | FK/IK, kalibrasyon, ölçüm araçları | Yazıldı ve ölçüldü (Faz 1, 5) |
 | Görüntü işleme | Tespit, model oturtma, el-göz kalibrasyonu | Yazıldı ve ölçüldü (Faz 2, 5) |
-| Entegrasyon | Arayüz uyumu, testler, CI | Sürüyor — 251 test (Faz 4) |
+| Entegrasyon | Arayüz uyumu, testler, CI | Sürüyor — 284 test (Faz 4) |
 | Uygulama / operatör arayüzü | Kontrol paneli, durum, müdahale, seans rutini | Yarım — ekran var, arayüz yok (Faz 11) |
 | Mekanik | Hazır model, baskı, montaj, URDF | URDF ve şartname bitti (Faz 8); baskı ve montaj başlanmadı (Faz 12) |
 | Elektronik | Kart, kablolama, güç, güvenlik zinciri | Başlanmadı (Faz 13) |
@@ -1498,6 +1616,7 @@ Toplantının tek kişideki karşılığı. Haftada bir, 30 dakika, sabit gün �
 | Donanım fazlarının süresi ölçülmedi | Tahmin olarak işaretlendi; ilk gerçek sayıda §10 tablosu güncellenir | Faz 12-14 |
 | Operatör müdahale edemiyor | Faz 11 kontrol paneli; gerçek sürücüden (Faz 15) önce bitmesi şart | Faz 11 |
 | **Yabancı cisim, kayan plaka, motor stall** | **Çarpışma koruması (Faz 10) BUNLARI ÖNLEMEZ** ve önlediğini iddia etmez: hareket öncesi kontrol yalnız modellediği dünyayı bilir. Sigortası akım/kuvvet ölçümüdür (§5 elektronik şartnamesi) ve MCU'daki servo döngüsüdür | Faz 13-14 |
+| **Uç plakaya bastırıyor ve sebebi J2'nin torku** | Yeniden ölçüldü (2026-09-06): bugünkü 2.0 Nm'de en derin aşma 3.571 mm — 3.0 mm'lik bütçenin tamamı. Tork tavanı yükseldikçe tek yönlü düşüyor ve **diz yok**, yani yazılımla kapatılacak bir şey değil. Bağlayıcı karar Faz 12/13'te motor ve redüksiyon seçimidir (§5) | Faz 12-13 |
 | Sapmanın en kötü durumu ortalamadan 17 kat büyük | 2026-09-06'da ölçüldü ve **sebebi bulunmadı**: cıvatalı temas düzeltilince ortalama 0.359 → 0.032 mm indi, en kötü 0.598 → 0.555 mm'de kaldı. Kuyruğu yapan şey ayrı bir mekanizmadır (§3) | Açık soru |
 
 ### Güvenlik — pazarlık konusu değil
@@ -1582,6 +1701,9 @@ Verilen kararlar ve gerekçeleri. Bir karar değişirse eskisi silinmez, üstü 
 | 2026-09-06 | Koruma hareket ÖNCESİ çalışır, iniş sırasında gözcü yok | Hareket başladıktan sonra durdurmak gerçek kolda frenleme mesafesi kadar geç kalır ve o mesafe modellenmemiştir. Hiç başlamamak ölçülebilen tek garantidir | Her sim adımında tam tarama ölçüm aracının işini üretim yoluna taşırdı; iniş gözcüsü ise modellenmemiş bir sayıya güvenirdi |
 | 2026-09-06 | Plaka DELİKLİ modellenir; alet↔parça çifti taramadan çıkarılmaz | Çift tamamen muaf tutulsaydı, oturtma kaydığında ya da hedef dolu yüzeye düştüğünde koruma "bu çift zaten muaf" derdi. Muafiyet yalnız hedef deliğin ağzıdır | İlk taslak çifti tamamen muaf tutuyordu; gözden geçirmede kör nokta bulundu |
 | 2026-09-06 | Muafiyet silindiri OTURTULMUŞ deliğe çakılı, komutlanan hedefe değil | Hedefe göre kurulsaydı silindir hedefle birlikte kayardı: nereye komut verirsen orası "delik" sayılırdı ve kontrol hiçbir şey yakalamazdı | Hedeften kurmak bir satır daha kısaydı ve kontrolü tamamen boşa çıkarırdı |
+| 2026-09-06 | Tork süpürmesi düzeltmeden sonra YENİDEN koşuldu ve önce aracı yazıldı (`app/tork_dinamik_olcum.py`) | §5'in "J2 için ölçülmüş alt sınır 3.5 Nm" satırı Faz 12/13'te MOTOR SEÇECEK, ama dayandığı süpürme cıvatalı temas düzeltmesinden önce koşulmuştu ve o düzeltme doğrudan aşmayı etkiliyor. Üstelik süpürmeyi yapan araç depoya girmemişti — §5'in kendi kaydettiği hatanın tekrarı. Sonuç: ana mekanizma (J2 doyuyor) AYAKTA ama üç sonuç çürüdü — 3.5 Nm'deki "diz" yok, 0.897 mm'lik "indirgenemez taban" yok (7.5 Nm'de 0.0002 mm), J3'ün %74'ü %0.5 | Eski sayılara güvenip Faz 12'ye geçmek en ucuzuydu ve motorun yanlış seçilmesiyle sonuçlanabilirdi: para harcandıktan sonra ortaya çıkan bir hata sınıfı. Aracı yazmadan tek seferlik bir betikle ölçmek de mümkündü — aynı hatayı üçüncü kez yapmak olurdu |
+| 2026-09-06 | Aşma, iniş tamamlanmadıysa RAPORLANMAZ | ÖLÇÜLDÜ: `kuvvet_pay_orani` 0.40'ta (1.0 Nm) kol kendi ağırlığını tutamıyor, hiçbir iniş olmuyor — ama ÇÖKEN kol düzlemin altına geçtiği için araç bunu 12.46 mm'lik bir "aşma" olarak raporluyordu. O sayı bastırma değil düşmedir ve aşma sütununa yazılırsa torkun etkisi olduğundan büyük görünür. §3'ün eski tablosundaki `0.40 -> 25.703 mm` aynı sınıftandır | Satırı tabloda bırakıp dipnot düşmek mümkündü; ölçülemeyen bir şeye sayı yazmak, o sayının bir gün dipnotsuz kopyalanması demektir |
+| 2026-09-06 | Aynı hedefteki ardışık dalışlar TEK iniş sayılır (birleştirme yarıçapı = `konum_tolerans_m`) | ÖLÇÜLDÜ: kol hedefe dalıp düzlemin üstüne çıkıyor ve oturmadan önce yeniden dalabiliyor; ham gruplama 20 turda 77 gezi / 60 iniş veriyordu ve her fazladan küçük gezi ortalamayı aşağı çekiyordu — ölçüm, ölçtüğü şeyi olduğundan İYİ gösteriyordu (0.671 yerine gerçek 0.810 mm) | Zaman sabitiyle birleştirmek (ör. "50 örnekten yakınsa aynı iniş") daha kolaydı ama ayarlanabilir bir sayı sonucu belirlerdi; varış konum toleransının fiziksel bir anlamı var: kol AYNI komutlanan noktadadır |
 | 2026-09-06 | `azami_kuvvet_nm` 2.5 Nm bırakıldı (3.5'e çıkarılmadı) | Motor ve redüksiyon seçimi Faz 12/13'ün işidir; bugün değiştirmek ölçümü değil varsayımı değiştirmek olurdu. Marjın 1.00x → 0.888'e düştüğü §5'e yazıldı | 3.5 Nm bastırmayı 2.75 → 0.18 mm indiriyor (ölçüldü) ama NEMA17 8:1 varsayımını geçersiz kılar ve yeni motor seçimi gerektirir |
 
 ### Fikir defteri

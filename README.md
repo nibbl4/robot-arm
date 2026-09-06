@@ -12,27 +12,38 @@ ikame eden** bir yetenek geliştirmek.
 
 ## Nerede duruyoruz
 
-Simülasyon iskeleti, kalibrasyon hattı, öğretme modu ve operatör ekranı
-bitti (PROJE.md §10, Faz 1-7). Sistem bakıyor, anlıyor, karar veriyor, hareket ediyor ve ne
+Simülasyon iskeleti, kalibrasyon hattı, öğretme modu, operatör ekranı, kendi
+URDF'imiz ve çarpışma koruması bitti (PROJE.md §10, **Faz 1-10**). Sistem
+bakıyor, anlıyor, karar veriyor, hareket ediyor, çarpmadan önce duruyor ve ne
 yaptığını **gösteriyor** — hepsi simülasyonda. Yeni bir parça tipi artık YAML
 elle düzenlenerek değil, **ölçülerek** tanıtılıyor.
 
 | Ölçü | Değer | Not |
 |---|---|---|
-| Uç indiğinde sapma (100 tur / 300 iniş) | **0.375 mm** ort., 0.611 mm en kötü | Bütçe 3.0 mm — %20.4'ü |
-| → görüntü bileşeni | 0.021 mm ort., 0.057 mm en kötü | Bütçenin %1.9'u |
-| → **kol bileşeni** | **0.359 mm** ort., 0.598 mm en kötü | Baskın bileşen |
-| Çevrim süresi | **6.81 s** / delik | Doğrusal hız doğruluk için düşürüldü |
+| Uç indiğinde sapma (100 tur / 300 iniş) | **0.0498 mm** ort., 0.5722 mm en kötü | Bütçe 3.0 mm — ort. %1.7, en kötü %19.1 |
+| → görüntü bileşeni | 0.0185 mm ort., 0.0493 mm en kötü | |
+| → kol bileşeni | 0.0319 mm ort., **0.5553 mm** en kötü | En kötü durumu bu belirliyor |
+| Çevrim süresi | **6.69 s** / delik | Doğrusal hız doğruluk için düşürüldü |
 | Takılma, yanlış delik | **0**, **0** | |
 | Tespit sapması (100 tur / 600 delik) | **0.047 mm** ort., 0.210 mm en kötü | Kaçırılan 0, kimlik %100 |
-| Kamera kalibrasyonu katkısı | 0.530 mm | Bütçenin %18'i |
+| Kamera kalibrasyonu katkısı | 0.778 mm | Bütçenin %26'sı |
 | Yeni parça tanıtma (sistem payı) | **7.0 s** | Hedef 10 dk; kalanı operatörün kumpası |
 | Erişim (omuz → flanş) | **0.376 m** | Girdi değil, görev zarfından türetildi |
-| Test | **251 yeşil** (~48 s) | |
+| Çarpışma koruması | 1000 hareket, **0 reddedilen** | Görev yolunda en dar boşluk 4.762 mm |
+| Test | **284 yeşil** (~54 s) | |
 
-Sayılar 2026-09-05'te **küçük makineyle** (kendi kolumuz + 0.50 ölçekli
-plaka) yeniden ölçüldü. Sapmayı artık kol domine ediyor, görüntü değil —
-eski KUKA iiwa'da tersiydi. Ayrıntısı PROJE.md §3'te; şartname §5'te.
+Sayılar 2026-09-06'da, Faz 10'un bulduğu bir **modelleme hatası düzeltildikten
+sonra** ölçüldü: robot cıvatalandığı masaya sürekli 1 mm gömülü duruyordu ve o
+kalıcı temas, çözücünün artığını flanştaki yükle ölçekliyordu (PROJE.md §3).
+Düzeltilince YATAY ortalama sapma 7 kat iyileşti — ama **dikey bastırma
+iyileşmedi**: uç plakaya hâlâ en derin 3.571 mm bastırıyor ve sebebi J2'nin
+torkunun bitmesi. Yazılımla kapatılacak bir şey değil; bağlayıcı karar Faz
+12/13'te motor seçimi (§5).
+
+**"Sapmayı kol domine ediyor" sonucu bu düzeltmeyle ÇÜRÜDÜ:** ortalamada kol
+bileşeni görüntüyle aynı mertebeye indi (0.032 vs 0.019 mm). En kötü durum ise
+iyileşmedi (0.598 → 0.555 mm) ve ortalamadan 17 kat büyük olması **açık bir
+sorudur** (§13). Ayrıntısı PROJE.md §3'te; şartname §5'te.
 
 **Bu sayılar simülasyondan.** Boşluk, esneme ve sürtünme modellenmiyor;
 gerçek kolda büyüyecekler. Alt sınırdır, üst sınır değil — ayrıntısı
@@ -57,7 +68,7 @@ Bu depodaki komutlar **daima `.venv/bin/` üzerinden** koşulur; çıplak
 ## Koşturma
 
 ```bash
-.venv/bin/pytest tests/ -q               # 272 test, ~54 s
+.venv/bin/pytest tests/ -q               # 284 test, ~54 s
 .venv/bin/python app/senaryo.py --tur 20 # uçtan uca: tara, git, dokun, ölç
 .venv/bin/python app/ekran.py --gui      # operatör ekranı (§2 madde 7)
 .venv/bin/python app/demo.py --gui       # pencerede canlı izle
@@ -70,6 +81,10 @@ Bu depodaki komutlar **daima `.venv/bin/` üzerinden** koşulur; çıplak
 | `app/olcum.py` | Dedektör sapması (tespit regresyonu) |
 | `app/senaryo.py` | Uçtan uca sapma — §3'ün birincil ölçütü |
 | `app/kinematik_olcum.py` | FK/IK geri hesaplama hatası (§8 adım 2) |
+| `app/carpisma_olcum.py` | Çarpışma boşlukları ve dikey bastırma profili (Faz 10) |
+| `app/tork_olcum.py` | J2 **statik** yerçekimi torku — §5'in yük satırı |
+| `app/tork_dinamik_olcum.py` | J2 **doyumu** ve aşma, tork payı süpürülerek — §5'in tahrik satırı |
+| `app/tasarim_turet.py` | Uzuv boyları ve erişim — görev zarfından türetir |
 | `app/kalibrasyon_ic.py` | Kameranın iç parametreleri (§9) |
 | `app/kalibrasyon_elgoz.py` | Uç ↔ kamera dönüşümü (§9) |
 | `app/ogretme.py` | Yeni parça tipini tanıtır — delik konumlarını ölçer (§2 madde 8) |
