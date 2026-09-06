@@ -14,6 +14,7 @@ istiyor.
 from __future__ import annotations
 
 import math
+import pathlib
 
 import pytest
 
@@ -37,6 +38,8 @@ from yetenek.kapi import (
     OtomatikKapi,
     Soru,
 )
+
+_DEPO_KOKU = pathlib.Path(__file__).resolve().parent.parent
 
 UST_YUZEY_Z_M = 0.306
 
@@ -625,3 +628,91 @@ def test_kontrol_pozlari_esit_aralikla_secilir() -> None:
     hepsi = kalibrasyon_ic.kamera_pozlari(kalib_cfg, tahta, hucre_cfg)
     # Seçilenler listenin BAŞINA yığılmamış olmalı.
     assert pozlar[-1] in hepsi[len(hepsi) // 2:]
+
+
+# --- cv2 kapısının tuş çevirisi ve kısması ------------------------------
+
+
+def _cvi_kapisi(monkeypatch, tuslar, aralik_s=0.0):
+    """Pencere açmadan CviKapisi kurar; cv2.waitKey sahtelenir."""
+    from app import panel as panel_modulu
+
+    return panel_modulu.CviKapisi(tuslar, aralik_s, lambda *a, **k: None)
+
+
+def test_tuslar_ayardan_okunur() -> None:
+    """Kodda tuş sabiti olmamalı — tuşlar config/cell.yaml'da."""
+    kaynak = (_DEPO_KOKU / "app" / "panel.py").read_text(encoding="utf-8")
+    hucre_cfg = ayarlar.yukle("cell.yaml")
+    kayit = ayarlar.al(hucre_cfg, "operator.tuslar")
+
+    for ad in ("baslat", "duraklat", "durdur", "devam", "cik"):
+        assert ad in kayit, ad
+    # Tuş harfleri kaynakta geçmemeli.
+    for harf in ("ord(\'d\')", "ord(\'c\')", "ord(\'q\')"):
+        assert harf not in kaynak, harf
+
+
+def test_durdur_tusu_durdur_karari_uretir(monkeypatch) -> None:
+    kapi = _cvi_kapisi(monkeypatch, {
+        "cik": set(), "durdur": {ord("d")}, "duraklat": set(), "devam": set(),
+    })
+    assert kapi._tusu_karara_cevir(ord("d")) is Karar.DURDUR
+    assert not kapi.cikis_istendi
+
+
+def test_duraklat_tusu_durakla_karari_uretir(monkeypatch) -> None:
+    kapi = _cvi_kapisi(monkeypatch, {
+        "cik": set(), "durdur": set(), "duraklat": {32}, "devam": set(),
+    })
+    assert kapi._tusu_karara_cevir(32) is Karar.DURAKLA
+
+
+def test_cikis_tusu_hem_durdurur_hem_isaretler(monkeypatch) -> None:
+    """Çıkış, durdurmanın üstüne bir de seansı bitirmeli."""
+    kapi = _cvi_kapisi(monkeypatch, {
+        "cik": {ord("q")}, "durdur": set(), "duraklat": set(), "devam": set(),
+    })
+    assert kapi._tusu_karara_cevir(ord("q")) is Karar.DURDUR
+    assert kapi.cikis_istendi
+
+
+def test_bilinmeyen_tus_devam_der(monkeypatch) -> None:
+    """waitKey tuş yokken 255 döner; o DEVAM olmalı, yoksa kol hiç yürümez."""
+    kapi = _cvi_kapisi(monkeypatch, {
+        "cik": {ord("q")}, "durdur": {ord("d")}, "duraklat": {32}, "devam": {ord("c")},
+    })
+    assert kapi._tusu_karara_cevir(255) is Karar.DEVAM
+
+
+def test_yoklama_kisilir(monkeypatch) -> None:
+    """Aralık dolmadan cv2.waitKey ÇAĞRILMAMALI.
+
+    Kısılmasaydı çevrim süresini domine ederdi: waitKey(1) çağrı başına
+    ~1 ms ve kapı tur başına 1370 kez yoklanıyor (ölçüldü).
+    """
+    from app import panel as panel_modulu
+
+    sayac = {"n": 0}
+
+    def _sahte_waitkey(_):
+        sayac["n"] += 1
+        return 255
+
+    # Saat de sahtelenir: gerçek monotonic()'e bağlı bir test, makinenin
+    # ne zamandır açık olduğuna bağlı olurdu (ilk yoklamada
+    # `simdi - 0.0 < aralik` çıkabilir) ve bazen geçip bazen düşerdi.
+    saat = {"t": 1000.0}
+    monkeypatch.setattr(panel_modulu.cv2, "waitKey", _sahte_waitkey)
+    monkeypatch.setattr(panel_modulu.time, "monotonic", lambda: saat["t"])
+    kapi = _cvi_kapisi(monkeypatch, {
+        "cik": set(), "durdur": set(), "duraklat": set(), "devam": set(),
+    }, aralik_s=0.05)
+
+    for _ in range(50):
+        assert kapi.yokla() is Karar.DEVAM
+    assert sayac["n"] == 1, "aralik dolmadan waitKey cagrildi"
+
+    saat["t"] += 0.06
+    kapi.yokla()
+    assert sayac["n"] == 2, "aralik dolunca yoklanmadi"
