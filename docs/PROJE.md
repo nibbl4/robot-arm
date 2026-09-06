@@ -1239,6 +1239,73 @@ mekanizma ölçüm değiştirmeden eklendi: kimlik yerleşimi eski URDF'i **bire
 yerleşimin seçileceği CAD'de paketlemeye bakar (Faz 12 adım 1) — bugün
 seçmek ölçümü değil varsayımı değiştirmek olurdu (2026-09-06 ile aynı gerekçe).
 
+#### TAHRİK ARTIK TÜRETİLİYOR — VE §5'İN TORK TABLOSU BİR BEDELİ GİZLİYORMUŞ (2026-09-07, Faz 12 adım 0b)
+
+`azami_kuvvet_nm` (2.5) ve `azami_hiz_rad_s` (6.0) iki **bağımsız elle yazılmış**
+sayıydı. Oysa ikisi de tek bir fiziksel seçimden gelir — motor ve redüksiyon —
+ve **zıt yönde** hareket ederler: aynı motordan daha çok tork almak, aynı
+oranda hız kaybetmektir. Ayrı sayılar olarak birbiriyle çelişen bir çift
+yazılabiliyordu ve hiçbir şey itiraz etmezdi.
+
+**Asıl mesele muhasebe değil, ölçümün kendisi.** §5'in tork süpürmesi
+(`app/tork_dinamik_olcum.py`) yalnız `kuvvet_pay_orani`'nı tarıyor, yani
+*"torku artırdım, aşma ne oldu"* diye soruyor. Gerçek bir makinede tork iki
+yoldan alınır:
+
+| Yol | Hıza etkisi | Bedeli |
+|---|---|---|
+| Daha büyük motor | yok | para, kütle, akım, ısı |
+| Daha çok redüksiyon | **aynı oranda düşer** | sıfır para |
+
+§5'in tablosu sessizce **birinciyi** varsayıyordu. İkincinin bedeli hiç
+ölçülmedi — üstelik o bedelin **bağlayıcı olabildiği ölçülmüştü**: hız
+2.0 rad/s iken (`hiz_pay_orani` 0.30 ile fiilen 0.6 rad/s) kol tarama
+pozlarına 15 s'lik zaman aşımı içinde yetişemiyordu.
+
+Tahrik artık motordan ve eklem başına redüksiyondan **türetiliyor**
+(`kinematics/urdf_uret._tahrik_limitleri`):
+
+```
+kuvvet(j) = yuvarla(motor_tork_nm * reduksiyon[j])
+hiz(j)    = min(yuvarla(2*pi * motor_azami_tur_s / reduksiyon[j]),
+                azami_hiz_siniri_rad_s)
+```
+
+Aynı NEMA17 varsayımıyla (0.314 Nm, 10 tur/s) türetilen tablo:
+
+| Oran | URDF effort | J2 tavanı (×0.80) | URDF velocity | Fiili hız (×0.30) |
+|---|---|---|---|---|
+| **8:1 (bugün)** | 2.50 Nm | **2.00 Nm** | 6.00 rad/s | **1.80 rad/s** |
+| 10:1 | 3.10 | 2.48 | 6.00 | 1.80 |
+| 12:1 | 3.80 | 3.04 | 5.20 | 1.56 |
+| 16:1 | 5.00 | **4.00** | 3.90 | **1.17** |
+| 20:1 | 6.30 | **5.04** | 3.10 | **0.93** |
+| 24:1 | 7.50 | 6.00 | 2.60 | 0.78 |
+
+**Yeni motor almadan 5 Nm'ye çıkılabiliyor.** §3'ün süpürmesi 5.0 Nm tavanda
+aşmayı 0.063 mm ölçmüştü (bugünkü 2.0 Nm'de 2.935 mm). Bedeli hızdır ve
+**bilinen kırılma noktası 0.6 rad/s**; 20:1 bize 0.93 bırakıyor — 1.6 kat
+marj. Dar ama gerçek, ve **para harcanmadan ölçülebilir**. Adım 0c'nin işi
+tam olarak bu tablonun son iki sütununu birleştirmek: her oran için hem aşma
+hem tarama pozu zaman aşımı ölçülecek.
+
+**MEKANİK SINIR KAYDA GEÇİYOR:** tek kademe kayışla ~6:1'in üstü zorlaşıyor
+(GT2'de 20 → 120 diş zaten ⌀76 mm kasnak). 16:1 gibi oranlar **iki kademe**
+ister. Ucuz planet redüktör seçenek değil — boşluğu 0.5-1.5°, §13'ün
+türettiği sınır 0.076°.
+
+**HIZ SINIRI ÖLÇÜLMEMİŞ BİR MARJDIR ve öyle işaretlendi.** Motordan türetilen
+tavan 8:1'de 7.9 rad/s, ayarda yazan 6.0 — onun %76'sı. Aradaki farkın neyi
+koruduğu hiç ölçülmedi. Kaldırılmadı; gerekçe §14'ün (2026-09-06)
+`kuvvet_pay_orani` kararıyla aynı: ölçülmemiş bir güvenlik marjını ölçmeden
+harcamak, simülasyonda kazanıp gerçekte kaybetmektir. Adım 0c onu
+fiyatlandıracak. (10:1'in üstünde sınır zaten devre dışı kalıyor — orada
+bağlayıcı olan motorun kendisi.)
+
+**BUGÜN URDF DEĞİŞMEDİ.** Türetme bugünkü dosyayı **birebir** üretiyor
+(0.314 × 8 = 2.512 → yuvarlanmış 2.5 Nm; 2π×10/8 = 7.9 → 6.0'a kırpılmış) ve
+§3'ün 20 turluk ölçümü birebir aynı kaldı. Oran seçmek Faz 13'ün işi.
+
 #### ARACIN VARSAYILAN IZGARASI §5'İN SAYISINI ÜRETMİYORMUŞ (2026-09-07)
 
 Yukarıdaki ölçümler koşulurken taban 2.2432 Nm çıktı, oysa §5 **2.252** yazıyor.
@@ -2104,6 +2171,8 @@ Verilen kararlar ve gerekçeleri. Bir karar değişirse eskisi silinmez, üstü 
 | 2026-09-07 | **Motorun DURDUĞU yer, sürdüğü eklemden ayrıldı** (`tasarim.tahrik.motor_yerlesimi`) | §5'in yük tablosu, §5'in "Mekanik" bölümünün YASAKLADIĞI bir montajı ölçüyordu: URDF her motoru kendi ekleminin merkezine koyuyor, şartname ise "motorlar mümkün olduğunca tabana yakın, kayış redüksiyonla sürülür" diyor. Model inşa edeceğimizden kötü bir makineyi tarif ediyordu ve farkın bedeli Faz 13'te motor parasıyla ödenecekti. Ölçüldü: yalnız j3'ün motorunu omuza almak marjı 0.888'den **1.086**'ya çıkarıyor, yani tavanın altına indiriyor — satın alınacak hiçbir şey olmadan | Yerleşimi doğrudan kimlik dışına yazmak en hızlısıydı ve REDDEDİLDİ: §3'ün bütün sayıları kimlik yerleşimiyle ölçüldü, değiştirmek onları karşılaştırılamaz kılardı. Mekanizma önce ölçüm DEĞİŞTİRMEDEN eklendi (kimlik eski URDF'i birebir üretiyor); hangi yerleşimin seçileceği CAD'de paketlemeye bakar. Motor kütlesini elle azaltmak da mümkündü — o, kütleyi taşımak değil yok etmek olurdu ve `tests/test_urdf.py` toplam kütlenin korunmasını şart koşuyor |
 | 2026-09-07 | Uzaktan sürmenin **eksen eşlemesi** bedeli peşinen kayda geçti | J3'ü J2 çerçevesinden kayışla sürmek iki ekseni eşler (paralelkenar etkisi). Sonradan bulunsaydı "kol neden komutu tutmuyor" diye aranırdı. Terim DOĞRUSAL olduğu için kapalı form IK etkilenmiyor (`kinematics/analitik.py`); karşılığı Faz 14'ün MCU eklem eşlemesine yazılacak | Avara kasnakla mekanik olarak sıfırlamak da mümkün ve seçenek olarak duruyor; hangisinin seçileceği CAD'de paketlemeye bakar (Faz 12 adım 1) |
 | 2026-09-07 | `app/tork_olcum.py --en-kotu-izgara` varsayılanı **9 → 13** | Araç, belgenin ondan üretildiğini söylediği sayıyı üretmiyordu: varsayılan ızgarayla 2.2432 Nm / marj 0.892, §5'te ise 2.252 / 0.888 yazıyor. Kontrol koşusu yapıldı — sapma `HEAD`'de de vardı, yani Faz 12'nin değişikliğinden değil. Sebep aramanın çözünürlüğü: seyrek ızgara en kötü duruşu ıskalayıp torku olduğundan KÜÇÜK raporluyor. 13'ten sonra sayı 0.002 Nm'lik bantta duruyor | Belgeyi 2.2432'ye güncellemek de mümkündü ve yanlış olurdu: 2.252 yakınsamış olan sayı, 2.2432 yakınsamamış olan. Varsayılanı 21'e çekmek daha da güvenliydi ama koşu süresini kazançsız uzatırdı — 13'ten sonra kazanç durmuş |
+| 2026-09-07 | **Tahrik türetildi**: `azami_kuvvet_nm` + `azami_hiz_rad_s` yerine motor + eklem başına redüksiyon | İki sayı bağımsız yazılıyordu ama tek fiziksel seçimden geliyor ve ZIT yönde hareket ediyorlar. Ayrışmaları yalnız tutarsız bir çift yazılabilmesi değil; §5'in tork süpürmesi torku HIZDAN BAĞIMSIZ gibi fiyatlıyordu, oysa redüksiyonla alınan her Nm aynı oranda rad/s ödemesidir ve o bedelin bağlayıcı olabildiği ÖLÇÜLMÜŞTÜ (0.6 rad/s'de tarama pozları tutturulamıyordu). Türetme bugünkü URDF'i BİREBİR üretiyor, yani §3 kıpırdamadı | Türetilen sayıları `kol.tahrik` bloğuna KOPYALAMAK da mümkündü (uzuv boylarındaki kalıp) ve reddedildi: o türetme pahalı (geometri araması), bu ise üç çarpma — kopyalanan sayı er geç ayrışır (`config/robot.yaml`, "aynı sayı iki yerde durmasın"). `motor_tork_nm`'i 0.3125 yazıp yuvarlamadan kaçınmak da mümkündü; 0.314 tutuldu çünkü kaynağı belgenin kendi ifadesi ("8:1 -> 2.51 Nm") ve girdiyi çıktıya uydurmak olurdu |
+| 2026-09-07 | `app/tork_olcum.py` tavanı **URDF'ten** okuyor, ayardan değil | Tahrik eklem başına türetilince "tasarim.tahrik.azami_kuvvet_nm" diye tek bir sayı kalmadı. URDF'ten okumak ayrıca doğru olanı: ölçülen kol, URDF'ten kurulan koldur — `app/tork_dinamik_olcum.py` tavanı zaten oradan türetiyordu ve iki araç aynı kaynağa bakmalı | Ayardan j2'nin oranını okuyup tekrar çarpmak mümkündü; aynı formülün ikinci kopyası olurdu ve URDF elle bozulsa fark etmezdi |
 
 ### Fikir defteri
 

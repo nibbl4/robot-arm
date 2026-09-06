@@ -17,6 +17,7 @@ görünmez — yalnız sapma büyür.
 from __future__ import annotations
 
 import copy
+import math
 import re
 from xml.etree import ElementTree
 
@@ -327,3 +328,98 @@ def test_yerlesimde_yazim_hatasi_sessizce_kimlige_dusmez(tasarim_cfg: dict) -> N
     """
     with pytest.raises(urdf_uret.UrdfHatasi, match="bilinmeyen eklem"):
         urdf_uret.uret(_yerlesimi_degistir(tasarim_cfg, j3="j9"))
+
+
+# --- turetilen tahrik (Faz 12 adim 0b) -------------------------------------
+
+
+def _eklem_tahriki(metin: str, ad: str) -> tuple[float, float]:
+    """URDF'teki eklemin (velocity, effort) çifti."""
+    blok = re.search(rf'<joint name="{ad}".*?</joint>', metin, re.S)
+    assert blok is not None, f"URDF'te {ad} eklemi yok"
+    hiz = re.search(r'velocity="([^"]+)"', blok.group())
+    kuvvet = re.search(r'effort="([^"]+)"', blok.group())
+    assert hiz is not None and kuvvet is not None
+    return (float(hiz.group(1)), float(kuvvet.group(1)))
+
+
+def test_tahrik_urdfe_ayardan_TURETILEREK_giriyor(tasarim_cfg: dict) -> None:
+    """URDF'teki her `effort`/`velocity`, tahrik bloğunun formülünün sonucu olmalı.
+
+    Bu testin işi bir sayıyı değil bir ZİNCİRİ korumak: motor ve redüksiyon
+    değiştiğinde URDF'in kendiliğinden takip ettiğini garanti eder. Zincir
+    kopsaydı Faz 13'te motor seçmek yine iki ayrı sayıyı elle güncellemek
+    olurdu — ve biri unutulduğunda hiçbir şey itiraz etmezdi.
+    """
+    tahrik = ayarlar.al(tasarim_cfg, "tasarim.tahrik")
+    motor_nm = float(ayarlar.al(tahrik, "motor_tork_nm"))
+    tur_s = float(ayarlar.al(tahrik, "motor_azami_tur_s"))
+    adim_nm = float(ayarlar.al(tahrik, "yuvarlama_nm"))
+    adim_rad_s = float(ayarlar.al(tahrik, "yuvarlama_rad_s"))
+    siniri = float(ayarlar.al(tahrik, "azami_hiz_siniri_rad_s"))
+    diskteki = _diskteki_urdf()
+
+    for ad in ("j1", "j2", "j3", "j4", "j5"):
+        oran = float(ayarlar.al(tahrik, f"reduksiyon.{ad}"))
+        beklenen_kuvvet = round(round(motor_nm * oran / adim_nm) * adim_nm, 6)
+        beklenen_hiz = min(
+            round(round(2.0 * math.pi * tur_s / oran / adim_rad_s) * adim_rad_s, 6), siniri
+        )
+        hiz, kuvvet = _eklem_tahriki(diskteki, ad)
+        assert kuvvet == pytest.approx(beklenen_kuvvet, abs=1e-9), f"{ad} effort"
+        assert hiz == pytest.approx(beklenen_hiz, abs=1e-9), f"{ad} velocity"
+
+
+def test_reduksiyon_torku_ve_hizi_ZIT_yonde_degistirir(tasarim_cfg: dict) -> None:
+    """Oranı büyütmek torku artırıp hızı DÜŞÜRMELİ — bu bloğun tek sebebi.
+
+    2026-09-07 öncesinde tork ve hız iki bağımsız elle yazılmış sayıydı ve
+    birbiriyle çelişen bir çift yazılabiliyordu (ör. "8:1'in torku, 4:1'in
+    hızı"). Daha kötüsü §5'in tork süpürmesi torku HIZDAN BAĞIMSIZ gibi
+    fiyatlıyordu: gerçekte redüksiyonla alınan her Nm, aynı oranda rad/s
+    ödemesi demek. Test o takası sabitliyor.
+    """
+    kopya = copy.deepcopy(tasarim_cfg)
+    kopya["tasarim"]["tahrik"]["reduksiyon"]["j2"] = 20.0
+    # Hız sınırı devrede kalmasın diye sınır da yükseltiliyor; amaç TAKASI
+    # görmek, sınırın kırptığı bir sayıyı değil.
+    kopya["tasarim"]["tahrik"]["azami_hiz_siniri_rad_s"] = 1000.0
+    temel = copy.deepcopy(tasarim_cfg)
+    temel["tasarim"]["tahrik"]["azami_hiz_siniri_rad_s"] = 1000.0
+
+    hiz_8, kuvvet_8 = _eklem_tahriki(urdf_uret.uret(temel), "j2")
+    hiz_20, kuvvet_20 = _eklem_tahriki(urdf_uret.uret(kopya), "j2")
+
+    assert kuvvet_20 > kuvvet_8, "oran buyudu, tork artmadi"
+    assert hiz_20 < hiz_8, "oran buyudu ama hiz dusmedi — takas kopmus"
+    # Çarpım korunur: motor aynı motordur (yuvarlama payı içinde).
+    assert kuvvet_20 * hiz_20 == pytest.approx(kuvvet_8 * hiz_8, rel=0.02)
+
+
+def test_hiz_siniri_turetilen_tavani_kirpiyor(tasarim_cfg: dict) -> None:
+    """`azami_hiz_siniri_rad_s` bağlayıcı olduğunda URDF'e o sayı yazılmalı.
+
+    Sınır ÖLÇÜLMEMİŞ bir marjdır (ayar dosyasında öyle işaretli) ve bugün
+    8:1'de fiilen bağlayıcıdır: motordan türetilen tavan 7.9 rad/s, yazılan
+    6.0. Sessizce devre dışı kalırsa kol, ölçülmemiş bir marjın koruduğu
+    varsayılan hızın üstünde koşar.
+    """
+    tahrik = ayarlar.al(tasarim_cfg, "tasarim.tahrik")
+    siniri = float(ayarlar.al(tahrik, "azami_hiz_siniri_rad_s"))
+    tur_s = float(ayarlar.al(tahrik, "motor_azami_tur_s"))
+    oran = float(ayarlar.al(tahrik, "reduksiyon.j2"))
+
+    assert 2.0 * math.pi * tur_s / oran > siniri, (
+        "bu test sinirın BAGLAYICI oldugu bir ayarda anlamli; ayar degistiyse "
+        "testin dayanagi da degismis demektir"
+    )
+    hiz, _ = _eklem_tahriki(_diskteki_urdf(), "j2")
+    assert hiz == pytest.approx(siniri, abs=1e-9)
+
+
+def test_gecersiz_reduksiyon_reddediliyor(tasarim_cfg: dict) -> None:
+    """Sıfır ya da negatif oran hata vermeli — sessizce sonsuz tork üretmesin."""
+    kopya = copy.deepcopy(tasarim_cfg)
+    kopya["tasarim"]["tahrik"]["reduksiyon"]["j2"] = 0.0
+    with pytest.raises(urdf_uret.UrdfHatasi, match="pozitif olmali"):
+        urdf_uret.uret(kopya)

@@ -249,6 +249,17 @@ class TorkOlcer:
         self._alet_agirlik_merkezi = alet_agirlik_merkezi_flansta
         self._ek_yuk_kg = ek_yuk_kg
 
+    def kuvvet_tavani_nm(self, eklem_adi: str) -> float:
+        """URDF'in o eklem için yazdığı ham `effort` (ayar payı UYGULANMADAN).
+
+        `getJointInfo[10]` URDF'teki değeri birebir döndürür; sürücünün
+        `kuvvet_pay_orani` ile daralttığı sayı çağıranın işidir.
+        """
+        for indeks in self._eklemler:
+            if self._istemci.getJointInfo(self._robot, indeks)[1].decode() == eklem_adi:
+                return float(self._istemci.getJointInfo(self._robot, indeks)[10])
+        raise KeyError(f"URDF'te {eklem_adi!r} adli doner eklem yok")
+
     def kes(self) -> None:
         self._istemci.disconnect()
 
@@ -494,9 +505,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         return 1
 
     alet_kutlesi, alet_agirlik_merkezi = _alet_yuku(hucre_cfg)
-    tavan_nm = float(ayarlar.al(tasarim_cfg, "tasarim.tahrik.azami_kuvvet_nm")) * float(
-        ayarlar.al(robot_cfg, "limitler.kuvvet_pay_orani")
-    )
+    kuvvet_pay_orani = float(ayarlar.al(robot_cfg, "limitler.kuvvet_pay_orani"))
 
     with tempfile.TemporaryDirectory(prefix="tork_olcum_") as gecici:
         klasor = Path(gecici)
@@ -506,11 +515,20 @@ def main(argv: Optional[list[str]] = None) -> int:
         for braket_kg, (etiket, yerlesim) in itertools.product(
             secenekler.braket_kutlesi_kg, yerlesimler
         ):
+            urdf_yolu = _urdf_yaz(tasarim_cfg, braket_kg, klasor, yerlesim, etiket)
             olcer = TorkOlcer(
-                _urdf_yaz(tasarim_cfg, braket_kg, klasor, yerlesim, etiket),
-                robot_cfg, hucre_cfg, tasarim_cfg,
+                urdf_yolu, robot_cfg, hucre_cfg, tasarim_cfg,
                 alet_kutlesi, alet_agirlik_merkezi, secenekler.ek_yuk_kg,
             )
+            # TAVAN URDF'TEN OKUNUYOR, AYARDAN DEGIL (2026-09-07). Tahrik artik
+            # eklem basina TURETILIYOR (kinematics/urdf_uret._tahrik_limitleri),
+            # yani "tasarim.tahrik.azami_kuvvet_nm" diye tek bir sayi yok.
+            # URDF'ten okumak ayrica dogru olani: olculen kol, URDF'ten kurulan
+            # koldur — app/tork_dinamik_olcum.py da tavani oradan turetiyor.
+            # "j2" burada sabit cunku ARACIN TAMAMI J2'ye ozeldir
+            # (_j2_torku_nm, _j2_ekseni); baska eklem secenegi vermek,
+            # olcmedigi bir eklemin tavanini raporlamak olurdu.
+            tavan_nm = olcer.kuvvet_tavani_nm("j2") * kuvvet_pay_orani
             try:
                 torklar = [abs(olcer.tork_nm(acilar)) for _, acilar in duruslar]
                 en_kotu_nm, en_kotu_durus = kuramsal_en_kotu(
