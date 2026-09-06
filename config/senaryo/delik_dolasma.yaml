@@ -56,6 +56,46 @@ senaryo:
   # Bir delik düşerse: atla_devam_et | durdur
   hata_davranisi: atla_devam_et
 
+  # PROJE.md §4'ün üç hata sınıfı (Faz 11). Sınıflandırma burada, kodda
+  # değil: hangi hatanın operatörü çağıracağı işten işe değişir. Aynı
+  # `carpisma_riski` bir işte "atla, sonra bakarız", başka işte "kimse
+  # kola dokunmasın, gel bak" demektir.
+  #
+  # Burada adı geçmeyen sebep KURTARILABİLİR sayılır (yetenek/hatalar.py).
+  hata_siniflari:
+    # Atla, say, devam et. Sanayide olağan olaylar.
+    kurtarilabilir:
+      - varilamadi
+      - kalkamadi
+      - zaman_asimi
+      - bastirma_butcesi_asildi
+
+    # OPERATÖRE SORULUR. Ortak yanları: tekrar denemek aynı sonucu verir,
+    # çünkü sebep hücrede duran fiziksel bir durumdur — erişilemeyen bir
+    # hedef, masada olmayan bir parça, yola girmiş bir engel.
+    mudahale:
+      - ik_cozumsuz
+      - limit_ihlali
+      - tespit_yok
+      - hedef_yok
+      - oturtma_gecersiz
+      - carpisma_riski
+
+    # Dur ve kilitlen. Sürücüyle haberleşme bozulmuştur; sonraki her komut
+    # bilinmeyen bir kola gider.
+    olumcul:
+      - surucu_hatasi
+
+  # Kapısız koşuda (app/senaryo.py, CI, testler) müdahale sınıfı bir hatada
+  # ne yapılacağı. `atla` bugünkü davranıştır ve varsayılan öyle kalmalı:
+  # kapı eklenirken §3'ün ölçüm sayıları kıpırdamamalı.
+  otomatik_cevap: atla
+
+  # Operatör "yeniden dene" derse en fazla kaç kez. Sınırsız olsaydı
+  # `otomatik_cevap: yeniden_dene` yazan bir tarif çevrimi sonsuz döngüye
+  # sokardı. PROJE.md §4: "iki kez olmadıysa hata döner".
+  azami_yeniden_deneme: 2
+
   # Her turun sonunda kol başlangıç duruşuna döner. Bilinen bir noktadan
   # başlamak ters kinematiği belirlenimci kılar; ölçümün tekrarlanabilirliği
   # buna bağlı.

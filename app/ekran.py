@@ -41,6 +41,7 @@ from vision import cizim  # noqa: E402
 from vision.detector import DURUM_BOS  # noqa: E402
 from yetenek import cevrim, ozet as ozet_modulu  # noqa: E402
 from yetenek.hedefler import SEBEP_BULUNAMADI, delik_pozu  # noqa: E402
+from yetenek import kapi as kapi_modulu  # noqa: E402
 from yetenek.hucre import Hucre  # noqa: E402
 
 _kayitci = logging.getLogger("app.operator")
@@ -79,6 +80,9 @@ def main(argv: Optional[list[str]] = None) -> int:
         robot_cfg=robot_cfg,
         hucre_cfg=hucre_cfg,
         vision_cfg=vision_cfg,
+        # Kapı TARİFTEN kurulur: müdahale sınıfı bir hatada operatörsüz
+        # koşunun ne yapacağını senaryo söyler (senaryo.otomatik_cevap).
+        kapi=kapi_modulu.ayardan(senaryo_cfg),
     )
 
     # Simülasyonda parçayı sahne koyar; gerçek hücrede operatör koymuştur.

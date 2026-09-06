@@ -26,6 +26,7 @@ from common import ayarlar
 from driver.base import SurucuHatasi
 from yetenek import tarama as tarama_yetenegi
 from yetenek.dolasma import hedefleri_dolas
+from yetenek.hatalar import HataSiniflari
 from yetenek.hucre import Hucre
 from yetenek.sonuclar import (
     SEBEP_OPERATOR_DURDURDU,
@@ -89,6 +90,7 @@ def bir_tur_kos(hucre: Hucre, senaryo_cfg: dict[str, Any]) -> TurSonucu:
     """
     tur_baslangici_s = hucre.kol.durum_al().zaman_damgasi_s
     hata_davranisi = str(ayarlar.al(senaryo_cfg, "senaryo.hata_davranisi"))
+    siniflar = HataSiniflari.ayardan(senaryo_cfg)
 
     tarama_sonucu: Optional[TaramaSonucu] = None
     dolasmalar: list[DolasmaKaydi] = []
@@ -125,6 +127,7 @@ def bir_tur_kos(hucre: Hucre, senaryo_cfg: dict[str, Any]) -> TurSonucu:
                 tarama_sonucu.hedefler,
                 ayarlar.al(adim, "her_hedefte"),
                 hata_davranisi,
+                siniflar,
             )
             dolasmalar.append(
                 DolasmaKaydi(tarama=tarama_sonucu, dolasma=dolasma_sonucu)

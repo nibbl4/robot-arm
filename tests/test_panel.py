@@ -18,14 +18,18 @@ import math
 import pytest
 
 from common import ayarlar
-from driver.base import DurumKodu, Poz, RobotDurumu
+from driver.base import DurumKodu, IKCozumsuz, Poz, RobotDurumu
 from yetenek import sonuclar
+from yetenek import hedefler as hedefler_modulu
 from yetenek.dolasma import HATA_ATLA_DEVAM, hedefleri_dolas
+from yetenek.hatalar import SINIF_KURTARILABILIR, HataSiniflari
 from yetenek.hareket import dokun, git
 from yetenek.hucre import Hucre
 from yetenek.kapi import (
     CEVAP_ATLA,
     CEVAP_DURDUR,
+    CEVAP_TURU_BITIR,
+    CEVAP_YENIDEN_DENE,
     Karar,
     OperatorKapisi,
     OtomatikKapi,
@@ -303,3 +307,140 @@ def test_otomatik_kapi_varsayilani_bugunku_davranis() -> None:
 def test_bilinmeyen_otomatik_cevap_reddedilir() -> None:
     with pytest.raises(ValueError):
         OtomatikKapi("bilinmeyen_cevap")
+
+
+# --- hata sınıfları (PROJE.md §4) ---------------------------------------
+
+
+class DusenKol(YavasKol):
+    """Her dokunuşta düşen kol — sınıflandırma yollarını sınamak için.
+
+    IK çözümsüzlüğü sürücünün ATTIĞI bir istisnadır; burada durumu HATA'ya
+    çekmek yerine gerçek yolu taklit ediyoruz ki `git()` sebebi kendi
+    çevirsin.
+    """
+
+    def __init__(self, dusme_sayisi: int = 999) -> None:
+        super().__init__(adim_sayisi=1)
+        self._dusme_sayisi = dusme_sayisi
+        self.dusus = 0
+
+    def poz_git(self, hedef, hiz_olcegi=None) -> None:
+        if self.dusus < self._dusme_sayisi:
+            self.dusus += 1
+            self.komutlar.append(("poz_git", hedef))
+            raise IKCozumsuz("test")
+        super().poz_git(hedef, hiz_olcegi)
+
+
+def _siniflar(**kayit) -> HataSiniflari:
+    return HataSiniflari.ayardan({"senaryo": kayit})
+
+
+def test_mudahale_sinifi_operatore_sorar(cfgler) -> None:
+    kapi = ScriptliKapi(cevaplar=[CEVAP_ATLA])
+    hucre = _hucre(DusenKol(), cfgler, kapi)
+    hedefler = [SahteHedef("d1", _hedef_poz())]
+
+    hedefleri_dolas(
+        hucre, hedefler, DOKUN_CFG, HATA_ATLA_DEVAM,
+        _siniflar(hata_siniflari={"mudahale": ["ik_cozumsuz"]}),
+    )
+
+    assert len(kapi.sorulanlar) == 1
+    assert kapi.sorulanlar[0].sebep == sonuclar.SEBEP_IK_COZUMSUZ
+    assert kapi.sorulanlar[0].model_adi == "d1"
+
+
+def test_kurtarilabilir_sinif_sormaz(cfgler) -> None:
+    """Bugünkü davranış: atla, say, devam et — soru yok."""
+    kapi = ScriptliKapi()
+    hedefler = [SahteHedef("d1", _hedef_poz()), SahteHedef("d2", _hedef_poz(0.56))]
+
+    sonuc = hedefleri_dolas(
+        _hucre(DusenKol(), cfgler, kapi), hedefler, DOKUN_CFG, HATA_ATLA_DEVAM,
+        _siniflar(hata_siniflari={"kurtarilabilir": ["ik_cozumsuz"]}),
+    )
+
+    assert kapi.sorulanlar == []
+    # İkisine de girişildi: atlandı ve devam edildi.
+    assert len(sonuc.dokunuslar) == 2
+
+
+def test_olumcul_sinif_dolasmayi_durdurur(cfgler) -> None:
+    kapi = ScriptliKapi()
+    hedefler = [SahteHedef("d1", _hedef_poz()), SahteHedef("d2", _hedef_poz(0.56))]
+
+    sonuc = hedefleri_dolas(
+        _hucre(DusenKol(), cfgler, kapi), hedefler, DOKUN_CFG, HATA_ATLA_DEVAM,
+        _siniflar(hata_siniflari={"olumcul": ["ik_cozumsuz"]}),
+    )
+
+    assert kapi.sorulanlar == []
+    assert len(sonuc.dokunuslar) == 1
+
+
+def test_yeniden_dene_cevabi_tekrar_dener_ama_sinirsiz_degil(cfgler) -> None:
+    """Sınırsız deneme, tek deliğin bütün çevrimi tutması demek olurdu."""
+    kol = DusenKol()
+    kapi = ScriptliKapi(cevaplar=[CEVAP_YENIDEN_DENE] * 10)
+
+    hedefleri_dolas(
+        _hucre(kol, cfgler, kapi), [SahteHedef("d1", _hedef_poz())],
+        DOKUN_CFG, HATA_ATLA_DEVAM,
+        _siniflar(hata_siniflari={"mudahale": ["ik_cozumsuz"]}, azami_yeniden_deneme=2),
+    )
+
+    # İlk deneme + iki yeniden deneme = üç dokunuş girişimi.
+    assert len(kapi.sorulanlar) == 3
+
+
+def test_turu_bitir_cevabi_siradaki_delige_gitmez(cfgler) -> None:
+    kapi = ScriptliKapi(cevaplar=[CEVAP_TURU_BITIR])
+    hedefler = [SahteHedef("d1", _hedef_poz()), SahteHedef("d2", _hedef_poz(0.56))]
+
+    sonuc = hedefleri_dolas(
+        _hucre(DusenKol(), cfgler, kapi), hedefler, DOKUN_CFG, HATA_ATLA_DEVAM,
+        _siniflar(hata_siniflari={"mudahale": ["ik_cozumsuz"]}),
+    )
+
+    assert len(sonuc.dokunuslar) == 1
+
+
+def test_siniflandirma_verilmezse_bugunku_davranis(cfgler) -> None:
+    """`siniflar` yoksa her sebep kurtarılabilir — Faz 11 öncesiyle birebir."""
+    kapi = ScriptliKapi()
+    hedefler = [SahteHedef("d1", _hedef_poz()), SahteHedef("d2", _hedef_poz(0.56))]
+
+    sonuc = hedefleri_dolas(
+        _hucre(DusenKol(), cfgler, kapi), hedefler, DOKUN_CFG, HATA_ATLA_DEVAM
+    )
+
+    assert kapi.sorulanlar == []
+    assert len(sonuc.dokunuslar) == 2
+
+
+def test_tanimsiz_sebep_kurtarilabilir_sayilir() -> None:
+    siniflar = _siniflar(hata_siniflari={"mudahale": ["ik_cozumsuz"]})
+    assert siniflar.sinif("bugun_eklenen_yeni_sebep") == SINIF_KURTARILABILIR
+
+
+def test_tarifin_siniflandirmasi_gercek_sebeplere_denk_dusuyor() -> None:
+    """Tarifte yazan her sebep kodda GERÇEKTEN var mı.
+
+    Yazım hatası sessizce kurtarılabilir sınıfına düşerdi: `ik_cozumsuzz`
+    yazan bir tarif, operatöre hiç sorulmayan bir hücre üretir ve bunu
+    hiçbir şey bildirmez.
+    """
+    senaryo_cfg = ayarlar.yukle("senaryo/delik_dolasma.yaml")
+    siniflar = HataSiniflari.ayardan(senaryo_cfg)
+    bilinen = {
+        deger for ad, deger in vars(sonuclar).items()
+        if ad.startswith("SEBEP_") and isinstance(deger, str)
+    }
+    bilinen |= {
+        deger for ad, deger in vars(hedefler_modulu).items()
+        if ad.startswith("SEBEP_") and isinstance(deger, str)
+    }
+    tanimsiz = sorted(set(siniflar.eslesme) - bilinen)
+    assert tanimsiz == [], f"tarifte kodda olmayan sebep(ler): {tanimsiz}"
