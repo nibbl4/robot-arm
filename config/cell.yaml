@@ -60,6 +60,29 @@ hucre:
     konum_m: [0.0, 0.0, 0.30]
     rpy_rad: [0.0, 0.0, 0.0]
 
+    # Robot BU mobilyaya cıvatalıdır. Sürücü, kaide sütunu ile bu kutu
+    # arasındaki çarpışmayı kapatır (sim/pybullet_driver.py,
+    # _civatali_temaslari_ele) — cıvatalı bağlantı bir temas çifti değildir.
+    #
+    # ÖLÇÜLEREK BULUNDU (2026-09-06, Faz 10 adım 1c) ve bulunana kadar
+    # bambaşka bir şey sanıldı. PyBullet, URDF silindirlerine 1 mm marj
+    # koyuyor; kaide sütunu bir silindir olduğu için robot, cıvatalandığı
+    # masaya SÜREKLİ 1 mm gömülü duruyordu. Temasın kuvveti sıfır görünür ama
+    # kalıcı temas kısıtı motor kısıtlarıyla aynı çözücüde çözülür ve
+    # çözücünün artığını büyütür — artık ise flanştaki YÜKLE ölçeklenir.
+    #
+    # Kamera braketi (0.08 kg) eklenince artık varış toleransını aştı:
+    #     masa sahnede, süzgeç yok  -> j4 hedefin 71.87 mrad gerisinde,
+    #                                  uçta 9.7 mm, 9 inişin 6'sı düşüyor
+    #     link_1 <-> masa süzüldü   -> 0.00 mrad, 0.000 mm
+    # Kolun kamerasını taşıyamadığı sanılmıştı; hiçbir eklem doymuyordu
+    # (en yüksek %52.5), kazancı 4 katına çıkarmak ve süreyi 4 katına
+    # uzatmak da düzeltmiyordu. Sebep tork değil, modelleme hatasıydı.
+    #
+    # Süzülecek uzuvlar ELLE YAZILMAZ: sürücü başlangıç duruşunda bu kutuya
+    # değen uzuvları tarayıp süzer ve hangilerini süzdüğünü loga yazar.
+    monte_edildigi_kutu: masa
+
   # Sahnedeki kutular. Şimdilik yalnız masa; parça ve tepsi sonraki fazda.
   kutular:
     # Masa artık HEM robotu HEM parçayı taşıyor: robot tabanı da bu yüzeye

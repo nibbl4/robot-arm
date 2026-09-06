@@ -127,3 +127,97 @@ def test_tool0_atalet_blogu_acik() -> None:
         assert "<inertial>" in diskteki[bas:son], (
             f"{link_adi} atalet blogu YOK; PyBullet oraya sessizce 1 kg atar"
         )
+
+
+# --- kamera braketi (Faz 10, adım 1c) -------------------------------------
+
+
+def _agac():
+    """URDF'i XML olarak ayrıştırır — YORUMLARI ATARAK.
+
+    Dosya katı XML DEĞİLDİR ve bu bilinçlidir: başlıktaki koşum satırı
+    `--yaz` bayrağını taşıyor ve XML, yorumun içinde çift tireyi yasaklıyor.
+    PyBullet'in ayrıştırıcısı (tinyxml) kabul ediyor, dosyanın tek tüketicisi
+    de odur. Test yalnız etiketlere baktığı için yorumları atmak yeterli;
+    başlığın kendisi ayrıca test_urdf_elle_duzenlenmeye_karsi_uyariyor ile
+    sınanıyor.
+    """
+    import re
+    import xml.etree.ElementTree as ET
+
+    return ET.fromstring(re.sub(r"<!--.*?-->", "", _diskteki_urdf(), flags=re.S))
+
+
+def _braket_uzvu():
+    """Üretilen URDF'ten `kamera_braketi` uzvunu ayrıştırır."""
+    kok = _agac()
+    for uzuv in kok.findall("link"):
+        if uzuv.get("name") == "kamera_braketi":
+            return uzuv
+    pytest.fail("URDF'te kamera_braketi uzvu YOK")
+
+
+def _braket_eklemi():
+    kok = _agac()
+    for eklem in kok.findall("joint"):
+        if eklem.get("name") == "kamera_braketi_eklemi":
+            return eklem
+    pytest.fail("URDF'te kamera_braketi_eklemi YOK")
+
+
+def test_kamera_braketi_tool0a_bagli(tasarim_cfg: dict) -> None:
+    """Braket flanşa (tool0) cıvatalıdır — TCP'ye değil.
+
+    Fark ölçülebilir bir şeydir: TCP'ye bağlansaydı "tornavida ucunu 60 mm'den
+    200 mm'ye çıkar" gibi bir ALET ayarı kamerayı da 140 mm oynatırdı, oysa
+    gerçekte braket yerinde durur. Aynı ayrım driver/base.py'de flans_pozu ile
+    uc_pozu'nun neden iki ayrı şey olduğunu da açıklıyor.
+    """
+    eklem = _braket_eklemi()
+    assert eklem.get("type") == "fixed"
+    assert eklem.find("parent").get("link") == "tool0"
+    assert eklem.find("child").get("link") == "kamera_braketi"
+
+    yaricap = float(ayarlar.al(tasarim_cfg, "tasarim.kamera_braketi.yanal_yaricap_m"))
+    xyz = [float(v) for v in eklem.find("origin").get("xyz").split()]
+    assert xyz == pytest.approx([yaricap, 0.0, 0.0], abs=1e-12)
+
+
+def test_kamera_braketinin_kutlesi_ve_kutusu_ayardan_geliyor(tasarim_cfg: dict) -> None:
+    """Kütle ve kutu ölçüsü ayar dosyasındaki sayılar olmalı.
+
+    Kütle 2026-09-06'da eklendi ve ETKİSİ ÖLÇÜLDÜ: braketin GEOMETRİSİ hiçbir
+    şeye değmiyor (kütlesiz braketle ölçülen boşluklar braketsizle bit düzeyinde
+    aynı çıktı), ama 0.08 kg'lık KÜTLESİ 9 inişin 6'sını düşürüyor — kol
+    doğrusal yolu izleyemiyor. Yani buradaki sayı süs değil, §5'in yük
+    marjının doğrudan karşılığı.
+    """
+    braket = ayarlar.al(tasarim_cfg, "tasarim.kamera_braketi")
+    uzuv = _braket_uzvu()
+
+    kutle = float(uzuv.find("inertial/mass").get("value"))
+    assert kutle == pytest.approx(float(ayarlar.al(braket, "kutle_kg")), abs=1e-12)
+
+    boyut = [float(v) for v in ayarlar.al(braket, "govde_boyut_m")]
+    kutu = [float(v) for v in uzuv.find("collision/geometry/box").get("size").split()]
+    assert kutu == pytest.approx(boyut, abs=1e-12)
+
+
+def test_kamera_braketinin_gorsel_govdesi_yok() -> None:
+    """Braketin `<visual>`ı OLMAMALI — ölçülmüş bir arıza, üslup tercihi değil.
+
+    Kameranın kendi origin'i tam bu kutunun MERKEZİNDEDİR (cell.yaml,
+    kamera.ucta.ofset_flans_cercevesinde ile aynı nokta). Görsel gövde
+    konulsaydı kamera kendi mesh'inin içinde kalırdı ve TinyRenderer'ın Linux
+    derlemesi o düzende getCameraImage'da KİLİTLENİYOR — CI'ı 20 dakika
+    donduran arıza buydu (PROJE.md §3). Yakın düzlemi 0.05 -> 0.15 m büyütmek
+    denendi ve ÇÖZMEDİ; yani "kamera biraz uzaklaşsın" bir çözüm değil.
+
+    Çarpışma gövdesi oluşturucuya görünmez, bu yüzden ölçüm etkilenmez.
+    """
+    uzuv = _braket_uzvu()
+    assert uzuv.find("visual") is None, (
+        "kamera_braketi'ne <visual> eklenmis; kamera o kutunun MERKEZINDE "
+        "oturuyor ve TinyRenderer bu duzende donuyor (CI 20 dk kilitlendi)"
+    )
+    assert uzuv.find("collision") is not None

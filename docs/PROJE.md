@@ -291,6 +291,381 @@ sürünerek yaklaşıyor, hız sükûnet eşiğinin altına **1.8 mm uzaktayken*
 düşüyor ve "vardım" deniyor. Tolerans 1.5 mm'ye çekilince varış her yerde
 0.23-0.62 mm'ye indi. Ölçüt gevşek bırakılırsa sonucu şans belirler.
 
+#### Ölçülen: ÇARPIŞMA BOŞLUKLARI — görev yolu ve eklem zarfı (Faz 10)
+
+Araç `app/carpisma_olcum.py`. Boşluklar üretim sahnesinde değil, aynı
+ayarlardan kurulan ayrı bir DIRECT ikizde ölçülür; ikizin ayrışmadığı her
+örnekte flanş pozu karşılaştırılarak sınanır (sınır 1e-9 m). Üretim sahnesi
+kıpırdatılmaz — ölçüm aracı ölçtüğü şeyi değiştirmez.
+
+**Görev yolu: 100 tur, 552.738 örnek (her sim adımı), 0 başarısız tur.**
+
+| Çift | En dar boşluk |
+|---|---|
+| **alet ↔ parça** | **−3.124 mm** (temas — görevin kendisi, aşağıya bakınız) |
+| alet ↔ masa | +2.876 mm |
+| **link_1 ↔ parça** | **+22.124 mm** ← gerçek anlamda en dar |
+| link_1 ↔ link_5 | +25.0 mm ← en dar kendi kendine çarpışma boşluğu |
+| link_1 ↔ link_4 | +25.806 mm |
+| link_1 ↔ link_3 | +26.714 mm |
+| link_5 ↔ braket | +27.5 mm |
+| braket ↔ parça | +30.802 mm |
+| braket ↔ masa | +30.9 mm |
+
+**Görev yolu çarpışmıyor.** Kamera braketinin +27.5 mm'lik boşluğu Faz 8'de
+yalnız DÖRT DURUŞTA ölçülmüştü; artık bütün yörünge boyunca doğrulandı.
+
+**Tek negatif sayı görevin kendisidir.** `inis_derinligi_m: 0.0`, yani
+komutlanan yol plaka yüzeyinin altına hiç inmez; uç yüzeye dokunur (§2: vida
+sıkılmıyor). Ölçülen −3.124 mm bu yüzden çarpışma değil **bastırma
+derinliğidir** ve tamamı kolun komutunu aşmasıdır. Varış toleransının
+(`konum_tolerans_m` 1.5 mm) iki katı.
+
+**Bu sayı bugüne kadar görünmüyordu, iki ayrı sebeple:**
+
+1. `tool0` linkinin çarpışma gövdesi yok ve tornavida ucunun `carpisma:`
+   bölümü (config/tools/vidalama_ucu.yaml) hiç okunmamıştı. Uç, plakanın
+   içinden serbestçe geçiyordu ve hiçbir temas hiçbir yerde görünmüyordu.
+2. Birincil ölçüt yalnız YATAY: `yetenek/hareket.py` `_yatay_uzaklik_m`
+   x-y ölçer. Gerekçe HEDEFİN z'sinin bilinen bir büyüklük olmasıydı; ama
+   kolun VARDIĞI z'nin hatası ayrı bir şeydir ve temas kuvvetini belirleyen
+   odur. Dikey bileşen (3.1 mm) yatay kol bileşeninin (0.488 mm en kötü)
+   **6 katı.**
+
+Ucu üretim sahnesinde fiziksel bir gövdeye kavuşturmak bilinçli olarak
+YAPILMADI: o, bu bölümdeki bütün §3 sayılarını değiştirirdi ve temas zaten
+istenen davranıştır. Bastırma derinliği bunun yerine ölçülür ve Faz 10'un
+korumasında bir bütçe olarak tutulur.
+
+#### Ölçülen: PLAKA YERLEŞİM ZARFI TASARIM KURALININ TAM SINIRINDA
+
+100 turluk çarpışma ölçümünde en dar GERÇEK çift `link_1 <-> parça` çıktı
+(+22.124 mm), yani plaka kaide sütununa yaklaşıyor. O sayı bir **tesadüftür**:
+o turlarda çekilen rastgele yerleşimlerin en kötüsü. Zarfın garantisi ayrı
+bir sorudur ve çekilişten bağımsız hesaplanır.
+
+| Ölçü | Değer |
+|---|---|
+| Zarfın **garantili** en kötü boşluğu | **20.168 mm** |
+| Tasarımın istediği pay (`govde_plaka_boslugu_m`) | 20.000 mm |
+| **Pay** | **0.168 mm** (istenenin %0.8'i) |
+
+En kötü yerleşim: x = 0.152 (zarfın tabana en yakın kenarı), yaw = +0.5 rad
+(besleme yönü aralığının ucu), yani zarfın köşesi.
+
+**Yerleşim kendi kuralını sağlıyor ama tam sınırında.** Kısıtı belirleyen
+dört sayı ÜÇ AYRI DOSYADA duruyordu ve hiçbiri diğerini kontrol etmiyordu:
+plaka gövde boyutu, zarfın x/y aralığı, besleme yönü yaw aralığı
+(hepsi `config/parts/*.yaml`) ve kaide yarıçapı + istenen pay
+(`config/kol_tasarimi.yaml`).
+
+Herhangi biri kıpırdadığında plaka kaide sütununa girer ve **hiçbir şey
+patlamaz**: simülasyonda plaka sütunun içinden geçer (çarpışma kontrolü
+yok), gerçek hücrede operatör plakayı oraya fiziksel olarak koyamaz ve
+sistem sebebini söyleyemez.
+
+`tests/test_hucre_yerlesimi.py` dördünü birden bağlar. Testin kendisi de
+sınandı — yedi ayrı mutasyonun yedisi de yakalanıyor: plaka 120×80 → 130×90,
+zarf x_min 0.152 → 0.147, yaw ±0.5 → ±0.7 rad, kaide 60 → 62 mm, robot
+tabanı z 0.30 → 0.31, masa 300 → 320 mm (yüzey güncellenmeden), masa
+600×500 → 300×200 mm. Geçen bir test, koruduğunu iddia ettiği şeyi
+koruduğunu kanıtlamaz; bu yüzden ayrıca ölçüldü.
+
+**Aynı test yükseklik üçlüsünü de bağlıyor.** `calisma_yuzeyi_yuksekligi_m`,
+masa kutusunun üst yüzeyi ve `robot_tabani_dunyada` z'si aynı sayı olmak
+zorunda; `tests/test_dedektor.py` ilk ikisini bağlıyordu, üçüncüsü serbestti.
+Ayrışırsa robot masanın içine ya da havaya monte edilmiş olur ve §3'ün bütün
+sapma ölçümleri sessizce kayar.
+
+**Masa (600×500 mm) ise bol.** Plakanın en geniş yayılımı x ≤ 0.284,
+y ≤ 0.117 m; masa fazlasıyla yetiyor. Türetilseydi küçülürdü, bir kısıt
+gevşetmezdi — bu yüzden türetme ertelendi ve yerine kırılabilir olan kısıt
+bağlandı.
+
+#### Ölçülen: DİKEY SAPMA — ucun plakaya bastırması (2026-09-06)
+
+§3'ün birincil ölçütü kurulduğundan beri **yalnız yataydı**
+(`yetenek/hareket.py`, `_yatay_uzaklik_m`). Gerekçesi hedefin z'sinin ölçülen
+değil bilinen bir büyüklük olmasıydı — ama o gerekçe HEDEFİN z'si içindir,
+kolun VARDIĞI z'nin hatası için değil. İkisi ayrı şeylerdir ve ikincisi hiç
+ölçülmemişti. Aletin çarpışma gövdesi de hiçbir sahnede olmadığı için uç,
+plakanın içinden serbestçe geçiyordu.
+
+Ölçülünce (`inis_derinligi_m: 0.0`, yani komutlanan yol plaka yüzeyinin
+altına HİÇ inmez — bulunan her sayı kolun komutunu aşmasıdır):
+
+| Ölçü | Değer |
+|---|---|
+| Oturmuş dikey sapma (100 iniş) | **−0.113 mm ort / −0.211 mm en derin** |
+| Geçici aşma (552.738 örnek) | **1.010 mm ort / 3.124 mm en derin** |
+| Geri çıkış (dalıp toparlanma) | 0.893 mm ort / 2.067 mm en büyük |
+
+Yani kol dibe dalıp geri çıkıyor; **aşma, oturmuş hatanın 15 katı.** Yatay kol
+bileşeni (0.488 mm en kötü) ile karşılaştırıldığında aşma **6 katı**. Gerçek
+hücrede karşılığı, ucun plakaya 2-3 mm zorla bastırmasıdır: basılmış kol
+eğilir, plaka kayar ya da motor kilitlenir.
+
+İki bağımsız ölçüm yolu birbirini doğruluyor: `app/senaryo.py` (komutlanan
+hedef ↔ varılan TCP) −0.113/−0.211 mm, `app/carpisma_olcum.py` (alet gövdesi ↔
+plaka kutusu) 0.117/0.231 mm.
+
+#### Ölçülen: AŞMANIN SEBEBİ — J2'nin TORKU BİTİYOR
+
+Sebep varsayılmadı, tek değişkenli süpürmeyle elendi (5 tur / 15 iniş):
+
+| Değiştirilen | Aşma ortalaması | Sonuç |
+|---|---|---|
+| adım boyu 1 / 2 / 5 mm | 0.941 / 1.010 / 0.792 | **yay sagittası ELENDİ** |
+| iniş hızı ×0.5 / ×1 / ×2 | 0.283 / 1.010 / 1.279 | hızla ölçekleniyor |
+| konum kazancı 0.3 / 1.0 / 2.0 | 0.322 / 1.010 / (kol salınıyor) | kazançla ölçekleniyor |
+| **tork payı 0.40 / 0.80 / 1.00** | **25.703 / 1.010 / 0.570** | **en güçlü etki** |
+
+Tork bilinçli olarak yeniden sınandı: `config/robot.yaml` onu ölçerek elemişti
+("2.5 / 5 / 10 / 30 Nm dördü de birebir aynı") ama o ölçüm **oturmuş hata**
+içindi. Aşma için tam tersi çıktı. **Devralınan eleme, eleme sayılmaz.**
+
+**Bağıntı mekanizmaya çevrildi — J2 doyuyor.** İniş boyunca eklem torkları
+sınırlarına oranlanarak ölçüldü:
+
+| `kuvvet_pay_orani` | J2 sınırı | J2'nin doyumda geçirdiği örnek | Aşma |
+|---|---|---|---|
+| **0.80 (bugün)** | 2.0 Nm | **384 / 687 (%56)** | **2.493 mm** |
+| 1.00 | 2.5 Nm | 172 (%25) | 1.283 mm |
+| 1.40 | 3.5 Nm | 31 (%5) | 0.897 mm |
+| 2.00 | 5.0 Nm | 0 | 0.897 mm |
+| 3.00 | 7.5 Nm | 0 | 0.897 mm |
+
+Başka hiçbir eklem doymuyor (J3 en fazla %74, J4 %7, J1 ve J5 sıfır).
+
+**İki sonuç birden:**
+
+1. **Aşmanın 1.596 mm'si (%64) torktandır** ve tork bağlayıcı olmaktan
+   ~3.5 Nm'de çıkıyor — bugünkü iznin **1.75 katı**.
+2. **Kalan 0.897 mm tork DEĞİLDİR**: sonsuz torkta bile duruyor. Kaynağı
+   servo/basamak dinamiğidir ve ayrı bir iştir.
+
+**Bu bir kontrol ayarı sorunu değil, §5'teki şartnamenin davranışa
+yansımasıdır.** §5 J2 marjını aletle birlikte **1.00x** olarak kaydetmişti;
+bu, kâğıt üstünde dar olmaktan ibaret değilmiş — kol kendi ağırlığını tutmaya
+torkunun neredeyse tamamını harcadığı için inişi frenleyemiyor. Bedeli temas
+noktasında 2.5 mm, yani 3.0 mm'lik hata bütçesinin **%83'ü**.
+
+#### Denenip işe yaramayan iki çözüm (ikisi de ölçülerek reddedildi)
+
+Faz 10'un planı yavaşlama profili öngörüyordu. **İkisi de ölçüldü ve
+tutmadı**; kod depoda bırakılmadı.
+
+1. **Ara nokta zamanlamasına yamuk profil.** Yolun son N mm'sinde
+   zaman→mesafe eşlemesi rampaya çevrildi:
+   `yavaşlama 0 / 5 / 10 / 20 mm -> aşma 2.298 / 2.351 / 2.358 / 2.358 mm`.
+   Hiçbir etkisi yok. Sebebi ölçüldü: `_motor_hedefi_gonder` her ara noktada
+   servoya `maxVelocity = maks_hiz x hiz_olcegi` veriyor, yani servo her
+   2 mm'lik basamağa TAM HIZLA saldırıyor; ara noktanın ne zaman verildiği
+   bunu değiştirmiyor. Kol daima bir ara nokta geride (ölçüldü: 1.920 mm ≈
+   bir adım).
+2. **Servonun hız sınırına rampa.** Yolun sonuna doğru `maxVelocity`
+   küçültüldü: `5 mm -> hiçbir iniş tamamlanmadı · 10 mm -> aşma 7.057 mm,
+   15 inişin 6'sı · 20 mm -> 15 inişin 3'ü`. Daha kötü. Yavaşlayan kol
+   sükûnet eşiğini konum eşiğinden önce sağlıyor ve hedefe varamadan hareket
+   bitiyor — `config/robot.yaml`'ın zaten kayıtlı olduğu hata.
+
+**Ders:** "yavaşlat" bu mimaride bir çözüm değil. Kol frenleyemiyorsa sebep
+komutun hızı değil, frenleyecek torkun olmamasıdır.
+
+#### Ölçülen: SAPMANIN YARISI BİR MODELLEME HATASIYMIŞ (2026-09-06)
+
+Faz 10 adım 1c'de kamera braketi URDF'e kütlesiyle girince **görev kırıldı**:
+9 inişin 6'sı düştü, 0.10 kg'da hiçbiri tamamlanamadı. İlk açıklama tork
+yetersizliğiydi ve makuldü — §5'in marjı zaten 1.00x idi. **Yanlıştı.**
+
+Sebep, tek değişkenli kontrol koşularıyla arandı:
+
+| Koşu | Sonuç |
+|---|---|
+| Braket sahnede yok | 9/9 iniş tamam |
+| Braket var, **kütle 0** | 9/9 tamam — sayılar braketsizle **bit düzeyinde aynı** |
+| Braket 0.08 kg | 3/9 |
+| + tahrik 2.5 → 3.5 Nm | 3/9 (bastırma düzeliyor, inişler düzelmiyor) |
+| + hız 3 kat yavaş | kurtarmıyor, çevrim iki katına çıkıyor |
+| + kazanç 2x / 4x | kurtarmıyor (4x daha kötü) |
+| + zaman aşımı 15 → 60 s | aynı 9.674 mm'de duruyor |
+
+Düşen harekette **hiçbir eklem doymuyordu** (en yüksek %52.5). j4 hedefin
+71.87 mrad gerisinde **kararlı bir dengede** duruyor ve uyguladığı 0.049 Nm,
+braketin j4'e bindirdiği yerçekimi yüküne (0.055 Nm) eşit.
+
+**Ayırt eden ölçüm masaydı.** Aynı hedef, aynı kazanç, aynı URDF:
+
+    ham PyBullet, masa sahnede DEĞİL      ->  0.000 mm
+    masa sahnede, süzgeç yok              ->  9.674 mm  (j4 71.87 mrad geride)
+    link_1 <-> masa çarpışması süzüldü    ->  0.000 mm
+
+**PyBullet URDF silindirlerine 1 mm marj koyuyor** — bu adım 0'da zaten
+ölçülmüştü — ve kaide sütunu bir silindir. Yani robot, **cıvatalandığı masaya
+sürekli 1 mm gömülü** duruyordu. Temasın kuvveti sıfır görünür ve
+`getContactPoints` onu zararsız gösterir; ama kalıcı temas kısıtı motor
+kısıtlarıyla aynı çözücüde çözülür ve çözücünün artığını büyütür. **O artık
+flanştaki YÜKLE ölçeklenir**, bu yüzden braket eklenince varış toleransını
+aştı.
+
+Gerçek görülmüştü ama bağlanmamıştı: ikizin adım 0'da ölçtüğü yapısal çift
+listesinde `link_1 <-> masa` ZATEN vardı ("hiçbir duruşta ayrılmıyor").
+
+**Düzeltme fizikseldir, bir eşik ayarı değil:** cıvatalı bağlantı bir temas
+çifti değildir (`sim/pybullet_driver.py`, `_civatali_temaslari_ele`).
+Süzülecek uzuvlar elle yazılmaz — başlangıç duruşunda montaj kutusuna değenler
+taranır ve loga yazılır.
+
+##### §3'ün birincil ölçütü: 100 tur / 300 iniş, düzeltmeden SONRA
+
+| Ölçü | Eski (100 tur, braketsiz) | **Yeni (100 tur, braketli + düzeltme)** |
+|---|---|---|
+| Uç indiğinde toplam sapma | 0.375 / 0.611 mm | **0.0498 / 0.5722 mm** |
+| → görüntü bileşeni | 0.021 / 0.057 | 0.0185 / 0.0493 |
+| → **kol bileşeni** | 0.359 / 0.598 | **0.0319 / 0.5553** |
+| Dikey en derin bastırma | 3.124 mm | **0.810 mm** |
+| Çevrim süresi | 6.81 s/delik | 6.69 s/delik |
+| Başarısız iniş / yanlış delik | 0 / 0 | **0 / 0** |
+
+Bütçe kullanımı (3.0 mm): ortalamada %20.4 → **%1.7**, en kötüde %20.4 → %19.1.
+
+**"SAPMAYI KOL DOMİNE EDİYOR" SONUCU ÇÜRÜDÜ.** Ortalamada kol bileşeni
+0.359 → 0.032 mm'ye indi ve görüntü bileşeniyle (0.019 mm) aynı mertebeye
+geldi. Yani "iyileştirme çabası göze değil kola harcanmalı" önceliği bu
+artefaktın eseriymiş. **En kötü durum ise iyileşmedi** (0.598 → 0.555 mm):
+kuyruğu yapan şey cıvatalı temas değil, başka bir şey — ve o henüz
+bulunmadı. Ortalama ile en kötünün 17 kat ayrışması yeni bir sorudur.
+
+**Ders (genelleştirilebilir):** simülasyonun "zararsız" gösterdiği bir temas
+zararsız olmayabilir. Kuvveti sıfır olan bir kısıt bile çözücünün artığını
+büyütür ve o artık yükle ölçeklenir — yani arıza, yük değiştiği gün başka bir
+şeyin suçu gibi görünür.
+
+#### Ölçülen: TAŞINABİLİR ÇARPIŞMA MODELİ (Faz 10 adım 2)
+
+`kinematics/carpisma.py` PyBullet'siz çalışır — koruma gerçek kolda da aynı
+cevabı vermek zorunda (§4). Gövdeler kapsül, engeller yönlenmiş kutudur ve
+model **bilinçli olarak karamsardır**: kutu kesitli uzuvlar çevrel yarıçapla
+sarılır (link_2 +7.0, link_3 +6.4 mm), kapsül-kutu mesafesinden örnekleme
+payı düşülür. O pay bir tahmin değil **kanıtlanmış alt sınırdır**: mesafe
+fonksiyonu doğru parçası boyunca 1-Lipschitz'tir.
+
+Doğrulama `app/carpisma_olcum.py --modeli-dogrula` ile, ikizin gerçeğine karşı
+(500 rastgele duruş, 4454 çift karşılaştırması):
+
+| Ölçüt | Sonuç |
+|---|---|
+| **Yanlış-temiz** (model temiz der, PyBullet çarpışma der) | **0** |
+| Karar bandında (±5 mm) en iyimser fark | **−0.012 mm** — model hep altta |
+| Derin girmede en iyimser fark | +21.3 mm (zararsız: ikisi de çarpışma der) |
+| Ortalama karamsarlık | 12.6 mm |
+
+Derin girmedeki fark GERÇEKTİR ve beklenir: nokta-kutu ölçüsü "en yakın yüze
+uzaklık", PyBullet'inki temas normali boyunca ayırma mesafesidir. Tek bir
+sayıya bakılsaydı model "iyimser" sanılırdı; **bölge ayrımı bu yüzden ölçüm
+aracına yazıldı.**
+
+Model yapısal çiftleri zincirden TÜRETİR (uç noktası paylaşımı) ve türetilen
+küme, PyBullet'in 200 duruş tarayarak ÖLÇTÜĞÜ yedi çiftlik kümeyle **birebir
+aynı** çıkıyor — `link_1 <-> masa` dahil.
+
+**Alet düz uçlu silindir olarak modellendi, kapsül değil** ve bu da ölçülerek
+öğrenildi: kapsülün küresel ucu TCP'nin 8 mm altına sarkıyor, uç plakaya
+değdiğinde model "alet masanın 1 mm içinde" diyordu (plaka 6 mm kalın) ve
+koruma HER inişi reddediyordu. Sarkma gerçek değil, gövdenin yanlış
+modellenmesiydi.
+
+#### Ölçülen: KORUMA (Faz 10 adım 3)
+
+Koruma komut verilmeden önce yolu tarar; riskliyse kol hiç kıpırdamaz ve sebep
+`carpisma_riski` olur. Çiftler ikiye ayrılır çünkü **temas görevin kendisidir**:
+hiç değmemesi gerekenler (uzuv↔mobilya, uzuv↔uzuv, braket↔her şey, alet↔masa)
+ve alet↔parça. İkincisi taramadan ÇIKARILMAZ — plaka **delikli** modellenir ve
+muafiyet yalnız hedef deliğin ağzıdır.
+
+Muafiyet silindiri **oturtulmuş deliğin** üstüne kuruludur, komutlanan hedefin
+değil. Fark kritiktir: hedefe göre kurulsaydı silindir hedefle birlikte kayar
+ve kontrol hiçbir şey yakalamazdı.
+
+**Pay ölçülerek seçildi.** Önce pay sıfıra konup 20 tur koşuldu ve modelin
+görev yolunda gördüğü en dar boşluk kaydedildi: **5.000 mm** (`alet ↔ masa`;
+plaka 6 mm kalın, örnekleme payı 1 mm — yani yapısal bir sayı). Pay bunun
+berisine, **2 mm**'ye kondu.
+
+| Ölçü | 100 tur |
+|---|---|
+| Denetlenen hareket | 1000 |
+| **Reddedilen hareket** | **0** |
+| Görev yolunda gözlenen en dar boşluk | 4.762 mm (`alet ↔ masa`) |
+| Korumanın çevrim süresine etkisi | 6.69 s/delik (öncesi 6.69) |
+
+Maliyeti ayrıca ölçüldü: delik başına **61 ms** (serbest hareket 5.3 ms,
+doğrusal hareket başına IK 4.0 + tarama 23.9 ms), yani çevrimin **binde 9'u**.
+
+**Bastırma bütçesi ayrı bir kuraldır** çünkü bastırma hareket sırasında oluşur
+ve yol taramasıyla önceden görülemez. İniş bittikten sonra ölçülen dikey sapma
+bütçeyle karşılaştırılır — ek yoklama maliyeti yoktur, o sayı zaten okunuyordu.
+Bütçe 2 mm; ölçülen en derin bastırma 0.810 mm (300 iniş) ve düzeltme
+öncesindeki 3.124 mm'yi yakalayacak kadar dar. `tests/test_koruma.py` üç sayıyı
+birbirine bağlar: komutlanan derinlik + ölçülen aşma ≤ bütçe.
+
+**Koruma KASTEN BOZULARAK sınandı** — geçen bir test, koruduğunu iddia ettiği
+şeyi koruduğunu kanıtlamaz (adım 1'in dersi):
+
+| Senaryo | Beklenen | Sonuç |
+|---|---|---|
+| Hedef delik örüntüsünün dışına kaydırıldı (dolu yüzeye iniş) | reddedilmeli | ☑ `carpisma_riski` |
+| Yol üstüne yapay engel kondu | görülmeli | ☑ engel çiftiyle reddedildi |
+| Görev hedefine normal dokunuş | reddedilMEmeli | ☑ geçiyor |
+
+**Neyi kapsamadığı açıkça yazılıdır:** masadaki yabancı cisim, plakanın kayması
+ve motor stall'ı bu koruma tarafından ÖNLENMEZ — hareket öncesi kontrol yalnız
+modellediği dünyayı bilir. Bunların sigortası akım/kuvvet ölçümüdür ve §5'in
+elektroniğine aittir (Faz 13/14). Yazılımda önlendiğini iddia etmek,
+simülasyonu kandırmak olurdu.
+
+#### Ölçülen: EKLEM LİMİTLERİ BİR GÜVENLİK MEKANİZMASI DEĞİL
+
+Sürücünün bugün hareket öncesinde yaptığı tek kontrol eklem limitidir
+(`driver/base.py`, LimitIhlali). Limitlerin **içinde** 5000 rastgele duruş
+tarandı:
+
+| Ölçü | Değer |
+|---|---|
+| Çarpışan duruş | **2105 / 5000 (%42.1)** |
+| En derin girme | **−157.7 mm** |
+| En sık çiftler | alet↔masa %23.6 · braket↔masa %21.4 · link_1↔link_5 %20.5 · link_1↔alet %20.0 |
+
+Görev yolu bugün temiz kalıyor (yukarıdaki tablo) ama **bunu sağlayan hiçbir
+mekanizma yok** — yalnız hedeflerin nereye düştüğünün tesadüfü. Faz 10'un
+gerekçesi budur ve artık ölçülmüş bir sayıdır.
+
+#### Ölçüm aracının kendisinde bulunan üç şey
+
+Üçü de "varsayılsaydı sessizce yanlış sonuç verirdi" sınıfından:
+
+1. **PyBullet URDF silindirlerine 1 mm marj koyuyor, kutulara koymuyor.**
+   Bilinen ayrıklıklara karşı sınandı: kutu 0.000 mm, silindir −1.000 mm (her
+   mesafede birebir), `URDF_USE_IMPLICIT_CYLINDER` ile yine 0.000 mm.
+   Kolumuzda link_1/link_4/link_5 silindir, link_2/link_3 kutudur.
+   İki sonucu: `link_1 ↔ masa` −1.000 mm çıkıyordu ve bu **girme değil**
+   (kaide masaya tam oturuyor); `config/kol_tasarimi.yaml`'daki braket boşluk
+   tablosu 1 mm karamsar (gerçeği +27.5 mm), dosyaya düzeltme notu yazıldı.
+2. **"Komşu uzuvları atla" kuralı yetmiyor.** link_4 ile link_5 aynı eklem
+   merkezini paylaşır (J5 alet ekseni dönüşü, ötelemesi yok), bu yüzden komşu
+   OLMAYAN `link_3 ↔ link_5` de her duruşta komşu çiftle birebir aynı sayıyı
+   verir. Yapısal çiftler bu yüzden taranarak bulunur: 200 rastgele duruşta
+   en geniş boşluğu hâlâ sıfırın altında kalan çift hiç ayrılmıyor demektir
+   (7 çift elendi). Eşik de ölçüldü — yapısal çiftler en çok 3.2e-8 m'ye
+   çıkıyor, ayrılan her çift 1e-3 m'yi aşıyor; arada beş mertebe var ve
+   ortada duran çift yok. Sıfıra karşı karşılaştırma iki çifti kaçırıyordu.
+3. **Ölçüm aracı ölçtüğü yörüngeyi bozuyordu.** `durum_al()` simülasyonu bir
+   adım ilerletir; örnekleyici `bitti_mi()` + `durum_al()` çağırdığı için her
+   yoklamada iki adım atılıyor, varış kontrolü her adımda değil her iki
+   adımda bir yapılıyordu. Ölçüldü: örnek sayısı 2712 → 5401 (tam iki katı),
+   sonuç −2.255 → −2.298 mm. **Artefakt gerçekti ama etkisi 0.04 mm.**
+   Duruş artık üretim istemcisinden adım atmadan okunuyor.
+
 #### Ölçülen: KALİBRASYON POZLARI — 5 eksenin yapısal sınırı
 
 Kamera flanşın 70 mm yanına monte (montaj gerçeği, §4). Alet ekseni ve flanş,
@@ -600,8 +975,10 @@ Sanayi yazılımında kodun yarısı hata yönetimidir. Sonradan eklenecek bir �
 | Eksen sayısı | **5** (J4 pitch + J5 roll) | 6 eksen bir flanş eklentisi değil, bilek modülü değişimidir (`config/kol_tasarimi.yaml`, `kol.bilek`) |
 | **Yük** — flanşta takılı alet | 0.09 kg (vidalama ucu) | `config/tools/vidalama_ucu.yaml` |
 | **Yük** — azami ek yük, görev zarfında | **0.20 kg** | J2 yerçekimi torku 131 gerçek duruşta ölçüldü; 0.20 kg'da 1.885 Nm, sürücü tavanı 2.0 Nm (marj 1.06x) |
-| **Yük** — azami ek yük, kuramsal en kötü duruşta | **0.09 kg** | Kol tam yatay uzanmışken 1.996 Nm — tavanın **tam sınırında** (marj 1.00x). Görev bu duruşu kullanmıyor ama tahrik seçimi buna göre yapılmalı |
+| ~~**Yük** — azami ek yük, kuramsal en kötü duruşta~~ | ~~0.09 kg~~ | ~~Kol tam yatay uzanmışken 1.996 Nm — marj 1.00x~~ **Bu satır 2026-09-06'da düzeltildi, aşağıya bakınız: o duruşa ERİŞİLEMİYOR** |
+| **Yük** — kamera braketi dahil, erişilebilir en kötü duruş | **2.252 Nm** | Tavan 2.0 Nm, **marj 0.888 — TAVANIN ÜSTÜNDE**. Braket (0.08 kg) modele girince ölçüldü; aşağıdaki tabloya bakınız |
 | Tahrik | 2.5 Nm / 6.0 rad/s (eklem başına) | NEMA17 + 8:1 kayış varsayımı; `limitler.kuvvet_pay_orani` 0.80 ile sürücünün izin verdiği 2.0 Nm |
+| **Tahrik — J2 için ÖLÇÜLMÜŞ ALT SINIR** | **3.5 Nm** (sürücünün izin verdiği) | Altında J2 iniş boyunca doyuyor ve kol frenleyemiyor: 2.0 Nm'de temas noktasında **1.6 mm fazladan bastırma** (§3, 2026-09-06). Bugünkü tahrik bu sınırın ALTINDA |
 | **Hassasiyet** — bütçe | **3.0 mm** radyal | 12 mm delik − ~6 mm pim (§3) |
 | **Hassasiyet** — ölçülen toplam sapma | **0.375 mm ort / 0.611 en kötü** | 100 tur / 300 iniş, sıfır başarısızlık (§3) |
 | → kol bileşeni | 0.359 / 0.598 mm | Bütçenin %19.9'u — **baskın bileşen** |
@@ -609,6 +986,47 @@ Sanayi yazılımında kodun yarısı hata yönetimidir. Sonradan eklenecek bir �
 | **Çevrim süresi** — delik başına | **6.81 s** | 3 hedef + tarama; doğrusal iniş 3.0 s, kalkış 3.0 s |
 | **Çevrim süresi** — tur başına | **23.2 s** | Tarama + 3 delik + başlangıca dönüş |
 | Kartezyen izleme sınırı | **0.05-0.06 m/s** | Üstünde düz çizgi izlenemiyor; diz ölçüldü (§3). Çevrim süresinin bağlayıcı kısıtı budur |
+
+#### J2 TORKU KAMERA BRAKETİYLE YENİDEN ÖLÇÜLDÜ (2026-09-06, Faz 10 adım 1c)
+
+Kamera braketi 2026-09-06'ya kadar **hiçbir sahnede yoktu**: yalnız ölçüm
+ikizinde, kütlesiz bir kutu olarak yaşıyordu. Yani şartnamenin yük tablosu,
+kolun fiilen taşımak zorunda olduğu bir kütleyi hesaba katmıyordu. Braket
+artık URDF'in bir uzvudur (`kamera_braketi`, tool0'a cıvatalı) ve kütlesi
+**0.08 kg PASS-1 varsayımıdır** (29×29×55 mm modül + basılmış braket;
+Faz 12'de CAD'den ölçülecek).
+
+Ölçüm aracı **`app/tork_olcum.py`** — §5'in yük satırı daha önce ölçülmüştü
+ama ölçen araç depoya girmemişti ve yeniden ölçmek için elde tekrarlanabilir
+hiçbir şey yoktu. Araç görev zarfındaki 273 gerçek duruşu tarar; braketin
+katkısını PyBullet'in ters dinamiği, **aletinkini açık bir nokta kütle terimi**
+verir (alet bilinçli olarak URDF'te değildir). O terim uydurulmuş değil
+sınanmıştır: braketin katkısı iki bağımsız yoldan hesaplanıp karşılaştırılır,
+fark **1.96e-10 Nm**.
+
+| Braket | Görev zarfı en büyük | Erişilebilir kuramsal en kötü | Marj (tavan 2.0 Nm) |
+|---|---|---|---|
+| 0.00 kg | 1.622 Nm | 1.959 Nm | 1.021 |
+| 0.04 kg | 1.751 Nm | 2.096 Nm | **0.954** |
+| **0.08 kg (bugünkü varsayım)** | **1.879 Nm** | **2.252 Nm** | **0.888** |
+| 0.12 kg | 2.007 Nm | 2.391 Nm | 0.836 |
+
+**Karar 2026-09-06: `azami_kuvvet_nm` DEĞİŞTİRİLMEDİ** (2.5 Nm kaldı). Motor ve
+redüksiyon seçimi Faz 12/13'ün işidir; bugün değiştirmek ölçümü değil
+varsayımı değiştirmek olurdu. Marjın 1.00x'ten 0.888'e düştüğü buraya
+yazıldı — kararın dayanağı budur.
+
+#### §5'in "tam yatay" duruşu ERİŞİLEMEZ ÇIKTI
+
+Eski satır kuramsal en kötüyü "kol tam yatay uzanmışken 1.996 Nm" diye
+veriyordu. Tam yatay, `q3 = 0` demektir ve **j3'ün limiti 0.5516 rad'da
+başlar** — kol o duruşu alamaz. O duruşta ölçülen tork 2.022 Nm (yani eski
+sayı doğruydu), ama kolun gidebileceği en kötü duruş ayrı bir sorudur ve
+aranarak bulunur: braketsiz **1.959 Nm**, braketli **2.252 Nm**.
+
+Araç j1'i taramaz ve bu bir varsayım değildir: yerçekimi z eksenindedir, J2
+ekseni j1 ile birlikte döner, yani tork j1'den bağımsızdır. Ölçülerek
+doğrulanıyor — üç farklı j1'de fark **tam olarak 0.000 Nm**.
 
 **Şartnamedeki tek "hedef" satırı yok ve bu bilinçli.** Müşteri şartnamesi
 yazılmadan hedef koymak, ölçülen sayıyı hedef ilan etmek olurdu — o da
@@ -624,8 +1042,29 @@ bu tablo o pazarlığın **başlangıç noktasıdır**.
    taşıyamaz. 6 eksenli bileğe geçilirse J2 torku 2.25 Nm'ye çıkar ve marj
    negatife düşer — o gün yerçekimi dengeleyici (aşağıda, "Mekanik")
    pazarlık konusu olmaktan çıkar.
+
+   **O marjın bedeli 2026-09-06'da ÖLÇÜLDÜ ve kâğıt üstünde kalmadı.** J2,
+   iniş süresinin %56'sında tork sınırında; kol kendi ağırlığını tutmaya
+   torkunun neredeyse tamamını harcadığı için inişi frenleyemiyor ve uç
+   plakaya **2.5 mm bastırıyor** — 3.0 mm'lik bütçenin %83'ü. Tork
+   bağlayıcı olmaktan **3.5 Nm**'de çıkıyor (aşma 0.897 mm'de doyuyor,
+   fazlası bir şey kazandırmıyor). Yani şartnamenin dar marjı yalnız
+   "yük taşıyamaz" demek değil, **konum doğruluğunu doğrudan yiyor.**
+   Faz 12/13'te motor ve redüksiyon seçilirken bağlayıcı sayı budur.
+
+   Bugün `kuvvet_pay_orani` 0.80'den 1.00'e çıkarılarak 2.493 → 1.283 mm
+   kazanılabilirdi ve BİLİNÇLİ OLARAK YAPILMADI: o oran motorun anma
+   torkunda sürülmemesi için var (step motor anma torkuna yakın adım
+   kaçırır) ve neyi koruduğu hiç ölçülmedi. Ölçülmemiş bir güvenlik marjını
+   1.2 mm için harcamak, simülasyonda kazanıp gerçek kolda kaybetmektir.
 3. **Çevrim süresini tahrik değil KONTROL sınırlıyor.** Doğrusal izleme dizi
    0.05-0.06 m/s ve sebebi tork değil, eklemler arası koordinasyon (§3).
+   Aynı şey bastırmanın torktan gelmeyen kalanı için de geçerli: J2'ye
+   sonsuz tork verilse bile **0.897 mm** duruyor ve bu, PyBullet'in
+   POSITION_CONTROL'ünün basamak yanıtından geliyor — kolun fiziğinden
+   değil. Bilinçli olarak KOVALANMADI: gerçek kolda o döngü MCU'da olacak
+   ve dinamiği bambaşka olacak; bugün kovalamak sonra atılacak bir katman
+   yazmak olurdu.
    Gerçek kolda servo döngüsü MCU'da olacak ve eklemler tek bir
    enterpolatörle sürülebilecek; iyileşme oradan gelir, daha güçlü motordan
    değil.
@@ -764,7 +1203,7 @@ kurulacağını `config/cell.yaml` içindeki `surucu.tip` söyler. Üst katmanla
 | 1 | URDF yüklenir | Her eklem doğru eksende, limitler mantıklı | ☑ (**kendi kolumuz**; `config/kol_tasarimi.yaml`'dan üretiliyor, `tests/test_urdf.py` sürüklenmediğini doğrular) |
 | 2 | FK/IK doğrulaması | 1000 rastgele pozda geri hesaplama hatası kabul edilebilir | ☑ (kapalı formla yeniden ölçüldü 2026-09-05: konum en kötü **7e-5 mm**, **çözümsüz %0** her iki tohumlamada — §3) |
 | 3 | Kinematik simülasyon sürücüsü | Uygulama kodu uçtan uca çalışıyor | ☑ |
-| 4 | Fizik ve çalışma alanı | Hücre yerleşimi kararı verildi, çarpışma çalışıyor | ☐ |
+| 4 | Fizik ve çalışma alanı | Hücre yerleşimi kararı verildi, çarpışma çalışıyor | ☑ (**Faz 10**, 2026-09-06: yerleşim kısıtı testle bağlandı, taşınabilir çarpışma modeli PyBullet'e karşı doğrulandı — 500 duruşta yanlış-temiz 0 — ve koruma `yetenek/` katmanına kondu; 100 tur / 300 iniş, 1000 harekette 0 ret) |
 | 5 | Sanal kamera | Görüntü işleme donanım gelmeden geliştirilebiliyor | ☑ (sabit + uçta) |
 | 5b | Model eşleştirme ve hedef listesi | Kimlik %100, hedef hatası 0 | ☑ |
 | 6 | Uçtan uca senaryo | 100 ardışık denemede takılma yok | ☑ (100 tur / 300 iniş, 0 takılma) |
@@ -867,7 +1306,7 @@ Bu yedi faz **2026-08-17 ile 2026-09-05 arasında**, yaklaşık üç haftada bit
 |---|---|---|---|---|
 | 8 | Şartname + kendi URDF'imiz | 1-2 hafta | **Bitti 2026-09-05.** Şartname §5'te; URDF `kol_tasarimi.yaml`'dan üretiliyor | ☑ |
 | 9 | Flanş/TCP düzeltmesi, §3 ölçümlerinin yeniden koşulması | 1 hafta | **Bitti 2026-09-05, Faz 8 ile birlikte.** IK kabulü TCP'ye taşındı; kalibrasyon pozları 5 eksenin kısıtına göre yeniden türetildi; §3 tabloları yeni satırlarla güncellendi | ☑ |
-| 10 | Hücre yerleşimi ve çarpışma (§8 adım 4) | 1-2 hafta | Kaide yüksekliği kararı burada verilir (§14, 2026-08-23) | ☐ |
+| 10 | Hücre yerleşimi ve çarpışma (§8 adım 4) | 1-2 hafta | **Bitti 2026-09-06.** Kaide yüksekliği zaten Faz 8'de türetilmişti (0.150 m); bu faz onu testle bağladı, kamera braketini modele soktu ve korumayı yazdı | ☑ |
 | 11 | **Operatör arayüzü / kontrol paneli** | 2-3 hafta | Yazılım işi; ölçülen hıza yakın. Kapsamı aşağıda | ☐ |
 | 12 | Mekanik: hazır model seçimi, baskı, montaj | 4-6 hafta | **Tahmin** | ☐ |
 | 13 | Elektronik: kart, kablolama, güç, acil stop zinciri | 6-8 hafta | **Tahmin.** Kart dönüşü + revizyon; en belirsiz kalem | ☐ |
@@ -956,10 +1395,24 @@ ve "tests/test_tasarim.py aynı sayıları ürettiğini doğrular" diyordu.
 iddiasının dayanağı hiç yazılmamıştı. Yazıldılar (11 test); ikisi de ilk
 koşuda geçti, yani iddia doğruymuş — yalnız doğrulanmıyormuş.
 
-### Sıradaki iş (Faz 10 öncesi)
+### Sıradaki iş (Faz 11 öncesi)
+
+**FAZ 10 KAPANDI — 2026-09-06.** Beş adımın beşi de bitti:
+
+- [x] Adım 0: çarpışma boşlukları ölçüldü (100 tur, 552.738 örnek) ve eklem
+      limitlerinin bir güvenlik mekanizması OLMADIĞI sayıyla gösterildi (%42.1)
+- [x] Adım 1: plaka yerleşim zarfının tasarım kuralı testle bağlandı (pay 0.168 mm)
+- [x] Adım 1c: kamera braketi URDF'e girdi; J2 torku braketle yeniden ölçüldü (§5)
+- [x] Adım 2: `kinematics/carpisma.py` — taşınabilir model, yanlış-temiz 0
+- [x] Adım 3: koruma `yetenek/` katmanında, `carpisma_riski` + bastırma bütçesi
+
+**Faz 10'un asıl bulgusu planında yoktu:** kamera braketinin kütlesi eklenince
+görev kırıldı ve sebebi tork sanıldı; ölçüldüğünde robotun cıvatalandığı
+masayla arasındaki KALICI TEMAS çıktı. Düzeltilince §3'ün birincil ölçütü
+7 kat iyileşti ve "sapmayı kol domine ediyor" sonucu çürüdü (aşağıda §3).
 
 - [ ] Çevrim süresi hedefi belirlenir (§3 "İkincil ölçütler" hâlâ "(doldurun)") — ilk gerçek işin şartnamesiyle birlikte
-- [ ] Faz 10: hücre yerleşimi ve çarpışma (§8 adım 4) — kaide yüksekliği kararı orada verilir
+- [ ] Faz 11: operatör arayüzü / kontrol paneli (kapsamı yukarıda)
 
 ---
 
@@ -1044,6 +1497,8 @@ Toplantının tek kişideki karşılığı. Haftada bir, 30 dakika, sabit gün �
 | Tek kişi durursa proje durur (bus factor 1) | Sigortası yok, hasar azaltması var: `main` her zaman çalışır, kararlar defterde gerekçeli, ölçümler yeniden üretilebilir (§11) | Sürekli |
 | Donanım fazlarının süresi ölçülmedi | Tahmin olarak işaretlendi; ilk gerçek sayıda §10 tablosu güncellenir | Faz 12-14 |
 | Operatör müdahale edemiyor | Faz 11 kontrol paneli; gerçek sürücüden (Faz 15) önce bitmesi şart | Faz 11 |
+| **Yabancı cisim, kayan plaka, motor stall** | **Çarpışma koruması (Faz 10) BUNLARI ÖNLEMEZ** ve önlediğini iddia etmez: hareket öncesi kontrol yalnız modellediği dünyayı bilir. Sigortası akım/kuvvet ölçümüdür (§5 elektronik şartnamesi) ve MCU'daki servo döngüsüdür | Faz 13-14 |
+| Sapmanın en kötü durumu ortalamadan 17 kat büyük | 2026-09-06'da ölçüldü ve **sebebi bulunmadı**: cıvatalı temas düzeltilince ortalama 0.359 → 0.032 mm indi, en kötü 0.598 → 0.555 mm'de kaldı. Kuyruğu yapan şey ayrı bir mekanizmadır (§3) | Açık soru |
 
 ### Güvenlik — pazarlık konusu değil
 
@@ -1115,6 +1570,19 @@ Verilen kararlar ve gerekçeleri. Bir karar değişirse eskisi silinmez, üstü 
 | 2026-09-05 | Kolun kendi görüntüsüne girmesi kabul edildi, ölçülerek | Yanal ofsetle kol karenin en çok %2.5'ini kaplıyor (tarama_yan; merkez pozda %0.0). Eye-in-hand kurulumlarda olağandır ve "kol asla kareye girmesin" kısıtı gerçek hücrede de sağlanamaz. Kabul kararı ölçüme dayanıyor: 100 tur / 600 delikte **yanlış tespit 0, eşleşmeyen tespit 0, kimlik doğruluğu %100** — dedektör kolu bir kez bile parça sanmadı | Kolu kareden tümüyle çıkaran yaw'lar aranabilirdi ama bu, dedektörden robustluk beklemek yerine sahneyi dedektöre göre ayarlamak olurdu |
 | 2026-09-05 | §3'teki iki ölçülmüş sayı **yanlış çıktı ve düzeltildi** | (1) "Öğretilmiş tarif görüntüye dört kat daha iyi oturuyor" (artık 0.024 vs 0.103) tek turdan alınmıştı; 20 tura çıkarılınca fark yok oldu (0.084 vs 0.081) ve eski montajla yapılan kontrol koşusu da aynı sonucu verdi (0.081 vs 0.082). (2) "Tekrarlanabilirlik σ = 0.0057 mm" tekrarlanabilirlik değil: `--sabit-parca` senaryosu belirlenimci, 2 tur ile 30 tur aynı sayıyı veriyor; o σ üç deliğin sapmaları arasındaki yayılım | Sayıları sessizce güncellemek mümkündü. Kayda geçirildi çünkü ikisi de aynı hatanın örneği: tek bir koşudan çıkarılan sonuç, sayıyla desteklenmiş görünse de gürültü olabilir |
 | 2026-08-22 | Delik lekesi ağız düzlemine düşürülür | Gömülü delik varsayımıyla dip düzlemi denendi ve ölçüldü: agiz 0.78 / dip 1.07 mm. Sahnedeki delik yüzeyle hizalı, ortada kayacak derinlik yok | 'dip' seçeneği duruyor; gerçek kör delikte doğru seçim odur |
+| 2026-09-06 | Dikey sapma ölçütün **YANINA** eklendi, yatay olan değiştirilmedi | §3'ün birincil ölçütü kurulduğundan beri yalnız yataydı (`_yatay_uzaklik_m`) ve dikey bileşen HİÇ ölçülmemişti; ölçülünce en derin bastırma 3.124 mm çıktı — en kötü yatay kol bileşeninin (0.488 mm) altı katı ve temas kuvvetini belirleyen bileşen o. `DokunSonucu.dikey_sapma_m` **işaretli**: negatif = bastırma, pozitif = değmemiş; ikisi bambaşka arızalardır ve mutlak değerde birbirini götürürler | Birincil ölçütü 3B mesafeye çevirmek daha dürüst tek sayı verirdi ama §3'teki bütün tablo (0.375/0.611 dahil) yataydır ve hiçbir satırı eskisiyle karşılaştırılamaz hâle gelirdi |
+| 2026-09-06 | Bastırmanın tork kısmı **şartnameye şart olarak yazıldı**, bugün kod değiştirilmedi | Sebep ölçülerek mekanizmaya indirildi: J2 iniş süresinin %56'sında tork sınırında, kol frenleyemiyor. Tork bağlayıcı olmaktan 3.5 Nm'de çıkıyor (aşma 0.897 mm'de doyuyor). Bu bir kontrol ayarı değil §5'teki 1.00x marjın davranışa yansıması; motor ve redüksiyon kararı Faz 12/13'ün işidir ve bugün sim'de çözülmüş gibi göstermek gerçek kolda geri gelirdi | `kuvvet_pay_orani` 0.80 -> 1.00 tek satırdı ve 2.493 -> 1.283 mm kazandırıyordu; reddedildi çünkü o oran motorun anma torkunda sürülmemesi için var (step motor anma torkuna yakın adım kaçırır) ve neyi koruduğu hiç ölçülmedi. Ölçülmemiş bir güvenlik marjını 1.2 mm için harcamak sim'de kazanıp gerçekte kaybetmektir |
+| 2026-09-06 | ~~Doğrusal yola yavaşlama profili~~ **iki biçimde denendi, ölçülerek reddedildi, kodu bırakılmadı** | (a) Ara nokta zamanlamasına yamuk profil: yavaşlama 0/5/10/20 mm -> aşma 2.298/2.351/2.358/2.358 mm, etkisiz. Sebebi de ölçüldü: `_motor_hedefi_gonder` her ara noktada servoya tam `maxVelocity` veriyor, yani servo her 2 mm'lik basamağa TAM HIZLA saldırıyor; ara noktanın ne zaman verildiği önemsiz (kol daima bir adım geride, 1.920 mm). (b) Servonun `maxVelocity`'sine rampa: 5 mm'de hiçbir iniş tamamlanmadı, 10 mm'de aşma 7.057 mm — daha kötü, çünkü yavaşlayan kol sükûnet eşiğini konum eşiğinden önce sağlıyor | Faz 10'un planı bu çözümü öngörüyordu ve gerekçesi sağlamdı ("gerçek MCU'nun zaten yapması gereken şey"). Ölçüm gerekçeyi çürüttü: kol frenleyemiyorsa sebep komutun hızı değil, frenleyecek torkun olmamasıdır. Etkisiz kod çevrim süresine mal olacağı için depoda bırakılmadı |
+| 2026-09-06 | Kamera braketi robotun tarifine (URDF) girdi, kütlesiyle | Braket flanşa cıvatalı, alete değil: alet değişince kıpırdamaz. 2026-09-06'ya kadar yalnız ölçüm ikizinde ve KÜTLESİZ vardı, yani §5'in yük tablosu kolun taşıdığı gerçek bir kütleyi saymıyordu | Ölçüm ikizinde bırakmak ucuzdu ama üretim sahnesi gerçeği görmezdi; kütlesiz eklemek de aynı körlüğü sürdürürdü |
+| 2026-09-06 | Braket uzvuna `<visual>` KONMADI, yalnız `<collision>` | Kameranın origin'i tam o kutunun merkezindedir; görsel gövde konsa kamera kendi mesh'inin içinde kalırdı ve TinyRenderer o düzende `getCameraImage`'da kilitleniyor (CI'ı 20 dk donduran arıza). Çarpışma gövdesi oluşturucuya görünmez | Görsel eklemek GUI'de güzel dururdu; yakın düzlemi büyütmek daha önce denendi ve ÇÖZMEDİ |
+| 2026-09-06 | Robotun cıvatalandığı mobilyayla teması süzülüyor (`_civatali_temaslari_ele`) | ÖLÇÜLDÜ: PyBullet silindirlere 1 mm marj koyuyor, kaide sütunu bir silindir, yani robot masaya sürekli 1 mm gömülüydü. Kalıcı temas kısıtı motor kısıtlarıyla aynı çözücüde çözülüyor ve artığı FLANŞ YÜKÜYLE ölçekliyor — braket eklenince varış toleransını aştı (j4 71.87 mrad geride, uçta 9.674 mm). Cıvatalı bağlantı bir temas çifti değildir | Yerçekimi telafisi yazmak planlanmıştı ve GEREKMEDİ: hiçbir eklem doymuyordu (en yüksek %52.5), kazancı 4 katına çıkarmak ve süreyi 4 katına uzatmak da düzeltmiyordu. Sebep tork değil modelleme hatasıydı |
+| 2026-09-06 | Süzülecek uzuvlar elle yazılmıyor, ölçülerek bulunuyor | Başlangıç duruşunda montaj kutusuna değen uzuvlar taranır ve loga yazılır; kol tasarımı değişirse liste kendiliğinden değişir | Sabit `link_1` listesi bugün doğru olurdu ama kaide değiştiği gün sessizce yanlış olurdu |
+| 2026-09-06 | Taşınabilir çarpışma modeli bilinçli KARAMSAR | Kabul ölçütü tek yönlüdür: yanlış-temiz sıfır. Kutu kesitler çevrel yarıçapla sarılır (link_2 +7.0, link_3 +6.4 mm), kapsül-kutu mesafesinden örnekleme payı düşülür (1-Lipschitz gerekçesiyle kanıtlanmış alt sınır). Ölçüldü: 500 duruş / 4454 çift, yanlış-temiz 0, karar bandında en iyimser −0.012 mm | Kesin geometri (GJK) daha dar sonuç verirdi ama elle yazılan bir dışbükey mesafe çözücüsünün kendi hataları korumanın altına girerdi |
+| 2026-09-06 | Alet DÜZ UÇLU silindir olarak modellendi, kapsül değil | ÖLÇÜLDÜ: kapsülün küresel ucu TCP'nin 8 mm altına sarkıyor; uç plakaya değdiğinde model "alet masanın içinde" diyordu ve koruma HER inişi reddediyordu. Sarkma gerçek değil, gövdenin yanlış modellenmesiydi | Kolun uzuvlarında kapsül KORUNDU: onlar hiçbir yüzeye yaklaşmıyor ve oradaki fazlalık güvenli yönde |
+| 2026-09-06 | Koruma hareket ÖNCESİ çalışır, iniş sırasında gözcü yok | Hareket başladıktan sonra durdurmak gerçek kolda frenleme mesafesi kadar geç kalır ve o mesafe modellenmemiştir. Hiç başlamamak ölçülebilen tek garantidir | Her sim adımında tam tarama ölçüm aracının işini üretim yoluna taşırdı; iniş gözcüsü ise modellenmemiş bir sayıya güvenirdi |
+| 2026-09-06 | Plaka DELİKLİ modellenir; alet↔parça çifti taramadan çıkarılmaz | Çift tamamen muaf tutulsaydı, oturtma kaydığında ya da hedef dolu yüzeye düştüğünde koruma "bu çift zaten muaf" derdi. Muafiyet yalnız hedef deliğin ağzıdır | İlk taslak çifti tamamen muaf tutuyordu; gözden geçirmede kör nokta bulundu |
+| 2026-09-06 | Muafiyet silindiri OTURTULMUŞ deliğe çakılı, komutlanan hedefe değil | Hedefe göre kurulsaydı silindir hedefle birlikte kayardı: nereye komut verirsen orası "delik" sayılırdı ve kontrol hiçbir şey yakalamazdı | Hedeften kurmak bir satır daha kısaydı ve kontrolü tamamen boşa çıkarırdı |
+| 2026-09-06 | `azami_kuvvet_nm` 2.5 Nm bırakıldı (3.5'e çıkarılmadı) | Motor ve redüksiyon seçimi Faz 12/13'ün işidir; bugün değiştirmek ölçümü değil varsayımı değiştirmek olurdu. Marjın 1.00x → 0.888'e düştüğü §5'e yazıldı | 3.5 Nm bastırmayı 2.75 → 0.18 mm indiriyor (ölçüldü) ama NEMA17 8:1 varsayımını geçersiz kılar ve yeni motor seçimi gerektirir |
 
 ### Fikir defteri
 

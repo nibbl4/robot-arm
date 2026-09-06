@@ -88,6 +88,14 @@ def bir_tur_kos(hucre: Hucre, senaryo_cfg: dict[str, Any]) -> TurSonucu:
 
         if yetenek_adi == _YETENEK_TARA:
             tarama_sonucu = tarama_yetenegi.tara(hucre, adim)
+            # Parçanın yeri korumaya BURADAN gider: oturtmanın bulduğu poz,
+            # sahnenin bildiği gerçek poz değil. Tarama düşse bile bildirilir
+            # (None geçer) — eski bir parça pozuyla korumak, korumamaktan
+            # kötüdür: engel artık orada olmayabilir.
+            oturtma = getattr(tarama_sonucu, "oturtma", None)
+            hucre.parcayi_bildir(
+                getattr(oturtma, "parca_pozu_dunyada", None) if oturtma else None
+            )
             if not tarama_sonucu.basarili:
                 return TurSonucu(
                     tamamlandi=False,

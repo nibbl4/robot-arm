@@ -171,6 +171,84 @@ hareket:
   # edilemiyor demektir; hareket hata ile sonlanır.
   dogrusal_ara_tolerans_m: 0.01
 
+# Çarpışma koruması (PROJE.md §3, Faz 10). Sürücünün hareket öncesinde
+# yaptığı tek kontrol eklem limitidir ve ÖLÇÜLDÜ: limitlerin İÇİNDE 5000
+# duruşun %42.1'i çarpışıyor, en derin girme -157.7 mm. Görev yolunun temiz
+# kalmasını sağlayan hiçbir mekanizma yoktu.
+carpisma:
+  # Kapatılabilir olması bilinçli: koruma yeni bir katmandır ve bir arıza
+  # aranırken devre dışı bırakılabilmelidir. Kapalıyken sessiz değildir —
+  # yetenek katmanı korumasız koştuğunu bilir.
+  etkin: true
+
+  # Hiç değmemesi gereken çiftlerde istenen asgari boşluk.
+  #
+  # ÖLÇÜLEREK SEÇİLDİ, uydurulmadı. Önce pay SIFIRA konup 20 tur koşuldu
+  # (200 hareket, 60 iniş) ve modelin görev yolunda gördüğü en dar boşluk
+  # kaydedildi:
+  #
+  #     gözlenen en dar boşluk   5.000 mm   (çift: alet <-> masa)
+  #     reddedilen hareket       0 / 200
+  #
+  # O 5 mm YAPISALDIR ve tesadüf değildir: plaka 6 mm kalın, uç plakanın
+  # üstüne iniyor, modelin örnekleme payı 1 mm. Yani alet masaya bundan daha
+  # fazla yaklaşamaz — görev bunu gerektirmiyor.
+  #
+  # Pay, gözlenenin BERİSİNE kondu (kalıp: config/cell.yaml'daki eğim aralığı
+  # sınırı — "sınır haritanın kenarına değil, kenarın berisine konur").
+  # 2 mm, gözlenen en darın 2.5 katı altında; görev yolunda yanlış alarm
+  # bırakmıyor ama masaya/plakaya yaklaşan her yolu yakalıyor.
+  #
+  # BU SAYI MODELİN ÇERÇEVESİNDEDİR, gerçek boşluğun değil: model bilinçli
+  # olarak karamsardır ve PyBullet'e karşı ölçülen ortalama karamsarlığı
+  # 12.9 mm'dir (PROJE.md §3). Yani 2 mm'lik model payı, gerçekte ondan
+  # geniş bir boşluğa karşılık gelir.
+  koruma_payi_m: 0.002
+
+  # Kapsül-kutu mesafesinde doğru parçasının örnekleme aralığı. Yarısı
+  # sonuçtan PAY olarak düşülür (kinematics/carpisma.py: mesafe fonksiyonu
+  # 1-Lipschitz olduğu için bu, kanıtlanmış bir alt sınır verir).
+  model_ornekleme_adimi_m: 0.002
+
+  # Serbest harekette hiçbir eklem iki ara nokta arasında bundan fazla
+  # dönmesin. Doğrusal harekette adım sürücünün dogrusal_adim_m'inden gelir —
+  # koruma başka sıklıkla tararsa sürücünün geçtiği noktayı atlayabilir.
+  eklem_ara_nokta_araligi_rad: 0.05
+
+  # Aletin deliğe girmesine izin verilen silindir, delik yarıçapından bu kadar
+  # DAHA daraltılır. Sebep: hedefin yeri oturtmadan gelir ve oturtmanın kendi
+  # artığı vardır (ölçülen RMS 0.05 mm mertebesinde). Pay, o artığın birkaç
+  # katıdır — muafiyet, güvenilen sayının belirsizliğinden geniş olmamalı.
+  oturtma_payi_m: 0.001
+
+  # Ucun plakaya bastırmasına izin verilen en büyük derinlik.
+  #
+  # NEDEN AYRI BİR KURAL: bastırma hareket SIRASINDA oluşur (kolun komutunu
+  # aşmasıdır) ve yol taramasıyla önceden görülemez. Koruma bunu göremez;
+  # iniş bittikten sonra ölçülen dikey sapma bu bütçeyle karşılaştırılır
+  # (yetenek/hareket.py). Ek yoklama maliyeti yoktur — dikey sapma zaten
+  # ölçülüyordu.
+  #
+  # ÖLÇÜLEN (100 tur / 300 iniş, 2026-09-06, kamera braketi takılı ve cıvatalı
+  # temas düzeltilmiş hâlde):
+  #     en derin bastırma   0.810 mm
+  #     ortalama            0.045 mm
+  # Bütçe bunun 2.5 katına kondu. Gerekçe: sayı ölçülmüş bir TABANDIR, hedef
+  # değil — tahrik zayıflarsa, iniş hızlanırsa ya da flanşa yük eklenirse
+  # büyür. 2 mm, düzeltme ÖNCESİNDE ölçülen 3.124 mm'yi yakalar; yani bütçe
+  # bugünkü hâli onaylamak için değil, bozulmayı görmek için var.
+  #
+  # 3.0 mm'lik §3 bütçesiyle KARIŞTIRILMAMALI: o RADYAL (yatay) bütçedir,
+  # buradaki DİKEYDİR. İkisi ayrı arızalardır (yetenek/sonuclar.py).
+  bastirma_butcesi_m: 0.002
+
+  # Yukarıdaki bütçenin dayandığı ÖLÇÜM. Ayarda durmasının sebebi
+  # tests/test_koruma.py'nin kısıtı bağlayabilmesi:
+  #     inis_derinligi_m + olculen_en_derin_bastirma_m <= bastirma_butcesi_m
+  # İniş derinliği negatife çekilir ya da bastırma yeniden ölçülmeden bütçe
+  # daraltılırsa test düşer. Yeniden ölçüldüğünde bu satır da güncellenir.
+  olculen_en_derin_bastirma_m: 0.00081
+
 ik:
   maks_iterasyon: 200
   kalinti_esigi_m: 0.0001
