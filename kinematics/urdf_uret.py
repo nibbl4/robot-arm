@@ -172,6 +172,61 @@ def _eklem(ad: str, ust: str, alt: str, xyz: Sequence[float], eksen: Sequence[fl
     )
 
 
+# --- kamera braketi -------------------------------------------------------
+
+
+def _kamera_braketi(braket_cfg: dict[str, Any]) -> str:
+    """Kamera gövdesinin kaba kutusu — tool0'a cıvatalı.
+
+    NEDEN ROBOTUN TARİFİNDE: braket flanşa cıvatalıdır, alete değil. Alet
+    değiştiğinde kamera kıpırdamaz (driver/base.py'deki flans_pozu / uc_pozu
+    ayrımının sebebi de budur). Bu yüzden alet geometrisi config/tools/*.yaml'da
+    kalırken braket URDF'e girer.
+
+    ÇERÇEVE: eklem başlangıcı config/cell.yaml'daki
+    kamera.ucta.ofset_flans_cercevesinde ile AYNI sayıdır ve AYNI çerçevededir
+    (tool0'daki sabit Rz(pi) zaten uygulanmış durumda). İki dosyada duran aynı
+    sayıyı tests/test_hucre_yerlesimi.py birbirine bağlar; ayrışırsa kamera
+    modelde bir yerde, URDF'te başka yerde olur ve hiçbir şey patlamaz.
+
+    KUTUNUN MERKEZİ MERCEK NOKTASIDIR — Faz 8 ve Faz 10 adım 0'daki bütün
+    braket boşluk ölçümlerinin varsaydığı düzen (config/kol_tasarimi.yaml,
+    kamera_braketi.govde_boyut_m açıklaması). Boyut sırası [radyal, yanal,
+    eksenel], yani tool çerçevesinde x, y, z.
+
+    GÖRSEL GÖVDE YOK, YALNIZ ÇARPIŞMA. Ölçülmüş bir arızadır, tercih değil:
+    kameranın kendi origin'i tam bu kutunun merkezindedir, yani görsel gövde
+    konsaydı kamera kendi mesh'inin İÇİNDE kalırdı. TinyRenderer'ın Linux
+    derlemesi o düzende getCameraImage'da kilitleniyor — CI'ı 20 dakika
+    donduran arıza buydu ve yakın düzlemi 0.05 -> 0.15 m büyütmek ÇÖZMEMİŞTİ
+    (PROJE.md §3). Çarpışma gövdesi oluşturucuya görünmez, bu yüzden güvenli.
+
+    KÜTLE 2026-09-06'da (Faz 10 adım 1c) eklendi. Ondan önce braket yalnızca
+    app/carpisma_olcum.py'nin ölçüm ikizinde, kütlesiz bir kutu olarak vardı;
+    yani üretim sahnesinde ne gövdesi ne ağırlığı vardı ve §5'in yük tablosu
+    kolun fiilen taşıdığı bir kütleyi hesaba katmıyordu.
+    """
+    boyut = [float(o) for o in ayarlar.al(braket_cfg, "govde_boyut_m")]
+    kutle = float(ayarlar.al(braket_cfg, "kutle_kg"))
+    yaricap = float(ayarlar.al(braket_cfg, "yanal_yaricap_m"))
+    sekil = f'<box size="{_uc(boyut)}"/>'
+    return (
+        "  <!-- KAMERA BRAKETI - govdesi ve kutlesi. GORSEL YOK; sebebi\n"
+        "       kinematics/urdf_uret.py _kamera_braketi aciklamasinda:\n"
+        "       kamera tam bu kutunun MERKEZINDE oturuyor ve gorsel govde\n"
+        "       konsa kendi mesh'inin icinde kalirdi. -->\n"
+        f'  <joint name="kamera_braketi_eklemi" type="fixed">\n'
+        f'    <parent link="tool0"/>\n'
+        f'    <child link="kamera_braketi"/>\n'
+        f'    <origin xyz="{_uc([yaricap, 0.0, 0.0])}" rpy="0 0 0"/>\n'
+        f'  </joint>\n'
+        f'  <link name="kamera_braketi">\n'
+        + _atalet_blogu(kutle, 0.0, _kutu_ataleti(kutle, boyut))
+        + _sekil_blogu("collision", sekil, 0.0)
+        + f'  </link>\n'
+    )
+
+
 # --- üretici --------------------------------------------------------------
 
 
@@ -327,6 +382,8 @@ def uret(tasarim_cfg: dict[str, Any]) -> str:
         f'  </joint>'
     )
     satirlar.append(_bos_atalet("tool0").rstrip("\n"))
+    satirlar.append("")
+    satirlar.append(_kamera_braketi(ayarlar.al(tasarim, "kamera_braketi")).rstrip("\n"))
     satirlar.append("</robot>")
     return "\n".join(satirlar) + "\n"
 

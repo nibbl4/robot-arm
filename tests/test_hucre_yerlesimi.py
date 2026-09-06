@@ -213,3 +213,63 @@ def _masa_kutusu(hucre_cfg: dict) -> dict:
     ]
     assert len(masalar) == 1, "hucrede tam olarak bir 'masa' kutusu bekleniyor"
     return masalar[0]
+
+
+# --- kamera braketi: aynı sayı üç dosyada (Faz 10, adım 1c) ---------------
+
+
+def test_braket_yaricapi_urdf_ve_kamera_ofsetinde_ayni(
+    hucre_cfg: dict, tasarim_cfg: dict
+) -> None:
+    """Kameranın yanal ofseti ile braketin tasarım yarıçapı AYNI sayı olmalı.
+
+    İki dosyada duruyorlar ve 2026-09-06'ya kadar hiçbiri diğerini kontrol
+    etmiyordu:
+
+        config/cell.yaml          kamera.ucta.ofset_flans_cercevesinde.konum_m
+        config/kol_tasarimi.yaml  tasarim.kamera_braketi.yanal_yaricap_m
+
+    Braket artık URDF'in bir uzvu (kinematics/urdf_uret.py) ve konumunu
+    İKİNCİSİNDEN alıyor; kamera pozunu hesaplayan kod (sim/pybullet_camera.py)
+    ise BİRİNCİSİNDEN. Ayrışırlarsa kamera modelde bir yerde, çarpışma
+    gövdesi başka yerde olur ve HİÇBİR ŞEY PATLAMAZ: el-göz kalibrasyonu
+    kendi içinde tutarlı ama gerçek montajla ilgisiz bir sayıyı doğrular,
+    braket boşluk ölçümleri var olmayan bir geometriyi ölçer.
+
+    y ve z bileşenleri de bağlanıyor: braket alet ekseninin YANINDADIR
+    (yalnız +x) ve flanş YÜZÜNDEDİR (z=0). Üretici bu düzeni varsayarak
+    eklem başlangıcını [yaricap, 0, 0] yazıyor.
+    """
+    ofset = ayarlar.al(hucre_cfg, "kamera.ucta.ofset_flans_cercevesinde")
+    konum = [float(v) for v in ayarlar.al(ofset, "konum_m")]
+    yaricap = float(ayarlar.al(tasarim_cfg, "tasarim.kamera_braketi.yanal_yaricap_m"))
+
+    assert konum[0] == pytest.approx(yaricap, abs=1e-12), (
+        f"kamera ofseti {konum[0]} m, braket tasarim yaricapi {yaricap} m — "
+        "URDF'teki braket ile kameranin yeri ayrismis"
+    )
+    assert konum[1:] == pytest.approx([0.0, 0.0], abs=1e-12)
+    assert [float(v) for v in ayarlar.al(ofset, "rpy_rad")] == pytest.approx(
+        [0.0, 0.0, 0.0], abs=1e-12
+    )
+
+
+def test_kameranin_tcp_gerisi_alet_boyuyla_tutarli(
+    hucre_cfg: dict, tasarim_cfg: dict
+) -> None:
+    """`eksenel_geri_m`, aletin TCP ofseti kadar olmalı.
+
+    Kamera flanş yüzündedir (yukarıdaki test), alet ise flanştan
+    `uc_ofseti.konum_m[2]` kadar ileri uzanır — yani kamera TCP'nin tam o
+    kadar gerisindedir. Tasarım türetmesi (app/tasarim_turet.py, tcp_bulutu)
+    tarama noktalarını bu sayıyla yerleştiriyor: ayrışırsa kol tarama pozunda
+    plakaya yanlış mesafeden bakar ve ÖLÇEK kayar — §3'ün bütün mm/piksel
+    sayıları sessizce yanlış olur.
+    """
+    alet_cfg = ayarlar.yukle(str(ayarlar.al(hucre_cfg, "alet.tanim_dosyasi")))
+    alet_boyu = float(ayarlar.al(alet_cfg, "alet.uc_ofseti.konum_m")[2])
+    geri = float(ayarlar.al(tasarim_cfg, "tasarim.kamera_braketi.eksenel_geri_m"))
+    assert geri == pytest.approx(alet_boyu, abs=1e-12), (
+        f"tasarim kamerayi TCP'nin {geri} m gerisinde varsayiyor ama alet "
+        f"{alet_boyu} m uzun — tarama mesafesi ve olcek kayar"
+    )

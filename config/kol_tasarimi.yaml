@@ -118,6 +118,20 @@ tasarim:
     # ekseninden 70 - 29/2 = 55.5 mm uzakta kalır).
     govde_boyut_m: [0.029, 0.029, 0.055]
 
+    # BRAKET + KAMERANIN KUTLESI. PASS-1 VARSAYIMI, olcum DEGIL: 29x29x55 mm
+    # bir kamera modulu (~0.04 kg) ile onu tasiyan basilmis braket (~0.04 kg).
+    # Faz 12'de CAD cikinca uzuv kutleleri gibi olculup degistirilecek.
+    #
+    # NEDEN SIFIR DEGIL: bu kutle bugune kadar HICBIR YERDE yoktu -- braket
+    # yalnizca olcum ikizinde, kutlesiz bir kutu olarak vardi. Yani §5'in yuk
+    # tablosu kolun fiilen tasidigi bir kutleyi hesaba katmiyordu ve iyimserdi.
+    # Kutle flanstan 70 mm RADYAL uzakta oldugu icin J2'ye katkisi durusa
+    # baglidir (kol bilek acisiyla doner); app/tork_olcum.py bunu tarar.
+    #
+    # KARAR TEK TAHMINE ASILI DEGIL: J2 torku 0.04 / 0.08 / 0.12 kg icin
+    # olculur ve ucu de PROJE.md §5'e yazilir.
+    kutle_kg: 0.08
+
   govde:
     # URDF'in çarpışma ve atalet gövdeleri bu kesitlerden ÜRETİLİR.
     # PASS-1 VARSAYIMI: basılmış kutu profil. Faz 12'de CAD'den ölçülen
