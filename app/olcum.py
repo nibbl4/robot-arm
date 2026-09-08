@@ -16,11 +16,13 @@ gerekir. Gerçek hücrede bu sayı komparatörle üretilir (PROJE.md §9).
 
 from __future__ import annotations
 
+import argparse
+import dataclasses
 import logging
 import statistics
 import sys
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Optional, Sequence
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -124,11 +126,20 @@ def _yuvarla(degerler: list[float], islev, basamak: int = 4):
     return round(islev(degerler), basamak) if degerler else None
 
 
-def main() -> int:
+def main(argv: Optional[list[str]] = None) -> int:
+    secenekler = _secenekleri_oku(argv)
+
     robot_cfg = ayarlar.yukle("robot.yaml")
     hucre_cfg = ayarlar.yukle("cell.yaml")
     vision_cfg = ayarlar.yukle("vision.yaml")
     loglama.kur(ayarlar.al(hucre_cfg, "log"))
+
+    # --parca SAHNENİN parçasını değiştirir, yalnız modeli değil: dedektör,
+    # eşleştirici ve sahne aynı tarifi görmek zorunda. Yalnız model
+    # değiştirilseydi dedektör yanlış ölçüde plaka arar ve bütün tespit
+    # sessizce boşa düşerdi.
+    if secenekler.parca:
+        hucre_cfg["hucre"]["parca"]["tanim_dosyasi"] = secenekler.parca
 
     # Ölçüm penceresiz ve gerçek zamansız koşar: yüz turu duvar saatine
     # yaslanarak beklemenin bir anlamı yok.
@@ -150,6 +161,14 @@ def main() -> int:
     # Eşleştiricinin oturtacağı model. Sahne de aynı modeli okur; tarif tek
     # yerden geldiği için ölçüm ile sahne asla ayrışmaz.
     model = parca_modeli.yukle(parca_cfg)
+
+    # ÖLÇÜM SEÇENEĞİ, üretim davranışı değil: yönelim öncelini kaldırıp
+    # kimlik belirsizliğinin ne sıklıkla kalktığını ölçmek için. Simetrik
+    # bir parçada öncel yoksa eşleştirici belirsizliği RAPORLAR, uydurmaz
+    # (vision/eslestirici.py, _yaw_kabul) — ölçülen şey o raporun sıklığıdır.
+    if secenekler.yaw_onceli_yok:
+        model = dataclasses.replace(model, yaw_araligi_rad=None)
+        loglama.olay(_kayitci, "yaw_onceli_kaldirildi", parca=model.ad)
 
     tur_sayisi = int(ayarlar.al(vision_cfg, "olcum.tur_sayisi"))
     eslesme_kati = float(ayarlar.al(vision_cfg, "olcum.eslesme_yaricap_kati"))
@@ -447,6 +466,20 @@ def _hedefi_degerlendir(rapor: dict[str, Any], vision_cfg: dict) -> int:
         hedef_en_kotu_mm=hedef_kotu,
     )
     return 0 if tuttu else 1
+
+
+def _secenekleri_oku(argv: Optional[list[str]]) -> argparse.Namespace:
+    ayristirici = argparse.ArgumentParser(
+        description="Dedektör ve eşleştirici sapma ölçümü (PROJE.md §3)"
+    )
+    ayristirici.add_argument(
+        "--parca", help="sahnenin parça tarifini buradan al (ör. parts/plaka.yaml)"
+    )
+    ayristirici.add_argument(
+        "--yaw-onceli-yok", action="store_true",
+        help="yönelim öncelini KALDIR — kimlik belirsizliğinin sıklığını ölçmek için",
+    )
+    return ayristirici.parse_args(argv)
 
 
 if __name__ == "__main__":

@@ -173,7 +173,9 @@ def test_gecerli_ad_kabul_ediliyor(tipler) -> None:
 # --- tip beyanı: seçim tarife AYNEN düşer --------------------------------
 
 
-def _olcum_sonucu(kabul: bool = True, sacilma_m: float = 0.00002):
+def _olcum_sonucu(
+    kabul: bool = True, sacilma_m: float = 0.00002, simetri: bool = False
+):
     delikler = tuple(
         ogretme_mantigi.OlculenDelik(
             ad=f"delik_{sira}",
@@ -198,6 +200,7 @@ def _olcum_sonucu(kabul: bool = True, sacilma_m: float = 0.00002):
         sebep=ogretme_mantigi.SEBEP_TAMAM if kabul else ogretme_mantigi.SEBEP_SACILMA_BUYUK,
         ogretme=ham,
         esikte_reddedildi=not kabul,
+        simetri_uyarisi=simetri,
     )
 
 
@@ -383,3 +386,33 @@ def test_iptal_forma_donduruyor_ve_yazmiyor(pencere) -> None:
     assert pencere.sayfa() == SAYFA_BEYAN
     assert pencere.kaydet() is None
     assert pencere.yazilan_yol is None
+
+
+@qt_gerekli
+def test_simetri_uyarisi_onay_ekraninda_gorunuyor(pencere) -> None:
+    """Simetri uyarısı KAYDETMEDEN ÖNCE görünmeli.
+
+    Sonradan düzeltmek yeniden öğretmek demek. Uyarı kol çalışırken de
+    çıkar (panelde "!kimlik belirsiz") ama orada bedeli çoktan ödenmiştir:
+    kol yanlış deliğe gitmiştir ve sapma ölçüsü bunu GÖSTERMEZ.
+    """
+    pencere.sonucu_goster(_olcum_sonucu(simetri=True))
+    metin = pencere.uyari_etiketi.text()
+    assert "SİMETRİ" in metin
+    assert "besleme yönü" in metin
+
+    pencere.sonucu_goster(_olcum_sonucu(simetri=False))
+    assert "SİMETRİ" not in pencere.uyari_etiketi.text()
+
+
+@qt_gerekli
+def test_simetri_uyarisi_kaydi_ENGELLEMEZ(pencere) -> None:
+    """Uyarıdır, ret değil: operatör besleme yönünü bilmiyor olabilir.
+
+    Eşleştirici belirsizliği raporluyor ve `yetenek/hedefler.py` belirsiz
+    oturtmada hedef üretmiyor — yani sistem zaten güvenli tarafa düşüyor.
+    Kaydı engellemek, bilgisi olmayan operatörü hiç tanıtamaz hâle
+    getirirdi.
+    """
+    pencere.sonucu_goster(_olcum_sonucu(kabul=True, simetri=True))
+    assert pencere.kaydet_dugmesi.isEnabled() is True

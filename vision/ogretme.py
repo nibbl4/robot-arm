@@ -158,6 +158,54 @@ def yaw_kabul(plaka_pozu_dunyada: Poz, yaw_araligi_rad: Optional[Sequence[float]
     return float(yaw_araligi_rad[0]) <= yaw <= float(yaw_araligi_rad[1])
 
 
+def simetrik_mi(
+    delikler: Sequence[OlculenDelik], tolerans_m: float
+) -> bool:
+    """Delik örüntüsü 180° dönme altında kendisiyle örtüşüyor mu.
+
+    NEDEN SORULUYOR: örtüşüyorsa görüntüde parçanın hangi ucunun ileri
+    baktığını söyleyen HİÇBİR ŞEY yoktur. Eşleştirici bunu uydurmaz,
+    belirsiz diye raporlar (`vision/eslestirici.py`, `_yaw_kabul`) — ama
+    operatör o raporu ancak kol çalışırken görür. Öğretme anında sormak
+    bedavadır ve düzeltmesi de bedavadır: besleme yönü yazılır, biter.
+
+    Sorulmasaydı simetrik bir parça öncelsiz öğretilir, kol her turda
+    örüntünün 180° dönmüş hâline gidebilir ve **sapma ölçüsünde bu hiç
+    görünmez**: her delik bir deliğe oturur, yalnız YANLIŞ olanına.
+
+    Tolerans eşleştiricinin `azami_artik_m`'si ile aynı olmalı (3 mm):
+    orada "aynı delik" sayılan mesafe budur ve simetri testi daha sıkı
+    olsaydı, eşleştiricinin belirsiz bulacağı bir parçayı biz simetrik
+    saymazdık.
+
+    Tek delikli ya da boş örüntü simetrik SAYILMAZ: orada zaten yönelim
+    çözülemez ve öğretme `asgari_delik` eşiğinde reddedilir.
+
+    İKİ DELİKLİ ÖRÜNTÜ HER ZAMAN SİMETRİKTİR ve bu matematiksel bir
+    gerçektir, kusur değil: iki nokta kendi orta noktasına göre daima
+    örtüşür. `eslestirici.asgari_tespit_sayisi` 2 olduğu için iki delikli
+    bir parça öncelsiz öğretilirse uyarı DAİMA çıkar — doğrusu da budur,
+    iki delikten yönelim çözülemez.
+    """
+    if len(delikler) < 2:
+        return False
+
+    merkez_x = sum(delik.merkez_xy_parcada_m[0] for delik in delikler) / len(delikler)
+    merkez_y = sum(delik.merkez_xy_parcada_m[1] for delik in delikler) / len(delikler)
+
+    for delik in delikler:
+        yansima = (
+            2.0 * merkez_x - delik.merkez_xy_parcada_m[0],
+            2.0 * merkez_y - delik.merkez_xy_parcada_m[1],
+        )
+        en_yakin = min(
+            math.dist(oteki.merkez_xy_parcada_m, yansima) for oteki in delikler
+        )
+        if en_yakin > tolerans_m:
+            return False
+    return True
+
+
 def birlestir(
     turlar: Sequence[Sequence[tuple[float, float, float]]],
     azami_artik_m: float,

@@ -593,3 +593,86 @@ def test_arac_plakayi_yaw_araliginda_buluyor(ogretme_kosusu) -> None:
     aralik = ogretme_kosusu["beyan"]["yaw_araligi_rad"]
     assert ogretme_kosusu["plaka_pozlari"]
     assert all(ogretme.yaw_kabul(poz, aralik) for poz in ogretme_kosusu["plaka_pozlari"])
+
+
+# --- simetri uyarısı (Faz 17, kimlik/simetri) ----------------------------
+#
+# Simetrik bir örüntüde görüntüde parçanın hangi ucunun ileri baktığını
+# söyleyen HİÇBİR ŞEY yoktur. Eşleştirici bunu uydurmaz, belirsiz diye
+# raporlar — ama operatör o raporu ancak kol çalışırken görür. Öğretme
+# anında sormak bedavadır; sonradan düzeltmek yeniden öğretmektir.
+
+
+def _delik(ad: str, x: float, y: float) -> ogretme.OlculenDelik:
+    return ogretme.OlculenDelik(
+        ad=ad, merkez_xy_parcada_m=(x, y), gorulme=12,
+        sacilma_m=2e-5, en_kotu_sapma_m=4e-5, olculen_cap_m=0.0133,
+    )
+
+
+def test_izgara_oruntusu_simetrik_bulunuyor() -> None:
+    """2x3 ızgara 180° dönme altında kendisiyle örtüşür — hücredeki plaka."""
+    delikler = tuple(
+        _delik(f"delik_{sira}", x, y)
+        for sira, (x, y) in enumerate(
+            (dx, dy) for dy in (-0.020, 0.020) for dx in (-0.035, 0.0, 0.035)
+        )
+    )
+    assert ogretme.simetrik_mi(delikler, _AZAMI_ARTIK_M)
+
+
+def test_simetriyi_bozan_tek_delik_yetiyor() -> None:
+    """Bir delik kaydırılınca örüntü artık kendisiyle örtüşmez.
+
+    Gerçek parçalarda simetriyi kıran şey genelde budur: tek bir işaret
+    deliği. Test onun YETTİĞİNİ sabitliyor — yetmeseydi kırıcı delik
+    koymanın anlamı kalmazdı.
+    """
+    delikler = (
+        _delik("delik_0", -0.035, -0.020),
+        _delik("delik_1", 0.0, -0.020),
+        _delik("delik_2", 0.035, -0.020),
+        _delik("delik_3", -0.035, 0.020),
+        _delik("delik_4", 0.0, 0.020),
+        _delik("delik_5", 0.020, 0.020),      # kaydırıldı
+    )
+    assert not ogretme.simetrik_mi(delikler, _AZAMI_ARTIK_M)
+
+
+def test_tolerans_eslestiricininkiyle_ayni_mertebede() -> None:
+    """Eşik `azami_artik_m` olmalı: eşleştiricinin 'aynı delik' mesafesi.
+
+    Simetri testi daha SIKI olsaydı, eşleştiricinin belirsiz bulacağı bir
+    parçayı biz simetrik saymaz ve uyarı hiç çıkmazdı — yani uyarı, asıl
+    tehlikeyi kaçırırdı.
+    """
+    # ÜÇ delikle sınanır, iki delikle DEĞİL: iki noktalı bir küme kendi
+    # ağırlık merkezine göre her zaman simetriktir, orada tolerans hiçbir
+    # şeyi ayırt edemez (aşağıdaki teste bakınız).
+    def _sira(kayma_m: float):
+        return (
+            _delik("delik_0", -0.035, 0.0),
+            _delik("delik_1", 0.0, 0.0),
+            _delik("delik_2", 0.035 - kayma_m, 0.0),
+        )
+
+    assert ogretme.simetrik_mi(_sira(_AZAMI_ARTIK_M), _AZAMI_ARTIK_M)
+    assert not ogretme.simetrik_mi(_sira(_AZAMI_ARTIK_M * 3.0), _AZAMI_ARTIK_M)
+
+
+def test_iki_delik_her_zaman_simetrik() -> None:
+    """İki noktalı örüntü kendi merkezine göre HER ZAMAN 180° simetriktir.
+
+    Matematiksel bir gerçek, kusur değil — ve sonucu şu: `asgari_tespit_sayisi`
+    2 olduğu için iki delikli bir parça öncelsiz öğretilirse uyarı DAİMA
+    çıkar. Doğrusu da budur; iki delikten yönelim çözülemez.
+    """
+    for ikinci_x in (0.01, 0.035, 0.2):
+        delikler = (_delik("delik_0", -0.035, 0.0), _delik("delik_1", ikinci_x, 0.0))
+        assert ogretme.simetrik_mi(delikler, _AZAMI_ARTIK_M)
+
+
+def test_tek_delik_simetrik_sayilmaz() -> None:
+    """Tek delikte yönelim zaten çözülemez; öğretme `asgari_delik`te reddedilir."""
+    assert not ogretme.simetrik_mi((_delik("delik_0", 0.0, 0.0),), _AZAMI_ARTIK_M)
+    assert not ogretme.simetrik_mi((), _AZAMI_ARTIK_M)

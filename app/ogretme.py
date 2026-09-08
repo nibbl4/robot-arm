@@ -120,6 +120,10 @@ def main(argv: Optional[list[str]] = None) -> int:
         azami_sacilma_mm=round(sonuc.azami_sacilma_mm, 4),
         # Kumpas beyanı ile ölçülen çapın en büyük farkı — çapraz kontrol.
         azami_cap_farki_mm=round(sonuc.azami_cap_farki_mm(beyan), 4),
+        # Simetrik örüntü + besleme yönü beyan edilmemiş: kimlik belirsiz
+        # kalır ve kol örüntünün 180° dönmüş hâline gidebilir. Kabulü
+        # etkilemez ama tarifle birlikte kayda geçmesi şart.
+        simetri_uyarisi=sonuc.simetri_uyarisi,
         # §2 madde 8'in kabul testi: "10 dakika" bir iddiadır, ölçülmeden
         # yazılmaz. Bu süre sistemin payıdır; operatörün kumpasla ölçme
         # süresi buna dahil DEĞİLDİR ve asıl darboğaz odur.

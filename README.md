@@ -26,11 +26,12 @@ elle düzenlenerek değil, **ölçülerek** tanıtılıyor.
 | Çevrim süresi | **6.69 s** / delik | Doğrusal hız doğruluk için düşürüldü |
 | Takılma, yanlış delik | **0**, **0** | |
 | Tespit sapması (100 tur / 600 delik) | **0.047 mm** ort., 0.210 mm en kötü | Kaçırılan 0, kimlik %100 |
+| Kimlik — yönelim önceli kaldırılınca | %100 → **%44**, sapma 0.020 → **37.6 mm** | Ham tespit AYNI kalıyor; hata sapma ölçüsünde görünmüyor (§3) |
 | Kamera kalibrasyonu katkısı | 0.778 mm | Bütçenin %26'sı |
 | Yeni parça tanıtma (sistem payı) | **7.3 s** | Hedef 10 dk; uçtan uca ölçüm açık (§3) |
 | Erişim (omuz → flanş) | **0.376 m** | Girdi değil, görev zarfından türetildi |
 | Çarpışma koruması | 1000 hareket, **0 reddedilen** | Görev yolunda en dar boşluk 4.762 mm |
-| Test | **407 yeşil** (~55 s) | |
+| Test | **414 yeşil** (~55 s) | |
 
 Sayılar 2026-09-06'da, Faz 10'un bulduğu bir **modelleme hatası düzeltildikten
 sonra** ölçüldü: robot cıvatalandığı masaya sürekli 1 mm gömülü duruyordu ve o
@@ -75,7 +76,7 @@ Bu depodaki komutlar **daima `.venv/bin/` üzerinden** koşulur; çıplak
 ## Koşturma
 
 ```bash
-.venv/bin/pytest tests/ -q               # 407 test, ~55 s
+.venv/bin/pytest tests/ -q               # 414 test, ~55 s
 .venv/bin/python app/senaryo.py --tur 20 # uçtan uca: tara, git, dokun, ölç
 .venv/bin/python app/panel.py --tur 5    # operatör paneli (§2 madde 7)
 .venv/bin/python app/ogretme_arayuz.py   # yeni parça tanıt (§2 madde 8)
@@ -87,7 +88,7 @@ Bu depodaki komutlar **daima `.venv/bin/` üzerinden** koşulur; çıplak
 
 | Araç | Ne ölçer |
 |---|---|
-| `app/olcum.py` | Dedektör sapması (tespit regresyonu) |
+| `app/olcum.py` | Dedektör sapması (tespit regresyonu); `--parca`, `--yaw-onceli-yok` |
 | `app/senaryo.py` | Uçtan uca sapma — §3'ün birincil ölçütü |
 | `app/kinematik_olcum.py` | FK/IK geri hesaplama hatası (§8 adım 2) |
 | `app/carpisma_olcum.py` | Çarpışma boşlukları ve dikey bastırma profili (Faz 10) |

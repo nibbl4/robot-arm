@@ -452,6 +452,19 @@ class OgretmePenceresi(QWidget):
 
     def _uyari_metni(self, sonuc: cekirdek.OlcumSonucu) -> str:
         satirlar: list[str] = []
+        if sonuc.simetri_uyarisi:
+            # Kaydetmeden ÖNCE görülmesi gereken uyarı budur: sonradan
+            # düzeltmek yeniden öğretmek demek. Kol çalışırken de görünür
+            # (panelde "!kimlik belirsiz") ama orada bedeli çoktan ödenmiş
+            # olur — kol yanlış deliğe gitmiştir ve sapma ölçüsü bunu
+            # göstermez.
+            satirlar.append(
+                "SİMETRİ UYARISI — delik örüntüsü 180° döndürülünce kendisiyle "
+                "aynı görünüyor ve besleme yönü beyan edilmedi. Kamera parçanın "
+                "hangi ucunun ileri baktığını GÖREMEZ; kol her turda örüntünün "
+                "dönmüş hâline gidebilir. Biliyorsanız besleme yönünü girip "
+                "yeniden ölçün."
+            )
         if not sonuc.kabul:
             satirlar.append(
                 "REDDEDİLDİ — "

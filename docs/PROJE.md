@@ -919,6 +919,65 @@ simülasyonda ya da ölçüm düzeneğiyle elde edilir.
 | Ardışık deneme (durmadan) | 100 | **100 tur / 300 iniş, 0 takılma** (küçük makineyle yeniden koşuldu 2026-09-05) |
 | Yeni parça tanıtma süresi | 10 dk | **7.3 s** — yalnız SİSTEMİN payı; uçtan uca ölçüm HENÜZ YAPILMADI, protokolü aşağıda |
 
+#### `kimlik_belirsiz` ne sıklıkla kalkıyor — yönelim öncelinin bedeli (2026-09-09)
+
+`yetenek/ozet.py` bu bayrağı baştan beri taşıyor ve docstring'i tehlikeyi
+tarif ediyor: *"aynı tespitleri BAŞKA deliklere atayan rakip bir çözüm
+var… operatör bunu görmezse kol her turda yanlış deliğe gider ve sapma
+ölçüsünde bu HİÇ görünmez."* **Ne sıklıkla kalktığı bugüne kadar
+ölçülmedi.** Ölçüldü.
+
+Deney: aynı parça (`plaka_kucuk`, 2×3 ızgara — 180° dönme altında kendisiyle
+örtüşüyor), aynı 100 tur, tek fark yönelim önceli
+(`parca.yonelim_onceli.yaw_araligi_rad`). Ölçüm
+`app/olcum.py --yaw-onceli-yok` ile yapıldı.
+
+| | öncel VAR | öncel YOK |
+|---|---|---|
+| Ham tespit sapması | 0.047 / 0.197 mm | **0.047 / 0.197 mm** — aynı |
+| Kaçırılan · yanlış tespit | 0 · 0 | **0 · 0** — aynı |
+| Oturtma artığı (RMS) | 0.0486 mm | **0.0486 mm** — aynı |
+| Geçersiz oturtma | 0 / 100 | 0 / 100 |
+| **Belirsiz oturtma** | **0 / 100** | **100 / 100** |
+| **Kimlik doğruluğu** | **%100** | **%44** |
+| **Oturtulmuş sapma** | 0.0196 / 0.0693 mm | **37.58 / 80.65 mm** |
+| **Üretilen hedef** | 300 | **0** |
+
+**Bu tablonun okunacak tek satırı üstteki üçü.** Ham tespit, kaçırılan sayısı
+ve oturtma artığı **bit düzeyinde aynı**. Yani modelin oturması kendi
+ölçüsüne göre KUSURSUZ görünüyor (0.0486 mm) — çünkü örüntü 180° döndürülünce
+de aynı iyilikte oturuyor ve artık ikisini ayırt EDEMEZ. Kimlik ise
+1900 kat yanlış: 0.0196 mm yerine 37.58 mm.
+
+Bu, `yetenek/ozet.py`'nin uyardığı durumun ta kendisi: hata **sapma
+ölçüsünde görünmüyor**. Ölçüme bakarak "her şey yolunda" demek mümkün.
+
+**Sistem güvenli tarafa düşüyor ve bu da ölçüldü:** `yetenek/hedefler.py`
+belirsiz oturtmada hedef üretmiyor (*"'muhtemelen doğrudur' diye kol
+göndermek, yanlış deliğe vida sıkmaktır"*), bu yüzden üretilen hedef **0**.
+Kol hareket etmiyor. Yani öncelsiz simetrik parçada sistem yanlış iş yapmaz,
+**hiç iş yapmaz** — doğru davranış budur ve 100 turda %100 tutarlı.
+
+**Öğretme anında uyarı eklendi.** Öğretilen delik örüntüsü 180° dönme altında
+kendisiyle örtüşüyorsa ve operatör besleme yönü beyan etmediyse, onay
+ekranında kırmızı satır çıkar (`vision/ogretme.py`, `simetrik_mi`). Uyarıdır,
+ret değil: operatör besleme yönünü gerçekten bilmiyor olabilir ve sistem
+zaten güvenli tarafa düşüyor. Ama düzeltmenin en ucuz olduğu an burasıdır —
+sonradan düzeltmek yeniden öğretmek demektir.
+
+`app/olcum.py` artık `--parca` da alıyor ve SAHNENİN parçasını değiştiriyor
+(yalnız modeli değil — ayrışsalardı dedektör yanlış ölçüde plaka arar ve
+bütün tespit sessizce boşa düşerdi). Öğretilen tarif bu yoldan koşuldu:
+100 tur, 0 kaçırılan, 0 belirsiz, kimlik %100, sapma 0.034 / 0.101 mm.
+O sapmanın `plaka_kucuk`'ünkinden (0.047 / 0.197) daha iyi olması tarifin
+iyiliğinden DEĞİL: öğretilen tarifte gezinme zarfı sıfır genişlikte
+(hücre varsayılanı) ve parça her turda aynı yere konuyor.
+
+Bir yan sonuç kayda değer: **iki delikli örüntü her zaman simetriktir**
+(iki nokta kendi orta noktasına göre daima örtüşür). `asgari_tespit_sayisi`
+2 olduğu için iki delikli bir parça öncelsiz öğretilirse uyarı DAİMA çıkar.
+Doğrusu da budur; iki delikten yönelim çözülemez.
+
 #### Dedektör nerede kopuyor — bozunum süpürmesi (2026-09-09)
 
 `app/dayaniklilik_olcum.py`. Kamera ile dedektör ARASINA girip kareyi bozar
@@ -2480,6 +2539,7 @@ Verilen kararlar ve gerekçeleri. Bir karar değişirse eskisi silinmez, üstü 
 | 2026-09-09 | Panel öğretilen tarife geçer ama `cell.yaml` DEĞİŞMEZ | Geçiş olmasaydı operatörün yeni tarifi kullanmak için ayar dosyasını elle düzenlemesi gerekirdi — §2 madde 8'in kapatmaya çalıştığı engelin ta kendisi. Dedektör, model ve sahne BİRLİKTE yenilenir; biri eskide kalsaydı hiçbir şey patlamaz, dedektör yanlış ölçüde plaka arar ve bütün tespit sessizce boşa düşerdi | Dosyayı kalıcı değiştirmek daha "tamamlanmış" görünürdü ve §14 (2026-09-07) tam olarak onu reddetti: ayar makine tarafından yazılırsa hangi ölçümün hangi ayarla alındığı bilinmez. Geçiş o seans içindir; hangi ürünün koştuğu mühendisin kararıdır |
 | 2026-09-09 | Dayanıklılık **ölçüldü, düzeltilmedi** | Altı bozunum süpürüldü ve kopma noktaları §3'e yazıldı. Bulgular düzeltmeye çevrilmedi: hangi bozunumun gerçekten sorun olduğunu simülasyon söyleyemez. Gradyanı bugün düzeltmek, gerçek hücrede olmayan bir soruna kod yazmak olabilir; tablo ise Faz 15'te nereye bakılacağını hazır tutuyor | Bulunan her kusuru hemen düzeltmek doğal refleksti. Reddedildi çünkü düzeltmenin doğruluğu ancak gerçek kamerayla sınanabilir — sim'de kazanıp gerçekte kaybetme kalıbı. İki bulgu yine de bugünden not edildi: aydınlatma asimetrisi (`leke_esik_orani` oranı yukarı sıkıştırıyor) ve gradyanın SESSİZ olması (delik sayısı doğru, konum 2.48 mm kayıyor) |
 | 2026-09-09 | Örtüşme ve kadraj kaymasında **delik kaybı kopma sayılmaz** | Örtülen ya da kadraj dışına çıkan delik gerçekten görünmüyor; görünmeyeni bulmadı diye dedektöre "koptu" demek ölçümü yanlış okumaktır. O iki bozunumda ölçüt yanlış tespit ile sapmadır — görünmeye devam eden delikler hâlâ doğru okunuyor mu | Tek bir ölçüt bütün bozunumlara uygulanabilirdi ve tablo daha düzenli görünürdü; ama örtüşme satırı "dedektör %10 örtüde koptu" derdi ve bu YANLIŞ bir cümledir. Ayrım ayarda duruyor (`gorunmezlik_bekleniyor`), kodda gömülü değil |
+| 2026-09-09 | Simetri, ÖĞRETME anında uyarılıyor — ret değil | Öğretilen örüntü 180° dönme altında kendisiyle örtüşüyorsa ve besleme yönü beyan edilmediyse onay ekranında kırmızı satır çıkar. Ölçüldü: öncelsiz simetrik parçada 100 oturtmanın **100'ü belirsiz**, kimlik doğruluğu **%44**, oturtulmuş sapma 0.0196 → **37.58 mm**. Ham tespit ve oturtma artığı ise BİT DÜZEYİNDE AYNI kalıyor — hata sapma ölçüsünde görünmüyor. Düzeltmenin en ucuz olduğu an öğretme anıdır | Reddetmek düşünüldü ve reddedildi: operatör besleme yönünü gerçekten bilmiyor olabilir ve sistem zaten güvenli tarafa düşüyor (`yetenek/hedefler.py` belirsiz oturtmada hedef üretmiyor — ölçüldü, üretilen hedef 0). Kaydı engellemek, bilgisi olmayan operatörü hiç tanıtamaz hâle getirirdi |
 
 ### Fikir defteri
 

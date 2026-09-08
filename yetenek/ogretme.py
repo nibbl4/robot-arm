@@ -134,6 +134,11 @@ class OlcumSonucu:
     plaka_pozlari: tuple[Poz, ...] = ()
     cap_uyarilari: tuple[CapUyarisi, ...] = ()
 
+    # Örüntü 180° dönme altında kendisiyle örtüşüyor ve operatör besleme
+    # yönü BEYAN ETMEDİ. Kabulü etkilemez, uyarır — görüntüden çözümü
+    # olmayan bir belirsizlik bu (vision/ogretme.py, simetrik_mi).
+    simetri_uyarisi: bool = False
+
     # Reddi bu modül mü LOGLADI. Olay adları operatörün gördüğü sözleşmedir
     # (PROJE.md §4) ve aynı ret iki kez farklı adla düşmemeli: eşik reddini
     # `ogretme_reddedildi` diye burası yazar, daha erken düşen redleri
@@ -350,6 +355,19 @@ def olc(
         return _red(ham.sebep, ham=ham, plaka_pozlari=tuple(plaka_pozlari))
 
     kabul, sebep = _esikleri_uygula(ham, hucre.vision_cfg)
+
+    # Simetri uyarısı YALNIZ öncel yokken anlamlıdır: besleme yönü
+    # beyan edildiyse belirsizlik zaten kırılmıştır.
+    simetri = beyan.yaw_araligi_rad is None and ogretme_mantigi.simetrik_mi(
+        ham.delikler,
+        float(ayarlar.al(hucre.vision_cfg, "eslestirici.azami_artik_m")),
+    )
+    if simetri:
+        loglama.olay(
+            _kayitci, "ogretme_simetri_uyarisi",
+            ad=beyan.ad, delik=len(ham.delikler),
+        )
+
     return OlcumSonucu(
         kabul=kabul,
         sebep=sebep,
@@ -357,6 +375,7 @@ def olc(
         plaka_pozlari=tuple(plaka_pozlari),
         cap_uyarilari=_cap_uyarilari(ham, beyan, hucre.vision_cfg),
         esikte_reddedildi=not kabul,
+        simetri_uyarisi=simetri,
     )
 
 
