@@ -919,6 +919,60 @@ simülasyonda ya da ölçüm düzeneğiyle elde edilir.
 | Ardışık deneme (durmadan) | 100 | **100 tur / 300 iniş, 0 takılma** (küçük makineyle yeniden koşuldu 2026-09-05) |
 | Yeni parça tanıtma süresi | 10 dk | **7.3 s** — yalnız SİSTEMİN payı; uçtan uca ölçüm HENÜZ YAPILMADI, protokolü aşağıda |
 
+#### Dedektör nerede kopuyor — bozunum süpürmesi (2026-09-09)
+
+`app/dayaniklilik_olcum.py`. Kamera ile dedektör ARASINA girip kareyi bozar
+ve şiddeti artırarak kopma noktasını arar. **Üretim kodu değişmedi**; ölçülen
+şey dedektörün bugünkü hâlinin dayanıklılığıdır.
+
+Neden şimdi: bugünkü bütün eşikler PyBullet'ın gürültüsüz, gölgesiz, tek
+parçalı sahnesine göre ayarlı. Gerçek kamera geldiğinde (Faz 15) hangi
+sürprizin çıkacağını önceden bilmek, o gün "kalibrasyon mu yanlış, mercek mi
+kötü, kod mu eksik" sorusunu aynı anda sormaktan ucuzdur.
+
+Kopma ölçütü: kaçırılan delik > 0, yanlış tespit > 0, ya da sapmanın §3
+hedefini aşması (1.0 mm ort. / 1.5 mm en kötü). Şiddet başına 3 yerleşim,
+toplam koşu ~55 s.
+
+| Bozunum | Gerçekteki karşılığı | Kopma | Ne oluyor |
+|---|---|---|---|
+| Parlaklık gradyanı | Tek yönlü aydınlatma | **0.4** (kenar %40 karanlık) | Delikler bulunuyor ama sapma **2.48 mm** — bütçenin %83'ü |
+| Gama, karartma | Ortam ışığı azalması | **kopmadı** (4.0'a kadar) | Oransal eşikler işini yapıyor |
+| Gama, aydınlatma | Ortam ışığı artışı | **0.6** | **6 deliğin 6'sı** kayboluyor |
+| Parlama (specular) | Metal yüzey yansıması | **80** gri seviye | Sapma **3.58 mm** — bütçeyi AŞIYOR |
+| Gauss gürültüsü | Sensör gürültüsü | **σ = 45** | **823 yanlış tespit** |
+| Örtüşme | Kolun gölgesi, üstten geçen nesne | **0.1-0.2** | Görünen delikler doğru kalıyor; örtünün kenarı yanlış leke üretiyor |
+| Kadraj kayması | Parça kadrajın dışına taşıyor | **kopmadı** (0.10 m'de) | Delikler kayboluyor ama görünenler 0.106 mm'de, **0 yanlış tespit** |
+
+**Okunacak dört şey:**
+
+1. **Aydınlatma asimetrik.** Karartma 4.0'a kadar dayanıyor, aydınlatma
+   0.6'da bütün delikleri kaybettiriyor. Sebep `leke_esik_orani: 0.80`:
+   aydınlatma delik/yüzey parlaklık ORANINI yukarı sıkıştırıyor ve delik
+   eşiğin üstünde kalıp leke sayılmıyor. Gerçek hücrede bu, "ışığı biraz
+   artırdık" demek — yani en olası müdahale.
+2. **Parlaklık gradyanı en erken kopan ve en sinsi olanı.** Delik SAYISI
+   doğru kalıyor, yalnız konumlar 2.48 mm kayıyor. Sayıya bakan bir operatör
+   hiçbir şeyin bozulmadığını sanır. Sebebi dedektörde yazılı: yüzey
+   parlaklığı maskenin tamamından **tek bir sayı** olarak alınıyor
+   (75. persentil).
+3. **Gürültüye karşı hiçbir savunma yok.** Dedektörde ön işleme yok
+   (`GaussianBlur` / `morphologyEx` araması sıfır sonuç veriyor). σ = 30'a
+   kadar dayanıyor, 45'te 823 yanlış tespit çıkıyor.
+4. **Kadraj kayması artık kopmuyor ve bu PR #8'in eseri.** Parçanın yarısı
+   kadraj dışındayken bile görünen delikler 0.106 mm'de ve **hiç yanlış
+   tespit yok** — kenara değen konturlar reddediliyor. Kenar reddi olmasaydı
+   kırpılmış lekeler milimetrelerce kaymış konumlarla bildirilirdi.
+
+**BU TABLO DÜZELTME DEĞİL KAYIT ÜRETİR.** Hangi bozunumun düzeltileceği ayrı
+ve sonraki bir karardır. Ölçmeden düzeltmek, simülasyonda kazanıp gerçekte
+kaybetmektir; hangi düzeltmenin gerçekten gerektiğini gerçek kamera söyleyecek
+(Faz 15) ve bu tablo o gün nereye bakılacağını hazır tutuyor.
+
+Sayılar 3 yerleşimlik örnekten geliyor; örtüşmenin kopma noktası 0.1 ile 0.2
+arasında yerleşime göre oynuyor. Aranan şey kesin bir olasılık değil, kopma
+noktasının MERTEBESİ.
+
 #### §2 madde 8'in uçtan uca ölçüm protokolü (2026-09-09 itibarıyla AÇIK)
 
 Tabloda duran 7.3 s **sistemin payıdır**: kol üç tarama pozuna gidip 12 kare
@@ -2424,6 +2478,8 @@ Verilen kararlar ve gerekçeleri. Bir karar değişirse eskisi silinmez, üstü 
 | 2026-09-09 | Öğretme penceresi panelle **AYNI SÜREÇTE** açılıyor | Plan "ölç, sonra karar ver" diyordu ve ölçüldü: macOS'ta cv2 penceresi → `destroyAllWindows` → Qt `exec()` → yine cv2 penceresi → İKİNCİ Qt `exec()` sırası sınandı, beşi de çalıştı. Aynı süreç ~2 saniyelik açılış bedelini ve iki taraf arasında durum taşımayı ortadan kaldırıyor | Ayrı süreç daha yalıtımlıydı ve arayüz çökse panel ayakta kalırdı; onun yerine çağrı `try/except` ile sarıldı — pencere düşerse seans düşmez, kol durmuş hâlde bekler. NOT: ölçümün kendisi yine ayrı süreçte koşuyor, ama o başka bir sebeple (GIL) |
 | 2026-09-09 | Öğretme tuşu YALNIZ kol durmuşken çalışır | `devam_bekle` içinde kabul edilir, `yokla` içinde yok sayılır. `yokla` kol HAREKET EDERKEN çağrılıyor; orada pencere açılsaydı operatör kolu göremeden ekrana bakar, kol da hareketine devam ederdi — Faz 11'in güvenlik şartının tam tersi | Her an kabul etmek "daha kullanışlı" görünürdü. Faz 11 zaten operatörün kolu görmesi için yapılmıştı; onu ilk yeni özellikte delmek, fazın kendisini iptal etmek olurdu. İki yön de testli |
 | 2026-09-09 | Panel öğretilen tarife geçer ama `cell.yaml` DEĞİŞMEZ | Geçiş olmasaydı operatörün yeni tarifi kullanmak için ayar dosyasını elle düzenlemesi gerekirdi — §2 madde 8'in kapatmaya çalıştığı engelin ta kendisi. Dedektör, model ve sahne BİRLİKTE yenilenir; biri eskide kalsaydı hiçbir şey patlamaz, dedektör yanlış ölçüde plaka arar ve bütün tespit sessizce boşa düşerdi | Dosyayı kalıcı değiştirmek daha "tamamlanmış" görünürdü ve §14 (2026-09-07) tam olarak onu reddetti: ayar makine tarafından yazılırsa hangi ölçümün hangi ayarla alındığı bilinmez. Geçiş o seans içindir; hangi ürünün koştuğu mühendisin kararıdır |
+| 2026-09-09 | Dayanıklılık **ölçüldü, düzeltilmedi** | Altı bozunum süpürüldü ve kopma noktaları §3'e yazıldı. Bulgular düzeltmeye çevrilmedi: hangi bozunumun gerçekten sorun olduğunu simülasyon söyleyemez. Gradyanı bugün düzeltmek, gerçek hücrede olmayan bir soruna kod yazmak olabilir; tablo ise Faz 15'te nereye bakılacağını hazır tutuyor | Bulunan her kusuru hemen düzeltmek doğal refleksti. Reddedildi çünkü düzeltmenin doğruluğu ancak gerçek kamerayla sınanabilir — sim'de kazanıp gerçekte kaybetme kalıbı. İki bulgu yine de bugünden not edildi: aydınlatma asimetrisi (`leke_esik_orani` oranı yukarı sıkıştırıyor) ve gradyanın SESSİZ olması (delik sayısı doğru, konum 2.48 mm kayıyor) |
+| 2026-09-09 | Örtüşme ve kadraj kaymasında **delik kaybı kopma sayılmaz** | Örtülen ya da kadraj dışına çıkan delik gerçekten görünmüyor; görünmeyeni bulmadı diye dedektöre "koptu" demek ölçümü yanlış okumaktır. O iki bozunumda ölçüt yanlış tespit ile sapmadır — görünmeye devam eden delikler hâlâ doğru okunuyor mu | Tek bir ölçüt bütün bozunumlara uygulanabilirdi ve tablo daha düzenli görünürdü; ama örtüşme satırı "dedektör %10 örtüde koptu" derdi ve bu YANLIŞ bir cümledir. Ayrım ayarda duruyor (`gorunmezlik_bekleniyor`), kodda gömülü değil |
 
 ### Fikir defteri
 

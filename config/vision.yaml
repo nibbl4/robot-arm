@@ -134,6 +134,69 @@ olcum:
   hedef_ortalama_sapma_mm: 1.0
   hedef_en_kotu_sapma_mm: 1.5
 
+dayaniklilik:
+  # Dedektörün NEREDE KOPTUĞUNU ölçen aracın ayarları
+  # (app/dayaniklilik_olcum.py). Üretim yolunda okunmaz.
+  #
+  # NEDEN: bugünkü bütün eşikler PyBullet'ın gürültüsüz, gölgesiz, tek
+  # parçalı sahnesine göre ayarlı. Gerçek kamera geldiğinde (Faz 15) hangi
+  # sürprizin çıkacağını önceden bilmek, o gün "kalibrasyon mu yanlış,
+  # mercek mi kötü, kod mu eksik" sorusunu aynı anda sormaktan ucuzdur.
+  #
+  # BULGULAR DÜZELTME DEĞİL KAYIT ÜRETİR. Hangi bozunumun düzeltileceği
+  # ayrı ve sonraki karardır; ölçmeden düzeltmek, simülasyonda kazanıp
+  # gerçekte kaybetmektir.
+
+  # Her şiddet seviyesinde kaç yerleşim denenir. Düşük tutuldu çünkü süpürme
+  # altı bozunum x altı seviye demek ve kare başına ~0.57 s (ölçüldü).
+  # Aranan şey kesin bir olasılık değil, KOPMA NOKTASININ mertebesi.
+  tur_sayisi: 3
+
+  # Kopma ölçütü. Sapma sınırı §3'ün hedefinden gelir (olcum.hedef_*),
+  # burada tekrar yazılmaz — iki sayı ayrışırsa hangisinin geçerli olduğu
+  # bilinmez. Kaçırılan delik ise tek başına kopmadır: kol o deliğe hiç
+  # gitmez ve sapma ölçüsünde bu HİÇ görünmez.
+  azami_kacirilan: 0
+  azami_yanlis_tespit: 0
+
+  # Bu bozunumlarda delik KAYBI beklenen sonuçtur, kusur değil: örtülen ya
+  # da kadraj dışına çıkan delik gerçekten görünmüyor ve görünmeyeni
+  # bulmadı diye dedektöre "koptu" demek yanlış olur. Onlarda kopma
+  # ölçütü YANLIŞ TESPİT ile SAPMADIR — yani görünmeye devam eden
+  # deliklerin hâlâ doğru okunup okunmadığı.
+  #
+  # Kaçırılan yine de tabloya yazılır: kaçından kaçının kaybolduğu, kolun
+  # o turda kaç deliğe gideceğini söyler.
+  gorunmezlik_bekleniyor: [ortusme, kadraj_kaymasi]
+
+  # Süpürülen şiddetler. Sıfırıncı (ya da gama için 1.0) seviye REFERANSTIR:
+  # bozunumsuz koşu da aynı yoldan geçsin ki karşılaştırma anlamlı olsun.
+  bozunumlar:
+    # En karanlık kenarda kalan parlaklık düşüşü (oran).
+    parlaklik_gradyani: [0.0, 0.2, 0.4, 0.5, 0.6, 0.7, 0.8]
+
+    # Gama üssü; 1.0 = değişiklik yok. İki yön AYRI süpürülür — tek
+    # listede karışsalardı "ilk kopmada dur" mantığı anlamını yitirirdi.
+    # Oransal eşiklerin (leke_esik_orani, bos_parlaklik_orani) buna
+    # dayanması BEKLENİR; ölçüm o beklentiyi sınar.
+    gama_karartma: [1.0, 1.5, 2.0, 2.5, 3.0, 4.0]
+    gama_aydinlatma: [1.0, 0.85, 0.7, 0.6, 0.5, 0.4]
+
+    # Tepe noktasında eklenen parlaklık (gri seviye, 0-255).
+    parlama: [0, 40, 80, 120, 160, 200]
+
+    # Gauss gürültüsünün standart sapması (gri seviye).
+    gauss_gurultusu: [0, 5, 10, 20, 30, 45, 60]
+
+    # Örtü karesinin kenarı, karenin kısa kenarının oranı olarak.
+    ortusme: [0.0, 0.1, 0.2, 0.3, 0.4, 0.5]
+
+    # Kadraj kayması METRE cinsindendir ve GÖRÜNTÜYE UYGULANMAZ: parça
+    # dünyada kaydırılır. Pikselleri ötelemek, boşalan yere olmayan bir
+    # içerik uydurmak olurdu; parçayı gerçekten kadrajın dışına itmek ise
+    # kameranın göreceği şeyin ta kendisidir.
+    kadraj_kaymasi: [0.0, 0.02, 0.04, 0.06, 0.08, 0.10]
+
 ogretme:
   # Öğretme modu (app/ogretme.py, PROJE.md §2 madde 8): operatör kumpasla
   # ölçtüğünü beyan eder, sistem delik KONUMLARINI ölçer.
