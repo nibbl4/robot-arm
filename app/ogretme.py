@@ -50,7 +50,7 @@ from typing import Any, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from common import ayarlar, fabrika  # noqa: E402
+from common import ayarlar  # noqa: E402
 from common import log as loglama  # noqa: E402
 from driver.base import SurucuHatasi  # noqa: E402
 from yetenek import ogretme as cekirdek  # noqa: E402
@@ -70,48 +70,28 @@ def main(argv: Optional[list[str]] = None) -> int:
     hucre_cfg["simulasyon"]["gui"] = secenekler.gui
     hucre_cfg["simulasyon"]["gercek_zamanli"] = secenekler.gui
 
-    beyan_sozlugu = _beyani_kur(secenekler, hucre_cfg)
+    beyan_sozlugu = _beyani_kur(secenekler, vision_cfg)
     beyan = cekirdek.Beyan.sozlukten(beyan_sozlugu, ad=secenekler.ad)
-
-    kol = fabrika.robot_surucusu_yap(robot_cfg, hucre_cfg)
-    kol.baglan()
-    kamera = fabrika.kamera_yap(hucre_cfg, kol)
-    kamera.baglan()
-    dedektor = fabrika.dedektor_yap(
-        vision_cfg, cekirdek.gecici_tarif(beyan), hucre_cfg
-    )
-
-    # Simülasyonda parçayı sahne koyar; gerçek hücrede operatör koymuştur ve
-    # bu None döner. Aynı kod iki ortamda da koşar.
-    parca_sahnesi = fabrika.parca_sahnesi_yap(hucre_cfg, kol)
-    if parca_sahnesi is not None:
-        parca_sahnesi.yerlestir()
-
-    hucre = Hucre(
-        kol=kol,
-        kamera=kamera,
-        dedektor=dedektor,
-        model=None,
-        robot_cfg=robot_cfg,
-        hucre_cfg=hucre_cfg,
-        vision_cfg=vision_cfg,
-    )
 
     baslangic_s = time.monotonic()
     loglama.olay(
         _kayitci, "ogretme_basladi", ad=secenekler.ad, **_beyan_ozeti(beyan_sozlugu)
     )
 
+    # Kurulum arayüzle ORTAK (yetenek/ogretme.hucre_kur): ayrı yazılsalardı
+    # biri geçici tarifi ya da parçayı sahneye koymayı atlayabilir ve bu
+    # sessizce "plaka bulunamadi" olarak görünürdü.
     try:
-        sonuc = cekirdek.olc(hucre, beyan)
+        with cekirdek.hucre_kur(beyan, robot_cfg, hucre_cfg, vision_cfg) as (
+            hucre,
+            parca_sahnesi,
+        ):
+            sonuc = cekirdek.olc(hucre, beyan)
     except SurucuHatasi as hatasi:
         loglama.hata(
             _kayitci, "ogretme_kesildi", sebep=type(hatasi).__name__, mesaj=str(hatasi)
         )
         return 1
-    finally:
-        kamera.kes()
-        kol.kes()
 
     if not sonuc.kabul:
         # Eşik reddini çekirdek `ogretme_reddedildi` diye zaten yazdı; aynı
@@ -206,7 +186,7 @@ def _olc(sonuc: Any, parca_sahnesi: Any) -> int:
 # --- beyan ---------------------------------------------------------------
 
 
-def _beyani_kur(secenekler: argparse.Namespace, hucre_cfg: dict) -> dict[str, Any]:
+def _beyani_kur(secenekler: argparse.Namespace, vision_cfg: dict) -> dict[str, Any]:
     """Operatörün beyan ettiği her şey tek sözlükte toplanır.
 
     Tip atamaları `--tip ad=tip` biçiminde gelir ve BEYANDIR: kamera bir
@@ -219,11 +199,10 @@ def _beyani_kur(secenekler: argparse.Namespace, hucre_cfg: dict) -> dict[str, An
         ad, tip = kayit.split("=", 1)
         tip_atamalari[ad.strip()] = tip.strip()
 
-    tipler = {
-        "vida": {"hedef": True},
-        "pim": {"hedef": False},
-        "gecis": {"hedef": False},
-    }
+    # Katalog ayardan gelir, burada sabit durmaz: arayüz de aynı listeyi
+    # gösteriyor ve iki kopya ayrışırsa aynı tip adı bir yerde geçerli, bir
+    # yerde tanımsız olur.
+    tipler = cekirdek.delik_tipleri(vision_cfg)
     bilinmeyen = set(tip_atamalari.values()) - set(tipler)
     if bilinmeyen:
         raise SystemExit(f"tanimsiz delik tipi: {sorted(bilinmeyen)}")
@@ -233,7 +212,8 @@ def _beyani_kur(secenekler: argparse.Namespace, hucre_cfg: dict) -> dict[str, An
         "cap_m": secenekler.cap,
         "derinlik_m": secenekler.derinlik,
         "dolu_cikinti_m": secenekler.dolu_cikinti,
-        "varsayilan_tip": secenekler.varsayilan_tip,
+        "varsayilan_tip": secenekler.varsayilan_tip
+        or str(ayarlar.al(vision_cfg, "ogretme.varsayilan_delik_tipi")),
         "yaw_araligi_rad": None if secenekler.yaw_araligi_yok else secenekler.yaw_araligi,
         "tip_atamalari": tip_atamalari,
         "tipler": tipler,
@@ -311,7 +291,11 @@ def _secenekleri_oku(argv: Optional[list[str]]) -> argparse.Namespace:
         help="vida başının yüzeyden çıkıntısı, metre",
     )
     ayristirici.add_argument(
-        "--varsayilan-tip", default="vida", help="tip atanmayan deliklerin tipi",
+        # Varsayılan ayardan gelir: arayüz de aynı değeri kullanıyor ve
+        # ayrışsalardı aynı parça iki yoldan farklı öğretilirdi.
+        "--varsayilan-tip",
+        default=None,
+        help="tip atanmayan deliklerin tipi (varsayilan: vision.yaml)",
     )
     ayristirici.add_argument(
         "--yaw-araligi", type=float, nargs=2, default=[-0.5, 0.5], metavar=("ALT", "UST"),

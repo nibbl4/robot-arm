@@ -147,6 +147,39 @@ ogretme:
   # edilebilir; darboğaz operatörün kumpasla ölçmesidir, sistem değil.
   poz_basina_kare: 4
 
+  # Ölçüm bu sürede bitmezse arayüz vazgeçer ve ölçüm sürecini sonlandırır.
+  # Bir kalite eşiği DEĞİL, takılma sınırıdır: ölçülen süre 7.2 s (12 kare,
+  # üç tarama pozu) ve sınır onun ~8 katı. Gerekçesi CI'daki timeout ile
+  # aynı — takılan bir iş sessizce koşmaya devam eder, operatör pencereye
+  # bakıp bekler ve neyin olduğunu hiç öğrenemez.
+  azami_olcum_suresi_s: 60
+
+  # Tip atanmayan deliklerin tipi. Arayüzün açılır listesinde de, komut
+  # satırının --varsayilan-tip bayrağında da varsayılan budur ve TEK yerde
+  # durur: ayrışsalardı aynı parça iki yoldan farklı öğretilirdi.
+  #
+  # 'vida' olması hedef seçimini belirler: yalnız hedef=true tipler kola
+  # verilir (yetenek/hedefler.py). Varsayılan yanlışlıkla hedef=false bir
+  # tip olsaydı öğretilen plakada kol HİÇBİR deliğe gitmezdi ve bu hiçbir
+  # yerde hata olarak görünmezdi — senaryo sessizce "0 dokunuş" derdi.
+  varsayilan_delik_tipi: vida
+
+  # Yeni parçaya konacak delik tipi kataloğu. 2026-09-09'a kadar
+  # app/ogretme.py içinde SABİT bir sözlüktü; arayüzün açılır listesi de aynı
+  # katalogu göstereceği için ayara taşındı (üçüncü kopya çıkmasın).
+  #
+  # 'hedef' KOLUN o deliğe gidip gitmeyeceğini söyler ve bir TARİF kararıdır,
+  # dedektörün değil: pim deliği ile vida deliği optik olarak AYNIDIR
+  # (sim/sahne.py ikisini bilerek aynı çiziyor). Ayrımı görüntü yapamaz.
+  #
+  # Operatör bu listeden seçer, yeni tip yazamaz: tip adı tarife girer ve
+  # oradan hedef seçimine (yetenek/hedefler.py) bağlanır. Serbest metin,
+  # kolun hiç gitmediği bir delik tipini sessizce üretirdi.
+  delik_tipleri:
+    vida:  {hedef: true}
+    pim:   {hedef: false}
+    gecis: {hedef: false}
+
   # Bir küme, turların en az bu oranında görülmemişse ATILIR. Tek karede
   # beliren bir yansıma ya da gölge de küme kurar; gerçek delik her turda
   # görünür. Bu eleme olmadan tarife hayalet delik girer ve kol boşluğa iner.

@@ -30,7 +30,7 @@ elle düzenlenerek değil, **ölçülerek** tanıtılıyor.
 | Yeni parça tanıtma (sistem payı) | **7.0 s** | Hedef 10 dk; kalanı operatörün kumpası |
 | Erişim (omuz → flanş) | **0.376 m** | Girdi değil, görev zarfından türetildi |
 | Çarpışma koruması | 1000 hareket, **0 reddedilen** | Görev yolunda en dar boşluk 4.762 mm |
-| Test | **356 yeşil** (~55 s) | |
+| Test | **383 yeşil** (~55 s) | |
 
 Sayılar 2026-09-06'da, Faz 10'un bulduğu bir **modelleme hatası düzeltildikten
 sonra** ölçüldü: robot cıvatalandığı masaya sürekli 1 mm gömülü duruyordu ve o
@@ -75,9 +75,10 @@ Bu depodaki komutlar **daima `.venv/bin/` üzerinden** koşulur; çıplak
 ## Koşturma
 
 ```bash
-.venv/bin/pytest tests/ -q               # 356 test, ~55 s
+.venv/bin/pytest tests/ -q               # 383 test, ~55 s
 .venv/bin/python app/senaryo.py --tur 20 # uçtan uca: tara, git, dokun, ölç
 .venv/bin/python app/panel.py --tur 5    # operatör paneli (§2 madde 7)
+.venv/bin/python app/ogretme_arayuz.py   # yeni parça tanıt (§2 madde 8)
 .venv/bin/python app/demo.py --gui       # pencerede canlı izle
 ```
 
@@ -175,6 +176,7 @@ sim/          simülasyon sürücüsü, sanal kamera, sahne
 kinematics/   çerçeve dönüşümleri, el-göz çözücüsü
 vision/       dedektör, model eşleştirici, projeksiyon
 yetenek/      tara, git, dokun, hedef seçimi, öğretme
+arayuz/       öğretme penceresi (Qt YALNIZ burada)
 app/          uygulama ve ölçüm araçları
 tests/        otomatik testler
 ```
@@ -191,8 +193,11 @@ seçimi `config/cell.yaml` içindeki `surucu.tip` yapar.
   kumpasla ölçer), `simulasyon.*` yalnız sahne çizimi. Görüntü katmanı
   ikincisine bakmaz — gerçek hücrede karşılığı yoktur
 - `print` yerine yapılandırılmış log
-- Birimler istisnasız **metre ve radyan**; her koordinat hangi çerçevede
-  olduğunu değişken adında taşır (ör. `parca_pozu_kamerada`)
+- Birimler **metre ve radyan**; her koordinat hangi çerçevede olduğunu
+  değişken adında taşır (ör. `parca_pozu_kamerada`). Tek istisna operatörün
+  gördüğü **ekran**: öğretme arayüzü milimetre ve derece ister, çünkü
+  operatör kumpasa bakıyor ve kumpas 12.0 mm yazıyor. Çevrim tek yerde
+  yapılır (`arayuz/form.py`) ve o sınırın ötesinde yine metre/radyandır
 - Türkçe açıklama, İngilizce kod
 
 Ayrıntısı [docs/PROJE.md](docs/PROJE.md) §12'de.

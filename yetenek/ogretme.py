@@ -27,6 +27,7 @@ olur ve kimse ona şüpheyle bakmaz.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -158,6 +159,79 @@ class OlcumSonucu:
         return max(
             abs(delik.olculen_cap_m - beyan.cap_m) * 1000.0 for delik in self.delikler
         )
+
+
+@contextlib.contextmanager
+def hucre_kur(
+    beyan: "Beyan",
+    robot_cfg: Mapping[str, Any],
+    hucre_cfg: Mapping[str, Any],
+    vision_cfg: Mapping[str, Any],
+):
+    """Öğretme için kol, kamera ve dedektörü kurar; çıkışta kapatır.
+
+    `olc()` bağlantı sahibi DEĞİLDİR ve öyle kalıyor (docstring'ine bakınız):
+    komut satırı ile arayüzün ömür yönetimi farklı — arayüzde bütün kurulum
+    bir iş parçacığında koşar, çünkü PyBullet'a bağlanmak da saniyeler alır
+    ve o sürede pencere donmamalı.
+
+    Kurulumun kendisi ise İKİSİNDE DE AYNI. Ayrı ayrı yazılsaydı arayüz
+    dedektöre geçici tarifi vermeyi unutabilir ya da parçayı sahneye koymayı
+    atlayabilirdi; ikisi de sessizce "plaka bulunamadı" olarak görünürdü.
+    Bu yüzden kurulum tek yerde durur ve çağıran onu AÇIKÇA kullanır.
+
+    Parça sahnesi de verilir: simülasyonda gerçek konumları bilen odur
+    (`--olc`), gerçek hücrede None döner ve çağıran bunu varsayar.
+    """
+    from common import fabrika
+
+    kol = fabrika.robot_surucusu_yap(robot_cfg, hucre_cfg)
+    kol.baglan()
+    try:
+        kamera = fabrika.kamera_yap(hucre_cfg, kol)
+        kamera.baglan()
+        try:
+            dedektor = fabrika.dedektor_yap(
+                vision_cfg, gecici_tarif(beyan), hucre_cfg
+            )
+            # Simülasyonda parçayı sahne koyar; gerçek hücrede operatör
+            # koymuştur ve bu None döner. Aynı kod iki ortamda da koşar.
+            parca_sahnesi = fabrika.parca_sahnesi_yap(hucre_cfg, kol)
+            if parca_sahnesi is not None:
+                parca_sahnesi.yerlestir()
+
+            yield (
+                Hucre(
+                    kol=kol,
+                    kamera=kamera,
+                    dedektor=dedektor,
+                    model=None,
+                    robot_cfg=dict(robot_cfg),
+                    hucre_cfg=dict(hucre_cfg),
+                    vision_cfg=dict(vision_cfg),
+                ),
+                parca_sahnesi,
+            )
+        finally:
+            kamera.kes()
+    finally:
+        kol.kes()
+
+
+def delik_tipleri(vision_cfg: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+    """Yeni parçaya konacak delik tipi kataloğu — ayardan, koddan değil.
+
+    2026-09-09'a kadar `app/ogretme.py` içinde sabit bir sözlüktü. Arayüzün
+    açılır listesi de aynı katalogu göstereceği için ikinci bir kopya
+    çıkacaktı; ayrışsalardı aynı tip adı bir yerde geçerli, bir yerde
+    tanımsız olurdu.
+
+    'hedef' alanı kolun o deliğe gidip gitmeyeceğini söyler ve bir TARİF
+    kararıdır, dedektörün değil: pim deliği ile vida deliği optik olarak
+    aynıdır (sim/sahne.py ikisini bilerek aynı çiziyor).
+    """
+    katalog = ayarlar.al(vision_cfg, "ogretme.delik_tipleri")
+    return {str(ad): dict(alanlar) for ad, alanlar in katalog.items()}
 
 
 def gecici_tarif(beyan: Beyan) -> dict[str, Any]:

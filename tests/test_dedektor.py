@@ -503,7 +503,16 @@ def _kod_klasorleri() -> list[pathlib.Path]:
     kok = pathlib.Path(__file__).resolve().parent.parent
     return [
         kok / ad
-        for ad in ("app", "common", "driver", "kinematics", "sim", "vision", "yetenek")
+        for ad in (
+            "app",
+            "arayuz",
+            "common",
+            "driver",
+            "kinematics",
+            "sim",
+            "vision",
+            "yetenek",
+        )
     ]
 
 
@@ -514,6 +523,16 @@ def _yaprak_anahtarlar(dugum, onek: str = ""):
             yield from _yaprak_anahtarlar(alt, f"{onek}.{ad}" if onek else str(ad))
     else:
         yield onek
+
+
+def _yol_dilimi_mi(okunan: tuple[str, ...], anahtar: tuple[str, ...]) -> bool:
+    """Okunan yol, anahtar yolunun kesintisiz bir dilimi mi."""
+    if not okunan or len(okunan) > len(anahtar):
+        return False
+    return any(
+        anahtar[bas : bas + len(okunan)] == okunan
+        for bas in range(len(anahtar) - len(okunan) + 1)
+    )
 
 
 def test_vision_ayarlarinin_hepsi_kodda_okunuyor() -> None:
@@ -529,10 +548,17 @@ def test_vision_ayarlarinin_hepsi_kodda_okunuyor() -> None:
     docs/CODING_RULES.md'nin "kodda sabit sayı olmaz" kuralının tersten ihlalidir:
     sayı ayarda, davranış kodda sabit.
 
-    SONEK EŞLEŞMESİ kasıtlı: kod ayar ağacının bir dalını alt sözlük olarak
-    alıp içinden kısa yolla okuyabiliyor (ör. eşleştirici kendi bölümünü alıp
-    "azami_artik_m" diyor). Tam yol aransaydı bu meşru kalıp yanlış alarm
-    üretirdi.
+    EŞLEŞME PARÇA YOLA BAKAR, tam yola değil: okunan yol, anahtarın
+    parçalarının kesintisiz bir dilimiyse anahtar okunmuş sayılır. İki meşru
+    kalıp bunu gerektiriyor ve ikisi de gerçekten var:
+
+      - alt sözlük okuma: eşleştirici kendi bölümünü alıp içinden
+        "azami_artik_m" diyor — okunan yol anahtarın SONU.
+      - alt ağaç okuma: `ogretme.delik_tipleri` bütün katalog olarak tek
+        seferde okunuyor, altındaki her tip ve alanı onunla birlikte
+        tüketiliyor — okunan yol anahtarın BAŞI.
+
+    Tam yol aransaydı ikisi de yanlış alarm üretirdi.
     """
     vision_yolu = (
         pathlib.Path(__file__).resolve().parent.parent / "config" / "vision.yaml"
@@ -545,10 +571,14 @@ def test_vision_ayarlarinin_hepsi_kodda_okunuyor() -> None:
         for kaynak in sorted(klasor.rglob("*.py")):
             okunan |= _okunan_ayar_anahtarlari(kaynak)
 
+    okunan_parcalar = [tuple(okuma.split(".")) for okuma in okunan]
     oluler = [
         anahtar
         for anahtar in anahtarlar
-        if not any(okuma == anahtar or anahtar.endswith("." + okuma) for okuma in okunan)
+        if not any(
+            _yol_dilimi_mi(parcalar, tuple(anahtar.split(".")))
+            for parcalar in okunan_parcalar
+        )
     ]
     assert not oluler, (
         f"{vision_yolu.name} icindeki su anahtarlari kod hic okumuyor: {oluler}. "

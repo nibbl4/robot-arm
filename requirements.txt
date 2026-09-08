@@ -8,3 +8,17 @@ numpy==2.0.2
 opencv-python==5.0.0.93
 PyYAML==6.0.3
 pytest==8.4.2
+
+# Operatör arayüzü (Faz 17, PROJE.md §14 2026-09-09). Qt yalnız arayuz/
+# altında kullanılır; yetenek ve görüntü katmanları onu tanımaz.
+#
+# "PySide6" DEĞİL "PySide6-Essentials" ve fark ölçüldü:
+#   PySide6-Essentials   106 MB indirme (QtCore/QtGui/QtWidgets — kullandığımız her şey)
+#   PySide6              üstüne pyside6-addons, TEK BAŞINA 450+ MB
+# Addons'ın getirdiği şeyler QtWebEngine (gömülü Chromium), Qt3D, Charts,
+# Multimedia. Hücre bilgisayarında hiçbiri koşmayacak; indirmesi CI'da her
+# koşuda ödenen bir bedel ve her biri gereksiz saldırı yüzeyi.
+#
+# Python 3.9.6 ile kurulduğu ve QT_QPA_PLATFORM=offscreen altında
+# QApplication açtığı DOĞRULANDI (sürüm sabitlenmeden önce, §6).
+PySide6-Essentials==6.10.3

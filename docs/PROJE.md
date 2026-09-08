@@ -2017,7 +2017,31 @@ olması gerekir.
       aynı (0.0366 / 0.5004 mm, 60/60 dokunuş, 6.65 s/delik).
       `config/parts/plaka_ogretilen.yaml` bayattı (eski 0.24x0.16 plakadan
       öğretilmişti, hücre 0.12x0.08 kullanıyor); yeniden öğretildi.
-- [ ] Adım 3 — PySide6 öğretme penceresi. Teknoloji kararı §14'e yazılacak.
+- [x] **Adım 3 — PySide6 öğretme penceresi** (2026-09-09). Yeni `arayuz/`
+      paketi; **Qt yalnız orada**, `app/panel.py:15`'in cv2 için koyduğu
+      kuralın aynısı. Üç sayfa: beyan formu → ölçüm → onay + kaydet.
+      Karar veren mantık `arayuz/form.py`'de SAF durur ve PySide6 yüklü
+      olmadan import edilir; testlerinin çoğu pencere açmadan koşar.
+      Uçtan uca koşuldu (ekransız sürülerek): form → 7.3 s ölçüm → onay →
+      `config/parts/<ad>.yaml`. Terminal görülmüyor, bayrak yazılmıyor.
+      **Ölçüm ayrı SÜREÇTE koşuyor, iş parçacığında değil** — ve bu tahmin
+      değil ölçüm: `QThread` ile arayüz yine donuyordu, çünkü PyBullet'ın
+      yazılım oluşturucusu render boyunca GIL'i bırakmıyor. Olay döngüsünün
+      kalp atışı (hedef 10 ms):
+          QThread     92 atış · 100 ms'i aşan 12 blok · **6.56 s / 7.2 s bloklu**
+          ayrı süreç  727 atış · 100 ms'i aşan **0** · **0.00 s bloklu**
+      İkinci kazanç: ölçüm artık gerçekten İPTAL edilebiliyor; koşan bir iş
+      parçacığı güvenle öldürülemez, süreç sonlandırılabilir.
+      **Bağımlılık `PySide6-Essentials`, `PySide6` değil**: 106 MB'a karşı
+      üstüne 450+ MB'lık `pyside6-addons` (QtWebEngine — gömülü Chromium,
+      Qt3D, Charts, Multimedia). Hücre bilgisayarında hiçbiri koşmayacak.
+      Python 3.9.6 ile kurulduğu ve `QT_QPA_PLATFORM=offscreen` altında
+      QApplication açtığı sürüm sabitlenmeden ÖNCE doğrulandı.
+      **Uçtan uca koşu bir hata yakaladı ve sessiz olanındandı**: açılır
+      liste alfabetik sıralanınca varsayılan delik tipi `gecis` oluyordu
+      (`hedef: false`), yani öğretilen plakada kol HİÇBİR deliğe gitmezdi ve
+      hiçbir yerde hata görünmezdi — senaryo sessizce "0 dokunuş" derdi.
+      Varsayılan ve katalog ayara taşındı, bekçi testi yazıldı.
 - [ ] Adım 4 — panelden tek tuş ve **§2 madde 8'in uçtan uca süre ölçümü**.
       Bugüne kadar yalnız sistemin payı (7.0 s) ölçüldü; operatör dahil süre
       hiç ölçülmedi ve maddedeki *(yarım)* işareti ancak o sayı 10 dakikanın
@@ -2326,6 +2350,11 @@ Verilen kararlar ve gerekçeleri. Bir karar değişirse eskisi silinmez, üstü 
 | 2026-09-08 | **Kırpılmış kontur reddediliyor — eşik YOK, topolojik ölçüt var** | Görüntü/maske kenarına değen leke mevcut süzgeçlerin İKİSİNİ DE geçiyordu. Ölçüldü (0.542 mm/px, 12 mm delik): lekenin %63'ü kesilene kadar alan süzgecinden geçiyor ve merkezi **3.36 mm** kayıyor — §3'ün TOPLAM hata bütçesi kadar. Solidity hiç koruma vermiyor (kırpmanın her aşamasında 0.96-0.98), çünkü daireyi düz bir kenarla kesince kalan parça yine dışbükeydir. Sinsi tarafı: kayma eşleştiricinin `azami_artik_m`'sinin (3 mm) altında kaldıkça tespit GEÇERLİ inlier sayılır, oturtmayı içeriden bozar ve sapma istatistiğinde görünmez | Plan `dedektor.delik.kenar_payi_piksel` diye bir eşik öngörüyordu; ölçüm onu ÇÜRÜTTÜ. `config/vision.yaml`'ın kendi baş kuralı piksel eşiği yazmayı yasaklıyor ve soru zaten büyüklük sorusu değil: kontur bölgenin kenarına ya değer ya değmez. Teğet geçen sağlam deliği de elemenin bedeli sıfır (kayması 0.02 mm) ve tarama pozları zarfın köşesinde bile 89 piksel kenar payı bırakıyor. Ölçülen etki: `app/olcum.py` 600 tespitte **birebir aynı** (0.047 / 0.197 mm, 0 kaçırılan) |
 | 2026-09-08 | Öğretilen tarifin eksik `simulasyon:` bölümü **hücrenin varsayılanlarından** dolduruluyor | `sim/sahne.py` altı alanı zorunlu okuyordu ve öğretilen tarifte o bölüm YOK — olmaması da doğru: öğretme gerçek bir parçayı ölçer, operatör kumpasla renk ölçemez. Sonuç: öğretilen tarif sahnenin parçası yapılamıyordu, operatörün YAML açıp renk yazması gerekiyordu. §2 madde 8'in "programcılık bilmeyen operatör" şartıyla çelişen tek somut engel buydu ve Faz 17'nin "panelden tek tuşla aç" maddesinin ön koşuluydu | Varsayılanları koda gömmek en kısa yoldu ve docs/CODING_RULES.md'yi ihlal ederdi. Tarife yazmak da reddedildi: renk, kütle ve gezinme zarfı PARÇANIN değil SİMÜLATÖRÜN bilgisidir — kolun nereye uzanabildiği hücrenin gerçeğidir. Gezinme aralığı bilerek **sıfır genişlikte**: öğretilen parçanın boyu bilinmediği için zarf türetilemez, uydurulmuş bir aralık büyük plakayı kadrajın dışına taşırdı. Tarifin kendi bölümü her zaman önce gelir (test) |
 | 2026-09-08 | Ölü ayarlar temizlendi ve şema denetimi **ters yöne** çevrildi | `dedektor.plaka.esikleme` ve `dedektor.delik.dairesellik_bildir` gerekçeli yorumlarıyla dosyada duruyordu ama kod ikisini de hiç okumuyordu. Değerini değiştiren biri davranışın değişmesini bekler, hiçbir şey olmaz — docs/CODING_RULES.md'nin "kodda sabit sayı olmaz" kuralının tersten ihlali: sayı ayarda, davranış kodda sabit. `esikleme` artık OKUNUYOR ve doğrulanıyor (bilinmeyen değer `DedektorHatasi`), `dairesellik_bildir` SİLİNDİ | Yalnız iki ayarı düzeltmek üçüncüsünün doğmasını engellemezdi. `tests/test_dedektor.py`'deki AST denetimi zaten "kod olmayan ayarı okumasın" diyordu; yanına "ayar okunmayan davranışı anlatmasın" kondu. Yeni test, uydurma bir anahtar eklenerek kırıldığı doğrulanarak yazıldı |
+| 2026-09-09 | **Arayüz PySide6 (Qt)** — Tk değil, FastAPI değil | Faz 17 metin girişi, tablo ve açılır liste istiyor; `app/ekran.py`'nin cv2 çizimi bunu yapamaz. ÖLÇÜLDÜ: bu makinede çalışan tek `tkinter` **Tk 8.5** (sistem Python 3.9.6) ve Retina'da bulanık çiziyor; Homebrew 3.14'te `_tkinter` hiç yok. Qt LGPL, Python 3.9 destekli ve gerçek giriş bileşenleri var | FastAPI + tarayıcı §14'te (2026-09-04) zaten "hedefin çevresine harcanan zaman" diye reddedilmişti ve itiraz hâlâ geçerli: hücre bilgisayarında sunucu, tarayıcı ve iki süreç arası durum eşitleme demek. Tk, sürüm engeli olmasa bile tabloyu ve açılır listeyi Qt kadar taşımıyor |
+| 2026-09-09 | Bağımlılık **`PySide6-Essentials`**, `PySide6` değil | Kullandığımız her şey (QtCore/QtGui/QtWidgets) Essentials'ta. Fark ölçüldü: **106 MB** indirmeye karşı üstüne **450+ MB** `pyside6-addons`. Addons'ın getirdiği QtWebEngine gömülü bir Chromium'dur; Qt3D, Charts, Multimedia da öyle — hücre bilgisayarında hiçbiri koşmayacak, hepsi CI'da her koşuda ödenen bedel ve gereksiz saldırı yüzeyi | Tam paketi almak "ileride lazım olur" diye savunulabilirdi; lazım olduğu gün eklemek tek satır. Bugün ödemek ise her gün ödemek |
+| 2026-09-09 | Ölçüm arayüzde **ayrı SÜREÇTE** koşuyor, iş parçacığında değil | Önce `QThread` yazıldı ve arayüz YİNE dondu: PyBullet'ın yazılım oluşturucusu `getCameraImage` boyunca GIL'i bırakmıyor. Olay döngüsünün kalp atışı ölçüldü (hedef 10 ms) — QThread: 12 blok × ~545 ms, **7.2 saniyenin 6.56'sı bloklu**; ayrı süreç: 100 ms'i aşan **sıfır** blok, **0.00 s**. İkinci kazanç: ölçüm gerçekten iptal edilebiliyor — koşan bir iş parçacığı güvenle öldürülemez, PyBullet çağrısının ortasında kesilirse süreç bozulur | İş parçacığı yeterli SANILDI ve ölçülene kadar öyle görünüyordu; gerçek kamerada da (Faz 15) yeterli OLACAK, çünkü USB yakalama GIL'i bırakır. Ama simülasyonda donan bir arayüz demoda (Faz 18) donar. "Gerçekte düzelir" diyerek geçmek, simülasyonu kandırmanın tersten hâli olurdu |
+| 2026-09-09 | Öğretme ekranı **milimetre ve derece** ister | Birim kuralı (metre/radyan) KOD ve AYAR içindir; ekran sunum katmanıdır ve çevrim tek yerde yapılır (`arayuz/form.py`). Operatör kumpasa bakıyor ve kumpas 12.0 mm yazıyor; ondan 0.012 yazmasını istemek §2 madde 8'in "programcılık bilmeyen operatör" şartına konan gereksiz bir engel. Ondalık kayması 10 kat hatadır ve çap için çapraz kontrol var, PLAKA BOYU için YOK: 0.12 yerine 12 yazılsa dedektör alan süzgecini geçemez ve hata operatöre yalnız "plaka bulunamadı" diye görünür | Ekranda metre istemek kuralı tek satırda tutardı ama kuralı korumak için işi bozmak olurdu. Çevrimin iki yerde yapılması ise asıl tehlike; o yüzden sınır tek dosyada ve testle sabitlendi |
+| 2026-09-09 | Delik tipi kataloğu ve varsayılanı **ayara** taşındı | Katalog `app/ogretme.py` içinde sabit bir sözlüktü ve arayüz de aynı listeyi gösterecekti — ikinci kopya ayrışsaydı aynı tip adı bir yerde geçerli bir yerde tanımsız olurdu. Varsayılanın ayara taşınması ise BİR HATANIN sonucu: açılır liste alfabetik sıralanınca başa `gecis` düşüyordu (`hedef: false`) ve öğretilen plakada kol hiçbir deliğe gitmiyordu. Hata hiçbir yerde görünmüyor — senaryo sessizce "0 dokunuş" der, sapma ölçüsü boş çıkar | Arayüzde "vida"yı sabit yazmak en kısa yoldu ve üçüncü kopyayı üretirdi. Hata uçtan uca koşuda yakalandı; bekçisi artık bir test: varsayılan tipin `hedef` alanı true olmak ZORUNDA |
 
 ### Fikir defteri
 

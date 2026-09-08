@@ -33,11 +33,18 @@ jobs:
       # `import cv2` libGL'i açıyor. Testler GUI kullanmıyor (cv2.imshow
       # yalnız app/demo.py'de) ama kütüphane yine de yüklenmek zorunda.
       # Paket adı Ubuntu 24.04'te libglib2.0-0t64, 22.04'te libglib2.0-0.
+      #
+      # Qt (PySide6-Essentials, Faz 17) libEGL, xkbcommon ve dbus'ı açılışta
+      # arar — offscreen platformda bile. Yoksa `import PySide6.QtWidgets`
+      # ImportError verir ve arayüz testleri CI'da SESSİZCE atlanırdı
+      # (testler skipif ile korunuyor), yani yeşil bir koşu hiçbir şey
+      # kanıtlamazdı.
       - name: Sistem kütüphaneleri
         run: |
           sudo apt-get update
           sudo apt-get install -y libgl1 libglib2.0-0t64 \
             || sudo apt-get install -y libgl1 libglib2.0-0
+          sudo apt-get install -y libegl1 libxkbcommon0 libdbus-1-3
 
       # Linux'ta pybullet 3.2.7'nin cp39 manylinux wheel'i var, derleme yok.
       # macOS'taki CFLAGS geçici çözümü burada gerekmez.
@@ -62,4 +69,10 @@ jobs:
         timeout-minutes: 25
         env:
           PYTHONFAULTHANDLER: "1"
+          # Qt ekransız koşar. Bu değişken olmadan PySide6 xcb eklentisini
+          # arar ve runner'da ekran olmadığı için pencere kuran testler
+          # düşer. Arayüz testlerinin GEREKTİĞİ gibi koştuğunu ayrıca
+          # sınıyoruz: tests/test_ogretme_arayuz.py Qt yoksa atlar, ama
+          # CI'da atlamamalı.
+          QT_QPA_PLATFORM: offscreen
         run: timeout -s ABRT 480 pytest tests/ -v --durations=20

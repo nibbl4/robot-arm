@@ -1,0 +1,385 @@
+"""Öğretme arayüzünün testleri — PENCERE AÇMADAN.
+
+`tests/test_panel.py`'nin kalıbı: *"sınanan şey çizim değil, KARAR
+yollarıdır."* Dosyanın büyük kısmı `arayuz/form.py`'ye bakar ve PySide6
+yüklü olmasa bile koşar; yalnız sondaki birkaç test Qt ister ve o da
+`QT_QPA_PLATFORM=offscreen` altında, ekrana hiçbir şey çizmeden.
+
+Neden pencereyi sınamıyoruz: pencerenin doğru çizip çizmediği ancak bakarak
+anlaşılır ve otomatik test onu taklit ederse hem kırılgan hem yalancı olur.
+Sınanabilir olan şudur — hangi girdi ölçümü BAŞLATIR, hangi sonuç kaydı
+ENGELLER, seçilen tip tarife AYNEN düşer mi.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import math
+from pathlib import Path
+
+import pytest
+
+from arayuz import form
+from common import ayarlar
+from vision import ogretme as ogretme_mantigi
+from yetenek import ogretme as cekirdek
+
+
+@pytest.fixture(scope="module")
+def vision_cfg() -> dict:
+    return ayarlar.yukle("vision.yaml")
+
+
+@pytest.fixture(scope="module")
+def tipler(vision_cfg: dict) -> dict:
+    return cekirdek.delik_tipleri(vision_cfg)
+
+
+def _metinler(**degisiklikler) -> dict[str, str]:
+    """Geçerli bir formun metinleri — MİLİMETRE ve DERECE cinsinden."""
+    temel = {
+        form.AD: "plaka_yeni",
+        form.BOY_X: "120",
+        form.BOY_Y: "80",
+        form.BOY_Z: "6",
+        form.CAP: "12",
+        form.DERINLIK: "4",
+        form.DOLU_CIKINTI: "2",
+        form.YAW_ALT: "-28.65",
+        form.YAW_UST: "28.65",
+    }
+    temel.update({anahtar: str(deger) for anahtar, deger in degisiklikler.items()})
+    return temel
+
+
+# --- birim çevrimi: ekranda mm, çekirdekte m -----------------------------
+
+
+def test_milimetre_metreye_ceviriliyor(tipler) -> None:
+    """Operatör kumpasın gösterdiğini yazar; çekirdek metre görür.
+
+    Çevrimin TEK yeri form modülüdür. İki yerde yapılsaydı biri unutulur ve
+    plaka boyu 1000 kat yanlış giderdi — dedektör alan süzgecini geçemez ve
+    hata operatöre "plaka bulunamadı" diye görünürdü, yani sebebi hiç
+    söylenmezdi.
+    """
+    beyan, hatalar = form.beyani_kur(_metinler(), tipler, "vida", True)
+    assert hatalar == {}
+    assert beyan is not None
+    assert beyan.boyut_m == pytest.approx((0.120, 0.080, 0.006))
+    assert beyan.cap_m == pytest.approx(0.012)
+    assert beyan.derinlik_m == pytest.approx(0.004)
+    assert beyan.dolu_cikinti_m == pytest.approx(0.002)
+
+
+def test_derece_radyana_ceviriliyor(tipler) -> None:
+    beyan, _ = form.beyani_kur(_metinler(), tipler, "vida", True)
+    assert beyan is not None
+    alt, ust = beyan.yaw_araligi_rad
+    assert alt == pytest.approx(math.radians(-28.65), abs=1e-9)
+    assert ust == pytest.approx(math.radians(28.65), abs=1e-9)
+
+
+def test_ondalik_virgulle_de_yazilabiliyor(tipler) -> None:
+    """Türkçe klavyede ondalık ayırıcı virgüldür; reddetmek suni bir engel."""
+    beyan, hatalar = form.beyani_kur(_metinler(cap="12,5"), tipler, "vida", True)
+    assert hatalar == {}
+    assert beyan is not None
+    assert beyan.cap_m == pytest.approx(0.0125)
+
+
+# --- doğrulama: geçersiz girdi ölçümü BAŞLATMAZ --------------------------
+
+
+def test_bos_alan_beyani_kurmuyor(tipler) -> None:
+    """Eksik alanla ölçüm başlamamalı.
+
+    Başlasaydı kol yedi saniye gezip döner ve sonunda "boyut yanlış" derdi;
+    operatör hatayı ölçüme bağlar, forma değil.
+    """
+    beyan, hatalar = form.beyani_kur(_metinler(cap=""), tipler, "vida", True)
+    assert beyan is None
+    assert hatalar[form.CAP] == form.HATA_BOS
+
+
+def test_sayi_olmayan_alan_yakalaniyor(tipler) -> None:
+    beyan, hatalar = form.beyani_kur(_metinler(boy_x="oniki"), tipler, "vida", True)
+    assert beyan is None
+    assert hatalar[form.BOY_X] == form.HATA_SAYI_DEGIL
+
+
+def test_sifir_ve_negatif_olcu_reddediliyor(tipler) -> None:
+    """Sıfır kalınlık ya da negatif çap fiziksel olarak yok."""
+    for anahtar in (form.BOY_Z, form.CAP):
+        _, hatalar = form.beyani_kur(_metinler(**{anahtar: "0"}), tipler, "vida", True)
+        assert hatalar[anahtar] == form.HATA_POZITIF
+        _, hatalar = form.beyani_kur(_metinler(**{anahtar: "-3"}), tipler, "vida", True)
+        assert hatalar[anahtar] == form.HATA_POZITIF
+
+
+def test_hatalar_alan_basina_bildiriliyor(tipler) -> None:
+    """Tek bir 'geçersiz giriş' mesajı operatörü hangi kutuya bakacağını
+    bilmeden bırakır; hata kutunun yanında durmalı."""
+    _, hatalar = form.beyani_kur(
+        _metinler(cap="", derinlik="abc"), tipler, "vida", True
+    )
+    assert set(hatalar) == {form.CAP, form.DERINLIK}
+
+
+def test_yaw_siniri_ters_verilemez(tipler) -> None:
+    _, hatalar = form.beyani_kur(
+        _metinler(yaw_alt="30", yaw_ust="-30"), tipler, "vida", True
+    )
+    assert hatalar[form.YAW_ALT] == form.HATA_YAW_SIRASI
+
+
+def test_yaw_bilinmiyorsa_alanlari_aranmiyor(tipler) -> None:
+    """Besleme yönü bilinmiyorsa aralık NONE olur, boş liste değil.
+
+    Eşleştirici None'da önceli yok sayar ve simetrik parçada belirsizliği
+    RAPORLAR; boş bir aralık verilseydi hiçbir yönelimi kabul etmezdi.
+    """
+    beyan, hatalar = form.beyani_kur(
+        _metinler(yaw_alt="", yaw_ust=""), tipler, "vida", False
+    )
+    assert hatalar == {}
+    assert beyan is not None
+    assert beyan.yaw_araligi_rad is None
+
+
+# --- parça adı dosya yoluna giriyor --------------------------------------
+
+
+@pytest.mark.parametrize("ad", ["../cell", "a/b", "plaka 2", "plaka.yaml", ""])
+def test_tehlikeli_parca_adi_reddediliyor(tipler, ad: str) -> None:
+    """Ad doğrudan `config/parts/<ad>.yaml` yoluna giriyor.
+
+    Komut satırında bu operatörün kendi sorumluluğuydu; serbest metin yazılan
+    bir formda değil. "../cell" gibi bir ad hücre ayarının üstüne yazardı.
+    """
+    _, hatalar = form.beyani_kur(_metinler(ad=ad), tipler, "vida", True)
+    assert form.AD in hatalar
+
+
+def test_gecerli_ad_kabul_ediliyor(tipler) -> None:
+    beyan, hatalar = form.beyani_kur(
+        _metinler(ad="plaka-v2_kucuk"), tipler, "vida", True
+    )
+    assert hatalar == {}
+    assert beyan is not None
+    assert cekirdek.cikti_yolu(beyan.ad).name == "plaka-v2_kucuk.yaml"
+
+
+# --- tip beyanı: seçim tarife AYNEN düşer --------------------------------
+
+
+def _olcum_sonucu(kabul: bool = True, sacilma_m: float = 0.00002):
+    delikler = tuple(
+        ogretme_mantigi.OlculenDelik(
+            ad=f"delik_{sira}",
+            merkez_xy_parcada_m=(-0.035 + 0.035 * sira, -0.020),
+            gorulme=12,
+            sacilma_m=sacilma_m,
+            en_kotu_sapma_m=sacilma_m * 2,
+            olculen_cap_m=0.0133,
+        )
+        for sira in range(3)
+    )
+    ham = ogretme_mantigi.OgretmeSonucu(
+        gecerli=True,
+        sebep=ogretme_mantigi.SEBEP_TAMAM,
+        delikler=delikler,
+        tur_sayisi=12,
+        elenen_kume=0,
+        azami_sacilma_m=sacilma_m,
+    )
+    return cekirdek.OlcumSonucu(
+        kabul=kabul,
+        sebep=ogretme_mantigi.SEBEP_TAMAM if kabul else ogretme_mantigi.SEBEP_SACILMA_BUYUK,
+        ogretme=ham,
+        esikte_reddedildi=not kabul,
+    )
+
+
+def test_secilen_tip_tarife_birebir_giriyor(tipler) -> None:
+    """Onay ekranındaki tip seçimi tarifin `tip` alanına aynen düşmeli.
+
+    Tip ÖLÇÜLMEZ, beyan edilir: kamera pim deliği ile vida deliğini ayıramaz.
+    Seçim kaybolursa kol gitmemesi gereken deliğe gider ve bu sapma
+    ölçüsünde HİÇ görünmez.
+    """
+    beyan, _ = form.beyani_kur(_metinler(), tipler, "vida", True)
+    assert beyan is not None
+    secimli = form.tipleri_ata(beyan, {"delik_0": "pim", "delik_2": "gecis"})
+    tarif = cekirdek.tarife_cevir(secimli, _olcum_sonucu())
+
+    tipe_gore = {
+        delik["ad"]: delik["tip"]
+        for delik in tarif["parca"]["delikler"]["ek_delikler"]
+    }
+    assert tipe_gore == {"delik_0": "pim", "delik_1": "vida", "delik_2": "gecis"}
+
+
+def test_tanimsiz_tip_secimi_yok_sayiliyor(tipler) -> None:
+    """Katalogda olmayan tip beyana geçmez; varsayılan tip korunur."""
+    beyan, _ = form.beyani_kur(_metinler(), tipler, "vida", True)
+    assert beyan is not None
+    secimli = form.tipleri_ata(beyan, {"delik_0": "uydurma_tip"})
+    assert secimli.tip_atamalari == {}
+
+
+def test_tip_katalogu_ayardan_geliyor(vision_cfg: dict, tipler: dict) -> None:
+    """Katalog kodda sabit DURMAMALI (docs/CODING_RULES.md).
+
+    Arayüzün açılır listesi ile komut satırının kabul ettiği tipler aynı
+    kaynaktan gelmezse aynı ad bir yerde geçerli, bir yerde tanımsız olur.
+    """
+    assert set(tipler) == set(ayarlar.al(vision_cfg, "ogretme.delik_tipleri"))
+    assert any(alanlar.get("hedef") for alanlar in tipler.values())
+    kaynak = (_KOK / "app" / "ogretme.py").read_text(encoding="utf-8")
+    assert '"vida": {"hedef": True}' not in kaynak
+
+
+def test_varsayilan_tip_kola_GIDILEBILEN_bir_tip(vision_cfg: dict, tipler: dict) -> None:
+    """Varsayılan delik tipinin `hedef` alanı TRUE olmak zorunda.
+
+    2026-09-09'da uçtan uca koşuda yakalanan hatanın bekçisi. Arayüzün açılır
+    listesi alfabetik sıralanıyordu ve listenin başına 'gecis' düşüyordu;
+    seçili tip o oluyor, öğretilen plakadaki BÜTÜN delikler hedef=false
+    tiple yazılıyordu. Sonuç: kol o parçada hiçbir deliğe gitmez
+    (yetenek/hedefler.py) ve bu hiçbir yerde HATA olarak görünmez —
+    senaryo sessizce "0 dokunuş" der, sapma ölçüsü bomboş çıkar.
+
+    Sessiz kalan hatanın testi de sessiz olmamalı: eşik değil, mantık
+    kontrolüdür.
+    """
+    varsayilan = str(ayarlar.al(vision_cfg, "ogretme.varsayilan_delik_tipi"))
+    assert varsayilan in tipler, "varsayilan tip katalogda yok"
+    assert tipler[varsayilan].get("hedef") is True, (
+        f"varsayilan tip {varsayilan!r} hedef degil; ogretilen parcada kol "
+        "hicbir delige gitmez ve bu hata hicbir yerde gorunmez"
+    )
+
+
+# --- Qt: yalnız offscreen, yalnız karar yolları --------------------------
+
+# DİKKAT: modül düzeyinde `importorskip` KULLANILMAZ — dosyanın tamamını
+# atlatır ve PySide6 yokken saf karar testleri de sessizce koşmamış olur.
+# Atlama yalnız Qt isteyen testlere takılır.
+_QT_VAR = importlib.util.find_spec("PySide6") is not None
+qt_gerekli = pytest.mark.skipif(not _QT_VAR, reason="PySide6 kurulu degil")
+
+_KOK = Path(__file__).resolve().parent.parent
+
+
+def test_arayuz_bagimliligi_kurulu_olmali() -> None:
+    """requirements.txt Qt'yi sabitliyorsa kurulu OLMAK ZORUNDA.
+
+    skipif'li bir takım tuzak taşır: bağımlılık ortamda yoksa bütün Qt
+    testleri sessizce atlanır ve yeşil bir koşu hiçbir şey kanıtlamaz —
+    CI'da libEGL eksik olsaydı tam olarak bu olurdu. Bu test o sessizliği
+    gürültüye çevirir: atlama yalnız Qt'nin bağımlılık listesinde
+    OLMADIĞI durumda meşrudur.
+    """
+    gereksinimler = (_KOK / "requirements.txt").read_text(encoding="utf-8")
+    if "PySide6" not in gereksinimler:
+        pytest.skip("Qt bagimlilik listesinde degil")
+    assert _QT_VAR, (
+        "requirements.txt PySide6 sabitliyor ama import edilemiyor; "
+        "arayuz testleri sessizce atlanirdi"
+    )
+
+
+@pytest.fixture(scope="module")
+def uygulama():
+    """Offscreen QApplication — ekrana hiçbir şey çizilmez."""
+    import os
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+
+    mevcut = QApplication.instance() or QApplication([])
+    yield mevcut
+
+
+@pytest.fixture
+def pencere(uygulama, vision_cfg: dict):
+    from arayuz.ogretme_penceresi import OgretmePenceresi
+
+    return OgretmePenceresi(
+        ayarlar.yukle("robot.yaml"), ayarlar.yukle("cell.yaml"), vision_cfg
+    )
+
+
+@qt_gerekli
+def test_pencere_kuruluyor(pencere) -> None:
+    """Duman testi: Qt gerçekten yüklü ve pencere kurulabiliyor."""
+    from arayuz.ogretme_penceresi import SAYFA_BEYAN
+
+    assert pencere.sayfa() == SAYFA_BEYAN
+
+
+@qt_gerekli
+def test_gecersiz_form_olcumu_baslatmiyor(pencere) -> None:
+    """Doğrulama başarısızsa `olc()` HİÇ çağrılmaz ve sayfa değişmez."""
+    from arayuz.ogretme_penceresi import SAYFA_BEYAN
+
+    assert pencere.olcumu_baslat() is False
+    assert pencere.sayfa() == SAYFA_BEYAN
+
+
+@qt_gerekli
+def test_esigi_asan_olcum_kaydettirmiyor(pencere) -> None:
+    """Reddedilen ölçümde Kaydet KAPALI ve `kaydet()` dosya yazmaz.
+
+    Kötü bir öğretme dosyaya yazılırsa sonraki bütün koşuların referansı
+    olur ve kimse ona şüpheyle bakmaz (yetenek/ogretme.py).
+    """
+    from arayuz.ogretme_penceresi import SAYFA_ONAY
+
+    pencere.sonucu_goster(_olcum_sonucu(kabul=False))
+    assert pencere.sayfa() == SAYFA_ONAY
+    assert pencere.kaydet_dugmesi.isEnabled() is False
+    assert pencere.kaydet() is None
+    assert pencere.yazilan_yol is None
+
+
+@qt_gerekli
+def test_kabul_edilen_olcumde_kaydet_aciliyor(pencere, tipler) -> None:
+    pencere.sonucu_goster(_olcum_sonucu(kabul=True))
+    assert pencere.kaydet_dugmesi.isEnabled() is True
+
+
+@qt_gerekli
+def test_onay_tablosu_olculeni_milimetre_gosteriyor(pencere) -> None:
+    """Operatör metre okumaz; tabloda mm görünmeli."""
+    pencere.sonucu_goster(_olcum_sonucu())
+    assert pencere.tablo.rowCount() == 3
+    assert pencere.tablo.item(0, 0).text() == "delik_0"
+    assert pencere.tablo.item(0, 1).text() == "-35.000"
+
+
+@qt_gerekli
+def test_pencere_varsayilan_tipi_ayardan_seciyor(pencere, vision_cfg: dict) -> None:
+    """Form ve onay tablosu aynı varsayılanı göstermeli — alfabetik ilk değil."""
+    varsayilan = str(ayarlar.al(vision_cfg, "ogretme.varsayilan_delik_tipi"))
+    assert pencere._varsayilan_tip.currentText() == varsayilan
+
+    pencere._beyan = None
+    pencere.sonucu_goster(_olcum_sonucu())
+    secilenler = {
+        ad: kutu.currentText() for ad, kutu in pencere._tip_kutulari.items()
+    }
+    assert set(secilenler.values()) == {varsayilan}
+
+
+@qt_gerekli
+def test_iptal_forma_donduruyor_ve_yazmiyor(pencere) -> None:
+    """İptal edilen ölçüm dosya YAZMAZ ve pencere forma döner."""
+    from arayuz.ogretme_penceresi import SAYFA_BEYAN
+
+    pencere.sonucu_goster(_olcum_sonucu())
+    pencere.olcumu_iptal_et()
+    assert pencere.sayfa() == SAYFA_BEYAN
+    assert pencere.kaydet() is None
+    assert pencere.yazilan_yol is None
