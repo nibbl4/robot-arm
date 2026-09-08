@@ -31,6 +31,7 @@ Kamera görüntüsü ileride eklenirse yeri burası değil, ayrı bir karardır
 from __future__ import annotations
 
 import logging
+import time
 from pathlib import Path
 from typing import Any, Mapping, Optional
 
@@ -167,6 +168,10 @@ class OgretmePenceresi(QWidget):
         self._sonuc: Optional[cekirdek.OlcumSonucu] = None
         self._isci: Optional[OlcumIscisi] = None
         self.yazilan_yol: Optional[Path] = None
+        # §2 madde 8'in kapanış ölçümü için: pencerenin açıldığı an.
+        # Ölçülen şey operatörün EKRANDA geçirdiği süredir; kumpasla
+        # ölçme süresi buna DAHİL DEĞİLDİR ve asıl darboğaz odur.
+        self._acilis_s = time.monotonic()
 
         self.setWindowTitle("Parça öğretme")
         self.setMinimumSize(880, 620)
@@ -331,6 +336,9 @@ class OgretmePenceresi(QWidget):
         self.bastan_dugmesi = QPushButton("Baştan")
         self.bastan_dugmesi.clicked.connect(self.bastan_basla)
         dugmeler.addWidget(self.bastan_dugmesi)
+        self.kapat_dugmesi = QPushButton("Kapat")
+        self.kapat_dugmesi.clicked.connect(self.close)
+        dugmeler.addWidget(self.kapat_dugmesi)
         dugmeler.addStretch(1)
         self.kaydet_dugmesi = QPushButton("Kaydet")
         self.kaydet_dugmesi.setObjectName("birincil")
@@ -481,6 +489,10 @@ class OgretmePenceresi(QWidget):
             "ogretme_arayuz_kaydetti",
             ad=beyan.ad,
             delik=len(self._sonuc.delikler),
+            # §2 madde 8: "operatör 10 dakikada tanıtır". Bu sayı o iddianın
+            # ÖLÇÜLEBİLEN yarısıdır — ekranın açılmasından dosyanın
+            # yazılmasına kadar. Kumpasla ölçme süresi DAHİL DEĞİL.
+            arayuz_suresi_s=round(time.monotonic() - self._acilis_s, 1),
             cikti=str(yol),
         )
         self.uyari_etiketi.setText(f"Kaydedildi: {yol}")
@@ -535,3 +547,37 @@ QProgressBar { border: 1px solid #2b323b; border-radius: 4px; height: 22px;
                text-align: center; }
 QProgressBar::chunk { background: #1f6feb; }
 """
+
+
+# Açılan QApplication süreç boyunca yaşar: Qt'de ikinci bir QApplication
+# yaratmak hatadır ve panel öğretmeyi birden çok kez açabilir.
+_uygulama = None
+
+
+def pencereyi_kos(robot_cfg, hucre_cfg, vision_cfg) -> Optional[Path]:
+    """Öğretme penceresini açar, kapanana kadar BLOKLAR, yazılan yolu döner.
+
+    Panelin çağırdığı kapı budur. Bloklaması doğrudur: kol durmuş hâlde
+    bekliyor ve operatör ekranın başında — arkada çevrim koşsaydı operatör
+    aynı anda iki şeye bakmak zorunda kalırdı.
+
+    ÖLÇÜLDÜ (macOS, 2026-09-09): cv2 highgui ile Qt aynı süreçte yaşıyor.
+    Sırayla sınandı — cv2 penceresi → `destroyAllWindows` → Qt `exec()` →
+    yine cv2 penceresi → İKİNCİ Qt `exec()`; beşi de çalıştı. Bu yüzden
+    ayrı süreç açılmıyor: ayrı süreç ~2 saniyelik açılış bedeli ve iki
+    taraf arasında durum taşıma demekti.
+
+    Ölçümün kendisi yine de ayrı süreçte koşuyor ama o başka bir sebeple
+    (GIL — arayuz/olcum_sureci.py).
+    """
+    global _uygulama
+
+    from PySide6.QtWidgets import QApplication
+
+    _uygulama = QApplication.instance() or QApplication([])
+    pencere = OgretmePenceresi(robot_cfg, hucre_cfg, vision_cfg)
+    pencere.show()
+    pencere.raise_()
+    pencere.activateWindow()
+    _uygulama.exec()
+    return pencere.yazilan_yol

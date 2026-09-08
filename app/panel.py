@@ -69,10 +69,15 @@ class CviKapisi(OperatorKapisi):
     gecikmeye tabi değildir — o zaten yazılımdan bağımsızdır (§5, §13).
     """
 
-    def __init__(self, tuslar: dict[str, set], aralik_s: float, ciz) -> None:
+    def __init__(self, tuslar: dict[str, set], aralik_s: float, ciz, ogret=None) -> None:
         self._tuslar = tuslar
         self._aralik_s = aralik_s
         self._ciz = ciz
+        # Öğretme penceresini açan geri çağrı. Kapı onu YALNIZ kol durmuş
+        # hâlde bekliyorken çağırır (`devam_bekle`); yoklama yolunda
+        # çağırsaydı çevrimin ortasında pencere açılır ve operatör kolu
+        # göremeden ekrana bakardı.
+        self._ogret = ogret
         self._son_yoklama = 0.0
         self.son_soru: Optional[Soru] = None
         self.son_cevap: str = ""
@@ -99,9 +104,19 @@ class CviKapisi(OperatorKapisi):
     def devam_bekle(self) -> Karar:
         """Kol durmuş hâlde bekler. BLOKLAR — ve bloklaması doğrudur."""
         loglama.olay(_kayitci, "operator_bekleniyor")
+        secenek = "devam / cik" + (" / ogret" if self._ogret is not None else "")
         while True:
-            self._ciz(("DURDURULDU", "devam / cik"))
-            karar = self._tusu_karara_cevir(cv2.waitKey(30) & 0xFF)
+            self._ciz(("DURDURULDU", secenek))
+            tus = cv2.waitKey(30) & 0xFF
+            if self._ogret is not None and tus in self._tuslar["ogret"]:
+                # Pencere açılırken cv2 penceresi kapatılır: iki pencere
+                # sistemi aynı anda ön planda olunca operatör hangisine
+                # baktığını kaybeder. Dönüşte panel kendini yeniden çizer.
+                cv2.destroyAllWindows()
+                cv2.waitKey(1)
+                self._ogret()
+                continue
+            karar = self._tusu_karara_cevir(tus)
             if karar is Karar.DEVAM or karar is Karar.DURDUR:
                 return karar
 
@@ -244,11 +259,79 @@ class Panel:
             self._tuslari_oku(),
             float(ayarlar.al(self._operator_cfg, "yoklama_araligi_s")),
             self._durum_seridini_ciz,
+            ogret=self._ogretmeyi_ac,
         )
 
     def _tuslari_oku(self) -> dict[str, set]:
         kayit = ayarlar.al(self._operator_cfg, "tuslar")
-        return {ad: _tus_kodlari(kayit[ad]) for ad in ("baslat", "duraklat", "durdur", "devam", "cik")}
+        return {
+            ad: _tus_kodlari(kayit[ad])
+            for ad in ("baslat", "duraklat", "durdur", "devam", "cik", "ogret")
+        }
+
+    # --- öğretme (Faz 17 adım 4) -----------------------------------------
+
+    def _ogretmeyi_ac(self) -> None:
+        """Öğretme penceresini açar; parça öğretildiyse panel ona GEÇER.
+
+        Geçiş şart, süs değil: tarif `config/parts/` altına yazılıp orada
+        kalsaydı operatörün onu kullanmak için `config/cell.yaml`'ı elle
+        düzenlemesi gerekirdi. §2 madde 8'in kapatmaya çalıştığı engel tam
+        olarak budur — "programcılık bilmeyen operatör" YAML açmaz.
+
+        Pencere bloklar (arayuz.ogretme_penceresi.pencereyi_kos) ve bu
+        doğrudur: kol durmuş, operatör ekranın başında.
+        """
+        # Qt import'u TEMBELDİR: panel yalnız tur koşarken PySide6'yı
+        # yüklemek 318 MB'lık bir kütüphaneyi boşuna açmak olurdu.
+        from arayuz.ogretme_penceresi import pencereyi_kos
+
+        loglama.olay(_kayitci, "ogretme_penceresi_aciliyor")
+        try:
+            yol = pencereyi_kos(self._robot_cfg, self._hucre_cfg, self._vision_cfg)
+        except Exception as hatasi:  # noqa: BLE001
+            # Arayüzün çökmesi SEANSI düşürmemeli: kol durmuş hâlde bekliyor
+            # ve operatör devam edebilmeli.
+            loglama.hata(
+                _kayitci, "ogretme_penceresi_dustu",
+                sebep=type(hatasi).__name__, mesaj=str(hatasi),
+            )
+            yol = None
+
+        self._pencereyi_ac()
+        if yol is None:
+            loglama.olay(_kayitci, "ogretme_penceresi_kapandi", parca_degisti=False)
+            return
+        self._parcaya_gec(Path(yol))
+
+    def _parcaya_gec(self, yol: Path) -> None:
+        """Paneli yeni parça tarifine geçirir — dedektör, model ve sahne.
+
+        Üçü BİRLİKTE değişmek zorunda. Biri eskide kalsaydı hiçbir şey
+        patlamazdı: dedektör yanlış ölçüde plaka arar, kontur alan
+        süzgecini geçemez ve bütün tespit sessizce boşa düşerdi
+        (tests/test_dedektor.py'nin `parca_cfg` fixture'ının anlattığı hata).
+        """
+        parca_cfg = ayarlar.yukle(yol)
+        self._parca_cfg = parca_cfg
+        self._hucre.dedektor = fabrika.dedektor_yap(
+            self._vision_cfg, parca_cfg, self._hucre_cfg
+        )
+        self._hucre.model = parca_modeli.yukle(parca_cfg)
+
+        # Sahnedeki eski gövde kaldırılır; yenisi PR 2'nin hücre
+        # varsayılanlarıyla kurulur (öğretilen tarifte `simulasyon:` yoktur).
+        if self._parca_sahnesi is not None:
+            self._parca_sahnesi.kaldir()
+            self._hucre_cfg["hucre"]["parca"]["tanim_dosyasi"] = str(yol)
+            self._parca_sahnesi = fabrika.parca_sahnesi_yap(
+                self._hucre_cfg, self._kol
+            )
+        loglama.olay(
+            _kayitci, "panel_parca_degisti",
+            parca=self._hucre.model.ad, delik=len(self._hucre.model.delikler),
+            tarif=str(yol),
+        )
 
     def _kes(self) -> None:
         if self._kamera is not None:

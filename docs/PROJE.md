@@ -917,7 +917,40 @@ simülasyonda ya da ölçüm düzeneğiyle elde edilir.
 | Tekrarlanabilirlik | (doldurun) | **ölçülemiyor** — aşağıya bakınız |
 | Çevrim süresi (delik başına) | (doldurun) | **6.81 s** (tur: 23.2 s, 3 delik + tarama) — küçük makine; doğrusal hız doğruluk için 0.25'ten 0.06 m/s'ye indirildi, bedeli budur |
 | Ardışık deneme (durmadan) | 100 | **100 tur / 300 iniş, 0 takılma** (küçük makineyle yeniden koşuldu 2026-09-05) |
-| Yeni parça tanıtma süresi | 10 dk | **7.0 s** — sistemin payı (`app/ogretme.py`) |
+| Yeni parça tanıtma süresi | 10 dk | **7.3 s** — yalnız SİSTEMİN payı; uçtan uca ölçüm HENÜZ YAPILMADI, protokolü aşağıda |
+
+#### §2 madde 8'in uçtan uca ölçüm protokolü (2026-09-09 itibarıyla AÇIK)
+
+Tabloda duran 7.3 s **sistemin payıdır**: kol üç tarama pozuna gidip 12 kare
+alıyor. Maddede söz verilen ise başka bir şey — *"programcılık bilmeyen bir
+operatör 10 dakikada yeni parçayı sisteme tanıtabilmeli."* O sayı bugüne
+kadar hiç ölçülmedi ve **yazılımla ölçülemez**: gerçek bir parçayı kumpasla
+ölçen bir insan gerekiyor. Uydurulmuş bir sayı maddeyi kapatmaz, belgeyi
+bozar.
+
+Ölçümü yapacak kişi için hazır olan:
+
+1. `.venv/bin/python app/panel.py --tur 5` ile seansı başlat, `d` ile durdur.
+2. **Kronometreyi burada başlat.** `t` — öğretme penceresi açılır.
+3. Parçayı kumpasla ölç, alanları doldur (mm ve derece — çevirme yok), **Ölç**.
+4. Onay ekranında delik konumlarına ve tiplerine bak, **Kaydet**.
+5. **Kronometreyi durdur.** Aynı süre loga da düşer, kronometre yalnız
+   kontrol içindir:
+   `ogretme_arayuz_kaydetti … arayuz_suresi_s=`
+
+Kumpasla ölçme süresi bu sayıya DAHİLDİR ve asıl darboğaz odur; ekranın payı
+scriptli koşuda 7.5 s çıkıyor.
+
+Sayı 10 dakikanın altındaysa §2 madde 8'in *(yarım)* işareti kalkar; üstündeyse
+**neyin uzun sürdüğü** yazılır — düzeltilecek yer orasıdır.
+
+Bugün sayılabilen fark şu kadarı:
+
+| | komut satırı | arayüz |
+|---|---|---|
+| yazılan | 159 karakterlik komut, 7 bayrak, 8 sayı | 9 alan |
+| birim | metre ve radyan — operatör kumpastan çevirir | **milimetre ve derece** |
+| terminal | şart | yok |
 
 > **DÜZELTME (2026-09-05).** Bu tabloda "Tekrarlanabilirlik (aynı poza 30
 > gidiş dağılımı) — σ = 0.0057 mm" yazıyordu. O sayı tekrarlanabilirlik
@@ -2042,10 +2075,43 @@ olması gerekir.
       (`hedef: false`), yani öğretilen plakada kol HİÇBİR deliğe gitmezdi ve
       hiçbir yerde hata görünmezdi — senaryo sessizce "0 dokunuş" derdi.
       Varsayılan ve katalog ayara taşındı, bekçi testi yazıldı.
-- [ ] Adım 4 — panelden tek tuş ve **§2 madde 8'in uçtan uca süre ölçümü**.
-      Bugüne kadar yalnız sistemin payı (7.0 s) ölçüldü; operatör dahil süre
-      hiç ölçülmedi ve maddedeki *(yarım)* işareti ancak o sayı 10 dakikanın
-      altındayken kalkar.
+- [x] **Adım 4a — panelden tek tuş** (2026-09-09). `config/cell.yaml →
+      operator.tuslar.ogret` (`t`). Tuş YALNIZ kol durmuş hâlde
+      (`devam_bekle`) kabul edilir; yoklama yolunda yok sayılır — çevrimin
+      ortasında pencere açmak, operatörü kolu göremeden ekrana bakar hâlde
+      bırakırdı. İkisi de testli.
+      **Aynı süreçte açılıyor** ve bu ölçüldü, tahmin edilmedi: macOS'ta
+      cv2 penceresi → `destroyAllWindows` → Qt `exec()` → yine cv2 penceresi
+      → İKİNCİ Qt `exec()` sırası sınandı, beşi de çalıştı. Ayrı süreç
+      ~2 saniyelik açılış bedeli ve iki taraf arasında durum taşıma demekti.
+      **Öğretilen tarife panel GEÇİYOR** — dedektör, model ve sahne birlikte
+      yenileniyor. Geçiş olmasaydı operatörün tarifi kullanmak için
+      `config/cell.yaml`'ı elle düzenlemesi gerekirdi; madde 8'in kapatmaya
+      çalıştığı engel tam olarak budur. Uçtan uca koşuldu: panel
+      `delikli_plaka_kucuk` ile başladı, öğretme penceresinden yeni tarif
+      yazıldı, panel ona geçti ve yeni parçayla gerçek bir tur koştu —
+      6 delik bulundu, 5'ine gidildi (`delik_0` pim), `tamamlandi=True`.
+      SINIR, açıkça: geçiş **o seans içindir**. `config/cell.yaml`
+      değiştirilmez, çünkü ayarın makine tarafından yazılması §14'te
+      (2026-09-07) reddedildi — hangi ölçümün hangi ayarla alındığı
+      bilinmez hâle gelir. Panel yeniden başlatılınca hücrenin tanımlı
+      parçasına döner.
+- [ ] Adım 4b — **§2 madde 8'in uçtan uca süre ölçümü.** BU ÖLÇÜM HENÜZ
+      YAPILMADI ve yazılımla yapılamaz: gerçek bir parçayı kumpasla ölçen
+      bir insan gerekiyor. Uydurulmuş bir sayı, maddeyi kapatmak yerine
+      belgeyi bozardı.
+      Ölçülebilen yarısı hazır: arayüz, pencerenin açılmasından dosyanın
+      yazılmasına kadar geçen süreyi kendisi loga yazıyor
+      (`ogretme_arayuz_kaydetti … arayuz_suresi_s=`), yani kronometre
+      tutmaya gerek yok. Sistemin payı 7.3 s ölçüldü.
+      Bugüne kadar ölçülen fark, sayılabilir olan kısmıyla şudur:
+
+          komut satırı   159 karakterlik komut · 7 bayrak · 8 sayı,
+                         hepsi METRE/RADYAN (operatör kumpastan çevirir)
+          arayüz         9 alan · hepsi MİLİMETRE/DERECE · terminal yok
+
+      Madde 8'in *(yarım)* işareti ancak gerçek ölçüm 10 dakikanın altında
+      çıkarsa kalkar. Protokol §3'te.
 
 ### Eski numaralandırma
 
@@ -2355,6 +2421,9 @@ Verilen kararlar ve gerekçeleri. Bir karar değişirse eskisi silinmez, üstü 
 | 2026-09-09 | Ölçüm arayüzde **ayrı SÜREÇTE** koşuyor, iş parçacığında değil | Önce `QThread` yazıldı ve arayüz YİNE dondu: PyBullet'ın yazılım oluşturucusu `getCameraImage` boyunca GIL'i bırakmıyor. Olay döngüsünün kalp atışı ölçüldü (hedef 10 ms) — QThread: 12 blok × ~545 ms, **7.2 saniyenin 6.56'sı bloklu**; ayrı süreç: 100 ms'i aşan **sıfır** blok, **0.00 s**. İkinci kazanç: ölçüm gerçekten iptal edilebiliyor — koşan bir iş parçacığı güvenle öldürülemez, PyBullet çağrısının ortasında kesilirse süreç bozulur | İş parçacığı yeterli SANILDI ve ölçülene kadar öyle görünüyordu; gerçek kamerada da (Faz 15) yeterli OLACAK, çünkü USB yakalama GIL'i bırakır. Ama simülasyonda donan bir arayüz demoda (Faz 18) donar. "Gerçekte düzelir" diyerek geçmek, simülasyonu kandırmanın tersten hâli olurdu |
 | 2026-09-09 | Öğretme ekranı **milimetre ve derece** ister | Birim kuralı (metre/radyan) KOD ve AYAR içindir; ekran sunum katmanıdır ve çevrim tek yerde yapılır (`arayuz/form.py`). Operatör kumpasa bakıyor ve kumpas 12.0 mm yazıyor; ondan 0.012 yazmasını istemek §2 madde 8'in "programcılık bilmeyen operatör" şartına konan gereksiz bir engel. Ondalık kayması 10 kat hatadır ve çap için çapraz kontrol var, PLAKA BOYU için YOK: 0.12 yerine 12 yazılsa dedektör alan süzgecini geçemez ve hata operatöre yalnız "plaka bulunamadı" diye görünür | Ekranda metre istemek kuralı tek satırda tutardı ama kuralı korumak için işi bozmak olurdu. Çevrimin iki yerde yapılması ise asıl tehlike; o yüzden sınır tek dosyada ve testle sabitlendi |
 | 2026-09-09 | Delik tipi kataloğu ve varsayılanı **ayara** taşındı | Katalog `app/ogretme.py` içinde sabit bir sözlüktü ve arayüz de aynı listeyi gösterecekti — ikinci kopya ayrışsaydı aynı tip adı bir yerde geçerli bir yerde tanımsız olurdu. Varsayılanın ayara taşınması ise BİR HATANIN sonucu: açılır liste alfabetik sıralanınca başa `gecis` düşüyordu (`hedef: false`) ve öğretilen plakada kol hiçbir deliğe gitmiyordu. Hata hiçbir yerde görünmüyor — senaryo sessizce "0 dokunuş" der, sapma ölçüsü boş çıkar | Arayüzde "vida"yı sabit yazmak en kısa yoldu ve üçüncü kopyayı üretirdi. Hata uçtan uca koşuda yakalandı; bekçisi artık bir test: varsayılan tipin `hedef` alanı true olmak ZORUNDA |
+| 2026-09-09 | Öğretme penceresi panelle **AYNI SÜREÇTE** açılıyor | Plan "ölç, sonra karar ver" diyordu ve ölçüldü: macOS'ta cv2 penceresi → `destroyAllWindows` → Qt `exec()` → yine cv2 penceresi → İKİNCİ Qt `exec()` sırası sınandı, beşi de çalıştı. Aynı süreç ~2 saniyelik açılış bedelini ve iki taraf arasında durum taşımayı ortadan kaldırıyor | Ayrı süreç daha yalıtımlıydı ve arayüz çökse panel ayakta kalırdı; onun yerine çağrı `try/except` ile sarıldı — pencere düşerse seans düşmez, kol durmuş hâlde bekler. NOT: ölçümün kendisi yine ayrı süreçte koşuyor, ama o başka bir sebeple (GIL) |
+| 2026-09-09 | Öğretme tuşu YALNIZ kol durmuşken çalışır | `devam_bekle` içinde kabul edilir, `yokla` içinde yok sayılır. `yokla` kol HAREKET EDERKEN çağrılıyor; orada pencere açılsaydı operatör kolu göremeden ekrana bakar, kol da hareketine devam ederdi — Faz 11'in güvenlik şartının tam tersi | Her an kabul etmek "daha kullanışlı" görünürdü. Faz 11 zaten operatörün kolu görmesi için yapılmıştı; onu ilk yeni özellikte delmek, fazın kendisini iptal etmek olurdu. İki yön de testli |
+| 2026-09-09 | Panel öğretilen tarife geçer ama `cell.yaml` DEĞİŞMEZ | Geçiş olmasaydı operatörün yeni tarifi kullanmak için ayar dosyasını elle düzenlemesi gerekirdi — §2 madde 8'in kapatmaya çalıştığı engelin ta kendisi. Dedektör, model ve sahne BİRLİKTE yenilenir; biri eskide kalsaydı hiçbir şey patlamaz, dedektör yanlış ölçüde plaka arar ve bütün tespit sessizce boşa düşerdi | Dosyayı kalıcı değiştirmek daha "tamamlanmış" görünürdü ve §14 (2026-09-07) tam olarak onu reddetti: ayar makine tarafından yazılırsa hangi ölçümün hangi ayarla alındığı bilinmez. Geçiş o seans içindir; hangi ürünün koştuğu mühendisin kararıdır |
 
 ### Fikir defteri
 

@@ -589,6 +589,10 @@ operator:
     durdur: [d]
     devam: [c, bosluk]
     cik: [q, esc]
+    # Yeni parça tanıtma penceresini açar (Faz 17). YALNIZ kol DURDURULMUŞ
+    # hâldeyken kabul edilir; çevrimin ortasında bir pencere açmak kolu
+    # görmeyen bir operatör bırakırdı.
+    ogret: [t]
 
   # Bekleme döngüsünün kapıyı kaç saniyede bir yoklayacağı — DUVAR SAATİ.
   # Operatörün parmağı duvar saatinde çalışıyor; simülasyon gerçek zamansız

@@ -786,3 +786,82 @@ def test_panel_pencereyi_cevrimden_once_acar() -> None:
     ac = kaynak.index("self._pencereyi_ac()")
     turlar = kaynak.index("self._turlari_kos()")
     assert ac < turlar, "pencere ilk turdan sonra aciliyor"
+
+
+# --- öğretme tuşu (Faz 17 adım 4) ----------------------------------------
+#
+# Pencere yine açılmıyor: `cv2.waitKey` senaryolanıyor ve sınanan şey
+# tuşun HANGİ DURUMDA ne yaptığı.
+
+
+def _tus_tablosu() -> dict:
+    kayit = ayarlar.al(ayarlar.yukle("cell.yaml"), "operator.tuslar")
+    from app.panel import _tus_kodlari
+
+    return {ad: _tus_kodlari(kayit[ad]) for ad in kayit}
+
+
+def _kapi_kur(monkeypatch, tus_dizisi, ogret):
+    from app import panel as panel_modulu
+
+    sira = iter(tus_dizisi)
+    monkeypatch.setattr(panel_modulu.cv2, "waitKey", lambda _sure: next(sira))
+    monkeypatch.setattr(panel_modulu.cv2, "destroyAllWindows", lambda: None)
+    return panel_modulu.CviKapisi(
+        _tus_tablosu(), 0.0, lambda *args, **kwargs: None, ogret=ogret
+    )
+
+
+def test_ogret_tusu_durdurulmusken_pencereyi_aciyor(monkeypatch) -> None:
+    """DURDURULDU'da 't' öğretmeyi açar, sonra bekleme devam eder.
+
+    Tuşun devam ya da durdur sayılmaması kritik: sayılsaydı operatör
+    pencereyi kapattığında kol kendiliğinden harekete geçerdi.
+    """
+    acildi = []
+    # Dizideki -1: pencere kapatıldıktan sonraki `cv2.waitKey(1)` tazelemesi.
+    # Gerçekte tuş dönmez; burada da tüketilmesi gerekiyor ki sayım kaymasın.
+    kapi = _kapi_kur(
+        monkeypatch, [ord("t"), -1, ord("c")], lambda: acildi.append(True)
+    )
+    assert kapi.devam_bekle() is Karar.DEVAM
+    assert acildi == [True], "ogretme penceresi acilmadi"
+
+
+def test_ogret_tusu_cevrimin_ortasinda_yok_sayiliyor(monkeypatch) -> None:
+    """Yoklama yolunda 't' HİÇBİR ŞEY yapmaz.
+
+    `yokla()` kol HAREKET EDERKEN çağrılıyor. Orada pencere açılsaydı
+    operatör kolu göremeden ekrana bakar, kol da kendi başına hareketine
+    devam ederdi — Faz 11'in güvenlik şartının tam tersi.
+    """
+    acildi = []
+    kapi = _kapi_kur(monkeypatch, [ord("t")], lambda: acildi.append(True))
+    assert kapi.yokla() is Karar.DEVAM
+    assert acildi == [], "cevrimin ortasinda ogretme penceresi acildi"
+
+
+def test_ogretme_kapisiz_kuruldugunda_tus_olu(monkeypatch) -> None:
+    """Geri çağrı verilmezse (başsız koşu) 't' sıradan bir tuştur."""
+    kapi = _kapi_kur(monkeypatch, [ord("t"), ord("c")], None)
+    assert kapi.devam_bekle() is Karar.DEVAM
+
+
+def test_operator_tuslari_cakismiyor() -> None:
+    """Aynı tuş kodu iki eyleme atanmamalı.
+
+    Çakışsaydı davranış `_tusu_karara_cevir`'deki kontrol SIRASINA bağlı
+    olurdu — ayar dosyasına bakan biri bunu göremez. 'devam' ile 'duraklat'
+    boşluğu paylaşıyor ve bu KASITLI (boşluk bir aç/kapa), o yüzden çift
+    olarak bakılıyor.
+    """
+    tablo = _tus_tablosu()
+    beklenen_cakisma = {frozenset({"devam", "duraklat"})}
+    adlar = sorted(tablo)
+    for sira, ad in enumerate(adlar):
+        for oteki in adlar[sira + 1 :]:
+            ortak = tablo[ad] & tablo[oteki]
+            if ortak and frozenset({ad, oteki}) not in beklenen_cakisma:
+                raise AssertionError(
+                    f"{ad} ile {oteki} ayni tus kodunu paylasiyor: {ortak}"
+                )
