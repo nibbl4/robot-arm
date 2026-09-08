@@ -31,7 +31,15 @@ import pytest
 
 from common import ayarlar, fabrika
 from driver.base import DurumKodu, Poz, RobotDriver
-from vision.detector import DURUM_BOS, DURUM_DOLU, TIP_DELIK, TIP_PARCA, Detector, Tespit
+from vision.detector import (
+    DURUM_BOS,
+    DURUM_DOLU,
+    TIP_DELIK,
+    TIP_PARCA,
+    DedektorHatasi,
+    Detector,
+    Tespit,
+)
 
 # Ölçülen ortalama 0.082 mm. Asal nokta düzeltmesi kaybolursa ortalama
 # 0.78 mm'ye çıkar; bu eşik onu yakalar.
@@ -488,3 +496,76 @@ def test_sim_alanlari_fiziksel_bolumden_ayrildi(parca_cfg: dict) -> None:
     assert ayarlar.varsa(parca_cfg, "parca.yerlesim.yuzey_yuksekligi_m") is None, (
         "yuzey yuksekligi parca tarifinde; hucre ayarina tasinmali"
     )
+
+
+def _kod_klasorleri() -> list[pathlib.Path]:
+    """Ayar okuyan bütün üretim paketleri. tests/ ve .venv hariç."""
+    kok = pathlib.Path(__file__).resolve().parent.parent
+    return [
+        kok / ad
+        for ad in ("app", "common", "driver", "kinematics", "sim", "vision", "yetenek")
+    ]
+
+
+def _yaprak_anahtarlar(dugum, onek: str = ""):
+    """Bir ayar sözlüğündeki bütün yaprakları noktalı yol olarak verir."""
+    if isinstance(dugum, dict) and dugum:
+        for ad, alt in dugum.items():
+            yield from _yaprak_anahtarlar(alt, f"{onek}.{ad}" if onek else str(ad))
+    else:
+        yield onek
+
+
+def test_vision_ayarlarinin_hepsi_kodda_okunuyor() -> None:
+    """config/vision.yaml'daki HER anahtarın kodda bir okuyucusu olmalı.
+
+    Şema denetiminin ters yönü. Diğer testler "kod olmayan ayarı okumasın"
+    diyor; bu "ayar okunmayan davranışı ANLATMASIN" diyor.
+
+    İhlal sessizdir ve yalan söyler: 2026-09-08'e kadar iki ölü ayar vardı —
+    `dedektor.plaka.esikleme` ve `dedektor.delik.dairesellik_bildir`. İkisi de
+    gerekçeli yorumlarıyla dosyada duruyordu, ikisini de kod hiç okumuyordu.
+    Değerini değiştiren biri davranışın değişmesini bekler, hiçbir şey olmaz.
+    docs/CODING_RULES.md'nin "kodda sabit sayı olmaz" kuralının tersten ihlalidir:
+    sayı ayarda, davranış kodda sabit.
+
+    SONEK EŞLEŞMESİ kasıtlı: kod ayar ağacının bir dalını alt sözlük olarak
+    alıp içinden kısa yolla okuyabiliyor (ör. eşleştirici kendi bölümünü alıp
+    "azami_artik_m" diyor). Tam yol aransaydı bu meşru kalıp yanlış alarm
+    üretirdi.
+    """
+    vision_yolu = (
+        pathlib.Path(__file__).resolve().parent.parent / "config" / "vision.yaml"
+    )
+    anahtarlar = sorted(_yaprak_anahtarlar(ayarlar.yukle("vision.yaml")))
+    assert anahtarlar, "vision.yaml bos okundu; test anlamsiz"
+
+    okunan: set[str] = set()
+    for klasor in _kod_klasorleri():
+        for kaynak in sorted(klasor.rglob("*.py")):
+            okunan |= _okunan_ayar_anahtarlari(kaynak)
+
+    oluler = [
+        anahtar
+        for anahtar in anahtarlar
+        if not any(okuma == anahtar or anahtar.endswith("." + okuma) for okuma in okunan)
+    ]
+    assert not oluler, (
+        f"{vision_yolu.name} icindeki su anahtarlari kod hic okumuyor: {oluler}. "
+        "Ya okunmali ya silinmeli; davranissiz ayar yalan soyler."
+    )
+
+
+def test_bilinmeyen_esikleme_yontemi_reddediliyor(
+    vision_cfg: dict, parca_cfg: dict, hucre_cfg: dict
+) -> None:
+    """esikleme ayarı gerçekten okunuyor: bilinmeyen değer hata verir.
+
+    Ayarın ölü olmadığının kanıtı budur. Sessizce Otsu'ya düşseydi ayar
+    yeniden yalan söylemeye başlardı ve yukarıdaki şema testi bunu
+    yakalayamazdı — orada 'okunuyor mu' sorulur, 'sonucu var mı' değil.
+    """
+    bozuk = copy.deepcopy(vision_cfg)
+    bozuk["dedektor"]["plaka"]["esikleme"] = "adaptif"
+    with pytest.raises(DedektorHatasi):
+        fabrika.dedektor_yap(bozuk, parca_cfg, hucre_cfg)

@@ -282,6 +282,85 @@ def test_tarifte_simulasyon_bolumu_yok() -> None:
     assert "simulasyon" not in tarif
 
 
+def test_simulasyon_bolumsuz_tarif_sahnenin_parcasi_olabiliyor() -> None:
+    """Öğretilen tarif, ELLE DÜZENLENMEDEN sahnenin parçası olabilmeli.
+
+    Yukarıdaki testin diğer yarısı ve Faz 17'nin "panelden tek tuşla aç"
+    maddesinin ön koşulu. Bölüm tarifte yok — doğrusu da bu — ama sim/sahne.py
+    onu 2026-09-08'e kadar ZORUNLU okuyordu: altı alanın (gövde rengi, kütle,
+    delik renkleri, gezinme aralıkları) altısı da AyarHatasi veriyordu.
+    Operatörün YAML açıp renk yazması gerekiyordu; §2 madde 8'in
+    "programcılık bilmeyen operatör" şartıyla çelişen tek somut engel buydu.
+
+    DİKKAT — bu kusur `--parca` ile GÖRÜNMEZ: o bayrak yalnız dedektörün
+    oturttuğu MODELİ değiştirir, sahnenin parçasını değil. Sahne parçasını
+    hucre.parca.tanim_dosyasi belirler ve kusur ancak orada ortaya çıkar.
+    Test o yüzden sahneyi doğrudan kurar.
+    """
+    import copy
+
+    from common import ayarlar, fabrika
+    from sim.sahne import ParcaSahnesi
+
+    tarif = ogretme.tarife_cevir("plaka_v2", _ornek_sonuc(), _beyan(), _beyan()["tipler"])
+    assert "simulasyon" not in tarif, "on kosul: tarifte sahne suslemesi yok"
+
+    hucre_cfg = copy.deepcopy(ayarlar.yukle("cell.yaml"))
+    hucre_cfg["simulasyon"]["gui"] = False
+    hucre_cfg["simulasyon"]["gercek_zamanli"] = False
+
+    kol = fabrika.robot_surucusu_yap(ayarlar.yukle("robot.yaml"), hucre_cfg)
+    kol.baglan()
+    try:
+        sahne = ParcaSahnesi(tarif, hucre_cfg, kol.istemci())
+        poz = sahne.yerlestir()
+    finally:
+        kol.kes()
+
+    # Parça masanın üstünde ve delikleri modelden geldiği gibi duruyor.
+    assert poz.konum_m[2] == pytest.approx(
+        float(ayarlar.al(hucre_cfg, "hucre.calisma_yuzeyi_yuksekligi_m"))
+        + float(ayarlar.al(tarif, "parca.govde.boyut_m")[2]) / 2.0,
+        abs=1e-9,
+    )
+    assert len(sahne.delikler()) == len(ayarlar.al(tarif, "parca.delikler.ek_delikler"))
+
+
+def test_tarifin_kendi_simulasyon_bolumu_hucre_varsayilanini_yener() -> None:
+    """Varsayılanlar yalnız BOŞLUĞU doldurur, mevcut değeri ezmez.
+
+    Ters olsaydı plaka_kucuk gibi kendi renk ve gezinme zarfını ölçmüş
+    tarifler sessizce hücrenin varsayılanına düşerdi ve §3'ün bütün ölçümleri
+    tek bir noktada yapılmış olurdu — sapma sahte biçimde küçülürdü.
+    """
+    import copy
+
+    from common import ayarlar, fabrika
+    from sim.sahne import ParcaSahnesi
+
+    hucre_cfg = copy.deepcopy(ayarlar.yukle("cell.yaml"))
+    hucre_cfg["simulasyon"]["gui"] = False
+    hucre_cfg["simulasyon"]["gercek_zamanli"] = False
+    parca_cfg = ayarlar.yukle(ayarlar.al(hucre_cfg, "hucre.parca.tanim_dosyasi"))
+
+    varsayilan_x = ayarlar.al(
+        hucre_cfg, "hucre.parca.simulasyon_varsayilanlari.yerlesim.rastgele.x_araligi_m"
+    )
+    tarif_x = ayarlar.al(parca_cfg, "simulasyon.yerlesim.rastgele.x_araligi_m")
+    assert list(tarif_x) != list(varsayilan_x), "test anlamsiz: iki aralik ayni"
+
+    kol = fabrika.robot_surucusu_yap(ayarlar.yukle("robot.yaml"), hucre_cfg)
+    kol.baglan()
+    try:
+        sahne = ParcaSahnesi(parca_cfg, hucre_cfg, kol.istemci())
+        pozlar = [sahne.yerlestir().konum_m[0] for _ in range(5)]
+    finally:
+        kol.kes()
+
+    assert min(pozlar) >= float(tarif_x[0]) and max(pozlar) <= float(tarif_x[1])
+    assert len(set(pozlar)) > 1, "tarifin zarfi yok sayildi; parca tek noktada"
+
+
 def test_yazilan_tarif_geri_okunabilir(tmp_path) -> None:
     """GİDİŞ-DÖNÜŞ: üretilen tarif mevcut hattan değişiklik olmadan geçmeli.
 

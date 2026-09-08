@@ -14,12 +14,12 @@
 #             ile vida deliği aynıdır).
 #
 # ÖLÇÜM KALİTESİ — ortalamanın gizlediği şey budur, bakılmadan güvenilmez:
-#   delik_0          sacilma  0.062 mm · en kotu  0.096 mm · 12/12 turda goruldu
-#   delik_1          sacilma  0.067 mm · en kotu  0.102 mm · 12/12 turda goruldu
-#   delik_2          sacilma  0.030 mm · en kotu  0.061 mm · 12/12 turda goruldu
-#   delik_3          sacilma  0.115 mm · en kotu  0.172 mm · 12/12 turda goruldu
-#   delik_4          sacilma  0.057 mm · en kotu  0.089 mm · 12/12 turda goruldu
-#   delik_5          sacilma  0.099 mm · en kotu  0.169 mm · 12/12 turda goruldu
+#   delik_0          sacilma  0.009 mm · en kotu  0.012 mm · 12/12 turda goruldu
+#   delik_1          sacilma  0.020 mm · en kotu  0.025 mm · 12/12 turda goruldu
+#   delik_2          sacilma  0.025 mm · en kotu  0.035 mm · 12/12 turda goruldu
+#   delik_3          sacilma  0.022 mm · en kotu  0.030 mm · 12/12 turda goruldu
+#   delik_4          sacilma  0.019 mm · en kotu  0.024 mm · 12/12 turda goruldu
+#   delik_5          sacilma  0.015 mm · en kotu  0.020 mm · 12/12 turda goruldu
 #
 #   Elenen küme: 0 (turların çoğunda görülmeyen leke; yansıma
 #   ya da gölge olabilir, delik değil).
@@ -34,8 +34,8 @@ parca:
   ad: plaka_ogretilen
   govde:
     boyut_m:
-    - 0.24
-    - 0.16
+    - 0.12
+    - 0.08
     - 0.006
   delikler:
     cap_m: 0.012
@@ -54,33 +54,33 @@ parca:
     ek_delikler:
     - ad: delik_0
       merkez_parcada_m:
-      - -0.070042
-      - -0.040008
+      - -0.034997
+      - -0.02001
       tip: pim
     - ad: delik_1
       merkez_parcada_m:
-      - -6.3e-05
-      - -0.039939
+      - -1.3e-05
+      - -0.019995
       tip: vida
     - ad: delik_2
       merkez_parcada_m:
-      - 0.070016
-      - -0.040021
+      - 0.03501
+      - -0.019998
       tip: vida
     - ad: delik_3
       merkez_parcada_m:
-      - -0.069948
-      - 0.040002
+      - -0.035
+      - 0.020032
       tip: vida
     - ad: delik_4
       merkez_parcada_m:
-      - 3.1e-05
-      - 0.040007
+      - 1.0e-06
+      - 0.02
       tip: vida
     - ad: delik_5
       merkez_parcada_m:
-      - 0.06983
-      - 0.03991
+      - 0.034878
+      - 0.019941
       tip: vida
   yonelim_onceli:
     yaw_araligi_rad:

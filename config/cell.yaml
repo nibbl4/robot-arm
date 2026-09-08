@@ -102,6 +102,44 @@ hucre:
   parca:
     tanim_dosyasi: parts/plaka_kucuk.yaml
 
+    # ÖĞRETİLEN TARİFLER İÇİN SAHNE VARSAYILANLARI.
+    #
+    # app/ogretme.py'nin ürettiği tarifte 'simulasyon:' bölümü YOKTUR ve
+    # olmaması doğrudur: öğretme gerçek bir parçayı ölçer, sahne süslemesi
+    # üretmez — operatör kumpasla renk ya da kütle ölçemez. Ama sim/sahne.py
+    # bu alanları zorunlu okuduğu sürece öğretilen tarif sahnenin parçası
+    # YAPILAMIYORDU (altı alanın altısı da AyarHatasi veriyordu) ve
+    # operatörün YAML'ı elle düzenlemesi gerekiyordu. §2 madde 8'in
+    # "programcılık bilmeyen operatör" şartıyla açıkça çelişiyordu.
+    #
+    # Burada durmalarının sebebi: bunlar parçanın değil SİMÜLATÖRÜN
+    # bilgisidir. Tarifinde kendi 'simulasyon:' bölümü olan parça (ör.
+    # plaka_kucuk) bunları görmez; kendi değeri her zaman önce gelir.
+    simulasyon_varsayilanlari:
+      govde:
+        # Plaka masadan (0.55/0.45/0.35) AÇIK olmak zorunda: dedektör plakayı
+        # Otsu ile masadan ayırıyor. Ters olsaydı kontur hiç bulunmazdı.
+        renk_rgba: [0.72, 0.73, 0.75, 1.0]
+        # 0.0 = statik gövde. Parça masaya konur, düşmez; kütle vermek
+        # yerleşimi fiziğe bırakır ve ölçümü tekrarlanamaz kılar.
+        kutle_kg: 0.0
+
+      delikler:
+        renk_rgba: [0.08, 0.08, 0.09, 1.0]
+        dolu_renk_rgba: [0.62, 0.52, 0.20, 1.0]
+
+      # GEZİNME ARALIĞI SIFIR GENİŞLİKTE ve bu bilinçli bir seçim:
+      # öğretilen parçanın boyu önceden bilinmez, dolayısıyla zarfı da
+      # TÜRETİLEMEZ. Uydurulmuş bir aralık, büyük bir plakayı masanın ya da
+      # kadrajın dışına taşırdı. Parça nominal konuma, kameranın baktığı
+      # yere konur; yerleşim belirlenimci olur. Gezinme isteniyorsa zarf
+      # ÖLÇÜLÜR ve tarifin kendi simulasyon bölümüne yazılır.
+      # 0.182 m: taban standoff'u, kamera.sabit poz ile aynı x.
+      yerlesim:
+        rastgele:
+          x_araligi_m: [0.182, 0.182]
+          y_araligi_m: [0.0, 0.0]
+
 # Görüntü almadan önce kolun gideceği pozlar. Sanayideki "önce git, sonra bak"
 # kalıbı: kol bilinen bir poza yerleşir, kamera oradan bakar.
 tarama:

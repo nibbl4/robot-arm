@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import logging
 import math
-from typing import Any, Optional, Sequence
+from typing import Any, Optional
 
 import cv2
 import numpy as np
@@ -47,6 +47,8 @@ _kayitci = logging.getLogger(__name__)
 
 _DUZLEM_DIP = "dip"
 _DUZLEM_AGIZ = "agiz"
+
+_ESIKLEME_OTSU = "otsu"
 
 
 class PlakaDedektoru(Detector):
@@ -73,6 +75,15 @@ class PlakaDedektoru(Detector):
         if self._izdusum_duzlemi not in (_DUZLEM_DIP, _DUZLEM_AGIZ):
             raise DedektorHatasi(
                 f"bilinmeyen delik izdusum duzlemi: {self._izdusum_duzlemi}"
+            )
+
+        # Eşikleme yöntemi tek seçenekli ama ayardan DOĞRULANIR. Okunmasaydı
+        # 'esikleme: adaptif' yazan biri sessizce Otsu ile koşar ve ayarın
+        # yalan söylediğini ancak sonuçlar tutmayınca anlardı.
+        self._esikleme = str(ayarlar.al(vision_cfg, "dedektor.plaka.esikleme"))
+        if self._esikleme != _ESIKLEME_OTSU:
+            raise DedektorHatasi(
+                f"bilinmeyen plaka esikleme yontemi: {self._esikleme}"
             )
 
     # --- arayüz ----------------------------------------------------------
@@ -246,6 +257,10 @@ class PlakaDedektoru(Detector):
         # verir; halkayı zaten alan süzgeci eler.
         konturlar, _ = cv2.findContours(lekeler, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)
 
+        # Kırpılmış lekeleri elemek için arama bölgesinin bir piksellik kenarı
+        # çıkarılır; bu bölgeye değen kontur eksik görülmüş demektir.
+        ic_bolge = self._kirpilmamis_bolge(maske)
+
         cap_m = float(ayarlar.al(self._parca_cfg, "parca.delikler.cap_m"))
         beklenen_alan_px = math.pi * (cap_m / 2.0 / olcek_m) ** 2
         asgari_alan = beklenen_alan_px * float(
@@ -258,9 +273,16 @@ class PlakaDedektoru(Detector):
         bos_orani = float(ayarlar.al(self._cfg, "dedektor.delik.bos_parlaklik_orani"))
 
         tespitler: list[Tespit] = []
+        kirpilan = 0
         for kontur in konturlar:
             alan = cv2.contourArea(kontur)
             if not asgari_alan <= alan <= azami_alan:
+                continue
+
+            # Kırpılmış leke alan süzgecini GEÇER ve merkezi kayar; eleme
+            # burada, alan kontrolünden hemen sonra yapılır.
+            if self._kirpilmis(kontur, ic_bolge):
+                kirpilan += 1
                 continue
 
             solidity = self._solidity(kontur, alan)
@@ -298,14 +320,63 @@ class PlakaDedektoru(Detector):
                         "cap_m": 2.0 * math.sqrt(alan / math.pi) * olcek_m,
                         "solidity": solidity,
                         "parlaklik_orani": parlaklik_orani,
-                        # Dairesellik yalnız bildirilir, eleme yapmaz: kontur
-                        # çevresi ayrıklaştırma yüzünden fazla ölçülür ve
-                        # ~13 piksellik kusursuz dairede bile 0.8'e düşer.
+                        # Dairesellik yalnız TEŞHİS için bildirilir, eleme
+                        # yapmaz ve kapatılamaz: kontur çevresi ayrıklaştırma
+                        # yüzünden fazla ölçülür, kusursuz bir dairede bile
+                        # 0.8'e düşer. Eskiden bunu açıp kapatan bir ayar
+                        # vardı ama kod onu hiç okumuyordu; ayar silindi,
+                        # davranış olduğu gibi bırakıldı.
                         "dairesellik": self._dairesellik(kontur, alan),
                     },
                 )
             )
+        if kirpilan:
+            _kayitci.debug("kirpilmis leke elendi (adet %d)", kirpilan)
         return tespitler
+
+    # --- kırpılma ---------------------------------------------------------
+
+    @staticmethod
+    def _kirpilmamis_bolge(maske: np.ndarray) -> np.ndarray:
+        """Arama bölgesinin, kenarı çıkarılmış hâli.
+
+        borderValue=0 kasıtlı: aşınma görüntü sınırını da bölgenin kenarı
+        sayar, böylece kadraj dışına taşan leke de yakalanır. Maske tüm
+        görüntüyken (plaka bulunamadı dalı) tek kenar zaten budur.
+        """
+        cekirdek = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3))
+        return cv2.erode(maske, cekirdek, borderValue=0)
+
+    @staticmethod
+    def _kirpilmis(kontur: np.ndarray, ic_bolge: np.ndarray) -> bool:
+        """Kontur arama bölgesinin kenarına değiyor mu — yani eksik mi görüldü.
+
+        NEDEN GEREKLİ: kırpılmış leke mevcut süzgeçlerin İKİSİNİ DE geçer.
+        Alan süzgeci `asgari_alan_orani: 0.30` olduğu için lekenin %63'ü
+        kesilene kadar eleme yapmaz; solidity ise hiç eleme YAPAMAZ, çünkü
+        daireyi düz bir kenarla kesince kalan parça yine dışbükeydir.
+        Ölçüldü (0.542 mm/piksel, 12 mm delik = 22.1 piksel):
+
+            kırpma   alan oranı   solidity   ağırlık merkezi kayması
+             %27        0.735       0.979           1.08 mm
+             %45        0.525       0.976           2.17 mm
+             %63        0.306       0.959           3.36 mm   <- hâlâ geçiyor
+
+        3.36 mm, §3'ün TOPLAM hata bütçesinin (3.0 mm) tamamıdır. Daha
+        sinsisi: kayma eşleştiricinin `azami_artik_m` (3 mm) sınırının
+        altında kaldığı sürece tespit geçerli bir inlier sayılır, oturtmayı
+        içeriden bozar ve sapma istatistiğinde HİÇ görünmez.
+
+        EŞİK YOK, olmamalı da. vision.yaml'ın başındaki kural piksel cinsinden
+        eşik yazmayı yasaklıyor; buradaki soru zaten bir büyüklük sorusu
+        değil: kontur bölgenin kenarına ya değer ya değmez. Teğet geçen
+        (kırpılmamış) bir delik de elenir ama bedeli sıfırdır — kayması
+        0.02 mm'dir ve tarama pozları yerleşim zarfının köşesinde bile
+        89 piksel kenar payı bırakıyor (cell.yaml, tarama.pozlar), yani
+        sağlam bir delik kenara zaten değmiyor.
+        """
+        noktalar = kontur.reshape(-1, 2)
+        return bool(np.any(ic_bolge[noktalar[:, 1], noktalar[:, 0]] == 0))
 
     # --- ölçüm yardımcıları ----------------------------------------------
 

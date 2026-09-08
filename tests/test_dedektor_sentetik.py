@@ -1,0 +1,374 @@
+"""Dedektörün karar yolları — SENTETİK kare, render yok, simülatör yok.
+
+tests/test_dedektor.py pahalıdır: PyBullet kurar ve kare başına ~0.65 s
+render eder, o yüzden az sayıda yerleşim dener. Burada sınanan şey görüntü
+kalitesi değil KARAR YOLLARI olduğu için kare elle çizilir; bütün dosya
+saniyenin altında koşar ve her testte plakanın nerede durduğu tam olarak
+bilinir.
+
+Kare elle çizildiği için "gerçekten böyle mi görünüyor" sorusunu bu dosya
+CEVAPLAMAZ; o soru render eden diğer dosyanın işidir. Buradaki testlerin
+kapsadığı şey, render ile üretilmesi ya pahalı ya imkânsız olan durumlardır:
+kadraj dışına taşan plaka, plakanın hiç bulunamaması ve sıfırdan farklı
+mercek distorsiyonu (simülasyon ideal pinhole olduğu için orada katsayılar
+her zaman sıfırdır).
+"""
+
+from __future__ import annotations
+
+import copy
+import math
+
+import cv2
+import numpy as np
+import pytest
+
+from common import ayarlar, fabrika
+from driver.base import Poz
+from driver.camera import IcParametreler, Kare
+from vision import projeksiyon
+from vision.detector import TIP_DELIK, TIP_PARCA
+
+# Ölçülen gri değerler (config/vision.yaml, leke_esik_orani açıklaması):
+# plaka yüzeyi 174, boş delik 17. Masa plakadan koyu.
+_PLAKA_GRI = 174
+_DELIK_GRI = 17
+_MASA_GRI = 60
+
+# Gerçek kurulumun sayıları: 640x480, 55 derece dikey görüş açısı ve
+# tarama_merkez'in 0.250 m bakış mesafesi (config/cell.yaml). Ölçek böylece
+# gerçekteki 0.542 mm/piksel çıkar — eşiklerin anlamlı kalması için şart.
+_GENISLIK = 640
+_YUKSEKLIK = 480
+_GORUS_ACISI_DERECE = 55.0
+_BAKIS_MESAFESI_M = 0.250
+
+
+@pytest.fixture(scope="module")
+def hucre_cfg() -> dict:
+    return ayarlar.yukle("cell.yaml")
+
+
+@pytest.fixture(scope="module")
+def parca_cfg(hucre_cfg: dict) -> dict:
+    return ayarlar.yukle(ayarlar.al(hucre_cfg, "hucre.parca.tanim_dosyasi"))
+
+
+@pytest.fixture(scope="module")
+def vision_cfg() -> dict:
+    return ayarlar.yukle("vision.yaml")
+
+
+@pytest.fixture(scope="module")
+def duzlem_z(hucre_cfg: dict, parca_cfg: dict) -> float:
+    """Plakanın üst yüzeyi — dedektörün ışını kestiği düzlem."""
+    return float(ayarlar.al(hucre_cfg, "hucre.calisma_yuzeyi_yuksekligi_m")) + float(
+        ayarlar.al(parca_cfg, "parca.govde.boyut_m")[2]
+    )
+
+
+def _ic_parametreler(distorsiyon: tuple[float, ...] = (0.0,) * 5) -> IcParametreler:
+    odak = (_YUKSEKLIK / 2.0) / math.tan(math.radians(_GORUS_ACISI_DERECE) / 2.0)
+    return IcParametreler(
+        fx=odak,
+        fy=odak,
+        cx=_GENISLIK / 2.0,
+        cy=_YUKSEKLIK / 2.0,
+        genislik=_GENISLIK,
+        yukseklik=_YUKSEKLIK,
+        distorsiyon=distorsiyon,
+    )
+
+
+def _kamera_pozu(duzlem_z: float) -> Poz:
+    """Düzleme tam tepeden bakan kamera; +Z bakış yönü aşağı."""
+    return Poz.rpy_den([0.0, 0.0, duzlem_z + _BAKIS_MESAFESI_M], [math.pi, 0.0, 0.0])
+
+
+def _delik_merkezleri_m(parca_cfg: dict, merkez_m, yaw_rad: float) -> list[tuple]:
+    """Izgaradaki deliklerin dünya konumları — tarif dosyasından türetilir."""
+    izgara = ayarlar.al(parca_cfg, "parca.delikler.izgara")
+    satir = int(ayarlar.al(izgara, "satir"))
+    sutun = int(ayarlar.al(izgara, "sutun"))
+    satir_araligi = float(ayarlar.al(izgara, "satir_araligi_m"))
+    sutun_araligi = float(ayarlar.al(izgara, "sutun_araligi_m"))
+
+    merkezler = []
+    for i in range(satir):
+        for j in range(sutun):
+            x = (j - (sutun - 1) / 2.0) * sutun_araligi
+            y = (i - (satir - 1) / 2.0) * satir_araligi
+            merkezler.append(
+                (
+                    merkez_m[0] + x * math.cos(yaw_rad) - y * math.sin(yaw_rad),
+                    merkez_m[1] + x * math.sin(yaw_rad) + y * math.cos(yaw_rad),
+                )
+            )
+    return merkezler
+
+
+def _kare_ciz(
+    ic_parametreler: IcParametreler,
+    kamera_pozu: Poz,
+    duzlem_z: float,
+    parca_cfg: dict,
+    merkez_m,
+    yaw_rad: float = 0.0,
+    plaka_ciz: bool = True,
+) -> tuple[Kare, list[tuple]]:
+    """Plakayı ve deliklerini çizer; (kare, delik merkezleri dünyada) döner.
+
+    Dünya noktaları piksele projeksiyon.piksele_dusur ile düşürülür, yani
+    dedektörün kullandığı modelin TA KENDİSİ ile. Böylece testin beklediği
+    konum ile karenin gösterdiği konum arasında yorum farkı kalmaz.
+    """
+    goruntu = np.full((_YUKSEKLIK, _GENISLIK, 3), _MASA_GRI, dtype=np.uint8)
+    boyut_m = ayarlar.al(parca_cfg, "parca.govde.boyut_m")
+    cap_m = float(ayarlar.al(parca_cfg, "parca.delikler.cap_m"))
+
+    def piksele(x: float, y: float) -> tuple[float, float]:
+        return projeksiyon.piksele_dusur(
+            ic_parametreler, kamera_pozu, (x, y, duzlem_z)
+        )
+
+    if plaka_ciz:
+        yari_x, yari_y = float(boyut_m[0]) / 2.0, float(boyut_m[1]) / 2.0
+        koseler = []
+        for isaret_x, isaret_y in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+            yerel_x, yerel_y = isaret_x * yari_x, isaret_y * yari_y
+            koseler.append(
+                piksele(
+                    merkez_m[0]
+                    + yerel_x * math.cos(yaw_rad)
+                    - yerel_y * math.sin(yaw_rad),
+                    merkez_m[1]
+                    + yerel_x * math.sin(yaw_rad)
+                    + yerel_y * math.cos(yaw_rad),
+                )
+            )
+        cv2.fillPoly(
+            goruntu,
+            [np.round(np.array(koseler)).astype(np.int32)],
+            (_PLAKA_GRI,) * 3,
+        )
+    else:
+        goruntu[:] = _PLAKA_GRI
+
+    merkezler = _delik_merkezleri_m(parca_cfg, merkez_m, yaw_rad)
+    for x, y in merkezler:
+        merkez_px = piksele(x, y)
+        kenar_px = piksele(x + cap_m / 2.0, y)
+        yaricap_px = math.dist(merkez_px, kenar_px)
+        cv2.circle(
+            goruntu,
+            (int(round(merkez_px[0])), int(round(merkez_px[1]))),
+            int(round(yaricap_px)),
+            (_DELIK_GRI,) * 3,
+            thickness=cv2.FILLED,
+            lineType=cv2.LINE_AA,
+        )
+
+    return Kare(renk=goruntu, derinlik_m=None, zaman_damgasi_s=0.0), merkezler
+
+
+def _sapma_mm(tespit, merkez_m) -> float:
+    return math.dist(tespit.poz_dunyada.konum_m[:2], merkez_m) * 1000.0
+
+
+def _en_yakin_sapma_mm(tespitler, merkez_m) -> float:
+    delikler = [t for t in tespitler if t.tip == TIP_DELIK]
+    return min((_sapma_mm(t, merkez_m) for t in delikler), default=float("inf"))
+
+
+# --- referans: sentetik kare gerçekten çalışıyor mu -----------------------
+
+
+def test_sentetik_karede_butun_delikler_bulunuyor(
+    vision_cfg, parca_cfg, hucre_cfg, duzlem_z
+) -> None:
+    """Dosyanın geri kalanı buna dayanır: kare doğru çizilmiş ve tespit ediliyor."""
+    ic = _ic_parametreler()
+    poz = _kamera_pozu(duzlem_z)
+    kare, merkezler = _kare_ciz(ic, poz, duzlem_z, parca_cfg, (0.0, 0.0))
+
+    dedektor = fabrika.dedektor_yap(vision_cfg, parca_cfg, hucre_cfg)
+    tespitler = dedektor.bul(kare, ic, poz)
+
+    assert sum(1 for t in tespitler if t.tip == TIP_PARCA) == 1
+    assert sum(1 for t in tespitler if t.tip == TIP_DELIK) == len(merkezler)
+    for merkez in merkezler:
+        assert _en_yakin_sapma_mm(tespitler, merkez) < 0.5
+
+
+# --- kırpılmış leke ------------------------------------------------------
+
+
+def test_kadraj_disina_tasan_delik_bildirilmiyor(
+    vision_cfg, parca_cfg, hucre_cfg, duzlem_z
+) -> None:
+    """Görüntü kenarında kesilen delik tespit olarak DÖNMEMELİ.
+
+    Kırpılmış leke mevcut süzgeçlerin ikisini de geçiyordu: alan süzgeci
+    (asgari_alan_orani 0.30) lekenin %63'ü kesilene kadar eleme yapmıyor,
+    solidity ise hiç yapamıyor — daireyi düz bir kenarla kesince kalan parça
+    yine dışbükeydir (ölçüldü: solidity %63 kırpmada bile 0.959).
+
+    Bildirilseydi merkezi milimetrelerce kaymış olurdu; sinsi olan da bu:
+    kayma eşleştiricinin azami_artik_m sınırının (3 mm) altında kaldığı
+    sürece tespit GEÇERLİ inlier sayılır, oturtmayı içeriden bozar ve sapma
+    istatistiğinde hiç görünmez.
+    """
+    ic = _ic_parametreler()
+    poz = _kamera_pozu(duzlem_z)
+
+    # Plakayı sola kaydır: sol sütundaki iki delik kadrajın dışına taşsın.
+    # Kayma piksel değil METRE olarak verilir ve ölçekten türetilir.
+    olcek_m = projeksiyon.piksel_basina_metre(ic, poz, duzlem_z)
+    yari_genislik_m = (_GENISLIK / 2.0) * olcek_m
+    sutun_araligi = float(
+        ayarlar.al(parca_cfg, "parca.delikler.izgara.sutun_araligi_m")
+    )
+    merkez = (-(yari_genislik_m - sutun_araligi), 0.0)
+
+    kare, merkezler = _kare_ciz(ic, poz, duzlem_z, parca_cfg, merkez)
+    dedektor = fabrika.dedektor_yap(vision_cfg, parca_cfg, hucre_cfg)
+    tespitler = dedektor.bul(kare, ic, poz)
+
+    kirpilan = [m for m in merkezler if m[0] < merkez[0]]
+    saglam = [m for m in merkezler if m[0] > merkez[0]]
+    assert kirpilan and saglam, "yerlesim testi anlamsiz kiliyor"
+
+    for merkez_m in kirpilan:
+        assert _en_yakin_sapma_mm(tespitler, merkez_m) > 3.0, (
+            f"kadraj disina tasan delik {merkez_m} bildirildi"
+        )
+    for merkez_m in saglam:
+        assert _en_yakin_sapma_mm(tespitler, merkez_m) < 0.5, (
+            f"saglam delik {merkez_m} kayboldu; eleme fazla genis"
+        )
+
+
+# --- plaka bulunamazsa ---------------------------------------------------
+
+
+def _plakasiz_kare(ic, poz, duzlem_z, parca_cfg):
+    """Plaka konturunun bulunamadığı kare: yüzey tüm kadrajı dolduruyor.
+
+    Konturun alanı beklenenin azami_alan_orani katını (2.5) çok aşar, o
+    yüzden plaka süzgeçten geçemez — gerçek hücrede plakanın kadrajı
+    doldurması ya da kenardan taşmasıyla aynı durum.
+    """
+    return _kare_ciz(ic, poz, duzlem_z, parca_cfg, (0.0, 0.0), plaka_ciz=False)
+
+
+def test_plaka_bulunamazsa_tum_goruntude_araniyor(
+    vision_cfg, parca_cfg, hucre_cfg, duzlem_z
+) -> None:
+    """bulunamazsa_tum_goruntu: true iken delikler yine bulunmalı."""
+    ic = _ic_parametreler()
+    poz = _kamera_pozu(duzlem_z)
+    kare, merkezler = _plakasiz_kare(ic, poz, duzlem_z, parca_cfg)
+
+    dedektor = fabrika.dedektor_yap(vision_cfg, parca_cfg, hucre_cfg)
+    tespitler = dedektor.bul(kare, ic, poz)
+
+    assert not [t for t in tespitler if t.tip == TIP_PARCA], "plaka bulunmamaliydi"
+    assert len([t for t in tespitler if t.tip == TIP_DELIK]) == len(merkezler)
+    for merkez in merkezler:
+        assert _en_yakin_sapma_mm(tespitler, merkez) < 0.5
+
+
+def test_plaka_bulunamazsa_kapaliyken_hic_tespit_yok(
+    vision_cfg, parca_cfg, hucre_cfg, duzlem_z
+) -> None:
+    """Ayar false iken dedektör erken döner — dalın diğer yarısı.
+
+    Bu dal 2026-09-08'e kadar hiç koşulmamıştı. Satranç tahtasının 10 sahte
+    leke ürettiği olay (PROJE.md §14) tam buradan gelmişti: plaka
+    bulunamayınca tüm görüntü aranıyor ve masadaki her koyu şey aday oluyor.
+    """
+    kapali = copy.deepcopy(vision_cfg)
+    kapali["dedektor"]["plaka"]["bulunamazsa_tum_goruntu"] = False
+
+    ic = _ic_parametreler()
+    poz = _kamera_pozu(duzlem_z)
+    kare, _ = _plakasiz_kare(ic, poz, duzlem_z, parca_cfg)
+
+    dedektor = fabrika.dedektor_yap(kapali, parca_cfg, hucre_cfg)
+    assert dedektor.bul(kare, ic, poz) == []
+
+
+# --- mercek distorsiyonu -------------------------------------------------
+#
+# SİMÜLASYONDA BU YOL HİÇ KOŞULMUYOR: sim/pybullet_camera.py iç parametreleri
+# render görüş açısından türetiyor ve distorsiyonu (0,0,0,0,0) veriyor. Yani
+# vision/projeksiyon.py'nin undistortPoints çağrısı bugüne kadar yalnız
+# katsayıların sıfır olduğu durumda sınandı. Gerçek kameraya geçişte
+# (PROJE.md Faz 15) ilk kırılacak yer burasıdır; aşağıdaki iki test o yolu
+# şimdiden koşturuyor.
+
+_K1 = -0.10  # sıradan bir USB merceğin büyüklük mertebesi (projeksiyon.py)
+
+
+def _kadraj_kosesi_m(ic_parametreler, kamera_pozu, duzlem_z, parca_cfg):
+    """Plakayı kadrajda tutan EN UÇ merkez konumu.
+
+    Distorsiyon görüntü merkezinde neredeyse yoktur; yarıçapın karesiyle
+    büyür. Plaka kadrajın ortasındayken k1 = -0.10 bile deliği yalnız 0.30 mm
+    kaydırıyor (ölçüldü) — yani ortada yapılan bir sınama düzeltmenin çalışıp
+    çalışmadığını AYIRT EDEMEZ. Bu yüzden plaka, tümüyle kadrajda kalacak
+    şekilde köşeye kadar itilir. Sınır ölçekten türetilir, elle yazılmaz:
+    kadrajın yarısı eksi plakanın yarısı eksi bir delik çapı pay.
+    """
+    olcek_m = projeksiyon.piksel_basina_metre(
+        ic_parametreler, kamera_pozu, duzlem_z
+    )
+    boyut_m = ayarlar.al(parca_cfg, "parca.govde.boyut_m")
+    cap_m = float(ayarlar.al(parca_cfg, "parca.delikler.cap_m"))
+    return (
+        (_GENISLIK / 2.0) * olcek_m - float(boyut_m[0]) / 2.0 - cap_m,
+        (_YUKSEKLIK / 2.0) * olcek_m - float(boyut_m[1]) / 2.0 - cap_m,
+    )
+
+
+def test_distorsiyonlu_kamerada_konumlar_dogru(
+    vision_cfg, parca_cfg, hucre_cfg, duzlem_z
+) -> None:
+    """Katsayılar sıfır olmadığında da delik konumu doğru çıkmalı."""
+    ic = _ic_parametreler((_K1, 0.0, 0.0, 0.0, 0.0))
+    poz = _kamera_pozu(duzlem_z)
+    merkez = _kadraj_kosesi_m(ic, poz, duzlem_z, parca_cfg)
+    kare, merkezler = _kare_ciz(ic, poz, duzlem_z, parca_cfg, merkez)
+
+    dedektor = fabrika.dedektor_yap(vision_cfg, parca_cfg, hucre_cfg)
+    tespitler = dedektor.bul(kare, ic, poz)
+
+    assert len([t for t in tespitler if t.tip == TIP_DELIK]) == len(merkezler)
+    for merkez in merkezler:
+        assert _en_yakin_sapma_mm(tespitler, merkez) < 0.5
+
+
+def test_distorsiyon_yok_sayilirsa_hata_butcesi_asiliyor(
+    vision_cfg, parca_cfg, hucre_cfg, duzlem_z
+) -> None:
+    """Kontrol testi: düzeltme uygulanmazsa sapma gerçekten büyümeli.
+
+    Bu olmadan yukarıdaki test bir şey KANITLAMAZ — düzeltme sessizce
+    kaldırılsa bile geçmeye devam edebilirdi. Burada aynı bozuk kare, ideal
+    (distorsiyonsuz) iç parametrelerle çözülüyor ve sapmanın §3'ün 3.0 mm'lik
+    hata bütçesini aştığı gösteriliyor.
+    """
+    bozuk_ic = _ic_parametreler((_K1, 0.0, 0.0, 0.0, 0.0))
+    ideal_ic = _ic_parametreler()
+    poz = _kamera_pozu(duzlem_z)
+    merkez = _kadraj_kosesi_m(bozuk_ic, poz, duzlem_z, parca_cfg)
+    kare, merkezler = _kare_ciz(bozuk_ic, poz, duzlem_z, parca_cfg, merkez)
+
+    dedektor = fabrika.dedektor_yap(vision_cfg, parca_cfg, hucre_cfg)
+    tespitler = dedektor.bul(kare, ideal_ic, poz)
+
+    en_kotu = max(_en_yakin_sapma_mm(tespitler, m) for m in merkezler)
+    assert en_kotu > 3.0, (
+        f"distorsiyon yok sayildiginda en kotu sapma {en_kotu:.2f} mm; "
+        "kontrol testi ayirt edemiyor"
+    )

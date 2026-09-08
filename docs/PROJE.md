@@ -1993,9 +1993,30 @@ olması gerekir.
       `tests/test_panel.py`'nin kalıbı.
       Ölçülen (aynı gün, `--olc`): 6 delik · 12 tur · saçılma 0.0247 mm ·
       doğruluk 0.034 mm ort / 0.136 mm en kötü · sistem süresi 7.1 s.
-- [ ] Adım 2 — vizyon bug avı (ölü ayarlar, kenara değen kontur, öğretilen
-      tarifin `simulasyon` bölümü olmadan koşamaması). Faz 17'nin uçtan uca
-      süre ölçümünden ÖNCE, çünkü tespit sayılarını değiştirebilir.
+- [x] **Adım 2 — vizyon bug avı** (2026-09-08). Üç kusur da kapandı,
+      gerekçeleri §14'te:
+      **(a)** Görüntü/maske kenarına değen kontur artık reddediliyor. Ölçüldü:
+      kırpılmış leke, alan süzgeci lekenin %63'ü kesilene kadar geçiriyordu ve
+      merkezi **3.36 mm** kayıyordu — §3'ün toplam hata bütçesi kadar. Solidity
+      hiç koruma vermiyordu (0.96-0.98), çünkü kesilmiş daire de dışbükeydir.
+      **(b)** İki ölü ayar (`esikleme`, `dairesellik_bildir`) ya okunur ya
+      silinir oldu; şema denetimi ters yöne genişletildi — `config/vision.yaml`
+      içindeki HER anahtarın kodda bir okuyucusu olduğu sınanıyor.
+      **(c)** Öğretilen tarif artık **elle düzenlenmeden** sahnenin parçası
+      olabiliyor; eksik `simulasyon:` alanları `config/cell.yaml`'daki hücre
+      varsayılanlarından geliyor. Adım 4'ün ("panelden tek tuşla aç") ön koşulu
+      buydu.
+      Ayrıca hiç koşulmamış `bulunamazsa_tum_goruntu` dalı ile **sıfırdan
+      farklı mercek distorsiyonu** yolu teste bağlandı (`tests/
+      test_dedektor_sentetik.py`, render etmiyor, 0.14 s). Distorsiyon bugüne
+      kadar yalnız katsayıların sıfır olduğu durumda sınanmıştı; Faz 15'te ilk
+      kırılacak yer orasıydı. Ölçülen: k1 = -0.10'da düzeltme uygulanınca
+      0.16 mm ort / 0.26 en kötü, yok sayılınca **4.00 / 7.71 mm**.
+      **Regresyon: sayılar değişmedi.** `app/olcum.py` 600 tespitte birebir
+      aynı (0.047 / 0.197 mm, 0 kaçırılan); `app/senaryo.py --tur 20` birebir
+      aynı (0.0366 / 0.5004 mm, 60/60 dokunuş, 6.65 s/delik).
+      `config/parts/plaka_ogretilen.yaml` bayattı (eski 0.24x0.16 plakadan
+      öğretilmişti, hücre 0.12x0.08 kullanıyor); yeniden öğretildi.
 - [ ] Adım 3 — PySide6 öğretme penceresi. Teknoloji kararı §14'e yazılacak.
 - [ ] Adım 4 — panelden tek tuş ve **§2 madde 8'in uçtan uca süre ölçümü**.
       Bugüne kadar yalnız sistemin payı (7.0 s) ölçüldü; operatör dahil süre
@@ -2301,6 +2322,10 @@ Verilen kararlar ve gerekçeleri. Bir karar değişirse eskisi silinmez, üstü 
 | 2026-09-07 | `app/tork_olcum.py` tavanı **URDF'ten** okuyor, ayardan değil | Tahrik eklem başına türetilince "tasarim.tahrik.azami_kuvvet_nm" diye tek bir sayı kalmadı. URDF'ten okumak ayrıca doğru olanı: ölçülen kol, URDF'ten kurulan koldur — `app/tork_dinamik_olcum.py` tavanı zaten oradan türetiyordu ve iki araç aynı kaynağa bakmalı | Ayardan j2'nin oranını okuyup tekrar çarpmak mümkündü; aynı formülün ikinci kopyası olurdu ve URDF elle bozulsa fark etmezdi |
 | 2026-09-07 | Oran süpürmesi `--pay`'in YERİNE geçmedi, YANINA kondu | İkisi farklı fiziksel müdahale: `--pay` torku hızdan bağımsız artırır ("daha büyük motor"), `--oran` ikisini birlikte değiştirir ("aynı motor, daha çok redüksiyon"). `--pay`'i silmek §5'in 2026-09-06 tablosunu karşılaştırılamaz kılardı; nitekim 8:1 satırı o tabloyu BİREBİR üretiyor (doyum %21.9, aşma 2.935 mm) ve bu, oran ekseninin eski ölçümü bozmadığının kanıtı | Yalnız `--oran` bırakmak daha temiz görünürdü ve kontrol koşusunu kaybettirirdi |
 | 2026-09-07 | Oran SEÇİLMEDİ, yalnız fiyatlandı | Tablo oranın tek boyutunu ölçüyor. Seçimi belirleyen ve HENÜZ ÖLÇÜLMEYEN üç şey daha var: çıkış çözünürlüğü (8:1'de tam adım TCP'de 1.48 mm — 3.0 mm bütçenin yarısı), motor akımı/ısısı (§13), yansıyan atalet. Dördüncüsü mekanik: 12:1 ve üstü iki kademe kayış ister ve paketleme bedeli ancak CAD'de çıkar | 16:1'i bugün ayara yazmak cazipti — aşmayı 2.935'ten 0.122 mm'ye indiriyor. Reddedildi: §3'ün bütün ölçümleri 8:1 ile alındı ve inşa edilebilirliği doğrulanmamış bir oranı yazmak, simülasyonda kazanıp CAD'de kaybetmek olurdu (§14, 2026-09-06 ile aynı gerekçe) |
+| 2026-09-07 | **AR4 sınıfı taban ALINMIYOR, mekanizması alınıyor** | §10 satır 1792 bu gerekçe için §14'e atıf yapıyordu ama kayıt yazılmamıştı (2026-09-08'de eklendi). Bizimki 0.376 m / 5 eksen, AR4 sınıfı ~0.6 m / 6 eksen. Erişim §5'e göre bir ÇIKTIdır: hazır geometriyi almak `app/tasarim_turet.py`'nin türetme zincirini ve §3'ün bütün ölçümlerini çöpe atar. Üstelik yerçekimi torku ~L⁴ ölçekleniyor — 1.6 kat uzun kol ≈ 6.5 kat tork, yani büyük kolu almak J2 sorununu ÇÖZMEZ, büyütür. 153 mm'lik uzuvlarımız yazıcıda tek parça çıkıyor; AR4 ölçeğinde parça bölünür ve her ek arayüz doğrudan boşluk bütçesinden yer | Hazır tabanı almak mekanik riski sıfırlardı ama satın alınan şey **başka bir makine** olurdu: erişim, tork ve ölçek zinciri baştan türetilirdi. Alınan şey mekanizma bilgisi (kayış yerleşimi, redüktör kalıbı), geometri değil |
+| 2026-09-08 | **Kırpılmış kontur reddediliyor — eşik YOK, topolojik ölçüt var** | Görüntü/maske kenarına değen leke mevcut süzgeçlerin İKİSİNİ DE geçiyordu. Ölçüldü (0.542 mm/px, 12 mm delik): lekenin %63'ü kesilene kadar alan süzgecinden geçiyor ve merkezi **3.36 mm** kayıyor — §3'ün TOPLAM hata bütçesi kadar. Solidity hiç koruma vermiyor (kırpmanın her aşamasında 0.96-0.98), çünkü daireyi düz bir kenarla kesince kalan parça yine dışbükeydir. Sinsi tarafı: kayma eşleştiricinin `azami_artik_m`'sinin (3 mm) altında kaldıkça tespit GEÇERLİ inlier sayılır, oturtmayı içeriden bozar ve sapma istatistiğinde görünmez | Plan `dedektor.delik.kenar_payi_piksel` diye bir eşik öngörüyordu; ölçüm onu ÇÜRÜTTÜ. `config/vision.yaml`'ın kendi baş kuralı piksel eşiği yazmayı yasaklıyor ve soru zaten büyüklük sorusu değil: kontur bölgenin kenarına ya değer ya değmez. Teğet geçen sağlam deliği de elemenin bedeli sıfır (kayması 0.02 mm) ve tarama pozları zarfın köşesinde bile 89 piksel kenar payı bırakıyor. Ölçülen etki: `app/olcum.py` 600 tespitte **birebir aynı** (0.047 / 0.197 mm, 0 kaçırılan) |
+| 2026-09-08 | Öğretilen tarifin eksik `simulasyon:` bölümü **hücrenin varsayılanlarından** dolduruluyor | `sim/sahne.py` altı alanı zorunlu okuyordu ve öğretilen tarifte o bölüm YOK — olmaması da doğru: öğretme gerçek bir parçayı ölçer, operatör kumpasla renk ölçemez. Sonuç: öğretilen tarif sahnenin parçası yapılamıyordu, operatörün YAML açıp renk yazması gerekiyordu. §2 madde 8'in "programcılık bilmeyen operatör" şartıyla çelişen tek somut engel buydu ve Faz 17'nin "panelden tek tuşla aç" maddesinin ön koşuluydu | Varsayılanları koda gömmek en kısa yoldu ve docs/CODING_RULES.md'yi ihlal ederdi. Tarife yazmak da reddedildi: renk, kütle ve gezinme zarfı PARÇANIN değil SİMÜLATÖRÜN bilgisidir — kolun nereye uzanabildiği hücrenin gerçeğidir. Gezinme aralığı bilerek **sıfır genişlikte**: öğretilen parçanın boyu bilinmediği için zarf türetilemez, uydurulmuş bir aralık büyük plakayı kadrajın dışına taşırdı. Tarifin kendi bölümü her zaman önce gelir (test) |
+| 2026-09-08 | Ölü ayarlar temizlendi ve şema denetimi **ters yöne** çevrildi | `dedektor.plaka.esikleme` ve `dedektor.delik.dairesellik_bildir` gerekçeli yorumlarıyla dosyada duruyordu ama kod ikisini de hiç okumuyordu. Değerini değiştiren biri davranışın değişmesini bekler, hiçbir şey olmaz — docs/CODING_RULES.md'nin "kodda sabit sayı olmaz" kuralının tersten ihlali: sayı ayarda, davranış kodda sabit. `esikleme` artık OKUNUYOR ve doğrulanıyor (bilinmeyen değer `DedektorHatasi`), `dairesellik_bildir` SİLİNDİ | Yalnız iki ayarı düzeltmek üçüncüsünün doğmasını engellemezdi. `tests/test_dedektor.py`'deki AST denetimi zaten "kod olmayan ayarı okumasın" diyordu; yanına "ayar okunmayan davranışı anlatmasın" kondu. Yeni test, uydurma bir anahtar eklenerek kırıldığı doğrulanarak yazıldı |
 
 ### Fikir defteri
 

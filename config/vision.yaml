@@ -19,7 +19,9 @@ dedektor:
     # dışarı kayıyor (hesaplandı). O yanlılığın deliklere bulaşmaması için
     # her delik bağımsız olarak dünyaya taşınır.
     #
-    # Eşik: plaka masadan açık, Otsu iki kümeyi ayırır.
+    # Eşik: plaka masadan açık, Otsu iki kümeyi ayırır. Bugün tek geçerli
+    # değer budur ve dedektör bunu DOĞRULAR: başka bir şey yazılırsa
+    # DedektorHatasi verir, sessizce Otsu'ya düşmez.
     esikleme: otsu
     # Bulunan konturun alanı, beklenen plaka alanının bu oranları arasında
     # olmalı. Beklenen alan parça ölçüsünden ve ölçekten hesaplanır.
@@ -57,12 +59,6 @@ dedektor:
     # Solidity = alan / dışbükey zarf alanı. Hem merdiven basamaklarına hem
     # perspektife dayanıklıdır; birincil şekil ölçütü budur.
     asgari_solidity: 0.85
-
-    # Dairesellik (4*pi*A/P^2) SADECE loglanır, eleme yapmaz. Sebebi: kontur
-    # çevresi ayrıklaştırma yüzünden fazla ölçülür ve ~13 piksellik kusursuz
-    # bir dairede bile dairesellik 0.8'e düşer. Perspektif ise neredeyse
-    # etkisiz (40 derece geliş açısında bile 0.974).
-    dairesellik_bildir: true
 
     # Leke ayıklama: plaka yüzeyinin bu oranından koyu pikseller aday lekedir.
     # Ölçülen değerler (plaka yüzeyi 174 gri): boş delik 17 (oran 0.10),

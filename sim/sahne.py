@@ -101,6 +101,33 @@ class ParcaSahnesi:
             ayarlar.varsa(parca_cfg, "simulasyon.yerlesim.tohum")
         )
 
+    # --- sim ayarları -----------------------------------------------------
+
+    def _sim_ayari(self, yol: str):
+        """Tarifin simulasyon.* alanı; yoksa hücrenin varsayılanı.
+
+        ÖĞRETİLEN TARİFTE BU BÖLÜM YOKTUR ve olmaması doğrudur: öğretme
+        gerçek bir parçayı ölçer, sahne süslemesi üretmez (vision/ogretme.py).
+        Operatör kumpasla renk ya da kütle ölçemez.
+
+        Ama zorunlu okunduğu sürece öğretilen tarif sahnenin parçası
+        YAPILAMIYORDU: altı alanın altısı da AyarHatasi veriyordu ve
+        operatörün YAML'ı elle düzenlemesi gerekiyordu — §2 madde 8'in
+        "programcılık bilmeyen operatör" şartıyla açıkça çelişir.
+
+        Varsayılanların HÜCREDE durması kasıtlı: bunlar parçanın değil
+        simülatörün bilgisidir. Gezinme zarfı da öyle — kolun nereye
+        uzanabildiği hücrenin gerçeğidir, plakanın değil. Sayılar koda
+        gömülmez; eksikse cell.yaml'dan AyarHatasi gelir, sessiz varsayılan
+        yoktur.
+        """
+        deger = ayarlar.varsa(self._cfg, f"simulasyon.{yol}")
+        if deger is not None:
+            return deger
+        return ayarlar.al(
+            self._hucre_cfg, f"hucre.parca.simulasyon_varsayilanlari.{yol}"
+        )
+
     # --- kurulum ----------------------------------------------------------
 
     def yerlestir(self, poz_dunyada: Optional[Poz] = None) -> Poz:
@@ -170,8 +197,8 @@ class ParcaSahnesi:
         """
         secici = self._secici
 
-        x_min, x_max = ayarlar.al(self._cfg, "simulasyon.yerlesim.rastgele.x_araligi_m")
-        y_min, y_max = ayarlar.al(self._cfg, "simulasyon.yerlesim.rastgele.y_araligi_m")
+        x_min, x_max = self._sim_ayari("yerlesim.rastgele.x_araligi_m")
+        y_min, y_max = self._sim_ayari("yerlesim.rastgele.y_araligi_m")
         # Yaw aralığı yerleşimin değil PARÇANIN bilgisidir (besleme yönü) ve
         # eşleştirici de aynı aralığı öncel olarak kullanır. Aynı sayı iki
         # yerde durursa biri güncellenip diğeri unutulur, ölçüm sessizce
@@ -193,7 +220,7 @@ class ParcaSahnesi:
         gorsel = self._istemci.createVisualShape(
             pb.GEOM_BOX,
             halfExtents=yari_boyut,
-            rgbaColor=ayarlar.al(self._cfg, "simulasyon.govde.renk_rgba"),
+            rgbaColor=self._sim_ayari("govde.renk_rgba"),
         )
 
         # Delikler ve vida başları gövdenin çocuk şekilleridir; tek gövde
@@ -201,7 +228,7 @@ class ParcaSahnesi:
         cocuk_gorseller, cocuk_konumlar = self._delik_gorselleri()
 
         return self._istemci.createMultiBody(
-            baseMass=float(ayarlar.al(self._cfg, "simulasyon.govde.kutle_kg")),
+            baseMass=float(self._sim_ayari("govde.kutle_kg")),
             baseCollisionShapeIndex=carpisma,
             baseVisualShapeIndex=gorsel,
             basePosition=poz_dunyada.konum_m,
@@ -232,8 +259,8 @@ class ParcaSahnesi:
         """
         derinlik = float(ayarlar.al(self._cfg, "parca.delikler.derinlik_m"))
         cikinti = float(ayarlar.al(self._cfg, "parca.delikler.dolu_cikinti_m"))
-        bos_renk = ayarlar.al(self._cfg, "simulasyon.delikler.renk_rgba")
-        dolu_renk = ayarlar.al(self._cfg, "simulasyon.delikler.dolu_renk_rgba")
+        bos_renk = self._sim_ayari("delikler.renk_rgba")
+        dolu_renk = self._sim_ayari("delikler.dolu_renk_rgba")
         ust_yuzey_z = self._govde_kalinligi_m() / 2.0
 
         gorseller: list[int] = []
