@@ -1,0 +1,468 @@
+"""Öğretme yeteneği — beyan girer, ölçülmüş delik konumları çıkar.
+
+PROJE.md §2 madde 8'in ölçüm tarafı. `yetenek/tarama.py`'nin yanında durur
+çünkü yaptığı iş aynı cinstendir: hücreyi kullanarak kareler toplamak ve
+onlardan bir sonuç üretmek.
+
+**Bu modül SUNUM TANIMAZ.** Ne argparse, ne cv2, ne Qt. Sebebi Faz 17:
+öğretme bugün 12 bayraklı bir komut satırıdır ve ekrandan yapılacaktır
+(PROJE.md §10, "Faz 17 neden ayrı bir faz"). Mantık aracın içinde durduğu
+sürece ikinci bir sunum yazmak mantığı kopyalamak demektir. Ayrım
+`yetenek/ozet.py`'nin operatör ekranı için baştan yaptığı şeyin aynısıdır.
+
+**Üç adım AYRI çağrılardır ve bu kasıtlıdır:**
+
+    gecici_tarif(beyan)      dedektörün çalışabilmesi için en küçük tarif
+    olc(hucre, beyan)        kolu gezdirir, delikleri ölçer, eşikleri uygular
+    yaz(yol, tarif, sonuc)   tarifi diske yazar
+
+Komut satırı üçünü peş peşe koşar. Arayüz araya operatörün ONAY ekranını
+koyar — Faz 17 kapsamının "ölçülen delik konumlarının onaylanması" maddesi
+budur. Tek bir `ogret()` çağrısı olsaydı onay yeri kalmazdı.
+
+**Ölçüm, sonucu YAZMAZ.** Kötü bir öğretmeyi dosyaya yazmak hatayı sonraki
+bütün koşulara bulaştırmak demektir: tarif bir kez yazıldıktan sonra referans
+olur ve kimse ona şüpheyle bakmaz.
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable, Mapping, Optional
+
+import yaml
+
+from common import ayarlar
+from common import log as loglama
+from driver.base import Poz
+from vision import ogretme as ogretme_mantigi
+from yetenek import tarama as tarama_yetenegi
+from yetenek.hareket import git
+from yetenek.hucre import Hucre
+from yetenek.sonuclar import SEBEP_TAMAM
+
+_kayitci = logging.getLogger("yetenek.ogretme")
+
+# Ölçüm sırasında hangi aşamada olunduğunu bildiren adlar. Arayüz bunları
+# ilerleme çubuğunda gösterir; metin koda gömülmesin diye sabit.
+ASAMA_POZ = "poz"
+ASAMA_KARE = "kare"
+
+# ilerleme(asama, tamamlanan, toplam) — saf Python, Qt tanımaz. Ölçüm üç poza
+# gidip 12 kare alıyor (~7 s) ve arayüz bu sürede donmamalı; gereken tek
+# kanca budur.
+Ilerleme = Callable[[str, int, int], None]
+
+
+@dataclass(frozen=True)
+class Beyan:
+    """Operatörün beyan ettiği her şey.
+
+    Ölçülen ile beyan edilenin ayrımı `vision/ogretme.py`'de anlatılıyor:
+    kamera plaka boyunu ve delik çapını söyleyemez (onlar tespitin ÖN
+    KOŞULUDUR), delik tipini de göremez (pim deliği ile vida deliği optik
+    olarak aynıdır). Bu sınıfın içindeki her alan operatörün elinden gelir.
+
+    yaw_araligi_rad None ise besleme yönü bilinmiyor demektir; eşleştirici o
+    zaman simetri belirsizliğini raporlar, tahmin etmez (§14, 2026-09-04).
+    """
+
+    ad: str
+    boyut_m: tuple[float, float, float]
+    cap_m: float
+    derinlik_m: float
+    dolu_cikinti_m: float
+    varsayilan_tip: str
+    yaw_araligi_rad: Optional[tuple[float, float]]
+    tip_atamalari: Mapping[str, str] = field(default_factory=dict)
+    tipler: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
+
+    @classmethod
+    def sozlukten(cls, sozluk: Mapping[str, Any], ad: str = "") -> "Beyan":
+        """Komut satırının ürettiği düz sözlükten kurar.
+
+        `app/ogretme.py` bayrakları önce sözlüğe topluyor ve testler o sözlük
+        biçimini kullanıyor. Dönüşüm tek yerde dursun diye burada.
+        """
+        aralik = sozluk.get("yaw_araligi_rad")
+        return cls(
+            ad=ad,
+            boyut_m=tuple(float(sayi) for sayi in sozluk["boyut_m"]),
+            cap_m=float(sozluk["cap_m"]),
+            derinlik_m=float(sozluk["derinlik_m"]),
+            dolu_cikinti_m=float(sozluk["dolu_cikinti_m"]),
+            varsayilan_tip=str(sozluk["varsayilan_tip"]),
+            yaw_araligi_rad=None if aralik is None else tuple(float(s) for s in aralik),
+            tip_atamalari=dict(sozluk.get("tip_atamalari") or {}),
+            tipler=dict(sozluk.get("tipler") or {}),
+        )
+
+
+@dataclass(frozen=True)
+class CapUyarisi:
+    """Ölçülen çap operatörün kumpas değerini tutmuyor.
+
+    REDDETMEZ, uyarır: çap ölçümü alan tabanlıdır ve delik kenarındaki gölge
+    onu şişirir (config/vision.yaml'da ölçülmüş: sistematik %11). Tarife yine
+    operatörün değeri girer. Ama ikisi çok ayrılıyorsa ya masada yanlış parça
+    vardır ya ölçek yanlıştır — operatör bunu görmeli.
+    """
+
+    delik: str
+    olculen_mm: float
+    beyan_mm: float
+    sinir_mm: float
+
+
+@dataclass(frozen=True)
+class OlcumSonucu:
+    """Bir öğretme ölçümünün, yazmadan önceki tam hâli.
+
+    kabul: tarif yazılabilir mi. False ise `sebep` niye olmadığını söyler.
+    ogretme: `vision/ogretme.py`'nin ham sonucu — delikler, saçılma, elenen
+        küme. Arayüz onay tablosunu bundan çizer.
+    cap_uyarilari: kabulü ETKİLEMEZ, yalnız gösterilir (bkz. CapUyarisi).
+    plaka_pozlari: yaw kontrolünün dayandığı pozlar; testler de bunu okuyor.
+    """
+
+    kabul: bool
+    sebep: str
+    ogretme: ogretme_mantigi.OgretmeSonucu
+    plaka_pozlari: tuple[Poz, ...] = ()
+    cap_uyarilari: tuple[CapUyarisi, ...] = ()
+
+    # Reddi bu modül mü LOGLADI. Olay adları operatörün gördüğü sözleşmedir
+    # (PROJE.md §4) ve aynı ret iki kez farklı adla düşmemeli: eşik reddini
+    # `ogretme_reddedildi` diye burası yazar, daha erken düşen redleri
+    # `ogretme_basarisiz` diye çağıran yazar. Bayrak o sınırı taşır.
+    esikte_reddedildi: bool = False
+
+    @property
+    def delikler(self) -> tuple[ogretme_mantigi.OlculenDelik, ...]:
+        return self.ogretme.delikler
+
+    @property
+    def tur_sayisi(self) -> int:
+        return self.ogretme.tur_sayisi
+
+    @property
+    def azami_sacilma_mm(self) -> float:
+        return self.ogretme.azami_sacilma_m * 1000.0
+
+    def azami_cap_farki_mm(self, beyan: Beyan) -> float:
+        """Kumpas beyanı ile ölçülen çapın en büyük farkı — çapraz kontrol."""
+        if not self.delikler:
+            return 0.0
+        return max(
+            abs(delik.olculen_cap_m - beyan.cap_m) * 1000.0 for delik in self.delikler
+        )
+
+
+def gecici_tarif(beyan: Beyan) -> dict[str, Any]:
+    """Dedektörün çalışabilmesi için gereken en küçük tarif.
+
+    Delik listesi BOŞTUR ve bu bilinçlidir: öğretmenin bulacağı şey odur.
+    common/parca_modeli.yukle çağrılmaz — o en az iki delik şart koşar ve
+    öğretme başlarken elimizde sıfır delik vardır.
+
+    Dedektörün gerçekten okuduğu dört alan burada: plaka boyu (kontur alan
+    filtresi), delik çapı (leke alan filtresi ve maske payı), delik derinliği
+    ve vida başı çıkıntısı (ışının kesileceği düzlem). Dördü de operatörün
+    kumpasla ölçtüğü sayılardır — öğretmenin ön koşulu budur.
+    """
+    return {
+        "parca": {
+            "ad": "ogretme_gecici",
+            "govde": {"boyut_m": list(beyan.boyut_m)},
+            "delikler": {
+                "cap_m": beyan.cap_m,
+                "derinlik_m": beyan.derinlik_m,
+                "dolu_cikinti_m": beyan.dolu_cikinti_m,
+                "izgara": None,
+                "varsayilan_tip": beyan.varsayilan_tip,
+                "tipler": dict(beyan.tipler),
+                "ozel_tipler": [],
+                "ek_delikler": [],
+            },
+            "yonelim_onceli": {
+                "yaw_araligi_rad": (
+                    None
+                    if beyan.yaw_araligi_rad is None
+                    else list(beyan.yaw_araligi_rad)
+                )
+            },
+        }
+    }
+
+
+def turlari_topla(
+    hucre: Hucre, ilerleme: Optional[Ilerleme] = None
+) -> tuple[list[tuple], list[Poz]]:
+    """Her tarama pozundan birkaç kare alır, delikleri plaka çerçevesine indirir.
+
+    Birden çok tarama pozu kullanılmasının sebebi tarama yeteneğindekiyle
+    aynı: tek bir bakış geometrisine körleşmemek. Öğretmede bu daha da
+    önemlidir, çünkü buradan çıkan sayı tarife YAZILIR ve sonraki bütün
+    koşuların referansı olur; tek açının sistematik yanlılığı kalıcı olur.
+    """
+    kare_sayisi = int(ayarlar.al(hucre.vision_cfg, "ogretme.poz_basina_kare"))
+    tarama_pozlari = list(ayarlar.al(hucre.hucre_cfg, "tarama.pozlar"))
+
+    turlar: list[tuple] = []
+    plaka_pozlari: list[Poz] = []
+
+    for poz_sirasi, tarama_pozu in enumerate(tarama_pozlari, start=1):
+        ad = str(ayarlar.al(tarama_pozu, "ad"))
+        _bildir(ilerleme, ASAMA_POZ, poz_sirasi, len(tarama_pozlari))
+
+        if not _tarama_pozuna_git(hucre, tarama_pozu):
+            loglama.uyari(_kayitci, "tarama_pozuna_gidilemedi", poz=ad)
+            continue
+
+        for kare_sirasi in range(1, kare_sayisi + 1):
+            _bildir(ilerleme, ASAMA_KARE, kare_sirasi, kare_sayisi)
+
+            # Poz ve kare AYNI ANDA alınır; arası açılırsa koordinatlar kayar.
+            kamera_pozu_dunyada = hucre.kamera.poz_al_dunyada()
+            kare = hucre.kamera.kare_al()
+            tespitler = hucre.dedektor.bul(
+                kare, hucre.kamera.ic_parametreler(), kamera_pozu_dunyada
+            )
+
+            indirilen = ogretme_mantigi.plaka_cercevesine_indir(tespitler)
+            if indirilen is None:
+                loglama.uyari(_kayitci, "plaka_bulunamadi", poz=ad)
+                continue
+            plaka_pozu_dunyada, noktalar = indirilen
+            plaka_pozlari.append(plaka_pozu_dunyada)
+            turlar.append(noktalar)
+
+        loglama.olay(_kayitci, "ogretme_pozu_tamam", poz=ad, tur=len(turlar))
+
+    return turlar, plaka_pozlari
+
+
+def olc(
+    hucre: Hucre, beyan: Beyan, ilerleme: Optional[Ilerleme] = None
+) -> OlcumSonucu:
+    """Kolu gezdirir, delikleri ölçer, kabul eşiklerini uygular. YAZMAZ.
+
+    Kol ve kameranın bağlanması/kesilmesi ÇAĞIRANIN işidir: komut satırı ile
+    arayüzün ömür yönetimi farklıdır (arayüzde ölçüm bir iş parçacığında
+    koşar). Bu modül bağlantı sahibi olsaydı ikisinden biri yanlış olurdu.
+    """
+    turlar, plaka_pozlari = turlari_topla(hucre, ilerleme)
+
+    if not plaka_pozlari:
+        return _red(ogretme_mantigi.SEBEP_PLAKA_YOK)
+
+    # Yaw kontrolü: plaka beyan edilen besleme yönünde mi durmuş.
+    aralik = beyan.yaw_araligi_rad
+    if not all(ogretme_mantigi.yaw_kabul(poz, aralik) for poz in plaka_pozlari):
+        return _red(
+            ogretme_mantigi.SEBEP_YAW_ARALIK_DISI, plaka_pozlari=tuple(plaka_pozlari)
+        )
+
+    ham = ogretme_mantigi.birlestir(
+        turlar,
+        azami_artik_m=float(ayarlar.al(hucre.vision_cfg, "eslestirici.azami_artik_m")),
+        asgari_gorulme_orani=float(
+            ayarlar.al(hucre.vision_cfg, "ogretme.asgari_gorulme_orani")
+        ),
+    )
+    if not ham.gecerli:
+        return _red(ham.sebep, ham=ham, plaka_pozlari=tuple(plaka_pozlari))
+
+    kabul, sebep = _esikleri_uygula(ham, hucre.vision_cfg)
+    return OlcumSonucu(
+        kabul=kabul,
+        sebep=sebep,
+        ogretme=ham,
+        plaka_pozlari=tuple(plaka_pozlari),
+        cap_uyarilari=_cap_uyarilari(ham, beyan, hucre.vision_cfg),
+        esikte_reddedildi=not kabul,
+    )
+
+
+def tarife_cevir(beyan: Beyan, sonuc: OlcumSonucu) -> dict[str, Any]:
+    """Ölçüm sonucunu parça tarifine çevirir — `vision/ogretme.py`'ye devreder."""
+    return ogretme_mantigi.tarife_cevir(
+        beyan.ad, sonuc.ogretme, _mantik_beyani(beyan), dict(beyan.tipler)
+    )
+
+
+def yaz(yol: Path, tarif: dict, sonuc: ogretme_mantigi.OgretmeSonucu) -> Path:
+    """Tarifi diske yazar — hangi sayının nereden geldiği başlıkta durur.
+
+    Altı ay sonra bu dosyaya bakan biri hangi sayıya ne kadar güveneceğini
+    bilmelidir. Ölçülen konumların yanında saçılması da yazılır; kumpasla
+    girilen değerlerin ise ölçüsü yoktur, operatörün elidir.
+    """
+    yol = Path(yol)
+    yol.parent.mkdir(parents=True, exist_ok=True)
+
+    govde = yaml.safe_dump(
+        tarif, allow_unicode=True, sort_keys=False, default_flow_style=False
+    )
+
+    sacilma_satirlari = "\n".join(
+        f"#   {delik.ad:<16} sacilma {delik.sacilma_m * 1000.0:6.3f} mm · "
+        f"en kotu {delik.en_kotu_sapma_m * 1000.0:6.3f} mm · "
+        f"{delik.gorulme}/{sonuc.tur_sayisi} turda goruldu"
+        for delik in sonuc.delikler
+    )
+
+    baslik = f"""# ÖĞRETİLMİŞ PARÇA TARİFİ — app/ogretme.py üretti, elle yazılmadı.
+#
+# HANGİ SAYI NEREDEN GELDİ (PROJE.md §2 madde 8):
+#
+#   ÖLÇÜLDÜ   delikler.ek_delikler[].merkez_parcada_m
+#             {sonuc.tur_sayisi} kare, {len(sonuc.delikler)} delik. Her konum turların
+#             ortalamasıdır; tek kareden okumak gürültülüdür.
+#
+#   BEYAN     govde.boyut_m · delikler.cap_m · derinlik_m · dolu_cikinti_m
+#             delikler.ek_delikler[].tip · yonelim_onceli
+#             Operatör kumpasla ölçtü ya da ürün bilgisinden bildirdi.
+#             Kamera bunları söyleyemez: plaka boyu ve delik çapı tespitin
+#             ÖN KOŞULUDUR, delik tipi ise optik olarak görünmez (pim deliği
+#             ile vida deliği aynıdır).
+#
+# ÖLÇÜM KALİTESİ — ortalamanın gizlediği şey budur, bakılmadan güvenilmez:
+{sacilma_satirlari}
+#
+#   Elenen küme: {sonuc.elenen_kume} (turların çoğunda görülmeyen leke; yansıma
+#   ya da gölge olabilir, delik değil).
+#
+# 'izgara' null: konumlar ÖLÇÜLDÜ, ızgaradan türetilmedi. Gerçek plakada
+# delikler ızgarada olmak zorunda değildir.
+#
+# 'simulasyon' bölümü YOK: öğretme gerçek bir parçayı ölçer, sahne süslemesi
+# üretmez. Bu tarifle simülasyon koşulacaksa o bölüm elle eklenir.
+
+"""
+    yol.write_text(baslik + govde, encoding="utf-8")
+    return yol
+
+
+def cikti_yolu(ad: str) -> Path:
+    """Tarifin varsayılan yeri: config/parts/<ad>.yaml."""
+    return ayarlar.CONFIG_KOKU / "parts" / f"{ad}.yaml"
+
+
+# --- iç yardımcılar ------------------------------------------------------
+
+
+def _red(
+    sebep: str,
+    ham: Optional[ogretme_mantigi.OgretmeSonucu] = None,
+    plaka_pozlari: tuple[Poz, ...] = (),
+) -> OlcumSonucu:
+    return OlcumSonucu(
+        kabul=False,
+        sebep=sebep,
+        ogretme=ham
+        if ham is not None
+        else ogretme_mantigi.OgretmeSonucu(gecerli=False, sebep=sebep),
+        plaka_pozlari=plaka_pozlari,
+    )
+
+
+def _esikleri_uygula(
+    ham: ogretme_mantigi.OgretmeSonucu, vision_cfg: dict
+) -> tuple[bool, str]:
+    """Öğretmenin kabul kontrolleri — geçmezse tarif YAZILMAZ."""
+    esikler = ayarlar.al(vision_cfg, "ogretme.esikler")
+
+    asgari_delik = int(ayarlar.al(esikler, "asgari_delik"))
+    if len(ham.delikler) < asgari_delik:
+        loglama.hata(
+            _kayitci,
+            "ogretme_reddedildi",
+            sebep=ogretme_mantigi.SEBEP_DELIK_YOK,
+            bulunan=len(ham.delikler),
+            asgari=asgari_delik,
+        )
+        return False, ogretme_mantigi.SEBEP_DELIK_YOK
+
+    azami_sacilma_mm = float(ayarlar.al(esikler, "azami_sacilma_mm"))
+    olculen_sacilma_mm = ham.azami_sacilma_m * 1000.0
+    if olculen_sacilma_mm > azami_sacilma_mm:
+        loglama.hata(
+            _kayitci,
+            "ogretme_reddedildi",
+            sebep=ogretme_mantigi.SEBEP_SACILMA_BUYUK,
+            olculen_mm=round(olculen_sacilma_mm, 4),
+            sinir_mm=azami_sacilma_mm,
+        )
+        return False, ogretme_mantigi.SEBEP_SACILMA_BUYUK
+
+    return True, SEBEP_TAMAM
+
+
+def _cap_uyarilari(
+    ham: ogretme_mantigi.OgretmeSonucu, beyan: Beyan, vision_cfg: dict
+) -> tuple[CapUyarisi, ...]:
+    """Çapraz kontrol: ölçülen çap operatörün kumpas değerini tutuyor mu."""
+    sinir_mm = float(
+        ayarlar.al(vision_cfg, "ogretme.esikler.azami_cap_farki_mm")
+    )
+    uyarilar: list[CapUyarisi] = []
+    for delik in ham.delikler:
+        fark_mm = abs(delik.olculen_cap_m - beyan.cap_m) * 1000.0
+        if fark_mm > sinir_mm:
+            uyari = CapUyarisi(
+                delik=delik.ad,
+                olculen_mm=round(delik.olculen_cap_m * 1000.0, 3),
+                beyan_mm=round(beyan.cap_m * 1000.0, 3),
+                sinir_mm=sinir_mm,
+            )
+            loglama.uyari(
+                _kayitci,
+                "cap_beyanla_uyusmuyor",
+                delik=uyari.delik,
+                olculen_mm=uyari.olculen_mm,
+                beyan_mm=uyari.beyan_mm,
+                sinir_mm=uyari.sinir_mm,
+            )
+            uyarilar.append(uyari)
+    return tuple(uyarilar)
+
+
+def _tarama_pozuna_git(hucre: Hucre, tarama_pozu: dict) -> bool:
+    """Kolu tarama pozuna götürür — tarama yeteneğiyle aynı yol.
+
+    Önce başlangıç duruşundan geçilir: ters kinematik yerel bir çözücüdür ve
+    bir tarama pozundan diğerine doğrudan geçildiğinde bilek limite dayanıp
+    çözüm bulunamayabiliyor (config/cell.yaml'daki ölçülmüş not).
+    """
+    if tarama_yetenegi.baslangic_durusuna_don(hucre) != SEBEP_TAMAM:
+        return False
+    hedef = Poz.rpy_den(
+        ayarlar.al(tarama_pozu, "konum_m"), ayarlar.al(tarama_pozu, "rpy_rad")
+    )
+    return git(hucre, hucre.tabandan_dunyaya(hedef)).basarili
+
+
+def _mantik_beyani(beyan: Beyan) -> dict[str, Any]:
+    """`vision/ogretme.py`'nin beklediği sözlük biçimi."""
+    return {
+        "boyut_m": list(beyan.boyut_m),
+        "cap_m": beyan.cap_m,
+        "derinlik_m": beyan.derinlik_m,
+        "dolu_cikinti_m": beyan.dolu_cikinti_m,
+        "varsayilan_tip": beyan.varsayilan_tip,
+        "yaw_araligi_rad": (
+            None if beyan.yaw_araligi_rad is None else list(beyan.yaw_araligi_rad)
+        ),
+        "tip_atamalari": dict(beyan.tip_atamalari),
+        "tipler": dict(beyan.tipler),
+    }
+
+
+def _bildir(
+    ilerleme: Optional[Ilerleme], asama: str, tamamlanan: int, toplam: int
+) -> None:
+    if ilerleme is not None:
+        ilerleme(asama, tamamlanan, toplam)
