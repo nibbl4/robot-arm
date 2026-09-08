@@ -12,9 +12,15 @@ düzenlenmesini engelleyen şey tests/test_urdf.py'dir: üreticinin bugünkü
 
 ATALETLER TÜRETİLİR, UYDURULMAZ. Her uzuv bir primitif (kutu ya da silindir)
 olarak modellenir, kütlesi hacim x etkin yoğunluktur, ataleti primitifin
-kapalı form ataletidir. Eklem başına bir motor NOKTA KÜTLE olarak eklenir ve
-birleşik atalet paralel eksen teoremiyle bulunur. Faz 12'de CAD çıkınca
-ölçülen değerlerle değiştirilecek (PROJE.md §8).
+kapalı form ataletidir. Motorlar NOKTA KÜTLE olarak eklenir ve birleşik atalet
+paralel eksen teoremiyle bulunur. Faz 12'de CAD çıkınca ölçülen değerlerle
+değiştirilecek (PROJE.md §8).
+
+MOTORUN DURDUĞU YER SÜRDÜĞÜ EKLEMDEN AYRIDIR ve config'den gelir
+(tasarim.tahrik.motor_yerlesimi). 2026-09-07'ye kadar her motor sürdüğü
+eklemin merkezindeydi; PROJE.md §5 ise "motorlar mümkün olduğunca tabana
+yakın, kayış redüksiyonla sürülür" diyor. Bir uzvun başlangıcında birden çok
+motor toplanabilir — uzaktan sürmenin bütün anlamı budur.
 
 BİLEK TİPİ:
   pr  -> J4 pitch + J5 roll             = 5 eksen (bugün inşa edilen)
@@ -65,7 +71,7 @@ def _birlestir(
     nokta_kutlesi: float,
     nokta_z: float,
 ) -> tuple[float, float, tuple[float, float, float]]:
-    """Gövde + eklem merkezindeki motor nokta kütlesi. Paralel eksen teoremi.
+    """Gövde + uzvun başlangıcındaki motor nokta kütlesi. Paralel eksen teoremi.
 
     Uzuvlar z ekseni boyunca uzandığı için birleşik ağırlık merkezi de z
     üzerindedir; kayma yalnız x ve y ataletlerini büyütür.
@@ -80,6 +86,88 @@ def _birlestir(
     ixx += nokta_kutlesi * (nokta_z - merkez) ** 2
     iyy += nokta_kutlesi * (nokta_z - merkez) ** 2
     return (toplam, merkez, (ixx, iyy, izz))
+
+
+def _motor_nokta_kutleleri(
+    beklenen: Sequence[str],
+    yerlesim_cfg: dict[str, Any],
+    motor: float,
+    bilek_motor: float,
+) -> dict[str, float]:
+    """Her uzvun BAŞLANGICINDA biriken motor nokta kütlesi.
+
+    Anahtar URDF uzuv adıdır ve link_N = jN'in sürdüğü uzuvdur. Bir uzuvda
+    birden çok motor toplanabilir; uzaktan sürmenin bütün anlamı budur.
+
+    İki kural sınanır ve ikisi de fizikseldir:
+      - adı verilen eklem var olmalı (yazım hatası sessizce kimliğe düşmesin),
+      - motor süreceği eklemin ÖTESİNDE duramaz. "j2: j4" demek, J2'yi süren
+        motorun J2'nin taşıdığı bir uzva monte edilmesi demektir; o motor
+        kendini kaldırmaya çalışırdı.
+    """
+    sira = {ad: i for i, ad in enumerate(beklenen)}
+    kutleler = {f"link_{i + 1}": 0.0 for i in range(len(beklenen))}
+    for surulen in beklenen:
+        oturan = str(ayarlar.al(yerlesim_cfg, surulen))
+        if oturan not in sira:
+            raise UrdfHatasi(
+                f"motor_yerlesimi.{surulen}: bilinmeyen eklem {oturan!r} "
+                f"(secenekler: {', '.join(beklenen)})"
+            )
+        if sira[oturan] > sira[surulen]:
+            raise UrdfHatasi(
+                f"motor_yerlesimi.{surulen}: motor {oturan} cercevesinde duramaz, "
+                f"surdugu eklemin OTESINDE kalir"
+            )
+        # Bilek eksenleri daha hafif tahrik edilir (govde.bilek_motor_kutlesi_kg);
+        # hangi motorun takildigi SURULEN eklemin isidir, motorun nerede
+        # oturduguyla ilgisi yok.
+        kutleler[f"link_{sira[oturan] + 1}"] += motor if sira[surulen] < 3 else bilek_motor
+    return kutleler
+
+
+def _tahrik_limitleri(
+    beklenen: Sequence[str], tahrik_cfg: dict[str, Any]
+) -> dict[str, tuple[float, float]]:
+    """Eklem başına (hız rad/s, kuvvet Nm) — motordan ve redüksiyondan TÜRETİLİR.
+
+    2026-09-07'ye kadar bu ikisi elle yazılmış iki BAĞIMSIZ sayıydı. Oysa
+    aynı fiziksel seçimden gelirler ve ZIT yönde hareket ederler: aynı
+    motordan daha çok tork almak, aynı oranda hız kaybetmektir. Ayrı sayılar
+    olarak birbiriyle çelişen bir çift yazılabiliyordu ve hiçbir şey itiraz
+    etmezdi (config/kol_tasarimi.yaml, tahrik bloğu).
+
+        kuvvet(j) = yuvarla(motor_tork_nm * reduksiyon[j])
+        hiz(j)    = min(yuvarla(2*pi * motor_azami_tur_s / reduksiyon[j]),
+                        azami_hiz_siniri_rad_s)
+
+    Hız sınırı ÖLÇÜLMEMİŞ bir marjdır ve ayar dosyasında öyle işaretlidir;
+    burada uygulanıyor, savunulmuyor.
+    """
+    motor_nm = float(ayarlar.al(tahrik_cfg, "motor_tork_nm"))
+    tur_s = float(ayarlar.al(tahrik_cfg, "motor_azami_tur_s"))
+    adim_nm = float(ayarlar.al(tahrik_cfg, "yuvarlama_nm"))
+    adim_rad_s = float(ayarlar.al(tahrik_cfg, "yuvarlama_rad_s"))
+    hiz_siniri = float(ayarlar.al(tahrik_cfg, "azami_hiz_siniri_rad_s"))
+    reduksiyon = ayarlar.al(tahrik_cfg, "reduksiyon")
+
+    def yuvarla(deger: float, adim: float) -> float:
+        return round(round(deger / adim) * adim, 6)
+
+    limitler: dict[str, tuple[float, float]] = {}
+    for ad in beklenen:
+        oran = float(ayarlar.al(reduksiyon, ad))
+        if oran <= 0.0:
+            raise UrdfHatasi(f"tahrik.reduksiyon.{ad}: oran pozitif olmali, {oran} verildi")
+        kuvvet = yuvarla(motor_nm * oran, adim_nm)
+        hiz = min(yuvarla(2.0 * math.pi * tur_s / oran, adim_rad_s), hiz_siniri)
+        if kuvvet <= 0.0 or hiz <= 0.0:
+            raise UrdfHatasi(
+                f"{ad}: turetilen tahrik sifira yuvarlandi "
+                f"(kuvvet {kuvvet} Nm, hiz {hiz} rad/s); yuvarlama adimi cok kaba"
+            )
+        limitler[ad] = (hiz, kuvvet)
+    return limitler
 
 
 # --- XML parçaları --------------------------------------------------------
@@ -260,8 +348,10 @@ def uret(tasarim_cfg: dict[str, Any]) -> str:
     yogunluk = float(ayarlar.al(govde, "etkin_yogunluk_kg_m3"))
     motor = float(ayarlar.al(govde, "motor_kutlesi_kg"))
     bilek_motor = float(ayarlar.al(govde, "bilek_motor_kutlesi_kg"))
-    hiz = float(ayarlar.al(tahrik, "azami_hiz_rad_s"))
-    kuvvet = float(ayarlar.al(tahrik, "azami_kuvvet_nm"))
+    tahrik_limitleri = _tahrik_limitleri(beklenen, tahrik)
+    nokta = _motor_nokta_kutleleri(
+        beklenen, ayarlar.al(tahrik, "motor_yerlesimi"), motor, bilek_motor
+    )
 
     kaide = float(ayarlar.al(uzuv, "kaide_m"))
     ust_kol = float(ayarlar.al(uzuv, "ust_kol_m"))
@@ -309,42 +399,46 @@ def uret(tasarim_cfg: dict[str, Any]) -> str:
     def ekle(metin: str) -> None:
         satirlar.append(metin.rstrip("\n"))
 
-    def limitleri(ad: str) -> tuple[float, float, list[float]]:
+    def limitleri(ad: str) -> tuple[float, float, list[float], float, float]:
+        """Eklemin açı limitleri, ekseni ve TÜRETİLMİŞ tahrik limitleri."""
         e = eklemler[ad]
+        hiz, kuvvet = tahrik_limitleri[ad]
         return (
             float(ayarlar.al(e, "alt_limit_rad")),
             float(ayarlar.al(e, "ust_limit_rad")),
             [float(v) for v in ayarlar.al(e, "eksen")],
+            hiz,
+            kuvvet,
         )
 
     # J1 + kaide sutunu
-    alt, ust, eksen = limitleri("j1")
+    alt, ust, eksen, hiz, kuvvet = limitleri("j1")
     ekle(_eklem("j1", "base_link", "link_1", (0, 0, 0), eksen, alt, ust, hiz, kuvvet))
-    k, mz, at = silindir(r_kaide, kaide, motor)
+    k, mz, at = silindir(r_kaide, kaide, nokta["link_1"])
     ekle(_silindir_uzvu("link_1", r_kaide, kaide, k, at, mz, "govde"))
 
     # J2 + ust kol
-    alt, ust, eksen = limitleri("j2")
+    alt, ust, eksen, hiz, kuvvet = limitleri("j2")
     ekle(_eklem("j2", "link_1", "link_2", (0, 0, kaide), eksen, alt, ust, hiz, kuvvet))
-    k, mz, at = kutu(kesit_ust, ust_kol, motor)
+    k, mz, at = kutu(kesit_ust, ust_kol, nokta["link_2"])
     ekle(_kutu_uzvu("link_2", kesit_ust, ust_kol, k, at, mz, "uzuv"))
 
     # J3 + on kol
-    alt, ust, eksen = limitleri("j3")
+    alt, ust, eksen, hiz, kuvvet = limitleri("j3")
     ekle(_eklem("j3", "link_2", "link_3", (0, 0, ust_kol), eksen, alt, ust, hiz, kuvvet))
-    k, mz, at = kutu(kesit_on, on_kol, motor)
+    k, mz, at = kutu(kesit_on, on_kol, nokta["link_3"])
     ekle(_kutu_uzvu("link_3", kesit_on, on_kol, k, at, mz, "uzuv"))
 
     # Bilek modulu
     if bilek_tipi == "pr":
-        alt, ust, eksen = limitleri("j4")
+        alt, ust, eksen, hiz, kuvvet = limitleri("j4")
         ekle(_eklem("j4", "link_3", "link_4", (0, 0, on_kol), eksen, alt, ust, hiz, kuvvet))
-        k, mz, at = silindir(r_bilek, egim_boyu, bilek_motor)
+        k, mz, at = silindir(r_bilek, egim_boyu, nokta["link_4"])
         ekle(_silindir_uzvu("link_4", r_bilek, egim_boyu, k, at, mz, "bilek"))
 
-        alt, ust, eksen = limitleri("j5")
+        alt, ust, eksen, hiz, kuvvet = limitleri("j5")
         ekle(_eklem("j5", "link_4", "link_5", (0, 0, 0), eksen, alt, ust, hiz, kuvvet))
-        k, mz, at = silindir(r_bilek, bilek, bilek_motor)
+        k, mz, at = silindir(r_bilek, bilek, nokta["link_5"])
         ekle(_silindir_uzvu("link_5", r_bilek, bilek, k, at, mz, "bilek"))
         son_uzuv = "link_5"
     else:
@@ -352,19 +446,19 @@ def uret(tasarim_cfg: dict[str, Any]) -> str:
         # kapali form IK (Pieper) bunu ister. 5 eksenli surumden farki, J4'un
         # flansa EKLENEN bir eksen degil, bilegin ICINE giren bir eksen olmasi.
         roll_boyu = round(bilek / 2.0, 6)
-        alt, ust, eksen = limitleri("j4")
+        alt, ust, eksen, hiz, kuvvet = limitleri("j4")
         ekle(_eklem("j4", "link_3", "link_4", (0, 0, on_kol), eksen, alt, ust, hiz, kuvvet))
-        k, mz, at = silindir(r_bilek, roll_boyu, bilek_motor)
+        k, mz, at = silindir(r_bilek, roll_boyu, nokta["link_4"])
         ekle(_silindir_uzvu("link_4", r_bilek, roll_boyu, k, at, mz, "bilek"))
 
-        alt, ust, eksen = limitleri("j5")
+        alt, ust, eksen, hiz, kuvvet = limitleri("j5")
         ekle(_eklem("j5", "link_4", "link_5", (0, 0, roll_boyu), eksen, alt, ust, hiz, kuvvet))
-        k, mz, at = silindir(r_bilek, egim_boyu, bilek_motor)
+        k, mz, at = silindir(r_bilek, egim_boyu, nokta["link_5"])
         ekle(_silindir_uzvu("link_5", r_bilek, egim_boyu, k, at, mz, "bilek"))
 
-        alt, ust, eksen = limitleri("j6")
+        alt, ust, eksen, hiz, kuvvet = limitleri("j6")
         ekle(_eklem("j6", "link_5", "link_6", (0, 0, 0), eksen, alt, ust, hiz, kuvvet))
-        k, mz, at = silindir(r_bilek, bilek - roll_boyu, bilek_motor)
+        k, mz, at = silindir(r_bilek, bilek - roll_boyu, nokta["link_6"])
         ekle(_silindir_uzvu("link_6", r_bilek, bilek - roll_boyu, k, at, mz, "bilek"))
         son_uzuv = "link_6"
 

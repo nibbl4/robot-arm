@@ -1129,10 +1129,12 @@ bir iştir.
 | **Yük** — azami ek yük, görev zarfında | **0.20 kg** | J2 yerçekimi torku 131 gerçek duruşta ölçüldü; 0.20 kg'da 1.885 Nm, sürücü tavanı 2.0 Nm (marj 1.06x) |
 | ~~**Yük** — azami ek yük, kuramsal en kötü duruşta~~ | ~~0.09 kg~~ | ~~Kol tam yatay uzanmışken 1.996 Nm — marj 1.00x~~ **Bu satır 2026-09-06'da düzeltildi, aşağıya bakınız: o duruşa ERİŞİLEMİYOR** |
 | **Yük** — kamera braketi dahil, erişilebilir en kötü duruş | **2.252 Nm** | Tavan 2.0 Nm, **marj 0.888 — TAVANIN ÜSTÜNDE**. Braket (0.08 kg) modele girince ölçüldü; aşağıdaki tabloya bakınız |
+| **Yük** — motorlar §5'in kendi kuralına göre yerleştirilince | **1.8409 Nm** (yalnız j3 geride) · **1.2641 Nm** (j3+j4+j5) | Marj **1.086** ve **1.582**. Bugünkü modelin 2.2534 Nm'si, aşağıdaki "Mekanik" bölümünün YASAKLADIĞI montajın torkudur (2026-09-07, aşağıya bakınız) |
 | Tahrik | 2.5 Nm / 6.0 rad/s (eklem başına) | NEMA17 + 8:1 kayış varsayımı; `limitler.kuvvet_pay_orani` 0.80 ile sürücünün izin verdiği 2.0 Nm |
 | ~~**Tahrik — J2 için ÖLÇÜLMÜŞ ALT SINIR**~~ | ~~3.5 Nm~~ | ~~Altında J2 doyuyor ve kol frenleyemiyor; tork bağlayıcı olmaktan 3.5 Nm'de çıkıyor~~ **Yeniden ölçüldü ve ÇÜRÜDÜ: 3.5 Nm bir eşik değil, sürekli bir eğrinin üstünde bir nokta (aşağıya bakınız)** |
 | **Tahrik — J2, ÖLÇÜLEN BAĞIMLILIK** | Tork **bütün aralıkta bağlayıcı** | 2.0 Nm'de aşma 2.935 mm, 3.5 Nm'de 0.411 mm, 5.0 Nm'de 0.063 mm, 7.5 Nm'de ~0. **Diz yok, taban yok** (§3, 2026-09-06 yeniden ölçüm). Ne kadar tork alınacağı bir eşik değil **bütçe kararıdır** — Faz 12/13 |
 | **Tahrik — J2, alt sınır olarak kullanılabilecek nokta** | 3.5 Nm'de **0.411 mm** aşma | Bütçenin (3.0 mm) %13.7'si. Bugünkü 2.0 Nm'de aynı süpürmede 2.935 mm (%97.8) ve 100 turluk ayrı ölçümde **3.571 mm — bütçenin TAMAMINDAN fazla**. Sayı bir öneri değil, seçimin bedelini gösteren ölçüm |
+| **Tahrik — J2, ÖLÇÜLEN ORAN/BEDEL EĞRİSİ** | 12:1 → aşma **0.505 mm**, çevrim **+%2.9** · 16:1 → **0.122 mm**, **+%11** | Aynı motor, yalnız redüksiyon. **24:1'e kadar tarama hatası 0** — korkulan hız bedeli başarısızlık olarak GELMEDİ, çevrim süresi olarak geldi (2026-09-07 oran süpürmesi, aşağıya bakınız). Bugünkü 8:1'de aşma 2.935 mm, yani 2.0 mm'lik bastırma bütçesinin %147'si |
 | **Hassasiyet** — bütçe | **3.0 mm** radyal | 12 mm delik − ~6 mm pim (§3) |
 | ~~**Hassasiyet** — ölçülen toplam sapma~~ | ~~0.375 mm ort / 0.611 en kötü~~ | ~~100 tur / 300 iniş~~ **Cıvatalı temas düzeltilmeden önce ölçüldü, aşağıdaki satırla değişti** |
 | ~~→ kol bileşeni~~ | ~~0.359 / 0.598 mm~~ | ~~Bütçenin %19.9'u — baskın bileşen~~ **"Baskın bileşen" ÇÜRÜDÜ (§3)** |
@@ -1174,6 +1176,230 @@ fark **1.96e-10 Nm**.
 redüksiyon seçimi Faz 12/13'ün işidir; bugün değiştirmek ölçümü değil
 varsayımı değiştirmek olurdu. Marjın 1.00x'ten 0.888'e düştüğü buraya
 yazıldı — kararın dayanağı budur.
+
+#### MOTORUN DURDUĞU YER MODELE GİRDİ — §5 KENDİ ŞARTNAMESİNİ İHLAL EDİYORMUŞ (2026-09-07, Faz 12 adım 0a)
+
+Yukarıdaki bütün tork sayıları, **aşağıdaki "Mekanik" bölümünün yasakladığı bir
+montajın** torkuymuş. `config/kol_tasarimi.yaml` her motoru nokta kütle olarak
+**kendi ekleminin merkezine** koyuyordu; §5 "Mekanik" ise şunu şart koşuyor:
+
+> Motorlar mümkün olduğunca **tabana yakın**, **kayış redüksiyonla** sürülür
+
+İki cümle aynı belgede duruyordu ve biri diğerini ölçüyordu. Model, inşa
+etmeye karar verdiğimizden **daha kötü** bir makineyi tarif ediyor ve farkın
+bedeli Faz 13'te motor parasıyla ödenecekti.
+
+Kaldıraç × ağırlık, ayar dosyasındaki kütlelerle (kol yatay uzanmışken):
+
+| Motor | J2'ye uzaklık | J2'ye katkısı |
+|---|---|---|
+| j3 (0.28 kg) | 0.153 m | 0.420 Nm |
+| j4 (0.10 kg) | 0.306 m | 0.300 Nm |
+| j5 (0.10 kg) | 0.306 m | 0.300 Nm |
+
+j5, j4 ile **aynı yerdedir** — j5'in eklem başlangıcı link_4'e göre sıfırdır.
+İlk hesap onu 0.376 m'ye koymuş ve katkısını 0.369 Nm sanmıştı; URDF
+okununca düzeltildi.
+
+**ÖLÇÜLDÜ** (`app/tork_olcum.py --motor-yerlesimi`, 273 görev duruşu,
+en kötü duruş ızgarası 13, braket 0.08 kg, alet 0.09 kg):
+
+| Motor yerleşimi | Görev zarfı en büyük | Erişilebilir en kötü | Marj (tavan 2.0 Nm) |
+|---|---|---|---|
+| **kimlik — bugünkü model** | 1.8786 Nm | **2.2534 Nm** | **0.888 — TAVANIN ÜSTÜNDE** |
+| j3 → j2 | 1.5087 Nm | **1.8409 Nm** | **1.086** |
+| j3, j4 → j2 | 1.2571 Nm | **1.5525 Nm** | **1.288** |
+| j3, j4, j5 → j2 | 1.0056 Nm | **1.2641 Nm** | **1.582** |
+
+**Yalnız J3'ün motorunu omuza almak marjı tavanın altına indiriyor** (0.888 →
+1.086) ve bunun için satın alınacak hiçbir şey yok: motor zaten alınıyordu,
+yalnız başka yere cıvatalanıyor.
+
+Sayılar iki bağımsız yoldan tutuyor: elle kaldıraç hesabı 1.833 / 1.533 /
+1.232 Nm diyor, PyBullet'in ters dinamiği 1.841 / 1.553 / 1.264 — fark
+0.03 Nm'nin altında. (Tam örtüşmemesi bekleniyor: yerleşim değişince
+*aranan en kötü duruşun kendisi* de kayıyor.)
+
+**KÜTLE TAŞINIYOR, YOK EDİLMİYOR.** `tests/test_urdf.py` toplam kütlenin
+korunduğunu ve j3'ün motorunun link_3'ten çıkıp link_2'ye eklendiğini
+doğruluyor. Bu testin işi bir hesabı değil bir SINIRI korumak: yerleşim
+kolun neyi taşıdığını değil, nerede taşıdığını değiştirmeli. Toplam kayarsa
+tork "iyileşmiş" görünür ama sebebi mekanik değil muhasebe olur.
+
+**BEDELİ VAR ve peşinen yazılıyor.** J3'ü J2 çerçevesinden kayışla sürmek iki
+ekseni **eşler** (paralelkenar etkisi: J2 dönünce J3 de döner). Ya avara
+kasnakla mekanik olarak sıfırlanır ya da eklem eşlemesinde doğrusal bir
+terimle karşılanır. Terim doğrusal olduğu için **kapalı form IK bundan
+etkilenmez** (`kinematics/analitik.py`); karşılığı Faz 14'ün MCU eklem
+eşlemesine yazılır. J4/J5'i uzaktan sürmek dirsekten iki kayış geçirmek
+demektir ve tabloda ayrı satır olmasının sebebi budur — kolay olan J3'tür.
+
+**BUGÜN AYAR DEĞİŞTİRİLMEDİ.** `motor_yerlesimi` kimlikte bırakıldı ve
+mekanizma ölçüm değiştirmeden eklendi: kimlik yerleşimi eski URDF'i **birebir**
+üretiyor, yani §3'ün bütün sayıları karşılaştırılabilir kalıyor. Hangi
+yerleşimin seçileceği CAD'de paketlemeye bakar (Faz 12 adım 1) — bugün
+seçmek ölçümü değil varsayımı değiştirmek olurdu (2026-09-06 ile aynı gerekçe).
+
+#### TAHRİK ARTIK TÜRETİLİYOR — VE §5'İN TORK TABLOSU BİR BEDELİ GİZLİYORMUŞ (2026-09-07, Faz 12 adım 0b)
+
+`azami_kuvvet_nm` (2.5) ve `azami_hiz_rad_s` (6.0) iki **bağımsız elle yazılmış**
+sayıydı. Oysa ikisi de tek bir fiziksel seçimden gelir — motor ve redüksiyon —
+ve **zıt yönde** hareket ederler: aynı motordan daha çok tork almak, aynı
+oranda hız kaybetmektir. Ayrı sayılar olarak birbiriyle çelişen bir çift
+yazılabiliyordu ve hiçbir şey itiraz etmezdi.
+
+**Asıl mesele muhasebe değil, ölçümün kendisi.** §5'in tork süpürmesi
+(`app/tork_dinamik_olcum.py`) yalnız `kuvvet_pay_orani`'nı tarıyor, yani
+*"torku artırdım, aşma ne oldu"* diye soruyor. Gerçek bir makinede tork iki
+yoldan alınır:
+
+| Yol | Hıza etkisi | Bedeli |
+|---|---|---|
+| Daha büyük motor | yok | para, kütle, akım, ısı |
+| Daha çok redüksiyon | **aynı oranda düşer** | sıfır para |
+
+§5'in tablosu sessizce **birinciyi** varsayıyordu. İkincinin bedeli hiç
+ölçülmedi — üstelik o bedelin **bağlayıcı olabildiği ölçülmüştü**: hız
+2.0 rad/s iken (`hiz_pay_orani` 0.30 ile fiilen 0.6 rad/s) kol tarama
+pozlarına 15 s'lik zaman aşımı içinde yetişemiyordu.
+
+Tahrik artık motordan ve eklem başına redüksiyondan **türetiliyor**
+(`kinematics/urdf_uret._tahrik_limitleri`):
+
+```
+kuvvet(j) = yuvarla(motor_tork_nm * reduksiyon[j])
+hiz(j)    = min(yuvarla(2*pi * motor_azami_tur_s / reduksiyon[j]),
+                azami_hiz_siniri_rad_s)
+```
+
+Aynı NEMA17 varsayımıyla (0.314 Nm, 10 tur/s) türetilen tablo:
+
+| Oran | URDF effort | J2 tavanı (×0.80) | URDF velocity | Fiili hız (×0.30) |
+|---|---|---|---|---|
+| **8:1 (bugün)** | 2.50 Nm | **2.00 Nm** | 6.00 rad/s | **1.80 rad/s** |
+| 10:1 | 3.10 | 2.48 | 6.00 | 1.80 |
+| 12:1 | 3.80 | 3.04 | 5.20 | 1.56 |
+| 16:1 | 5.00 | **4.00** | 3.90 | **1.17** |
+| 20:1 | 6.30 | **5.04** | 3.10 | **0.93** |
+| 24:1 | 7.50 | 6.00 | 2.60 | 0.78 |
+
+**Yeni motor almadan 5 Nm'ye çıkılabiliyor.** §3'ün süpürmesi 5.0 Nm tavanda
+aşmayı 0.063 mm ölçmüştü (bugünkü 2.0 Nm'de 2.935 mm). Bedeli hızdır ve
+**bilinen kırılma noktası 0.6 rad/s**; 20:1 bize 0.93 bırakıyor — 1.6 kat
+marj. Dar ama gerçek, ve **para harcanmadan ölçülebilir**. Adım 0c'nin işi
+tam olarak bu tablonun son iki sütununu birleştirmek: her oran için hem aşma
+hem tarama pozu zaman aşımı ölçülecek.
+
+**MEKANİK SINIR KAYDA GEÇİYOR:** tek kademe kayışla ~6:1'in üstü zorlaşıyor
+(GT2'de 20 → 120 diş zaten ⌀76 mm kasnak). 16:1 gibi oranlar **iki kademe**
+ister. Ucuz planet redüktör seçenek değil — boşluğu 0.5-1.5°, §13'ün
+türettiği sınır 0.076°.
+
+**HIZ SINIRI ÖLÇÜLMEMİŞ BİR MARJDIR ve öyle işaretlendi.** Motordan türetilen
+tavan 8:1'de 7.9 rad/s, ayarda yazan 6.0 — onun %76'sı. Aradaki farkın neyi
+koruduğu hiç ölçülmedi. Kaldırılmadı; gerekçe §14'ün (2026-09-06)
+`kuvvet_pay_orani` kararıyla aynı: ölçülmemiş bir güvenlik marjını ölçmeden
+harcamak, simülasyonda kazanıp gerçekte kaybetmektir. Adım 0c onu
+fiyatlandıracak. (10:1'in üstünde sınır zaten devre dışı kalıyor — orada
+bağlayıcı olan motorun kendisi.)
+
+**BUGÜN URDF DEĞİŞMEDİ.** Türetme bugünkü dosyayı **birebir** üretiyor
+(0.314 × 8 = 2.512 → yuvarlanmış 2.5 Nm; 2π×10/8 = 7.9 → 6.0'a kırpılmış) ve
+§3'ün 20 turluk ölçümü birebir aynı kaldı. Oran seçmek Faz 13'ün işi.
+
+#### ORAN SÜPÜRMESİ — MOTORU SATIN ALAN TABLO (2026-09-07, Faz 12 adım 0c)
+
+§5'in 2026-09-06 tork tablosu `kuvvet_pay_orani` ile koşulmuştu, yani torku
+hızdan bağımsız gibi fiyatlıyordu. Bu süpürme **redüksiyonu** tarıyor: aynı
+motor, tork ve hız birlikte değişiyor. Araç `--oran` ile koşuldu; oran URDF'in
+kendi üreticisinden geçiyor (`kinematics/urdf_uret._tahrik_limitleri`), yani
+ikinci bir tahrik modeli yok.
+
+**20 tur / 60 iniş, `kuvvet_pay_orani` 0.80 sabit, her oran için ayrı sahne:**
+
+| Oran | J2 tavanı | URDF hızı | Fiili hız (×0.30) | J2 doyum | Aşma ort. | **Aşma en derin** | Oturmuş en derin | **Tur süresi** | Tarama hatası |
+|---|---|---|---|---|---|---|---|---|---|
+| **8:1 (bugün)** | 2.00 Nm | 6.0 rad/s | 1.80 | %21.95 | 0.810 mm | **2.935 mm** | −0.668 mm | **22.25 s** | 0 |
+| 10:1 | 2.48 | 6.0 | 1.80 | %12.38 | 0.367 | 1.415 | −0.346 | 22.16 s | 0 |
+| 12:1 | 3.04 | 5.2 | 1.56 | %5.15 | 0.130 | **0.505 mm** | −0.0002 | **22.89 s** | 0 |
+| 16:1 | 4.00 | 3.9 | 1.17 | %0.91 | 0.003 | **0.122 mm** | −0.0002 | **24.75 s** | 0 |
+| 20:1 | 5.04 | 3.1 | 0.93 | %0.10 | 0.000 | 0.0002 | −0.0002 | 26.70 s | 0 |
+| 24:1 | 6.00 | 2.6 | 0.78 | %0.00 | 0.000 | 0.0002 | −0.0002 | 28.53 s | 0 |
+
+**BİRİNCİ SONUÇ: KORKULAN HIZ BEDELİ BİR BAŞARISIZLIK OLARAK GELMEDİ.**
+24:1'e kadar hiçbir oranda tarama hatası yok, hiçbir tur yarıda kalmadı.
+Bilinen kırılma noktası 0.6 rad/s idi (fiili hız); 24:1 bize **0.78** bırakıyor —
+sınıra en yakın satır bu ve o bile geçiyor. Yani "redüksiyonla tork almak
+hızdan olmak demektir" doğru, ama **bu görevde hız bağlayıcı değil.**
+
+**İKİNCİ SONUÇ: BEDEL ÇEVRİM SÜRESİ OLARAK GÖRÜNÜYOR.** 22.25 → 28.53 s
+(+%28) en uçta. Ölçümün kendi iç sağlaması var: 8:1 ve 10:1'de hız sınırı
+(6.0 rad/s) bağlayıcı olduğu için URDF hızı **aynı**, ve tur süresi de aynı
+çıkıyor (22.25 / 22.16 s, %0.4 fark). Yani bu sütun gerçekten hızı ölçüyor,
+torku değil.
+
+Sürenin çoğu zaten motorun değil **kartezyen izleme sınırının** işi (iniş
+0.021 m/s, §3); artış serbest hareketlerden geliyor — tarama pozlarına gidiş
+ve başlangıca dönüş.
+
+**ÜÇÜNCÜ SONUÇ: SEÇENEKLER ARTIK FİYATLI.**
+
+| Oran | Aşma | Bastırma bütçesine göre (2.0 mm) | Çevrim bedeli |
+|---|---|---|---|
+| 8:1 (bugün) | 2.935 mm | **%147 — BÜTÇEYİ AŞIYOR** | — |
+| 12:1 | 0.505 mm | %25 | **+%2.9** |
+| 16:1 | 0.122 mm | %6 | +%11 |
+| 20:1 | ~0 | ~%0 | +%20 |
+
+**12:1 neredeyse bedava** ve bastırmayı bütçenin içine sokuyor. 16:1 dört kat
+daha marj veriyor ve bedeli hâlâ %11. **Hiçbiri yeni motor gerektirmiyor.**
+
+**KARAR VERİLMEDİ, AYAR DEĞİŞTİRİLMEDİ.** Oran seçimi Faz 13'ün işi ve
+bugün seçmek ölçümü değil varsayımı değiştirmek olurdu. Ayrıca bu tablo
+oranın **tek** boyutunu ölçüyor; seçimi etkileyen ve burada ölçülmeyen
+üç şey daha var:
+
+1. **Çıkış çözünürlüğü.** Tam adım açısı çıkışta 1.8°/oran. 8:1'de 0.225°,
+   yani 0.376 m kaldıraçta **1.48 mm** — 3.0 mm'lik bütçenin yarısı. 16:1'de
+   0.74 mm. Bu, torktan bağımsız ikinci bir oran gerekçesidir ve ölçülmedi.
+2. **Motor akımı ve ısı.** 2.25 Nm'yi 8:1 ile tutmak motordan 0.281 Nm ister,
+   NEMA17 tutma torkunun %60-70'i — sürekli. 16:1'de %30. §13'ün ısıl
+   deformasyon riski doğrudan buradan besleniyor; ölçümü Faz 12 adım 1'de.
+3. **Yansıyan atalet.** Yük ataleti motora 1/oran² ile yansır; yüksek oran
+   dinamik denetimi kolaylaştırır.
+
+**MEKANİK SINIR:** tek kademe kayışla ~6:1'in üstü zorlaşıyor (GT2'de
+20 → 120 diş zaten ⌀76 mm kasnak). 12:1 ve üstü **iki kademe** ister.
+Ucuz planet redüktör seçenek değil — boşluğu 0.5-1.5°, §13'ün türettiği
+sınır 0.076°. Paketlemenin bedeli Faz 12 adım 1'in CAD'inde çıkacak ve
+oran seçimi ancak o zaman kesinleşir.
+
+**8:1 SATIRI KONTROL KOŞUSUDUR** ve §5'in 2026-09-06 tablosunu birebir
+üretiyor (doyum %21.9, aşma 2.935 mm, oturmuş −0.668 mm). Yani araca eklenen
+oran ekseni eski ölçümü bozmamış.
+
+#### ARACIN VARSAYILAN IZGARASI §5'İN SAYISINI ÜRETMİYORMUŞ (2026-09-07)
+
+Yukarıdaki ölçümler koşulurken taban 2.2432 Nm çıktı, oysa §5 **2.252** yazıyor.
+Kontrol koşusu yapıldı (§12 kuralı): `HEAD`'in kodu ve `HEAD`'in ayarıyla da
+2.2432 çıkıyor — yani sapma Faz 12'nin değişikliğinden değil.
+
+Sebep: en kötü duruş bir **ızgara taramasıyla** aranıyor ve seyrek ızgara en
+kötü duruşu ıskalayıp torku olduğundan KÜÇÜK raporluyor.
+
+| `--en-kotu-izgara` | Erişilebilir en kötü | Marj |
+|---|---|---|
+| 9 (eski varsayılan) | 2.2432 Nm | 0.892 |
+| **13 (yeni varsayılan)** | **2.2534 Nm** | **0.888** |
+| 17 | 2.2512 Nm | 0.888 |
+| 21 | 2.2522 Nm | 0.888 |
+
+13'ten sonra sayı 0.002 Nm'lik bir bantta duruyor. Varsayılan 13'e çekildi.
+Bu bir kalite iyileştirmesi değil: **aracı, belgenin ondan üretildiğini
+söylediği sayıyla yeniden buluşturuyor.** Eski varsayılanla koşan biri 2.2432
+görür, §5'e bakar ve "bir şey kaymış" derdi — oysa kayan yalnızca aramanın
+çözünürlüğüydü. Bu, §5'in daha önce iki kez kaydettiği hata sınıfının üçüncü
+örneğidir: *ölçen aracın kendisi ölçümün parçasıdır.*
 
 #### §5'in "tam yatay" duruşu ERİŞİLEMEZ ÇIKTI
 
@@ -1563,7 +1789,7 @@ Bu yedi faz **2026-08-17 ile 2026-09-05 arasında**, yaklaşık üç haftada bit
 | 9 | Flanş/TCP düzeltmesi, §3 ölçümlerinin yeniden koşulması | 1 hafta | **Bitti 2026-09-05, Faz 8 ile birlikte.** IK kabulü TCP'ye taşındı; kalibrasyon pozları 5 eksenin kısıtına göre yeniden türetildi; §3 tabloları yeni satırlarla güncellendi | ☑ |
 | 10 | Hücre yerleşimi ve çarpışma (§8 adım 4) | 1-2 hafta | **Bitti 2026-09-06.** Kaide yüksekliği zaten Faz 8'de türetilmişti (0.150 m); bu faz onu testle bağladı, kamera braketini modele soktu ve korumayı yazdı | ☑ |
 | 11 | **Operatör arayüzü / kontrol paneli** | 2-3 hafta | **Bitti 2026-09-06.** Beş maddenin beşi de kapandı; `app/panel.py` tek kapı. Kapanış aşağıda | ☑ |
-| 12 | Mekanik: hazır model seçimi, baskı, montaj | 4-6 hafta | **Tahmin** | ☐ |
+| 12 | Mekanik: kendi CAD'imiz, baskı, montaj | 7-11 hafta | **Tahmin, 2026-09-07'de güncellendi.** Adım 0 (yazılım, ~1 gün) bitti. "Hazır model seçimi" ÇIKTI: AR4 sınıfı taban alınmıyor, mekanizması alınıyor — gerekçesi §14. "Önce tek eklem, sonra kol" kararı tahmini 4-6'dan büyüttü | ◐ |
 | 13 | Elektronik: kart, kablolama, güç, acil stop zinciri | 6-8 hafta | **Tahmin.** Kart dönüşü + revizyon; en belirsiz kalem | ☐ |
 | 14 | MCU firmware ve haberleşme protokolü | 5-6 hafta | **Tahmin.** Faz 13 kartı olmadan sınanamaz | ☐ |
 | 15 | Gerçek sürücü (`driver/`) + donanım-döngüde test (§8 adım 8) | 3-4 hafta | Sürücü arayüzü hazır (§4); iş uyum ve hata yönetimi | ☐ |
@@ -1828,6 +2054,33 @@ masayla arasındaki KALICI TEMAS çıktı. Düzeltilince §3'ün birincil ölç�
 - [ ] §4'ün kurtarılabilir sınıfı için "tekrar dene" yazılır (Faz 11'de bilerek bırakıldı; §3 ölçümleri yeniden koşulacak)
 - [ ] **Faz 12: mekanik** — hazır model seçimi, baskı, montaj. Yazılım sırası bitti; buradan sonrası kargo, baskı süresi ve yeniden yapım (§10 giriş)
 
+### Faz 12 — nerede duruyoruz (2026-09-07)
+
+**Adım 0 (yazılım, para harcanmadan önce) BİTTİ.** Amacı motoru satın alan
+tabloyu üretmekti; üçü de ölçüldü ve **hiçbir ayar değiştirilmedi** — §3'ün
+20 turluk ölçümü her adımdan sonra birebir aynı kaldı (`0.0366 / 0.5004 / 22.25`).
+
+- [x] **0a — motorun DURDUĞU yer modele girdi.** §5'in yük tablosu, §5'in
+      "Mekanik" bölümünün yasakladığı bir montajı ölçüyormuş. Yalnız J3'ün
+      motorunu omuza almak J2 marjını 0.888 → **1.086**'ya çıkarıyor
+      (`--motor-yerlesimi`)
+- [x] **0b — tahrik türetiliyor**, iki bağımsız elle yazılmış sayı değil.
+      Motor + eklem başına redüksiyondan; URDF birebir aynı kaldı
+- [x] **0c — oran süpürmesi.** 12:1 → aşma 0.505 mm, çevrim +%2.9 ·
+      16:1 → 0.122 mm, +%11. **24:1'e kadar tarama hatası 0** — korkulan hız
+      bedeli başarısızlık olarak gelmedi
+- [x] 0d — her adımdan sonra §3 regresyonu koşuldu ve karşılaştırıldı
+
+**Adım 0'ın asıl bulgusu planında yoktu:** tork krizinin dörtte biri
+modelleme hatasıydı ve kalanı yeni motor almadan kapanabiliyor. Faz 13'e
+giren soru artık "hangi motoru alalım" değil, **"hangi oranı paketleyebiliriz"**
+— ve o CAD'in sorusu.
+
+**Sırada Adım 1:** CAD öğrenme + J2 modülü (Fusion 360 eğitim sürümü).
+Dört ölçüm ve kabul ölçütleri: burulma rijitliği ≥ 1700 Nm/rad · boşluk
+≤ 0.076° · 30 dk tutmada motor ≤ 60 °C · basılmış kesitin eğilmesi
+(hesaplanan 0.17 mm ile karşılaştırılacak).
+
 **Yazılımda kalan tek iş Faz 17'dir (öğretme arayüzü)** ve donanım bağımsızlık
 çizgisinin üstünde olduğu için Faz 12-16 onu bozmaz; sırası teslimden hemen
 öncedir (gerekçesi yukarıda).
@@ -1905,9 +2158,9 @@ Toplantının tek kişideki karşılığı. Haftada bir, 30 dakika, sabit gün �
 
 | Risk | Önlem | Ne zaman canlı |
 |---|---|---|
-| Yerçekimi sarkması | J2 dengeleyici, motorlar tabanda | Faz 12 |
-| Isıl deformasyon | PETG/ABS, metal temaslı motor braketi, akım sınırı | Faz 12 |
-| Boşluk birikmesi | Kayış redüksiyon, çıkış enkoderi ile ölçüm | Faz 12, 16 |
+| Yerçekimi sarkması | J2 dengeleyici, motorlar tabanda. **2026-09-07'de ölçüldü:** motorların tabana yakın olması bir cila değil, marjı 0.888'den 1.086-1.582'ye çıkaran şeyin ta kendisi (§5). Dengeleyicinin asıl işi tepe torku DEĞİL, sürekli tutma akımı — yani aşağıdaki ısıl satır | Faz 12 |
+| Isıl deformasyon | PETG/ABS, metal temaslı motor braketi, akım sınırı. **Henüz ölçülmedi ve Faz 12 adım 1'in kabul ölçütlerinden biri:** en kötü duruşu 30 dk tutan motorun gövde sıcaklığı ≤ 60 °C (PETG'nin Tg'si ~80 °C). Yerçekimi dengeleyicinin ve yüksek redüksiyonun ikisi de bu sayıyı düşürür | Faz 12 |
+| Boşluk birikmesi | Kayış redüksiyon, çıkış enkoderi ile ölçüm. **2026-09-07'de sayıya bağlandı:** TCP kaldıracı 0.376 m olduğu için, 3.0 mm'lik bütçeden J2'ye 0.5 mm ayırmak **boşluk ≤ 0.076°** ve **burulma rijitliği ≥ 1700 Nm/rad** demek. Ucuz planet redüktörlerin boşluğu 0.5-1.5°, yani sınırın 7-20 katı — §5'in kayış kararı ilk kez bir sayıyla bağlandı | Faz 12, 16 |
 | Kablo yorulması | Zincir/spiral, servis döngüsü, konnektör | Faz 13 |
 | Kapsam kayması | Şartname dışına çıkılmaz | Sürekli |
 | Entegrasyon süresi | Takvimde ayrı faz olarak korunur, kısılmaz | Faz 15 |
@@ -2014,6 +2267,13 @@ Verilen kararlar ve gerekçeleri. Bir karar değişirse eskisi silinmez, üstü 
 | 2026-09-06 | Aşma, iniş tamamlanmadıysa RAPORLANMAZ | ÖLÇÜLDÜ: `kuvvet_pay_orani` 0.40'ta (1.0 Nm) kol kendi ağırlığını tutamıyor, hiçbir iniş olmuyor — ama ÇÖKEN kol düzlemin altına geçtiği için araç bunu 12.46 mm'lik bir "aşma" olarak raporluyordu. O sayı bastırma değil düşmedir ve aşma sütununa yazılırsa torkun etkisi olduğundan büyük görünür. §3'ün eski tablosundaki `0.40 -> 25.703 mm` aynı sınıftandır | Satırı tabloda bırakıp dipnot düşmek mümkündü; ölçülemeyen bir şeye sayı yazmak, o sayının bir gün dipnotsuz kopyalanması demektir |
 | 2026-09-06 | Aynı hedefteki ardışık dalışlar TEK iniş sayılır (birleştirme yarıçapı = `konum_tolerans_m`) | ÖLÇÜLDÜ: kol hedefe dalıp düzlemin üstüne çıkıyor ve oturmadan önce yeniden dalabiliyor; ham gruplama 20 turda 77 gezi / 60 iniş veriyordu ve her fazladan küçük gezi ortalamayı aşağı çekiyordu — ölçüm, ölçtüğü şeyi olduğundan İYİ gösteriyordu (0.671 yerine gerçek 0.810 mm) | Zaman sabitiyle birleştirmek (ör. "50 örnekten yakınsa aynı iniş") daha kolaydı ama ayarlanabilir bir sayı sonucu belirlerdi; varış konum toleransının fiziksel bir anlamı var: kol AYNI komutlanan noktadadır |
 | 2026-09-06 | `azami_kuvvet_nm` 2.5 Nm bırakıldı (3.5'e çıkarılmadı) | Motor ve redüksiyon seçimi Faz 12/13'ün işidir; bugün değiştirmek ölçümü değil varsayımı değiştirmek olurdu. Marjın 1.00x → 0.888'e düştüğü §5'e yazıldı | 3.5 Nm bastırmayı 2.75 → 0.18 mm indiriyor (ölçüldü) ama NEMA17 8:1 varsayımını geçersiz kılar ve yeni motor seçimi gerektirir |
+| 2026-09-07 | **Motorun DURDUĞU yer, sürdüğü eklemden ayrıldı** (`tasarim.tahrik.motor_yerlesimi`) | §5'in yük tablosu, §5'in "Mekanik" bölümünün YASAKLADIĞI bir montajı ölçüyordu: URDF her motoru kendi ekleminin merkezine koyuyor, şartname ise "motorlar mümkün olduğunca tabana yakın, kayış redüksiyonla sürülür" diyor. Model inşa edeceğimizden kötü bir makineyi tarif ediyordu ve farkın bedeli Faz 13'te motor parasıyla ödenecekti. Ölçüldü: yalnız j3'ün motorunu omuza almak marjı 0.888'den **1.086**'ya çıkarıyor, yani tavanın altına indiriyor — satın alınacak hiçbir şey olmadan | Yerleşimi doğrudan kimlik dışına yazmak en hızlısıydı ve REDDEDİLDİ: §3'ün bütün sayıları kimlik yerleşimiyle ölçüldü, değiştirmek onları karşılaştırılamaz kılardı. Mekanizma önce ölçüm DEĞİŞTİRMEDEN eklendi (kimlik eski URDF'i birebir üretiyor); hangi yerleşimin seçileceği CAD'de paketlemeye bakar. Motor kütlesini elle azaltmak da mümkündü — o, kütleyi taşımak değil yok etmek olurdu ve `tests/test_urdf.py` toplam kütlenin korunmasını şart koşuyor |
+| 2026-09-07 | Uzaktan sürmenin **eksen eşlemesi** bedeli peşinen kayda geçti | J3'ü J2 çerçevesinden kayışla sürmek iki ekseni eşler (paralelkenar etkisi). Sonradan bulunsaydı "kol neden komutu tutmuyor" diye aranırdı. Terim DOĞRUSAL olduğu için kapalı form IK etkilenmiyor (`kinematics/analitik.py`); karşılığı Faz 14'ün MCU eklem eşlemesine yazılacak | Avara kasnakla mekanik olarak sıfırlamak da mümkün ve seçenek olarak duruyor; hangisinin seçileceği CAD'de paketlemeye bakar (Faz 12 adım 1) |
+| 2026-09-07 | `app/tork_olcum.py --en-kotu-izgara` varsayılanı **9 → 13** | Araç, belgenin ondan üretildiğini söylediği sayıyı üretmiyordu: varsayılan ızgarayla 2.2432 Nm / marj 0.892, §5'te ise 2.252 / 0.888 yazıyor. Kontrol koşusu yapıldı — sapma `HEAD`'de de vardı, yani Faz 12'nin değişikliğinden değil. Sebep aramanın çözünürlüğü: seyrek ızgara en kötü duruşu ıskalayıp torku olduğundan KÜÇÜK raporluyor. 13'ten sonra sayı 0.002 Nm'lik bantta duruyor | Belgeyi 2.2432'ye güncellemek de mümkündü ve yanlış olurdu: 2.252 yakınsamış olan sayı, 2.2432 yakınsamamış olan. Varsayılanı 21'e çekmek daha da güvenliydi ama koşu süresini kazançsız uzatırdı — 13'ten sonra kazanç durmuş |
+| 2026-09-07 | **Tahrik türetildi**: `azami_kuvvet_nm` + `azami_hiz_rad_s` yerine motor + eklem başına redüksiyon | İki sayı bağımsız yazılıyordu ama tek fiziksel seçimden geliyor ve ZIT yönde hareket ediyorlar. Ayrışmaları yalnız tutarsız bir çift yazılabilmesi değil; §5'in tork süpürmesi torku HIZDAN BAĞIMSIZ gibi fiyatlıyordu, oysa redüksiyonla alınan her Nm aynı oranda rad/s ödemesidir ve o bedelin bağlayıcı olabildiği ÖLÇÜLMÜŞTÜ (0.6 rad/s'de tarama pozları tutturulamıyordu). Türetme bugünkü URDF'i BİREBİR üretiyor, yani §3 kıpırdamadı | Türetilen sayıları `kol.tahrik` bloğuna KOPYALAMAK da mümkündü (uzuv boylarındaki kalıp) ve reddedildi: o türetme pahalı (geometri araması), bu ise üç çarpma — kopyalanan sayı er geç ayrışır (`config/robot.yaml`, "aynı sayı iki yerde durmasın"). `motor_tork_nm`'i 0.3125 yazıp yuvarlamadan kaçınmak da mümkündü; 0.314 tutuldu çünkü kaynağı belgenin kendi ifadesi ("8:1 -> 2.51 Nm") ve girdiyi çıktıya uydurmak olurdu |
+| 2026-09-07 | `app/tork_olcum.py` tavanı **URDF'ten** okuyor, ayardan değil | Tahrik eklem başına türetilince "tasarim.tahrik.azami_kuvvet_nm" diye tek bir sayı kalmadı. URDF'ten okumak ayrıca doğru olanı: ölçülen kol, URDF'ten kurulan koldur — `app/tork_dinamik_olcum.py` tavanı zaten oradan türetiyordu ve iki araç aynı kaynağa bakmalı | Ayardan j2'nin oranını okuyup tekrar çarpmak mümkündü; aynı formülün ikinci kopyası olurdu ve URDF elle bozulsa fark etmezdi |
+| 2026-09-07 | Oran süpürmesi `--pay`'in YERİNE geçmedi, YANINA kondu | İkisi farklı fiziksel müdahale: `--pay` torku hızdan bağımsız artırır ("daha büyük motor"), `--oran` ikisini birlikte değiştirir ("aynı motor, daha çok redüksiyon"). `--pay`'i silmek §5'in 2026-09-06 tablosunu karşılaştırılamaz kılardı; nitekim 8:1 satırı o tabloyu BİREBİR üretiyor (doyum %21.9, aşma 2.935 mm) ve bu, oran ekseninin eski ölçümü bozmadığının kanıtı | Yalnız `--oran` bırakmak daha temiz görünürdü ve kontrol koşusunu kaybettirirdi |
+| 2026-09-07 | Oran SEÇİLMEDİ, yalnız fiyatlandı | Tablo oranın tek boyutunu ölçüyor. Seçimi belirleyen ve HENÜZ ÖLÇÜLMEYEN üç şey daha var: çıkış çözünürlüğü (8:1'de tam adım TCP'de 1.48 mm — 3.0 mm bütçenin yarısı), motor akımı/ısısı (§13), yansıyan atalet. Dördüncüsü mekanik: 12:1 ve üstü iki kademe kayış ister ve paketleme bedeli ancak CAD'de çıkar | 16:1'i bugün ayara yazmak cazipti — aşmayı 2.935'ten 0.122 mm'ye indiriyor. Reddedildi: §3'ün bütün ölçümleri 8:1 ile alındı ve inşa edilebilirliği doğrulanmamış bir oranı yazmak, simülasyonda kazanıp CAD'de kaybetmek olurdu (§14, 2026-09-06 ile aynı gerekçe) |
 
 ### Fikir defteri
 

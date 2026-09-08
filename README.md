@@ -30,7 +30,7 @@ elle düzenlenerek değil, **ölçülerek** tanıtılıyor.
 | Yeni parça tanıtma (sistem payı) | **7.0 s** | Hedef 10 dk; kalanı operatörün kumpası |
 | Erişim (omuz → flanş) | **0.376 m** | Girdi değil, görev zarfından türetildi |
 | Çarpışma koruması | 1000 hareket, **0 reddedilen** | Görev yolunda en dar boşluk 4.762 mm |
-| Test | **326 yeşil** (~54 s) | |
+| Test | **335 yeşil** (~54 s) | |
 
 Sayılar 2026-09-06'da, Faz 10'un bulduğu bir **modelleme hatası düzeltildikten
 sonra** ölçüldü: robot cıvatalandığı masaya sürekli 1 mm gömülü duruyordu ve o
@@ -39,6 +39,13 @@ Düzeltilince YATAY ortalama sapma 7 kat iyileşti — ama **dikey bastırma
 iyileşmedi**: uç plakaya hâlâ en derin 3.571 mm bastırıyor ve sebebi J2'nin
 torkunun bitmesi. Yazılımla kapatılacak bir şey değil; bağlayıcı karar Faz
 12/13'te motor seçimi (§5).
+
+**2026-09-07'de o karar FİYATLANDI** (Faz 12 adım 0): (a) motorlar §5'in kendi
+kuralına göre geriye alınınca J2 marjı 0.888'den **1.086-1.582**'ye çıkıyor —
+satın alınacak hiçbir şey olmadan; (b) redüksiyon 12:1'e çıkarılınca bastırma
+2.935 → **0.505 mm**, çevrim bedeli yalnız **+%2.9**; 16:1'de 0.122 mm, +%11.
+24:1'e kadar tarama hatası sıfır. Ayarlar DEĞİŞTİRİLMEDİ: oran seçimi CAD'de
+paketleme çıkınca kesinleşir (§5, §14).
 
 **"Sapmayı kol domine ediyor" sonucu bu düzeltmeyle ÇÜRÜDÜ:** ortalamada kol
 bileşeni görüntüyle aynı mertebeye indi (0.032 vs 0.019 mm). En kötü durum ise
@@ -83,7 +90,7 @@ Bu depodaki komutlar **daima `.venv/bin/` üzerinden** koşulur; çıplak
 | `app/kinematik_olcum.py` | FK/IK geri hesaplama hatası (§8 adım 2) |
 | `app/carpisma_olcum.py` | Çarpışma boşlukları ve dikey bastırma profili (Faz 10) |
 | `app/tork_olcum.py` | J2 **statik** yerçekimi torku — §5'in yük satırı |
-| `app/tork_dinamik_olcum.py` | J2 **doyumu** ve aşma, tork payı süpürülerek — §5'in tahrik satırı |
+| `app/tork_dinamik_olcum.py` | J2 **doyumu** ve aşma; `--pay` (tork tek başına) ya da `--oran` (redüksiyon: tork **ve** hız birlikte) süpürülerek — §5'in tahrik satırı |
 | `app/tasarim_turet.py` | Uzuv boyları ve erişim — görev zarfından türetir |
 | `app/kalibrasyon_ic.py` | Kameranın iç parametreleri (§9) |
 | `app/kalibrasyon_elgoz.py` | Uç ↔ kamera dönüşümü (§9) |

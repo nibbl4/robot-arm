@@ -40,6 +40,27 @@ koşulabiliyor.
 Üçü birden gerekir. Doyum tek başına "kol zorlanıyor" der ama bedelini
 söylemez; aşma tek başına bedeli söyler ama sebebini değil.
 
+--- İKİ SÜPÜRME EKSENİ VAR VE FARKLARI FİZİKSELDİR (2026-09-07, Faz 12 adım 0c) ---
+
+`--pay`  `limitler.kuvvet_pay_orani`'nı değiştirir: torku HIZDAN BAĞIMSIZ
+         artırır. Fiziksel karşılığı "daha büyük motor almak"tır ve bedeli
+         para, kütle, akım ve ısıdır — hiçbiri bu araçta görünmez.
+
+`--oran` `tahrik.reduksiyon`'u değiştirir: torku artırırken hızı AYNI ORANDA
+         düşürür. Fiziksel karşılığı "aynı motoru daha çok redüksiyonla
+         sürmek"tir ve bedeli hızdır — bu araçta GÖRÜNÜR.
+
+**§5'in 2026-09-06 tork tablosu yalnız `--pay` ile koşulmuştu**, yani torku
+bedavaya artırılabilir bir şey gibi fiyatlıyordu. Oysa hızın bağlayıcı
+olabildiği ÖLÇÜLMÜŞTÜ: 0.6 rad/s'de kol tarama pozlarına 15 s'lik zaman
+aşımı içinde yetişemiyordu. `--oran` bu eksiği kapatır ve rapora üç sütun
+daha ekler — eklem hız tavanı, tamamlanan tur, tur süresi — çünkü
+redüksiyonun bedeli tam olarak orada görünür.
+
+Oran, URDF'in KENDİ üreticisinden geçer (`kinematics/urdf_uret`): tork ve
+hız orada tek formülden türetiliyor, yani bu araç ikinci bir tahrik modeli
+taşımıyor.
+
 --- ÖLÇÜM ÖLÇTÜĞÜNÜ BOZMAZ ---
 
 Duruş ve tork ÜRETİM istemcisinden, adım atmadan okunur (`getJointStates`
@@ -52,6 +73,8 @@ bulduğu artefakttır (PROJE.md §3) ve okuyucusu buradan da kullanılıyor.
 
     .venv/bin/python app/tork_dinamik_olcum.py --tur 5
     .venv/bin/python app/tork_dinamik_olcum.py --tur 20 --pay 0.80 --pay 3.00
+    .venv/bin/python app/tork_dinamik_olcum.py --tur 20 --pay 0.80 \\
+        --oran 8 --oran 12 --oran 16 --oran 20
 
 Ayar DOSYALARI değiştirilmez; pay yüklenmiş sözlükte ezilir. Motor kararı
 Faz 12/13'ün işidir (PROJE.md §14, 2026-09-06) — bu araç ölçer, seçmez.
@@ -61,8 +84,10 @@ from __future__ import annotations
 
 import argparse
 import logging
+import itertools
 import statistics
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any, Optional, Sequence
 
@@ -72,7 +97,7 @@ from app.carpisma_olcum import OrneklenenKol, UretimOkuyucu  # noqa: E402
 from common import ayarlar, fabrika, parca_modeli  # noqa: E402
 from common import log as loglama  # noqa: E402
 from driver.base import Poz, SurucuHatasi  # noqa: E402
-from kinematics import cerceveler  # noqa: E402
+from kinematics import cerceveler, urdf_uret  # noqa: E402
 from yetenek import cevrim  # noqa: E402
 from yetenek.hucre import Hucre  # noqa: E402
 
@@ -111,6 +136,15 @@ class TorkOkuyucu(UretimOkuyucu):
         )
         self.kuvvet_tavanlari_nm = tuple(
             float(istemci.getJointInfo(self._govde, indeks)[10]) * kuvvet_pay_orani
+            for indeks in self._eklem_indeksleri
+        )
+        # HIZ DA URDF'TEN OKUNUYOR (getJointInfo[11]) ve raporda torkun
+        # YANINDA duruyor. Reduksiyonla alinan her Nm ayni oranda rad/s
+        # odemesidir; tavani yazip hizi yazmamak torku bedava gostermek olur.
+        # PAY UYGULANMADAN yaziliyor: surucunun hiz_pay_orani'ni raporu okuyan
+        # kisi bilir ve iki farkli pay ayni sutunda karisirdi.
+        self.hiz_tavanlari_rad_s = tuple(
+            float(istemci.getJointInfo(self._govde, indeks)[11])
             for indeks in self._eklem_indeksleri
         )
 
@@ -301,8 +335,46 @@ def _hedefi_dogrula(dokunuslar: Sequence[Any], hedef_z_m: float, tolerans_m: flo
             )
 
 
+def _oranlari_ayristir(metin: str) -> tuple[str, dict[str, float]]:
+    """"16" -> bütün eklemler 16:1 · "j2=16,j3=12" -> yalnız adı geçenler.
+
+    "ayardan" config'dekini kullanır. Etiket ham metnin kendisidir: raporu
+    okuyan kişi hangi oranın ölçüldüğünü tahmin etmemeli.
+    """
+    ham = metin.strip()
+    if ham in ("", "ayardan"):
+        return ("ayardan", {})
+    if "=" not in ham:
+        oran = float(ham)
+        return (f"hepsi-{ham}", {ad: oran for ad in ("j1", "j2", "j3", "j4", "j5", "j6")})
+    oranlar: dict[str, float] = {}
+    for parca in ham.split(","):
+        eklem, deger = (p.strip() for p in parca.split("=", 1))
+        oranlar[eklem] = float(deger)
+    return (ham.replace(",", "_").replace("=", "-"), oranlar)
+
+
+def _oranli_urdf_yaz(oranlar: dict[str, float], etiket: str, klasor: Path) -> str:
+    """Verilen redüksiyonla geçici URDF üretir — depodaki dosyaya DOKUNMAZ.
+
+    Oran, URDF'in KENDİ üreticisinden geçer (kinematics/urdf_uret): tork ve
+    hız orada tek bir formülden türetiliyor, yani bu araç ikinci bir tahrik
+    modeli taşımıyor. Aksi hâlde araç ile üretici ayrışabilir ve süpürme,
+    inşa edilmeyecek bir kolu ölçerdi.
+    """
+    cfg = ayarlar.yukle("kol_tasarimi.yaml")
+    if oranlar:
+        cfg["tasarim"]["tahrik"]["reduksiyon"].update(oranlar)
+    yol = klasor / f"kol_oran_{etiket}.urdf"
+    yol.write_text(urdf_uret.uret(cfg), encoding="utf-8")
+    return str(yol)
+
+
 def bir_payi_kos(
-    kuvvet_pay_orani: float, secenekler: argparse.Namespace
+    kuvvet_pay_orani: float,
+    secenekler: argparse.Namespace,
+    oran_etiketi: str = "ayardan",
+    urdf_yolu: Optional[str] = None,
 ) -> dict[str, Any]:
     """Tek bir `kuvvet_pay_orani` değeriyle koşar ve üç sayıyı döndürür.
 
@@ -321,6 +393,10 @@ def bir_payi_kos(
     # Ayar DOSYASI değil, yüklenmiş sözlük ezilir — koşu bittiğinde depoda
     # değişmiş bir dosya kalmaz (app/carpisma_olcum.py'deki `--ayar` ilkesi).
     robot_cfg["limitler"]["kuvvet_pay_orani"] = float(kuvvet_pay_orani)
+    if urdf_yolu is not None:
+        # Mutlak yol: sim/pybullet_driver._urdf_yolunu_coz DEPO_KOKU ile
+        # birleştiriyor ve mutlak yol birleştirmeyi kendiliğinden yutuyor.
+        robot_cfg["robot"]["urdf"]["yol"] = urdf_yolu
     hucre_cfg["simulasyon"]["gui"] = False
     hucre_cfg["simulasyon"]["gercek_zamanli"] = False
 
@@ -365,10 +441,12 @@ def bir_payi_kos(
     )
 
     dokunuslar: list[Any] = []
+    turlar: list[Any] = []
     try:
         for _ in range(secenekler.tur):
             parca_sahnesi.yerlestir()
             tur = cevrim.bir_tur_kos(hucre, senaryo_cfg)
+            turlar.append(tur)
             for kayit in tur.dolasmalar:
                 dokunuslar.extend(kayit.dolasma.dokunuslar)
     finally:
@@ -377,7 +455,10 @@ def bir_payi_kos(
         kol.kes()
 
     _hedefi_dogrula(dokunuslar, hedef_z_m, secenekler.hedef_toleransi_m)
-    return _rapor(kuvvet_pay_orani, okuyucu, olcum, dokunuslar, secenekler.izlenen_eklem)
+    return _rapor(
+        kuvvet_pay_orani, okuyucu, olcum, dokunuslar, secenekler.izlenen_eklem,
+        oran_etiketi, turlar,
+    )
 
 
 def _rapor(
@@ -386,6 +467,8 @@ def _rapor(
     olcum: DoyumOlcumu,
     dokunuslar: Sequence[Any],
     izlenen_eklem: str,
+    oran_etiketi: str = "ayardan",
+    turlar: Sequence[Any] = (),
 ) -> dict[str, Any]:
     """Bir payın üç sayısı — mekanizma, geçici bedel, oturmuş bedel.
 
@@ -408,9 +491,22 @@ def _rapor(
     geziler_mm = [gezi * 1000.0 for gezi in olcum.geziler_m]
     olculebilir = bool(basarililar)
 
+    # HIZIN BEDELİ AYNI SATIRDA DURUYOR. Redüksiyonla alınan her Nm, aynı
+    # oranda rad/s ödemesidir; tavanı yazıp hızı yazmamak, torku bedava
+    # göstermek olurdu — §5'in 2026-09-07'de düzeltilen hatası tam buydu.
+    tamamlanan = [t for t in turlar if t.tamamlandi]
     rapor = {
+        "reduksiyon": oran_etiketi,
         "kuvvet_pay_orani": round(kuvvet_pay_orani, 3),
         f"{izlenen_eklem}_tavani_nm": round(okuyucu.kuvvet_tavanlari_nm[sira], 4),
+        f"{izlenen_eklem}_hizi_rad_s": round(okuyucu.hiz_tavanlari_rad_s[sira], 4),
+        "tur": len(turlar),
+        "tamamlanan_tur": len(tamamlanan),
+        "basarisiz_tarama": sum(1 for t in turlar if t.basarisiz_tarama is not None),
+        "tur_suresi_s": (
+            round(statistics.mean([t.tur_suresi_s for t in tamamlanan]), 2)
+            if tamamlanan else None
+        ),
         f"{izlenen_eklem}_en_buyuk_tork_nm": round(olcum.en_buyuk_tork_nm[sira], 4),
         f"{izlenen_eklem}_doyum_ornegi": olcum.doyum_ornegi[sira],
         f"{izlenen_eklem}_doyum_orani": _yuvarla_tek(olcum.doyum_orani(sira)),
@@ -456,22 +552,27 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     loglama.olay(
         _kayitci, "tork_supurmesi_basladi",
-        pay=list(secenekler.pay), tur=secenekler.tur,
+        pay=list(secenekler.pay), oran=list(secenekler.oran), tur=secenekler.tur,
         izlenen_eklem=secenekler.izlenen_eklem,
     )
 
     raporlar: list[dict[str, Any]] = []
-    for pay in secenekler.pay:
-        try:
-            rapor = bir_payi_kos(pay, secenekler)
-        except SurucuHatasi as hatasi:
-            loglama.hata(
-                _kayitci, "pay_olculemedi",
-                kuvvet_pay_orani=pay, sebep=type(hatasi).__name__, mesaj=str(hatasi),
-            )
-            return 1
-        raporlar.append(rapor)
-        loglama.olay(_kayitci, "pay_olculdu", **rapor)
+    oranlar = [_oranlari_ayristir(o) for o in secenekler.oran]
+    with tempfile.TemporaryDirectory(prefix="tork_dinamik_") as gecici:
+        klasor = Path(gecici)
+        for pay, (oran_etiketi, oran) in itertools.product(secenekler.pay, oranlar):
+            urdf_yolu = _oranli_urdf_yaz(oran, oran_etiketi, klasor) if oran else None
+            try:
+                rapor = bir_payi_kos(pay, secenekler, oran_etiketi, urdf_yolu)
+            except SurucuHatasi as hatasi:
+                loglama.hata(
+                    _kayitci, "pay_olculemedi",
+                    kuvvet_pay_orani=pay, reduksiyon=oran_etiketi,
+                    sebep=type(hatasi).__name__, mesaj=str(hatasi),
+                )
+                return 1
+            raporlar.append(rapor)
+            loglama.olay(_kayitci, "pay_olculdu", **rapor)
 
     _dizi_raporu(raporlar, secenekler.izlenen_eklem)
     return 0
@@ -517,7 +618,14 @@ def _secenekleri_oku(argv: Optional[list[str]]) -> argparse.Namespace:
              f"(varsayilan: {' '.join(str(p) for p in _VARSAYILAN_PAYLAR)})",
     )
     ayristirici.add_argument(
-        "--tur", type=int, default=5, help="her pay icin kac tur kosulacak",
+        "--oran", action="append",
+        help="taranacak REDUKSIYON: '16' (butun eklemler) ya da 'j2=16,j3=12'; "
+             "birden cok kez verilebilir. 'ayardan' config'dekini kullanir "
+             "(varsayilan). --pay'den farki fizikseldir: oran torku VE hizi "
+             "birlikte degistirir, --pay yalniz torku",
+    )
+    ayristirici.add_argument(
+        "--tur", type=int, default=5, help="her pay/oran icin kac tur kosulacak",
     )
     ayristirici.add_argument(
         "--senaryo", default="senaryo/delik_dolasma.yaml", help="senaryo tarif dosyasi",
@@ -537,6 +645,8 @@ def _secenekleri_oku(argv: Optional[list[str]]) -> argparse.Namespace:
              "ayrilabilecegi azami fark",
     )
     secenekler = ayristirici.parse_args(argv)
+    if not secenekler.oran:
+        secenekler.oran = ["ayardan"]
     if not secenekler.pay:
         secenekler.pay = list(_VARSAYILAN_PAYLAR)
     return secenekler

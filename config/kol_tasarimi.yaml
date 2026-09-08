@@ -150,30 +150,144 @@ tasarim:
     bilek_motor_kutlesi_kg: 0.10
 
   tahrik:
-    # PASS-1 VARSAYIMI — Faz 13'te kart ve motor seçilince ölçülecek.
-    # Dayanağı J2'nin yerçekimi torku: 6 eksenli bilek modülü eklendiğinde
-    # 2.10 Nm gerekiyor ve NEMA17 8:1 kayışla 2.51 Nm veriyor. Aynı tahrik
-    # bütün eklemlere yazılıyor; ayrışması Faz 13'ün işi.
+    # TAHRİK ARTIK TÜRETİLİYOR, ELLE YAZILMIYOR (2026-09-07, Faz 12 adım 0b).
     #
-    # config/robot.yaml'daki hiz_pay_orani (0.30) ve kuvvet_pay_orani (0.80)
-    # bu değerleri zaten daraltıyor; buradakiler URDF'in ham limitleridir.
-    # HIZ ÖLÇÜLEREK DÜZELTİLDİ (2026-09-05). İlk değer 2.0 rad/s idi ve
+    # NEDEN DEĞİŞTİ: `azami_kuvvet_nm` ve `azami_hiz_rad_s` iki BAĞIMSIZ elle
+    # yazılmış sayıydı. Oysa ikisi de TEK bir fiziksel seçimden gelir — motor
+    # ve redüksiyon oranı — ve zıt yönde hareket ederler: aynı motordan daha
+    # çok tork almak, aynı oranda hız kaybetmek demektir. İki ayrı sayı olarak
+    # durduklarında birbiriyle çelişen bir çift yazılabiliyordu (ör. "8:1'in
+    # torku, 4:1'in hızı") ve hiçbir şey itiraz etmezdi.
+    #
+    # BEDELİ ÖLÇÜLMEMİŞ BİR TAKAS GİZLİYORDU. §5'in tork süpürmesi
+    # (app/tork_dinamik_olcum.py) yalnız `kuvvet_pay_orani`'nı tarıyor, yani
+    # "torku artırdım, aşma ne oldu" diye soruyor. Ama tork ya daha büyük
+    # motorla (hız sabit, bedel PARA) ya da daha çok redüksiyonla (bedel HIZ)
+    # alınır; tablo sessizce birincisini varsayıyordu. İkincisinin bedeli hiç
+    # ölçülmedi — üstelik o bedelin bağlayıcı OLABİLDİĞİ ölçülmüştü
+    # (aşağıdaki hız notu: 0.6 rad/s'de tarama pozları 15 s'de tutturulamadı).
+    # Bu bloğun asıl işi, adım 0c'nin oran taramasını mümkün kılmaktır.
+
+    # --- GİRDİ: motorun kendisi -------------------------------------------
+    # PASS-1 VARSAYIMI, Faz 13'te veri sayfasından yazılacak. Kaynağı eski
+    # yorumun kendi ifadesiydi: "NEMA17 5:1 -> 1.57 Nm, 8:1 -> 2.51 Nm",
+    # yani zımnen 0.314 Nm'lik bir motor.
+    motor_tork_nm: 0.314
+    # Güvenli adım hızı. NEMA17 200 adım/tur, ~10 tur/s.
+    motor_azami_tur_s: 10.0
+
+    # --- GİRDİ: eklem başına redüksiyon -----------------------------------
+    # Bugün hepsi 8:1 ve bu bir SEÇİM DEĞİL, eski tek-değerli ayarın birebir
+    # karşılığıdır: türetme bugünkü URDF'i BİREBİR üretmeli ki §3'ün bütün
+    # ölçümleri karşılaştırılabilir kalsın.
+    #
+    # Eklem başına ayrışması Faz 12 adım 0c'nin işi ve tam olarak bu bloğun
+    # var olma sebebi: J2 en çok torku isteyen eklem, j5 ise neredeyse hiç.
+    # Tek oran yazmak, en zoruna göre alınan motoru beş kere satın almaktır.
+    #
+    # MEKANİK SINIR (kayıt): tek kademe kayışla ~6:1'in üstü zorlaşıyor —
+    # GT2'de 20 diş -> 120 diş zaten ⌀76 mm bir kasnak. 16:1 gibi oranlar
+    # İKİ KADEME ister. Ucuz planet redüktör seçenek DEĞİL: boşluğu 0.5-1.5°,
+    # PROJE.md §13'ün türettiği sınır ise 0.076°.
+    reduksiyon:
+      j1: 8.0
+      j2: 8.0
+      j3: 8.0
+      j4: 8.0
+      j5: 8.0
+      j6: 8.0        # yalnız rpr bileğinde kullanılır
+
+    # --- GİRDİ: yuvarlama ve sınır ----------------------------------------
+    # Uzuv boylarındaki `yuvarlama_m` ile aynı gerekçe: türetilen sayı
+    # belgede 12 basamak durmasın. 0.314 x 8 = 2.512 -> 2.5 Nm.
+    yuvarlama_nm: 0.1
+    yuvarlama_rad_s: 0.1
+
+    # Türetilen hız tavanı bu sayıyla SINIRLANIR.
+    #
+    # HIZ ÖLÇÜLEREK DÜZELTİLMİŞTİ (2026-09-05). İlk değer 2.0 rad/s idi ve
     # BAĞLAYICI ÇIKTI: config/robot.yaml `hiz_pay_orani` (0.30) ile fiilen
     # 0.6 rad/s oluyor, kol tarama pozlarına 15 s'lik zaman aşımı içinde
     # yetişemiyordu (20-58 mm eksik kalıyordu). Torkun etkisi ölçüldü ve
     # YOKTU: 2.5 / 6.0 / 20.0 Nm üçü de aynı sapmayı veriyor, yalnız hız
     # değişince sapma 58 mm'den 2.5 mm'ye iniyor.
     #
-    # Yeni değer testi yeşile boyamak için seçilmedi, motordan türetildi:
-    # NEMA17 200 adım/tur, ~10 tur/s güvenli adım hızı, 8:1 kayış redüksiyon
-    # -> 10/8 tur/s = 7.85 rad/s. 6.0 hâlâ bunun altında.
-    azami_hiz_rad_s: 6.0
+    # BU SAYI ÖLÇÜLMEMİŞ BİR MARJDIR ve öyle işaretleniyor: motordan türetilen
+    # tavan 2*pi*10/8 = 7.85 rad/s, buradaki 6.0 onun %76'sı. Aradaki farkın
+    # neyi koruduğu hiç ölçülmedi. Kaldırılmadı — §14'ün (2026-09-06)
+    # `kuvvet_pay_orani` kararıyla aynı gerekçe: ölçülmemiş bir güvenlik
+    # marjını ölçmeden harcamak, simülasyonda kazanıp gerçekte kaybetmektir.
+    # Adım 0c'nin oran taraması bu marjı FİYATLANDIRACAK.
+    #
+    # DİKKAT: yüksek redüksiyonda BAĞLAYICI OLAN BU DEĞİL motordur. 16:1'de
+    # türetilen tavan zaten 3.93 rad/s, yani 6.0 sınırı hiç devreye girmez.
+    azami_hiz_siniri_rad_s: 6.0
+
+    # --- ÇIKTI ------------------------------------------------------------
+    # Eklem başına hız ve kuvvet, kinematics/urdf_uret.py tarafından yukarıdaki
+    # girdilerden HESAPLANIR ve doğrudan URDF'e yazılır:
+    #
+    #     kuvvet(j) = yuvarla(motor_tork_nm * reduksiyon[j])
+    #     hiz(j)    = min(yuvarla(2*pi * motor_azami_tur_s / reduksiyon[j]),
+    #                     azami_hiz_siniri_rad_s)
+    #
+    # Sonuç bu dosyaya KOPYALANMIYOR — `kol.uzuvlar`dan farkı bilinçli:
+    # o türetme pahalı (geometri araması), bu ise üç çarpma. Kopyalanan sayı
+    # er geç ayrışır (config/robot.yaml'daki "aynı sayı iki yerde durmasın"
+    # notu). tests/test_urdf.py türetmeyi URDF'in kendisine karşı bağlıyor.
+    #
+    # config/robot.yaml'daki hiz_pay_orani (0.30) ve kuvvet_pay_orani (0.80)
+    # bunları AYRICA daraltır; buradakiler URDF'in ham limitleridir.
+    #
     # Torkun dayanağı ÖLÇÜLDÜ: URDF'ten PyBullet ile hesaplanan J2 yerçekimi
     # torku, kol tam yatay öne uzanmışken 1.664 Nm. NEMA17 5:1 (1.57 Nm)
-    # YETMİYOR; 8:1 (2.51 Nm) 1.51 kat marj veriyor. 6 eksenli bilek modülü
-    # eklenirse tork 2.25 Nm'ye çıkar ve marj 1.12'ye iner — o gün yerçekimi
-    # dengeleyici (PROJE.md §5) zorunlu olur.
-    azami_kuvvet_nm: 2.5
+    # YETMİYOR; 8:1 (2.51 Nm) 1.51 kat marj veriyor. Kamera braketi ve
+    # erişilebilir en kötü duruş hesaba katılınca 2.2534 Nm'ye çıkıyor ve
+    # marj 0.888'e — TAVANIN ÜSTÜNE — düşüyor (PROJE.md §5). Motorları §5'in
+    # kendi kuralına göre geriye almak bunu 1.086-1.582'ye çıkarıyor;
+    # bakınız motor_yerlesimi.
+
+    # MOTORUN DURDUĞU YER, SÜRDÜĞÜ EKLEMDEN AYRIDIR.
+    #
+    # NEDEN EKLENDİ (2026-09-07, Faz 12 adım 0a): URDF her motoru kendi
+    # ekleminin merkezine nokta kütle olarak koyuyordu (govde.motor_kutlesi_kg
+    # açıklaması). PROJE.md §5 "Mekanik" ise bunun tersini şart koşuyor:
+    # "Motorlar mümkün olduğunca tabana yakın, KAYIŞ REDÜKSİYONLA sürülür."
+    # Yani model kendi şartnamesini ihlal ediyordu ve §5'in ölçtüğü 2.252 Nm,
+    # yapmayacağımızı yazdığımız bir montajın torkuydu.
+    #
+    # Kaldıraç x ağırlık (bu dosyadaki kütlelerle, kol yatay uzanmışken):
+    #     j3 motoru  0.28 kg @ 0.153 m  ->  0.420 Nm
+    #     j4 motoru  0.10 kg @ 0.306 m  ->  0.300 Nm
+    #     j5 motoru  0.10 kg @ 0.306 m  ->  0.300 Nm
+    # (j5 j4 ile AYNI yerdedir: j5'in eklem başlangıcı link_4'e göre sıfırdır.)
+    #
+    # BİÇİM: <sürülen eklem>: <motorun oturduğu eklemin çerçevesi>. Kütle,
+    # adı verilen eklemin SÜRDÜĞÜ uzvun başlangıcına konur — yani "j3: j2"
+    # demek "J3'ün motoru üst kolun omuz ucunda oturur, J3'ü kayışla sürer"
+    # demektir. Adı verilen eklem, sürülen eklemin kendisi ya da ondan ÖNCE
+    # gelen bir eklem olmak zorundadır; sonrası fiziksel olarak anlamsızdır
+    # (motor süreceği eklemin ötesinde duramaz) ve üretici bunu reddeder.
+    #
+    # BUGÜNKÜ DEĞER KİMLİKTİR VE BU BİLİNÇLİDİR. Mekanizma önce ÖLÇÜM
+    # DEĞİŞTİRMEDEN eklendi: kimlik yerleşimi eski URDF'i birebir üretir
+    # (tests/test_urdf.py), yani §3'ün bütün sayıları karşılaştırılabilir
+    # kalır. Yerleşim seçimi app/tork_olcum.py --motor-yerlesimi ile
+    # ÖLÇÜLDÜKTEN sonra değiştirilecek; bugün değiştirmek ölçümü değil
+    # varsayımı değiştirmek olurdu (§14, 2026-09-06 ile aynı gerekçe).
+    #
+    # KAYIŞLA UZAKTAN SÜRMENİN BEDELİ VAR ve peşinen kayda geçiyor: J3'ü J2
+    # çerçevesinden sürmek iki ekseni EŞLER (paralelkenar etkisi — J2 dönünce
+    # J3 de döner). Ya avara kasnakla mekanik olarak sıfırlanır ya da eklem
+    # eşlemesinde doğrusal bir terimle karşılanır. Terim doğrusal olduğu için
+    # kapalı form IK bundan etkilenmez (kinematics/analitik.py).
+    motor_yerlesimi:
+      j1: j1
+      j2: j2
+      j3: j3
+      j4: j4
+      j5: j5
+      j6: j6        # yalnız rpr bileğinde kullanılır
 
   eklem_payi:
     # Ölçülen çalışma aralığının üstüne konan pay. Limit, ölçülen aralığın
