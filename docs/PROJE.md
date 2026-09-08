@@ -1797,9 +1797,12 @@ Bu yedi faz **2026-08-17 ile 2026-09-05 arasında**, yaklaşık üç haftada bit
 | 17 | **Öğretme arayüzü** — operatör yeni parça tipini ekrandan tanıtır | 2-3 hafta | **Tahmin.** §2 madde 8'in tutulmamış yarısı; kapsamı aşağıda | ☐ |
 | 18 | Demo, video, teslim paketi | 2-3 hafta | Ekran yazıldı (Faz 7), kalan çekim ve paketleme | ☐ |
 
-**Toplam kalan: 29-41 hafta — yaklaşık 7-10 ay.** Örtüşme yok, hepsi seri.
+**Toplam kalan: 27-38 hafta — yaklaşık 6-9 ay.** Örtüşme yok, hepsi seri.
+*(Düzeltildi 2026-09-08: özet satırları tablonun kendisiyle uyuşmuyordu —
+"29-41" yazıyordu, açık fazların toplamı 27-38. Sebep, Faz 12 tahmini
+2026-09-07'de 4-6'dan 7-11'e çıkarılırken özet satırlarının güncellenmemesi.)*
 
-Bu toplamın dürüst okunuşu şudur: **Faz 12-14 (mekanik + elektronik + firmware) 15-20 hafta ile toplamın yarısından fazlası ve hiçbirinin süresi ölçülmedi.** O üç sayı eski ekip tablosundan devralındı; o tablo da ölçüme değil tahmine dayanıyordu. Tek kişide iki karşıt etki var — öğrenme yükü süreyi uzatır, koordinasyon yokluğu kısaltır — ve net etkisi ölçülmedi. İlk gerçek sayı çıktığında bu tablo güncellenir.
+Bu toplamın dürüst okunuşu şudur: **Faz 12-14 (mekanik + elektronik + firmware) 18-25 hafta ile toplamın yarısından fazlası ve hiçbirinin süresi ölçülmedi.** O üç sayı eski ekip tablosundan devralındı; o tablo da ölçüme değil tahmine dayanıyordu. Tek kişide iki karşıt etki var — öğrenme yükü süreyi uzatır, koordinasyon yokluğu kısaltır — ve net etkisi ölçülmedi. İlk gerçek sayı çıktığında bu tablo güncellenir.
 
 İkinci varsayım: bu toplam **tam zamanlı çalışma** varsayıyor. Haftada kaç saat ayrıldığı bu belgede yazmıyor; §12'deki saat kaydı tutuldukça gerçek çarpan oradan çıkacak.
 
@@ -1974,6 +1977,30 @@ bağı tasarlanmalı — bu ayrı bir iştir ve fikir defterinde durur.
 gelmesinin sebebi teslim paketinin parçası olması: müşteriye "yeni parçayı
 kendiniz tanıtırsınız" denecekse o akışın demo çekilmeden önce çalışıyor
 olması gerekir.
+
+#### Faz 17 nerede duruyor
+
+- [x] **Adım 1 — öğretme çekirdeği komut satırından ayrıldı** (2026-09-08).
+      Mantık `app/ogretme.py`'nin argparse'ına gömülüydü ve arayüz onu
+      kopyalamadan çağıramazdı. Yeni modül `yetenek/ogretme.py`:
+      `gecici_tarif` · `olc` · `yaz` **ayrı çağrılar** — arayüz araya
+      operatörün ONAY ekranını koyacak, kapsamın ikinci maddesi budur.
+      Ölçüm hiçbir şey yazmaz; yazmak ayrı bir karardır.
+      `app/ogretme.py` ince bir bayrak okuyucusuna indi ve **davranışı
+      değişmedi**: `tests/test_ogretme.py`'nin 22 testi *değiştirilmeden*
+      geçiyor, kabul ölçütü buydu. Çekirdeğin karar yolları için 11 yeni
+      test (`tests/test_ogretme_cekirdek.py`) render etmeden koşuyor —
+      `tests/test_panel.py`'nin kalıbı.
+      Ölçülen (aynı gün, `--olc`): 6 delik · 12 tur · saçılma 0.0247 mm ·
+      doğruluk 0.034 mm ort / 0.136 mm en kötü · sistem süresi 7.1 s.
+- [ ] Adım 2 — vizyon bug avı (ölü ayarlar, kenara değen kontur, öğretilen
+      tarifin `simulasyon` bölümü olmadan koşamaması). Faz 17'nin uçtan uca
+      süre ölçümünden ÖNCE, çünkü tespit sayılarını değiştirebilir.
+- [ ] Adım 3 — PySide6 öğretme penceresi. Teknoloji kararı §14'e yazılacak.
+- [ ] Adım 4 — panelden tek tuş ve **§2 madde 8'in uçtan uca süre ölçümü**.
+      Bugüne kadar yalnız sistemin payı (7.0 s) ölçüldü; operatör dahil süre
+      hiç ölçülmedi ve maddedeki *(yarım)* işareti ancak o sayı 10 dakikanın
+      altındayken kalkar.
 
 ### Eski numaralandırma
 
