@@ -120,8 +120,16 @@ def _tek_hedefi_dene(
     Yeniden deneme sayısı tarifle sınırlıdır (`azami_yeniden_deneme`).
     Sınırsız bırakılsaydı `otomatik_cevap: yeniden_dene` yazan bir tarif,
     operatörsüz koşuda çevrimi sonsuz döngüye sokardı.
+
+    KURTARILABİLİR sınıf da artık tekrar dener (`azami_otomatik_deneme`) ve
+    bu 2026-09-09'a kadar EKSİKTİ: kod o sınıfta doğrudan atlıyordu, yani
+    §4'ün "tekrar dene, atla" dediği yerde yalnız "atla" vardı. İki sayaç
+    AYRI tutulur — operatörün "yeniden dene"si ile otomatik deneme aynı
+    bütçeyi paylaşsaydı, bir hatada otomatik denemeler tükenir ve operatör
+    sonradan "dene" dediğinde hakkı kalmamış olurdu.
     """
     deneme = 0
+    otomatik_deneme = 0
     while True:
         sonuc = dokun(hucre, hedef.model_adi, hedef.poz_dunyada, dokun_cfg)
         if sonuc.basarili:
@@ -136,6 +144,16 @@ def _tek_hedefi_dene(
             )
             return sonuc, True
         if sinif != SINIF_MUDAHALE:
+            # Kurtarılabilir: operatöre SORULMADAN tekrar denenir, sonra
+            # atlanır. Ölümcül sınıf yukarıda döndü, buraya düşmez.
+            if otomatik_deneme < siniflar.azami_otomatik_deneme:
+                otomatik_deneme += 1
+                loglama.olay(
+                    _kayitci, "otomatik_yeniden_deneme",
+                    delik=sonuc.model_adi, sebep=sonuc.sebep,
+                    deneme=otomatik_deneme,
+                )
+                continue
             return sonuc, False
 
         cevap = hucre.kapi.sor(Soru(sebep=sonuc.sebep, model_adi=sonuc.model_adi))

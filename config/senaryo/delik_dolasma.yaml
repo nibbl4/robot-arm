@@ -96,6 +96,48 @@ senaryo:
   # sokardı. PROJE.md §4: "iki kez olmadıysa hata döner".
   azami_yeniden_deneme: 2
 
+  # KURTARILABİLİR sınıfta operatöre sorulmadan kaç kez denenecek.
+  # §4 o sınıf için "tekrar dene, atla" diyor; 2026-09-09'a kadar kodda
+  # yalnız "atla" vardı.
+  #
+  # 1 SEÇİLDİ ve gerekçesi ölçümden değil FİZİKTEN geliyor — simülasyon bu
+  # sayıyı ölçemez: sim belirlenimcidir, aynı komut aynı sonucu verir,
+  # dolayısıyla ikinci deneme birincisinin kopyasıdır ve hiçbir zaman
+  # kurtarmaz. Bugünkü koşuda zaten hiç kurtarılabilir hata çıkmıyor
+  # (100 tur / 300 iniş, 0 başarısız), yani sayı ne olursa olsun §3'ün
+  # ölçümleri değişmez — bu doğrulandı.
+  #
+  # Gerçek kolda ise kurtarılabilir hataların çoğu GEÇİCİDİR: duruş
+  # salınımı, sönmemiş titreşim, biraz kaymış parça. 1 seçildi çünkü bedeli
+  # bilinen ve küçük (başarısız bir dokunuşun süresi kadar), kazancı ise
+  # ancak gerçek kolda ölçülebilir. Faz 16'da yeniden değerlendirilir.
+  azami_otomatik_deneme: 1
+
+  # ÇEVRİM SÜRESİ REGRESYON SINIRI — delik başına, saniye.
+  #
+  # BU BİR HEDEF DEĞİL. §3'ün "çevrim süresi hedefi" alanı boş ve öyle
+  # kalıyor: hedefi belirleyecek olan ilk gerçek işin şartnamesidir ve öyle
+  # bir iş henüz yok. Uydurulmuş bir hedef, tutulduğunda da tutulmadığında
+  # da hiçbir şey söylemez.
+  #
+  # Buradaki sayı başka bir iş yapıyor: BOZULMAYI yakalıyor. Birinin
+  # doğrusal hızı düşürmesi, yaklaşma yüksekliğini artırması ya da yola
+  # bir adım eklemesi çevrim süresini uzatır ve bu bugün hiçbir yerde
+  # görünmez — ölçüm aracı sayıyı basar, kimse bakmaz.
+  #
+  # 7.5 ÖLÇÜLEREK KONDU. Bugünkü değer tur sayısına göre 6.65-6.81 s
+  # arasında oynuyor (yerleşim farkı; 1 tur 6.79, 10 tur 6.65, 100 tur
+  # 6.81). Sınır en kötü gözlemin ~%10 üstünde, yani gözlenen yayılımın
+  # (%2.4) dört katı pay bırakıyor: yerleşim gürültüsüne rahat, gerçek
+  # bir yavaşlamaya kapalı. Hız yarıya inse süre iki katına çıkar ve
+  # sınır bunu rahatça yakalar.
+  #
+  # SÜRE DUVAR SAATİ DEĞİL: sürücünün kendi zaman damgasından geliyor
+  # (yetenek/dolasma.py), yani simülasyonda adım sayısı x dt. Makineden ve
+  # CI yükünden bağımsız, tekrarlanabilir — iki ayrı koşu birebir aynı
+  # sayıyı verdi. Duvar saati olsaydı test CI'da kararsız olurdu.
+  azami_delik_basina_sure_s: 7.5
+
   # Her turun sonunda kol başlangıç duruşuna döner. Bilinen bir noktadan
   # başlamak ters kinematiği belirlenimci kılar; ölçümün tekrarlanabilirliği
   # buna bağlı.

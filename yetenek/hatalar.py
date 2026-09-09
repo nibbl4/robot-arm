@@ -2,7 +2,7 @@
 
 Belge 2026-08-17'den beri üç sınıf sayıyor:
 
-    Kurtarılabilir     parça tutulamadı, tespit edilemedi  -> tekrar dene, atla
+    Kurtarılabilir     parça tutulamadı, tespit edilemedi  -> TEKRAR DENE, atla
     Müdahale gerektiren tepsi boş, IK çözüm yok            -> OPERATÖRE SOR
     Ölümcül            haberleşme koptu, limit aşıldı      -> dur ve kilitlen
 
@@ -23,7 +23,17 @@ Tarif tarafı `config/senaryo/*.yaml`:
         mudahale:       [...]
         olumcul:        [...]
       otomatik_cevap: atla
-      azami_yeniden_deneme: 2
+      azami_yeniden_deneme: 2     # operatör "yeniden dene" derse
+      azami_otomatik_deneme: 1    # kurtarılabilir sınıfta, sorulmadan
+
+KURTARILABİLİR SINIFIN "TEKRAR DENE"Sİ 2026-09-09'DA EKLENDİ. O güne kadar
+kod bu sınıfta doğrudan atlıyordu, yani belgenin "tekrar dene, atla" dediği
+yerde yalnız "atla" vardı (PROJE.md §4). Fark simülasyonda GÖRÜNMEZ ve bunu
+kabul etmek gerekir: sim belirlenimcidir, aynı komut aynı sonucu verir,
+dolayısıyla yeniden deneme hiçbir şey kurtarmaz. Gerçek kolda ise
+kurtarılabilir hataların çoğu geçicidir — duruş salınımı, sönmemiş titreşim,
+biraz kaymış parça. Özelliğin doğruluğu testle sabitlenir, ölçümle değil
+(tests/test_panel.py).
 
 TANIMSIZ SEBEP KURTARILABİLİR SAYILIR ve bu bilinçli: tarifte adı geçmeyen
 yeni bir sebep eklendiğinde çevrimin durması, o sebebi ekleyen kişinin
@@ -56,7 +66,16 @@ class HataSiniflari:
     """
 
     eslesme: dict[str, str]
+
+    # OPERATÖR "yeniden dene" dediğinde kaç kez denenecek (müdahale sınıfı).
     azami_yeniden_deneme: int = 0
+
+    # KURTARILABİLİR sınıfta operatöre sorulmadan kaç kez denenecek.
+    # AYRI SAYI ve ayrı olması kasıtlı: müdahale denemesi bir insanın
+    # hücreye bakıp "şimdi dene" demesinden sonra olur, otomatik deneme ise
+    # kimse bakmadan olur. Birincisinin bedeli insanın zamanı, ikincisininki
+    # çevrim süresi; aynı sayıya bağlanmaları için hiçbir sebep yok.
+    azami_otomatik_deneme: int = 0
 
     @classmethod
     def ayardan(cls, senaryo_cfg: Optional[dict[str, Any]]) -> "HataSiniflari":
@@ -70,6 +89,7 @@ class HataSiniflari:
         return cls(
             eslesme,
             int(ayarlar.varsa(senaryo_cfg, "senaryo.azami_yeniden_deneme", 0)),
+            int(ayarlar.varsa(senaryo_cfg, "senaryo.azami_otomatik_deneme", 0)),
         )
 
     def sinif(self, sebep: str) -> str:

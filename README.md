@@ -23,7 +23,7 @@ elle düzenlenerek değil, **ölçülerek** tanıtılıyor.
 | Uç indiğinde sapma (100 tur / 300 iniş) | **0.0498 mm** ort., 0.5722 mm en kötü | Bütçe 3.0 mm — ort. %1.7, en kötü %19.1 |
 | → görüntü bileşeni | 0.0185 mm ort., 0.0493 mm en kötü | |
 | → kol bileşeni | 0.0319 mm ort., **0.5553 mm** en kötü | En kötü durumu bu belirliyor |
-| Çevrim süresi | **6.69 s** / delik | Doğrusal hız doğruluk için düşürüldü |
+| Çevrim süresi | **6.69 s** / delik | Regresyon sınırı 7.5 s, CI'da korunuyor (§3) |
 | Takılma, yanlış delik | **0**, **0** | |
 | Tespit sapması (100 tur / 600 delik) | **0.047 mm** ort., 0.210 mm en kötü | Kaçırılan 0, kimlik %100 |
 | Kimlik — yönelim önceli kaldırılınca | %100 → **%44**, sapma 0.020 → **37.6 mm** | Ham tespit AYNI kalıyor; hata sapma ölçüsünde görünmüyor (§3) |
@@ -31,7 +31,7 @@ elle düzenlenerek değil, **ölçülerek** tanıtılıyor.
 | Yeni parça tanıtma (sistem payı) | **7.3 s** | Hedef 10 dk; uçtan uca ölçüm açık (§3) |
 | Erişim (omuz → flanş) | **0.376 m** | Girdi değil, görev zarfından türetildi |
 | Çarpışma koruması | 1000 hareket, **0 reddedilen** | Görev yolunda en dar boşluk 4.762 mm |
-| Test | **414 yeşil** (~55 s) | |
+| Test | **422 yeşil** (~70 s) | |
 
 Sayılar 2026-09-06'da, Faz 10'un bulduğu bir **modelleme hatası düzeltildikten
 sonra** ölçüldü: robot cıvatalandığı masaya sürekli 1 mm gömülü duruyordu ve o
@@ -76,7 +76,7 @@ Bu depodaki komutlar **daima `.venv/bin/` üzerinden** koşulur; çıplak
 ## Koşturma
 
 ```bash
-.venv/bin/pytest tests/ -q               # 414 test, ~55 s
+.venv/bin/pytest tests/ -q               # 422 test, ~70 s
 .venv/bin/python app/senaryo.py --tur 20 # uçtan uca: tara, git, dokun, ölç
 .venv/bin/python app/panel.py --tur 5    # operatör paneli (§2 madde 7)
 .venv/bin/python app/ogretme_arayuz.py   # yeni parça tanıt (§2 madde 8)

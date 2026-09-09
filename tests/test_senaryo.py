@@ -177,3 +177,65 @@ def test_tarama_hedef_disi_delikleri_sebebiyle_atliyor(tur) -> None:
 
     assert tarama_sonucu.atlananlar, "hicbir delik atlanmadi; test anlamsiz"
     assert "tip_hedef_degil" in sebepler
+
+
+# --- çevrim süresi regresyon sınırı (§3, 2026-09-09) ---------------------
+#
+# §3'ün "çevrim süresi hedefi" alanı BOŞ ve öyle kalıyor: hedefi ilk gerçek
+# işin şartnamesi belirleyecek ve öyle bir iş yok. Uydurulmuş bir hedef,
+# tutulduğunda da tutulmadığında da hiçbir şey söylemez.
+#
+# Buradaki sınır başka bir iş yapıyor: BOZULMAYI yakalıyor. Doğrusal hızı
+# düşüren ya da yola bir adım ekleyen bir değişiklik çevrimi uzatır ve bu
+# bugüne kadar hiçbir yerde görünmüyordu.
+
+
+def test_cevrim_suresi_siniri_ayarda_ve_okunuyor() -> None:
+    """Sınır tarifte durmalı, kodda değil (docs/CODING_RULES.md)."""
+    from app.senaryo import cevrim_suresi_asildi_mi
+
+    tarif = ayarlar.yukle("senaryo/delik_dolasma.yaml")
+    sinir = float(ayarlar.al(tarif, "senaryo.azami_delik_basina_sure_s"))
+    assert sinir > 0
+
+    assert cevrim_suresi_asildi_mi({"delik_basina_sure_s": sinir - 0.1}, tarif) is None
+    assert cevrim_suresi_asildi_mi({"delik_basina_sure_s": sinir + 0.1}, tarif) == sinir
+
+
+def test_sinirsiz_tarifte_kontrol_yok() -> None:
+    """Sınır yazılmamış bir tarif eskisi gibi koşar — sessizce kırılmaz."""
+    from app.senaryo import cevrim_suresi_asildi_mi
+
+    assert cevrim_suresi_asildi_mi({"delik_basina_sure_s": 999.0}, {"senaryo": {}}) is None
+    assert cevrim_suresi_asildi_mi({}, ayarlar.yukle("senaryo/delik_dolasma.yaml")) is None
+
+
+def test_gercek_cevrim_suresi_sinirin_altinda() -> None:
+    """TEK TUR koşar ve delik başına süreyi sınırla karşılaştırır.
+
+    Bir tur yetiyor çünkü süre BELİRLENİMCİ: sürücünün zaman damgasından
+    geliyor (adım sayısı x dt), duvar saatinden değil. İki ayrı koşu birebir
+    aynı sayıyı veriyor, dolayısıyla CI yükü sonucu etkilemiyor. Maliyeti
+    ~3 s ve karşılığında çevrim süresi KORUNAN bir sayıya dönüşüyor.
+
+    Bu test kırmızıya döndüğünde sorulacak soru "sınırı yükseltelim mi"
+    değil: ne yavaşladı ve neden.
+    """
+    from app import senaryo as senaryo_araci
+
+    sinir = float(
+        ayarlar.al(
+            ayarlar.yukle("senaryo/delik_dolasma.yaml"),
+            "senaryo.azami_delik_basina_sure_s",
+        )
+    )
+
+    # main() sıfır dışında bir kod döndürüyorsa ölçütlerden biri tutmadı;
+    # hangisinin tutmadığı `hedef_degerlendirmesi` olayında yazılı
+    # (cevrim_suresi_siniri_s alanı doluysa süre aşılmış demektir).
+    cikis = senaryo_araci.main(["--tur", "1"])
+    assert cikis == 0, (
+        f"senaryo tek turda olcutlerden birini tutturamadi "
+        f"(cevrim suresi siniri {sinir} s/delik); "
+        "sebebi hedef_degerlendirmesi olayinda"
+    )

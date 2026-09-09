@@ -865,3 +865,103 @@ def test_operator_tuslari_cakismiyor() -> None:
                 raise AssertionError(
                     f"{ad} ile {oteki} ayni tus kodunu paylasiyor: {ortak}"
                 )
+
+
+# --- kurtarılabilir sınıfın "tekrar dene"si (§4, 2026-09-09) -------------
+#
+# Belge 2026-08-17'den beri "tekrar dene, atla" diyordu; kodda yalnız "atla"
+# vardı. Fark SİMÜLASYONDA GÖRÜNMEZ — sim belirlenimcidir, ikinci deneme
+# birincisinin kopyasıdır ve hiçbir zaman kurtarmaz. Doğruluğu bu yüzden
+# ölçümle değil testle sabitlenir: kol ilk inişte düşer, ikincisinde tutar.
+
+
+def test_kurtarilabilir_sinif_tekrar_deneyip_BASARIYOR(cfgler) -> None:
+    """Geçici hata ikinci denemede tutuyor — özelliğin varlık sebebi.
+
+    Gerçek kolda kurtarılabilir hataların çoğu geçicidir: duruş salınımı,
+    sönmemiş titreşim, biraz kaymış parça. Tekrar denemeden atlamak, o
+    deliği boşuna kaybetmektir.
+    """
+    kapi = ScriptliKapi()
+    kol = DusenKol(dusme_sayisi=1)
+    sonuc = hedefleri_dolas(
+        _hucre(kol, cfgler, kapi), [SahteHedef("d1", _hedef_poz())],
+        DOKUN_CFG, HATA_ATLA_DEVAM,
+        _siniflar(
+            hata_siniflari={"kurtarilabilir": ["ik_cozumsuz"]},
+            azami_otomatik_deneme=1,
+        ),
+    )
+
+    assert kol.dusus == 1, "bir kez dusmeliydi"
+    assert sonuc.dokunuslar[-1].basarili, "ikinci deneme tutmaliydi"
+    assert sonuc.basarisiz_sayisi == 0
+    assert kapi.sorulanlar == [], "kurtarilabilir sinifta operatore SORULMAZ"
+
+
+def test_otomatik_deneme_sayisi_tarifle_SINIRLI(cfgler) -> None:
+    """Hak bitince atlanır. Sınırsız olsaydı bir delik bütün çevrimi tutardı."""
+    kol = DusenKol()  # her zaman düşer
+    sonuc = hedefleri_dolas(
+        _hucre(kol, cfgler, ScriptliKapi()), [SahteHedef("d1", _hedef_poz())],
+        DOKUN_CFG, HATA_ATLA_DEVAM,
+        _siniflar(
+            hata_siniflari={"kurtarilabilir": ["ik_cozumsuz"]},
+            azami_otomatik_deneme=1,
+        ),
+    )
+
+    assert kol.dusus == 2, f"1 deneme + 1 tekrar bekleniyordu, {kol.dusus} oldu"
+    assert sonuc.basarisiz_sayisi == 1
+
+
+def test_otomatik_deneme_sifirken_bugunku_davranis(cfgler) -> None:
+    """Sayı 0 iken davranış 2026-09-09 öncesiyle BİREBİR aynı: tek deneme.
+
+    §3'ün eski ölçümleriyle karşılaştırılabilir kalmak buna bağlı; tarifsiz
+    çağrılar (testler, doğrudan yetenek kullanımı) bu yoldan gider.
+    """
+    kol = DusenKol()
+    hedefleri_dolas(
+        _hucre(kol, cfgler, ScriptliKapi()), [SahteHedef("d1", _hedef_poz())],
+        DOKUN_CFG, HATA_ATLA_DEVAM,
+        _siniflar(hata_siniflari={"kurtarilabilir": ["ik_cozumsuz"]}),
+    )
+    assert kol.dusus == 1
+    assert HataSiniflari({}).azami_otomatik_deneme == 0
+
+
+def test_iki_deneme_sayaci_AYRI_butceden(cfgler) -> None:
+    """Otomatik deneme, operatörün "yeniden dene" hakkını HARCAMAZ.
+
+    Paylaşsalardı makine, hücreye bakıp karar veren insanın hakkını
+    tüketmiş olurdu. Müdahale sınıfında otomatik deneme hiç devreye girmez.
+    """
+    kapi = ScriptliKapi(cevaplar=[CEVAP_YENIDEN_DENE, CEVAP_ATLA])
+    kol = DusenKol()
+    hedefleri_dolas(
+        _hucre(kol, cfgler, kapi), [SahteHedef("d1", _hedef_poz())],
+        DOKUN_CFG, HATA_ATLA_DEVAM,
+        _siniflar(
+            hata_siniflari={"mudahale": ["ik_cozumsuz"]},
+            azami_yeniden_deneme=2,
+            azami_otomatik_deneme=1,
+        ),
+    )
+    # Operatör bir kez "yeniden dene" dedi: 2 deneme. Otomatik deneme
+    # müdahale sınıfında hiç kullanılmadı, yoksa 3 olurdu.
+    assert kol.dusus == 2
+    assert len(kapi.sorulanlar) == 2
+
+
+def test_tarif_kurtarilabilir_sinifta_tekrar_denemeyi_ISTIYOR() -> None:
+    """Gönderilen senaryo §4'ün "tekrar dene"sini fiilen açmış olmalı.
+
+    Ayarda 0 kalsaydı kod yazılmış ama davranış eski hâlinde kalmış olurdu.
+    """
+    tarif = ayarlar.yukle("senaryo/delik_dolasma.yaml")
+    siniflar = HataSiniflari.ayardan(tarif)
+    assert siniflar.azami_otomatik_deneme >= 1
+    assert siniflar.azami_otomatik_deneme == int(
+        ayarlar.al(tarif, "senaryo.azami_otomatik_deneme")
+    )

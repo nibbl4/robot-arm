@@ -190,7 +190,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     rapor = sonuc.rapor()
     koruma_modulu.bosluk_raporu(hucre.koruma)
     loglama.olay(_kayitci, "senaryo_bitti", **rapor)
-    return _hedefi_degerlendir(rapor, vision_cfg)
+    return _hedefi_degerlendir(rapor, vision_cfg, senaryo_cfg)
 
 
 def _turu_kos(hucre: Hucre, senaryo_cfg: dict, parca_sahnesi: Any, sonuc: Sonuc) -> None:
@@ -289,13 +289,38 @@ def _gercek_deligi_bul(dokunus: Any, gercekler: Any, eslesme_kati: float) -> Any
     return en_yakin if en_yakin_uzaklik <= en_yakin.cap_m / 2.0 * eslesme_kati else None
 
 
-def _hedefi_degerlendir(rapor: dict[str, Any], vision_cfg: dict) -> int:
+def cevrim_suresi_asildi_mi(
+    rapor: dict[str, Any], senaryo_cfg: dict
+) -> Optional[float]:
+    """Çevrim süresi regresyon sınırını aştı mı; aştıysa SINIRI döner.
+
+    Sınır bir HEDEF DEĞİL (§3'ün hedef alanı boş ve öyle kalıyor — onu ilk
+    gerçek işin şartnamesi belirleyecek). Yaptığı iş BOZULMAYI yakalamak:
+    doğrusal hızı düşüren, yaklaşma yüksekliğini artıran ya da yola bir adım
+    ekleyen bir değişiklik çevrim süresini uzatır ve bu bugüne kadar hiçbir
+    yerde görünmüyordu — araç sayıyı basıyor, kimse bakmıyordu.
+
+    Süre DUVAR SAATİ DEĞİL, sürücünün kendi zaman damgasından geliyor
+    (yetenek/dolasma.py), yani simülasyonda adım sayısı x dt. Makineden ve
+    CI yükünden bağımsız; iki ayrı koşu birebir aynı sayıyı veriyor.
+    """
+    sinir = ayarlar.varsa(senaryo_cfg, "senaryo.azami_delik_basina_sure_s")
+    olculen = rapor.get("delik_basina_sure_s")
+    if sinir is None or olculen is None:
+        return None
+    return float(sinir) if float(olculen) > float(sinir) else None
+
+
+def _hedefi_degerlendir(
+    rapor: dict[str, Any], vision_cfg: dict, senaryo_cfg: dict
+) -> int:
     """Hedefe ulaşıldı mı — çıkış kodu bunu bildirir."""
     if "toplam_ortalama_sapma_mm" not in rapor:
         return 1
 
     hedef_ort = float(ayarlar.al(vision_cfg, "olcum.hedef_ortalama_sapma_mm"))
     hedef_kotu = float(ayarlar.al(vision_cfg, "olcum.hedef_en_kotu_sapma_mm"))
+    asilan_sinir = cevrim_suresi_asildi_mi(rapor, senaryo_cfg)
     tuttu = (
         rapor["toplam_ortalama_sapma_mm"] <= hedef_ort
         and rapor["toplam_en_kotu_sapma_mm"] <= hedef_kotu
@@ -303,6 +328,7 @@ def _hedefi_degerlendir(rapor: dict[str, Any], vision_cfg: dict) -> int:
         and rapor["tarama_basarisiz"] == 0
         and rapor["yanlis_delige_gidildi"] == 0
         and rapor["eslesmeyen_dokunus"] == 0
+        and asilan_sinir is None
     )
     loglama.olay(
         _kayitci,
@@ -310,6 +336,7 @@ def _hedefi_degerlendir(rapor: dict[str, Any], vision_cfg: dict) -> int:
         tuttu=tuttu,
         hedef_ortalama_mm=hedef_ort,
         hedef_en_kotu_mm=hedef_kotu,
+        cevrim_suresi_siniri_s=asilan_sinir if asilan_sinir is not None else "-",
     )
     return 0 if tuttu else 1
 

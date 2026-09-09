@@ -915,9 +915,68 @@ simülasyonda ya da ölçüm düzeneğiyle elde edilir.
 | Ölçüt | Hedef | Ölçülen (2026-09-05, simülasyon) |
 |---|---|---|
 | Tekrarlanabilirlik | (doldurun) | **ölçülemiyor** — aşağıya bakınız |
-| Çevrim süresi (delik başına) | (doldurun) | **6.81 s** (tur: 23.2 s, 3 delik + tarama) — küçük makine; doğrusal hız doğruluk için 0.25'ten 0.06 m/s'ye indirildi, bedeli budur |
-| Ardışık deneme (durmadan) | 100 | **100 tur / 300 iniş, 0 takılma** (küçük makineyle yeniden koşuldu 2026-09-05) |
+| Çevrim süresi (delik başına) | ~~(doldurun)~~ **regresyon sınırı 7.5 s** — hedef değil, aşağıya bakınız | ~~6.81 s (tur: 23.2 s)~~ · **6.69 s** (tur: 22.33 s) — 2026-09-09'da yeniden ölçüldü |
+| Ardışık deneme (durmadan) | 100 | **100 tur / 300 iniş, 0 takılma** (2026-09-09'da yeniden koşuldu: 300/300, 0 başarısız) |
 | Yeni parça tanıtma süresi | 10 dk | **7.3 s** — yalnız SİSTEMİN payı; uçtan uca ölçüm HENÜZ YAPILMADI, protokolü aşağıda |
+
+#### Çevrim süresi: hedef değil, REGRESYON SINIRI (2026-09-09)
+
+Bu satırın hedef alanı 2026-08-17'den beri "(doldurun)" yazıyordu ve tetiği
+belliydi: *hedefi ilk gerçek işin şartnamesi belirler.* Öyle bir iş hâlâ
+yok, dolayısıyla **sayı uydurulmadı** — uydurulmuş bir hedef tutulduğunda da
+tutulmadığında da hiçbir şey söylemez.
+
+Onun yerine alana, uydurma bir hedefin yapamayacağı bir şey yapan bir sayı
+kondu: **7.5 s/delik regresyon sınırı**
+(`config/senaryo/delik_dolasma.yaml → senaryo.azami_delik_basina_sure_s`).
+Görevi hedefe ulaşmak değil, **bozulmayı yakalamak**. Doğrusal hızı düşüren,
+yaklaşma yüksekliğini artıran ya da yola bir adım ekleyen bir değişiklik
+çevrimi uzatıyordu ve bu bugüne kadar hiçbir yerde görünmüyordu: araç sayıyı
+basıyor, kimse bakmıyordu.
+
+Sınır **ölçülerek** kondu. Bugünkü değer tur sayısına göre 6.65-6.81 s
+arasında oynuyor (yerleşim farkı: 1 tur 6.79 · 10 tur 6.65 · 100 tur 6.69);
+7.5 en kötü gözlemin ~%10 üstünde, yani gözlenen yayılımın (%2.4) dört katı
+pay bırakıyor. Hız yarıya inse süre iki katına çıkar ve sınır bunu rahatça
+yakalar.
+
+**CI'da koşuyor ve kırmızıya döndürüyor** — bu, sınırı basılan bir sayıdan
+korunan bir sayıya çeviren şey. Test tek tur koşuyor (~3 s) ve bu yeterli,
+çünkü süre BELİRLENİMCİ: sürücünün zaman damgasından geliyor (adım sayısı ×
+dt), duvar saatinden değil. İki ayrı koşu birebir aynı sayıyı verdi;
+duvar saati olsaydı test CI yükü altında kararsız olurdu.
+
+Test kırmızıya döndüğünde sorulacak soru "sınırı yükseltelim mi" değil:
+**ne yavaşladı ve neden.**
+
+Tekrarlanabilirlik satırı "(doldurun)" KALIYOR ve kalmalı: o ancak gerçek
+kolda ölçülür (Faz 16). Simülasyonda mekanik boşluk ve esneme modellenmiyor,
+dolayısıyla ölçülen şey sıfır çıkar ve sıfır bir tekrarlanabilirlik değeri
+değil, ölçüm yokluğudur.
+
+#### §3 ölçümleri yeniden koşuldu (2026-09-09)
+
+§4'ün kurtarılabilir sınıfına "tekrar dene" eklendi ve bu, ölçüm yolunu
+değiştirebilecek tek değişiklikti — planın bu işi en sona bırakma sebebi
+buydu (*"deneme eklemek §3'ün ölçüm yolunu değiştirir ve sayılar geçmişle
+karşılaştırılamaz hâle gelir"*). Yeniden koşuldu:
+
+| Ölçü | Kayıtlı (2026-09-05) | **Yeniden (2026-09-09)** |
+|---|---|---|
+| Toplam sapma (100 tur / 300 iniş) | 0.0498 / 0.5722 mm | **0.0498 / 0.5722 mm** — aynı |
+| Başarısız dokunuş · yanlış delik | 0 · 0 | **0 · 0** |
+| Tespit sapması (100 tur / 600 delik) | 0.047 / 0.210 mm | **0.047 / 0.197 mm** |
+| Çevrim süresi | 6.81 s/delik (tur 23.2 s) | **6.69 s/delik** (tur 22.33 s) |
+
+**Sayılar değişmedi ve değişmemesinin sebebi ölçüldü:** bugünkü koşuda hiç
+kurtarılabilir hata çıkmıyor (300 dokunuşun 300'ü başarılı), dolayısıyla
+yeniden deneme yolu bir kez bile tetiklenmiyor. Özelliğin doğruluğu bu
+yüzden ölçümle değil **testle** sabitlendi — sahte bir kol ilk inişte düşüp
+ikincisinde tutuyor (`tests/test_panel.py`).
+
+Çevrim süresindeki 6.81 → 6.69 farkı bu değişiklikten DEĞİL: eski sayı
+2026-09-05'ten kalmıştı ve README aynı gün 6.69 yazıyordu, yani iki belge
+zaten ayrışmıştı. Taze ölçüm ikisini birleştirdi.
 
 #### `kimlik_belirsiz` ne sıklıkla kalkıyor — yönelim öncelinin bedeli (2026-09-09)
 
@@ -1234,11 +1293,14 @@ Tarifte adı geçmeyen sebep kurtarılabilir sayılır ve bir test tarifteki her
 sebebin kodda gerçekten var olduğunu doğrular — yazım hatası sessizce o sınıfa
 düşerdi.
 
-**AÇIK KALAN BOŞLUK:** tablo kurtarılabilir sınıf için "tekrar dene, sonra
-atla" diyor; kod yalnız atlıyor, tekrar denemiyor. Faz 11 bunu bilerek
-değiştirmedi — deneme eklemek §3'ün ölçüm yolunu değiştirir ve sayılar
-geçmişle karşılaştırılamaz hâle gelir. Kapatılması ayrı ve ölçüm gerektiren
-bir iştir.
+~~**AÇIK KALAN BOŞLUK:** tablo kurtarılabilir sınıf için "tekrar dene, sonra
+atla" diyor; kod yalnız atlıyor, tekrar denemiyor.~~ **KAPATILDI 2026-09-09**
+(`senaryo.azami_otomatik_deneme`, varsayılan 1). Sayaç operatörün "yeniden
+dene" hakkından AYRI tutuluyor. §3 yeniden koşuldu ve sayılar DEĞİŞMEDİ —
+sebebi ölçüldü: bugünkü koşuda hiç kurtarılabilir hata çıkmıyor (300/300
+başarılı), yeniden deneme yolu bir kez bile tetiklenmiyor. Doğruluğu
+testle sabitlendi (sahte kol ilk inişte düşüp ikincisinde tutuyor);
+simülasyon bunu ölçemez çünkü belirlenimcidir.
 
 ### Kaçınılacak kalıplar
 
@@ -2068,9 +2130,9 @@ durdurma bütün çevrimi götürecekti. Düzeltildi; testi önce hatayı yakala
 doğrulanarak yazıldı. Diğer durdurma testleri bu yolu göremezdi çünkü
 `temas_bekleme_s` orada sıfır ve bekleme döngüsüne hiç girilmiyor.
 
-**Açık kalan:** §4'ün kurtarılabilir sınıfı "tekrar dene, sonra atla" diyor,
-kod yalnız atlıyor. Bilerek değiştirilmedi — deneme eklemek §3'ün ölçüm
-yolunu değiştirir ve sayılar geçmişle karşılaştırılamaz olur.
+~~**Açık kalan:** §4'ün kurtarılabilir sınıfı "tekrar dene, sonra atla" diyor,
+kod yalnız atlıyor.~~ **2026-09-09'da kapatıldı**; §3 yeniden koşuldu,
+sayılar aynı kaldı (ayrıntı §3'te).
 
 Test: **284 → 326**, CI yeşil.
 
@@ -2301,8 +2363,8 @@ masayla arasındaki KALICI TEMAS çıktı. Düzeltilince §3'ün birincil ölç�
 
 ### Sıradaki iş (Faz 12 öncesi)
 
-- [ ] Çevrim süresi hedefi belirlenir (§3 "İkincil ölçütler" hâlâ "(doldurun)") — ilk gerçek işin şartnamesiyle birlikte
-- [ ] §4'ün kurtarılabilir sınıfı için "tekrar dene" yazılır (Faz 11'de bilerek bırakıldı; §3 ölçümleri yeniden koşulacak)
+- [ ] Çevrim süresi HEDEFİ belirlenir — ilk gerçek işin şartnamesiyle birlikte. (2026-09-09: alan artık boş değil ama hedef de değil — **7.5 s/delik regresyon sınırı** kondu ve CI'da korunuyor; bozulmayı yakalar, hedefin yerini tutmaz.)
+- [x] ~~§4'ün kurtarılabilir sınıfı için "tekrar dene" yazılır~~ **2026-09-09**: `senaryo.azami_otomatik_deneme` (varsayılan 1), operatörün hakkından ayrı sayaç. §3 yeniden koşuldu, sayılar değişmedi — bugünkü koşuda hiç kurtarılabilir hata çıkmıyor, yol tetiklenmiyor. Testle sabitlendi.
 - [ ] **Faz 12: mekanik** — hazır model seçimi, baskı, montaj. Yazılım sırası bitti; buradan sonrası kargo, baskı süresi ve yeniden yapım (§10 giriş)
 
 ### Faz 12 — nerede duruyoruz (2026-09-07)
@@ -2332,9 +2394,15 @@ Dört ölçüm ve kabul ölçütleri: burulma rijitliği ≥ 1700 Nm/rad · boş
 ≤ 0.076° · 30 dk tutmada motor ≤ 60 °C · basılmış kesitin eğilmesi
 (hesaplanan 0.17 mm ile karşılaştırılacak).
 
-**Yazılımda kalan tek iş Faz 17'dir (öğretme arayüzü)** ve donanım bağımsızlık
-çizgisinin üstünde olduğu için Faz 12-16 onu bozmaz; sırası teslimden hemen
-öncedir (gerekçesi yukarıda).
+~~**Yazılımda kalan tek iş Faz 17'dir (öğretme arayüzü)**~~ ve donanım
+bağımsızlık çizgisinin üstünde olduğu için Faz 12-16 onu bozmaz; sırası
+teslimden hemen öncedir (gerekçesi yukarıda).
+
+**2026-09-09 durumu:** Faz 17'nin dört adımının üçü ve dördüncüsünün tuş
+yarısı bitti; §4'ün retry boşluğu ile §3'ün çevrim süresi alanı da kapandı.
+**Yazılımda kalan tek iş, yazılımla yapılamayan tek iştir:** §2 madde 8'in
+uçtan uca süre ölçümü (adım 4b) — gerçek bir parçayı kumpasla ölçen bir
+insan gerekiyor. Protokol §3'te, arayüz süreyi kendisi logluyor.
 
 ---
 
@@ -2540,6 +2608,8 @@ Verilen kararlar ve gerekçeleri. Bir karar değişirse eskisi silinmez, üstü 
 | 2026-09-09 | Dayanıklılık **ölçüldü, düzeltilmedi** | Altı bozunum süpürüldü ve kopma noktaları §3'e yazıldı. Bulgular düzeltmeye çevrilmedi: hangi bozunumun gerçekten sorun olduğunu simülasyon söyleyemez. Gradyanı bugün düzeltmek, gerçek hücrede olmayan bir soruna kod yazmak olabilir; tablo ise Faz 15'te nereye bakılacağını hazır tutuyor | Bulunan her kusuru hemen düzeltmek doğal refleksti. Reddedildi çünkü düzeltmenin doğruluğu ancak gerçek kamerayla sınanabilir — sim'de kazanıp gerçekte kaybetme kalıbı. İki bulgu yine de bugünden not edildi: aydınlatma asimetrisi (`leke_esik_orani` oranı yukarı sıkıştırıyor) ve gradyanın SESSİZ olması (delik sayısı doğru, konum 2.48 mm kayıyor) |
 | 2026-09-09 | Örtüşme ve kadraj kaymasında **delik kaybı kopma sayılmaz** | Örtülen ya da kadraj dışına çıkan delik gerçekten görünmüyor; görünmeyeni bulmadı diye dedektöre "koptu" demek ölçümü yanlış okumaktır. O iki bozunumda ölçüt yanlış tespit ile sapmadır — görünmeye devam eden delikler hâlâ doğru okunuyor mu | Tek bir ölçüt bütün bozunumlara uygulanabilirdi ve tablo daha düzenli görünürdü; ama örtüşme satırı "dedektör %10 örtüde koptu" derdi ve bu YANLIŞ bir cümledir. Ayrım ayarda duruyor (`gorunmezlik_bekleniyor`), kodda gömülü değil |
 | 2026-09-09 | Simetri, ÖĞRETME anında uyarılıyor — ret değil | Öğretilen örüntü 180° dönme altında kendisiyle örtüşüyorsa ve besleme yönü beyan edilmediyse onay ekranında kırmızı satır çıkar. Ölçüldü: öncelsiz simetrik parçada 100 oturtmanın **100'ü belirsiz**, kimlik doğruluğu **%44**, oturtulmuş sapma 0.0196 → **37.58 mm**. Ham tespit ve oturtma artığı ise BİT DÜZEYİNDE AYNI kalıyor — hata sapma ölçüsünde görünmüyor. Düzeltmenin en ucuz olduğu an öğretme anıdır | Reddetmek düşünüldü ve reddedildi: operatör besleme yönünü gerçekten bilmiyor olabilir ve sistem zaten güvenli tarafa düşüyor (`yetenek/hedefler.py` belirsiz oturtmada hedef üretmiyor — ölçüldü, üretilen hedef 0). Kaydı engellemek, bilgisi olmayan operatörü hiç tanıtamaz hâle getirirdi |
+| 2026-09-09 | Kurtarılabilir sınıf artık **tekrar deniyor** (`azami_otomatik_deneme`) | §4 2026-08-17'den beri o sınıf için "tekrar dene, atla" diyordu; kodda yalnız "atla" vardı. Sayaç operatörünkinden AYRI: paylaşsalardı makine, hücreye bakıp karar veren insanın "yeniden dene" hakkını tüketmiş olurdu | Tek sayaç daha basitti ve yanlış olurdu. Ayrıca fark simülasyonda ÖLÇÜLEMEZ — sim belirlenimci, ikinci deneme birincisinin kopyası; üstelik bugünkü koşuda hiç kurtarılabilir hata çıkmıyor (300/300 başarılı). Doğruluğu bu yüzden ölçümle değil testle sabitlendi: sahte kol ilk inişte düşüp ikincisinde tutuyor. Değer 1 seçildi çünkü bedeli bilinen ve küçük, kazancı ancak gerçek kolda ölçülebilir (Faz 16) |
+| 2026-09-09 | §3'ün çevrim süresi alanına **hedef değil regresyon sınırı** yazıldı | Alan 2026-08-17'den beri "(doldurun)" ve tetiği "ilk gerçek işin şartnamesi" — öyle bir iş yok, sayı uydurulmadı. 7.5 s/delik sınırı hedefe ulaşmak için değil BOZULMAYI yakalamak için: hızı düşüren ya da yola adım ekleyen bir değişiklik çevrimi uzatıyordu ve hiçbir yerde görünmüyordu. Ölçülerek konuldu (bugünkü 6.65-6.81, sınır en kötünün %10 üstü) ve CI'da koşuyor | Hedef uydurmak alanı doldururdu ve hiçbir şey söylemezdi. Duvar saatiyle ölçmek de reddedildi: CI yükü altında kararsız olurdu. Süre sürücünün zaman damgasından geliyor (adım x dt), makineden bağımsız — iki koşu birebir aynı sayıyı verdi, o yüzden tek turluk (~3 s) bir test yetiyor |
 
 ### Fikir defteri
 
