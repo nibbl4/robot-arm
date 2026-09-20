@@ -41,10 +41,29 @@ from vision.detector import (
     Tespit,
 )
 
-# Ölçülen ortalama 0.082 mm. Asal nokta düzeltmesi kaybolursa ortalama
-# 0.78 mm'ye çıkar; bu eşik onu yakalar.
-_ORTALAMA_ESIK_MM = 0.30
-_EN_KOTU_ESIK_MM = 1.00
+# Regresyon sınırları AYARDAN gelir, burada sabit durmaz (docs/CODING_RULES.md "kodda
+# sabit sayı olmaz"). Ölçüm günlüğü ve her sınırın payı config/regresyon.yaml
+# içinde; oraya bakılmadan bu sayılar değiştirilmemeli.
+#
+# 2026-09-21'e kadar bu iki sayı burada 0.30 / 1.00 olarak duruyordu ve
+# ölçülenin 5-6 katıydı: dedektörün doğruluğu o kadar bozulabilir, CI yine
+# yeşil kalırdı. Daraltmanın ön koşulu belirlenimciliğin ÖLÇÜLMESİYDİ ve
+# ölçüldü (aynı yerleşim 5 tekrar: fark 4e-8 mm; ayrı süreç: birebir aynı).
+_REGRESYON_CFG = ayarlar.yukle("regresyon.yaml")
+_ORTALAMA_ESIK_MM = float(
+    ayarlar.al(_REGRESYON_CFG, "dedektor.sabit_yerlesim.azami_ortalama_sapma_mm")
+)
+_EN_KOTU_ESIK_MM = float(
+    ayarlar.al(_REGRESYON_CFG, "dedektor.sabit_yerlesim.azami_en_kotu_sapma_mm")
+)
+_ARTIK_RMS_ESIK_MM = float(
+    ayarlar.al(_REGRESYON_CFG, "dedektor.sabit_yerlesim.azami_artik_rms_mm")
+)
+# Rastgele yerleşim zarfın her yerini deniyor ve kuyruk oradan geliyor;
+# sabit yerleşimden ayrı ve daha gevşek bir sınır bu yüzden.
+_RASTGELE_EN_KOTU_ESIK_MM = float(
+    ayarlar.al(_REGRESYON_CFG, "dedektor.rastgele_yerlesim.azami_en_kotu_sapma_mm")
+)
 
 
 @pytest.fixture(scope="module")
@@ -226,6 +245,39 @@ def test_bilinen_yerlesimde_sapma_esik_icinde(hucre, hucre_cfg, parca_cfg, kose)
     assert max(sapmalar) <= _EN_KOTU_ESIK_MM, f"en kotu sapma {max(sapmalar):.3f} mm"
 
 
+@pytest.mark.parametrize("kose", ["merkez", "yakin_kose", "uzak_kose"])
+def test_oturtma_artigi_sinir_icinde(
+    hucre, hucre_cfg, parca_cfg: dict, vision_cfg: dict, kose
+) -> None:
+    """Oturtma artığının MUTLAK sınırı — göreli testin yakalayamadığı şey.
+
+    `test_oturtulmus_konum_ham_tespitten_iyi` yalnız "oturtulmuş < ham" diyor
+    ve bu, KİMLİK KAYBINI görmez: yaw önceli kaldırıldığında ham tespit bit
+    düzeyinde aynı kalmıştı, oturtulmuş sapma 0.0196 mm'den 37.58 mm'ye
+    çıkmıştı. Ham iyiyken oturtma çökebilir ve göreli karşılaştırma yine
+    geçerdi.
+
+    Yerleşim BELİRLENİMCİ olanlardan seçiliyor (rastgele değil): sınırın sıkı
+    tutulabilmesi buna bağlı. Ölçülen artık RMS — merkez 0.0330 mm,
+    yakın köşe 0.0674 mm, uzak köşe 0.0779 mm.
+    """
+    from common import parca_modeli
+    from vision import eslestirici
+
+    konum_m, yaw_rad = _yerlesim(hucre_cfg, parca_cfg, kose)
+    _, tespitler = _bul(hucre, Poz.rpy_den(konum_m, [0.0, 0.0, yaw_rad]))
+
+    oturtma = eslestirici.oturt(tespitler, parca_modeli.yukle(parca_cfg), vision_cfg)
+    assert oturtma.gecerli, f"oturtma gecersiz: {oturtma.sebep}"
+    assert not oturtma.belirsiz, "oturtma belirsiz; kimlik guvenilmez"
+
+    artik_rms_mm = oturtma.artik_rms_m * 1000.0
+    assert artik_rms_mm <= _ARTIK_RMS_ESIK_MM, (
+        f"{kose}: oturtma artigi {artik_rms_mm:.4f} mm, "
+        f"sinir {_ARTIK_RMS_ESIK_MM} mm"
+    )
+
+
 def test_dolu_delikler_bos_sanilmiyor(hucre) -> None:
     """Dolu deliği boş sanmak kolu vidanın üstüne gönderir; en pahalı hata."""
     parca_sahnesi, tespitler = _bul(hucre)
@@ -251,7 +303,9 @@ def test_farkli_yerlesimlerde_kararli(hucre) -> None:
         parca_sahnesi, tespitler = _bul(hucre)
         eslesmeler = _eslestir(tespitler, parca_sahnesi.delikler())
         assert len(eslesmeler) == len(parca_sahnesi.delikler())
-        assert max(sapma for _, _, sapma in eslesmeler) <= _EN_KOTU_ESIK_MM
+        assert (
+            max(sapma for _, _, sapma in eslesmeler) <= _RASTGELE_EN_KOTU_ESIK_MM
+        )
 
 
 def test_bos_masada_delik_bildirilmiyor(hucre) -> None:

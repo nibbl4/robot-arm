@@ -170,7 +170,15 @@ def main(argv: Optional[list[str]] = None) -> int:
         model = dataclasses.replace(model, yaw_araligi_rad=None)
         loglama.olay(_kayitci, "yaw_onceli_kaldirildi", parca=model.ad)
 
-    tur_sayisi = int(ayarlar.al(vision_cfg, "olcum.tur_sayisi"))
+    # Tur sayısı ayardan gelir (§3 koşusu 100 tur). `--tur` yalnız onu EZER
+    # ve varsayılanı yoktur: CI'ın bu aracı kısa modda kapı olarak koşması
+    # için var. Kısa koşu §3 rakamı ÜRETMEZ — ölçüm günlüğüne yazılacak sayı
+    # her zaman tam koşudan gelir; buradaki iş bozulmayı yakalamaktır.
+    tur_sayisi = int(
+        secenekler.tur
+        if secenekler.tur is not None
+        else ayarlar.al(vision_cfg, "olcum.tur_sayisi")
+    )
     eslesme_kati = float(ayarlar.al(vision_cfg, "olcum.eslesme_yaricap_kati"))
     tarama_pozlari = ayarlar.al(hucre_cfg, "tarama.pozlar")
 
@@ -474,6 +482,10 @@ def _secenekleri_oku(argv: Optional[list[str]]) -> argparse.Namespace:
     )
     ayristirici.add_argument(
         "--parca", help="sahnenin parça tarifini buradan al (ör. parts/plaka.yaml)"
+    )
+    ayristirici.add_argument(
+        "--tur", type=int, default=None,
+        help="tur sayisini ayardakinin yerine buradan al (CI'in kisa kosusu)",
     )
     ayristirici.add_argument(
         "--yaw-onceli-yok", action="store_true",
