@@ -416,6 +416,119 @@ def test_olumcul_sinif_dolasmayi_durdurur(cfgler) -> None:
     assert len(sonuc.dokunuslar) == 1
 
 
+# --- ölümcül hata GERÇEKTEN kilitliyor mu (2026-09-21) -------------------
+#
+# `test_olumcul_sinif_dolasmayi_durdurur` (yukarıda) yalnız HEDEF döngüsünün
+# kırıldığını sınıyordu ve bu, §4'ün "dur ve kilitlen"inin YARISIYDI. Kalan
+# yarı kopuktu: tur `tur_sonunda_baslangica_don` ile KOLU HAREKET ETTİRİP
+# `tamamlandi=True` dönüyor, panel de bir sonraki tura giriyordu.
+
+
+def _olumcul_tur(monkeypatch, cfgler, sebep=sonuclar.SEBEP_SURUCU_HATASI):
+    """`bir_tur_kos`u ölümcül biten bir dolaşmayla koşturur.
+
+    Tarama ve dolaşma sahtelenir: sınanan şey görüntü değil ÇEVRİMİN KARARI.
+    Başlangıca dönüş de sahtelenir ki "hareket etti mi" sorulabilsin —
+    ölümcül hatadan sonra kola komut gitmemesi asıl güvenlik şartıdır.
+    """
+    from yetenek import cevrim as cevrim_modulu
+
+    donuldu = {"cagri": 0}
+
+    def sahte_tara(hucre, adim):
+        return sonuclar.TaramaSonucu(
+            basarili=True, sebep=sonuclar.SEBEP_TAMAM,
+            hedefler=(SahteHedef("d1", _hedef_poz()),),
+        )
+
+    def sahte_dolas(*args, **kwargs):
+        return sonuclar.DolasmaSonucu(
+            basarili=False, sebep=sebep, dokunuslar=(), basarisiz_sayisi=1
+        )
+
+    def sahte_don(hucre):
+        donuldu["cagri"] += 1
+        return sonuclar.SEBEP_TAMAM
+
+    monkeypatch.setattr(cevrim_modulu.tarama_yetenegi, "tara", sahte_tara)
+    monkeypatch.setattr(cevrim_modulu, "hedefleri_dolas", sahte_dolas)
+    monkeypatch.setattr(
+        cevrim_modulu.tarama_yetenegi, "baslangic_durusuna_don", sahte_don
+    )
+
+    senaryo_cfg = ayarlar.yukle("senaryo/delik_dolasma.yaml")
+    senaryo_cfg["senaryo"]["hata_siniflari"] = {"olumcul": [sebep]}
+
+    tur = cevrim_modulu.bir_tur_kos(_hucre(YavasKol(), cfgler), senaryo_cfg)
+    return tur, donuldu
+
+
+def test_olumcul_hata_turu_kesiyor_ve_isaretliyor(monkeypatch, cfgler) -> None:
+    """Tur ölümcül bitmeli: tamamlandi=False ve olumcul=True."""
+    tur, _ = _olumcul_tur(monkeypatch, cfgler)
+
+    assert tur.olumcul is True, "olumcul bayragi konmadi"
+    assert tur.tamamlandi is False, "olumcul biten tur tamamlandi sayildi"
+    assert tur.sebep == sonuclar.SEBEP_SURUCU_HATASI
+
+
+def test_olumcul_hatadan_sonra_kola_komut_gitmiyor(monkeypatch, cfgler) -> None:
+    """ASIL GÜVENLİK ŞARTI: ölümcül hatadan sonra başlangıca DÖNÜLMEZ.
+
+    Dönüş bir harekettir ve "haberleşme koptu" tam olarak "artık bu kola
+    komut verme" demektir. Eski kodda bu dönüş koşuluyordu.
+    """
+    _, donuldu = _olumcul_tur(monkeypatch, cfgler)
+
+    assert donuldu["cagri"] == 0, (
+        f"olumcul hatadan sonra baslangica donuldu ({donuldu['cagri']} kez)"
+    )
+
+
+def test_olumcul_olmayan_hatada_tur_normal_bitiyor(monkeypatch, cfgler) -> None:
+    """Kilitlenme YALNIZ ölümcül sınıfa özel — kurtarılabilir hata turu kesmez.
+
+    Bu test olmasaydı "her hatada kilitlen" de aynı sonucu verirdi ve çevrim
+    ilk atlanan delikte duruverirdi.
+    """
+    from yetenek import cevrim as cevrim_modulu
+
+    tur, donuldu = _olumcul_tur(
+        monkeypatch, cfgler, sebep=sonuclar.SEBEP_IK_COZUMSUZ
+    )
+    # Sebep 'olumcul' listesine kondu; onu kurtarılabilir yapmak için
+    # sınıflandırmayı boşaltıp yeniden koşuyoruz.
+    senaryo_cfg = ayarlar.yukle("senaryo/delik_dolasma.yaml")
+    senaryo_cfg["senaryo"]["hata_siniflari"] = {"kurtarilabilir": ["ik_cozumsuz"]}
+    tur = cevrim_modulu.bir_tur_kos(_hucre(YavasKol(), cfgler), senaryo_cfg)
+
+    assert tur.olumcul is False
+    assert tur.tamamlandi is True, "kurtarilabilir hata turu kesmemeli"
+
+
+def test_seans_hazirdan_hataya_gecebiliyor() -> None:
+    """HAZIR -> HATA yokluğu ÖZGÜN HATAYI MASKELİYORDU.
+
+    Tur bittiğinde seans HAZIR'a geçiyor; sonrasında bir `SurucuHatasi`
+    düşerse `app/panel.py` HATA'ya geçmek ister ve eski tabloda bu geçiş
+    yoktu — operatör gerçek sebep yerine `GecersizGecis` görürdü.
+
+    "Kilitlen" sözü HATA'dan ÇIKIŞIN kısıtlı olmasıyla tutulur, girişin
+    kısıtlanmasıyla değil; bu yüzden çıkışı da burada sınıyoruz.
+    """
+    from app.seans import GecersizGecis, Seans, SeansDurumu
+
+    seans = Seans()
+    seans.gec(SeansDurumu.KALIBRASYON)
+    seans.gec(SeansDurumu.HAZIR)
+    seans.gec(SeansDurumu.HATA, "ekran yazilamadi")
+    assert seans.durum is SeansDurumu.HATA
+    assert seans.sebep == "ekran yazilamadi"
+
+    with pytest.raises(GecersizGecis):
+        seans.gec(SeansDurumu.HAZIR)
+
+
 def test_yeniden_dene_cevabi_tekrar_dener_ama_sinirsiz_degil(cfgler) -> None:
     """Sınırsız deneme, tek deliğin bütün çevrimi tutması demek olurdu."""
     kol = DusenKol()
@@ -688,7 +801,7 @@ def test_durdur_tusu_durdur_karari_uretir(monkeypatch) -> None:
     kapi = _cvi_kapisi(monkeypatch, {
         "cik": set(), "durdur": {ord("d")}, "duraklat": set(), "devam": set(),
     })
-    assert kapi._tusu_karara_cevir(ord("d")) is Karar.DURDUR
+    assert kapi._tusu_karara_cevir(ord("d"), kol_durmus=False) is Karar.DURDUR
     assert not kapi.cikis_istendi
 
 
@@ -696,7 +809,7 @@ def test_duraklat_tusu_durakla_karari_uretir(monkeypatch) -> None:
     kapi = _cvi_kapisi(monkeypatch, {
         "cik": set(), "durdur": set(), "duraklat": {32}, "devam": set(),
     })
-    assert kapi._tusu_karara_cevir(32) is Karar.DURAKLA
+    assert kapi._tusu_karara_cevir(32, kol_durmus=False) is Karar.DURAKLA
 
 
 def test_cikis_tusu_hem_durdurur_hem_isaretler(monkeypatch) -> None:
@@ -704,16 +817,164 @@ def test_cikis_tusu_hem_durdurur_hem_isaretler(monkeypatch) -> None:
     kapi = _cvi_kapisi(monkeypatch, {
         "cik": {ord("q")}, "durdur": set(), "duraklat": set(), "devam": set(),
     })
-    assert kapi._tusu_karara_cevir(ord("q")) is Karar.DURDUR
+    assert kapi._tusu_karara_cevir(ord("q"), kol_durmus=False) is Karar.DURDUR
     assert kapi.cikis_istendi
 
 
-def test_bilinmeyen_tus_devam_der(monkeypatch) -> None:
-    """waitKey tuş yokken 255 döner; o DEVAM olmalı, yoksa kol hiç yürümez."""
+def test_tus_yoksa_karar_yok(monkeypatch) -> None:
+    """Çeviri "karar yok" diyebilmeli — DEVAM değil.
+
+    Bu test 2026-09-21'e kadar `test_bilinmeyen_tus_devam_der` adıyla tam
+    TERSİNİ sabitliyordu: "255 DEVAM olmalı". Gerekçesi (`yoksa kol hiç
+    yürümez`) kol HAREKET EDERKEN doğruydu; hata, o varsayılanın kol
+    DURMUŞKEN de geçerli olmasıydı — duraklatma böyle çalışmaz hâle geldi.
+    Sözleşme artık doğru katmanda: çeviri `None` der, bağlam karar verir.
+    """
     kapi = _cvi_kapisi(monkeypatch, {
         "cik": {ord("q")}, "durdur": {ord("d")}, "duraklat": {32}, "devam": {ord("c")},
     })
-    assert kapi._tusu_karara_cevir(255) is Karar.DEVAM
+    assert kapi._tusu_karara_cevir(255, kol_durmus=False) is None
+    assert kapi._tusu_karara_cevir(255, kol_durmus=True) is None
+
+
+# --- devam_bekle GERÇEKTEN blokluyor mu (2026-09-21) ---------------------
+#
+# Bu testler `cv2.waitKey`in GERÇEK davranışını taklit eder: tuş basılmamışsa
+# **-1** döner. Kod onu `& 0xFF` ile 255 yapar. Bugüne kadar bu açık gizli
+# kalmıştı çünkü panel testleri hep `ScriptliKapi` (sahte kapı) kullanıyordu
+# ve gerçek `CviKapisi.devam_bekle` hiç koşturulmamıştı — sahte kapı da
+# "tuşa basılmadı" durumunu hiç üretmiyordu.
+
+
+def _waitkey_dizisi(monkeypatch, donusler):
+    """cv2.waitKey'i verilen diziyi döndürecek şekilde sahteler.
+
+    Dizi bittiğinde -1 dönmeye devam eder (gerçek cv2: tuş yok). Çağrı
+    sayısı da tutulur; "blokladı mı" sorusu ancak onunla cevaplanır.
+    """
+    from app import panel as panel_modulu
+
+    durum = {"sira": 0, "cagri": 0}
+
+    def sahte_waitkey(gecikme_ms):
+        durum["cagri"] += 1
+        i = durum["sira"]
+        durum["sira"] += 1
+        return donusler[i] if i < len(donusler) else -1
+
+    monkeypatch.setattr(panel_modulu.cv2, "waitKey", sahte_waitkey)
+    return durum
+
+
+def test_devam_bekle_tus_gelene_kadar_bloklar(monkeypatch) -> None:
+    """ASIL REGRESYON TESTİ: tuş yokken çıkmamalı.
+
+    2026-09-21 öncesi bu döngü İLK turda çıkıyordu (255 -> DEVAM) ve
+    operatörün duraklatması ~30 ms sonra kendiliğinden devama dönüyordu.
+    Burada waitKey önce beş kez -1 (tuş yok) döner; fonksiyon o beşinde de
+    beklemeli ve ancak devam tuşu gelince DEVAM demelidir.
+    """
+    tuslar = {
+        "cik": {ord("q")}, "durdur": {ord("d")},
+        "duraklat": {32}, "devam": {ord("c")},
+    }
+    kapi = _cvi_kapisi(monkeypatch, tuslar)
+    durum = _waitkey_dizisi(monkeypatch, [-1, -1, -1, -1, -1, ord("c")])
+
+    assert kapi.devam_bekle() is Karar.DEVAM
+    assert durum["cagri"] == 6, (
+        f"tus yokken beklemedi: waitKey {durum['cagri']} kez cagrildi"
+    )
+
+
+def test_devam_bekle_tanimsiz_tusla_devam_etmez(monkeypatch) -> None:
+    """Panik anında rastgele bir tuşa basmak "devam" DEMEK DEĞİLDİR.
+
+    Eski çeviri tanımadığı her tuş için DEVAM diyordu; operatör kola bakarken
+    klavyeye çarpsa kol yürürdü. Burada üç tanımsız tuştan sonra DURDUR gelir.
+    """
+    tuslar = {
+        "cik": {ord("q")}, "durdur": {ord("d")},
+        "duraklat": {32}, "devam": {ord("c")},
+    }
+    kapi = _cvi_kapisi(monkeypatch, tuslar)
+    durum = _waitkey_dizisi(
+        monkeypatch, [ord("x"), ord("z"), ord("1"), ord("d")]
+    )
+
+    assert kapi.devam_bekle() is Karar.DURDUR
+    assert durum["cagri"] == 4
+
+
+def test_devam_bekle_duraklat_tusunu_devam_sanmaz(monkeypatch) -> None:
+    """Zaten duraklamış kolu yeniden duraklatmak beklemeye devam etmektir.
+
+    Duraklat ile devam AYRI tuşlara bağlıysa (boşluk aç/kapa değilse)
+    duraklat tuşuna basmak çıkış sebebi olamaz.
+    """
+    tuslar = {
+        "cik": {ord("q")}, "durdur": {ord("d")},
+        "duraklat": {ord("p")}, "devam": {ord("c")},
+    }
+    kapi = _cvi_kapisi(monkeypatch, tuslar)
+    durum = _waitkey_dizisi(monkeypatch, [ord("p"), ord("p"), ord("c")])
+
+    assert kapi.devam_bekle() is Karar.DEVAM
+    assert durum["cagri"] == 3
+
+
+def test_bosluk_yururken_duraklatir_durmusken_devam_ettirir(monkeypatch) -> None:
+    """Aç/kapa niyeti GERÇEK ayarla sınanır.
+
+    config/cell.yaml boşluğu hem `duraklat` hem `devam` listesine koyuyor.
+    Eski kodda sıra yüzünden boşluk DAİMA duraklattı; `devam` listesindeki
+    boşluk hiç görülmedi ve operatör duraklattığı kolu boşlukla devam
+    ettiremezdi. Tuşlar burada elle yazılmaz, ayardan okunur.
+    """
+    from app import panel as panel_modulu
+
+    kayit = ayarlar.al(ayarlar.yukle("cell.yaml"), "operator.tuslar")
+    tuslar = {
+        ad: panel_modulu._tus_kodlari(kayit[ad])
+        for ad in ("baslat", "duraklat", "durdur", "devam", "cik")
+    }
+    bosluk = panel_modulu._OZEL_TUSLAR["bosluk"]
+    assert bosluk in tuslar["duraklat"] and bosluk in tuslar["devam"], (
+        "ayar boslugu aç/kapa olarak tanimlamiyor; bu test o niyeti sinar"
+    )
+
+    kapi = _cvi_kapisi(monkeypatch, tuslar)
+    assert kapi._tusu_karara_cevir(bosluk, kol_durmus=False) is Karar.DURAKLA
+    assert kapi._tusu_karara_cevir(bosluk, kol_durmus=True) is Karar.DEVAM
+
+
+def test_durdur_ve_cikis_her_iki_baglamda_da_gecerli(monkeypatch) -> None:
+    """Operatör "dur" dediğinde hiçbir eşleşme onu geçersiz kılmamalı."""
+    tuslar = {
+        "cik": {ord("q")}, "durdur": {ord("d")},
+        "duraklat": {32}, "devam": {ord("c")},
+    }
+    for durmus in (False, True):
+        kapi = _cvi_kapisi(monkeypatch, tuslar)
+        assert kapi._tusu_karara_cevir(ord("d"), kol_durmus=durmus) is Karar.DURDUR
+        assert kapi._tusu_karara_cevir(ord("q"), kol_durmus=durmus) is Karar.DURDUR
+        assert kapi.cikis_istendi
+
+
+def test_yokla_tus_yokken_devam_der(monkeypatch) -> None:
+    """yokla()'nın sözleşmesi DEĞİŞMEDİ: kol yürürken sessizlik devamdır.
+
+    Düzeltmenin bu tarafı bozmaması şart — bozulsaydı kol hiç yürümezdi.
+    waitKey burada gerçek cv2 gibi -1 döner.
+    """
+    tuslar = {
+        "cik": {ord("q")}, "durdur": {ord("d")},
+        "duraklat": {32}, "devam": {ord("c")},
+    }
+    kapi = _cvi_kapisi(monkeypatch, tuslar)
+    _waitkey_dizisi(monkeypatch, [-1])
+
+    assert kapi.yokla() is Karar.DEVAM
 
 
 def test_yoklama_kisilir(monkeypatch) -> None:

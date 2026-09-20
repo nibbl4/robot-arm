@@ -142,7 +142,29 @@ class Koruma:
         korumanın sessizce devre dışı kalması, olmamasından kötüdür.
         """
         carpisma_cfg = ayarlar.varsa(robot_cfg, "carpisma")
-        if carpisma_cfg is None or not bool(ayarlar.varsa(carpisma_cfg, "etkin", True)):
+        if carpisma_cfg is None:
+            # AYAR BÖLÜMÜ HİÇ YOK. `varsa()` sessizce None döndüğü için bu,
+            # bölüm silindiğinde de ADI YANLIŞ YAZILDIĞINDA da aynı sonucu
+            # verir ve 2026-09-21'e kadar TEK SATIR LOG BİLE düşmüyordu:
+            # koruma kapanıyor, her hareket korumasız koşuyor, hiçbir yerde
+            # görünmüyordu. Bu docstring'in kendi cümlesine aykırıydı —
+            # "korumanın sessizce devre dışı kalması, olmamasından kötüdür".
+            loglama.uyari(
+                _kayitci,
+                "koruma_kurulamadi",
+                sebep="carpisma_bolumu_yok",
+                etki="hareketler korumasiz kosacak",
+            )
+            return None
+        if not bool(ayarlar.varsa(carpisma_cfg, "etkin", True)):
+            # Bilinçli kapatma. Yine de loglanır: hangi ölçümün korumasız
+            # alındığı sonradan sorulacak bir sorudur.
+            loglama.uyari(
+                _kayitci,
+                "koruma_kapali",
+                sebep="carpisma.etkin=false",
+                etki="hareketler korumasiz kosacak",
+            )
             return None
 
         alet_yolu = ayarlar.varsa(hucre_cfg, "alet.tanim_dosyasi")

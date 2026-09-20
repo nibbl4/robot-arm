@@ -58,7 +58,19 @@ class SeansDurumu(Enum):
 _GECISLER: dict[SeansDurumu, frozenset] = {
     SeansDurumu.KAPALI: frozenset({SeansDurumu.KALIBRASYON}),
     SeansDurumu.KALIBRASYON: frozenset({SeansDurumu.HAZIR, SeansDurumu.HATA, SeansDurumu.KAPALI}),
-    SeansDurumu.HAZIR: frozenset({SeansDurumu.CALISIYOR, SeansDurumu.KALIBRASYON, SeansDurumu.KAPALI}),
+    # HAZIR -> HATA 2026-09-21'de eklendi. Yokluğu ÖZGÜN HATAYI MASKELİYORDU:
+    # `app/panel.py` bir `SurucuHatasi` yakalayıp HATA'ya geçmeye çalıştığında,
+    # seans o sırada HAZIR ise `gec()` `GecersizGecis` fırlatıyor ve operatör
+    # gerçek sebep yerine durum makinesi hatası görüyordu. Somut yol: tur
+    # bittiğinde seans HAZIR'a geçer, sonra `_ekrani_sun` -> `_kaydet`
+    # "ekran yazilamadi" diye düşer.
+    #
+    # "Kilitlen" sözü HATA'dan ÇIKIŞIN kısıtlı olmasıyla tutulur (aşağıda
+    # yalnız KAPALI), HATA'ya GİRİŞİ kısıtlamakla değil: ölümcül hata her
+    # çalışma durumunda olabilir.
+    SeansDurumu.HAZIR: frozenset(
+        {SeansDurumu.CALISIYOR, SeansDurumu.KALIBRASYON, SeansDurumu.HATA, SeansDurumu.KAPALI}
+    ),
     SeansDurumu.CALISIYOR: frozenset(
         {SeansDurumu.DURDURULDU, SeansDurumu.HAZIR, SeansDurumu.HATA, SeansDurumu.KAPALI}
     ),

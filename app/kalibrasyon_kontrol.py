@@ -58,6 +58,7 @@ from common import log as loglama  # noqa: E402
 from driver.base import Poz, RobotDriver, SurucuHatasi  # noqa: E402
 from driver.camera import Camera  # noqa: E402
 from kinematics import cerceveler  # noqa: E402
+from yetenek.kapi import Karar  # noqa: E402
 
 _kayitci = logging.getLogger("app.kalibrasyon_kontrol")
 
@@ -110,12 +111,22 @@ def kontrol_et(
     kamera: Camera,
     hucre_cfg: dict[str, Any],
     referans: Optional[dict] = None,
+    kapi: Optional[Any] = None,
 ) -> KontrolSonucu:
     """Referans pozlara gidip işaretin kaymasını ölçer.
 
     `referans` verilmezse diskten okunur. Testler açıkça verir: kalibrasyon
     dosyaları makineye özeldir (.gitignore) ve varlığına bağlı bir test temiz
     bir klonda başka sonuç verir.
+
+    `kapi` OPERATÖRÜN DURDURMA YOLUDUR ve 2026-09-21'de eklendi. Bu kontrol
+    seans başında, panel penceresi AÇIKKEN koşuyor ve kol altı poza gidiyor;
+    o süre boyunca durdurma tuşu ÇALIŞMIYORDU çünkü bekleme
+    `while not bitti_mi(): pass` biçimindeydi — `yetenek/bekleme.py` tam bu
+    kalıbı kaldırmak için yazılmıştı ama bu kopya gözden kaçmıştı.
+
+    Kapı verilmezse davranış eskisiyle BİREBİR aynıdır: ölçüm araçları ve
+    testler kapısız çağırmaya devam eder.
     """
     kontrol_cfg = ayarlar.al(hucre_cfg, "kalibrasyon.kontrol")
     butce_s = float(ayarlar.al(kontrol_cfg, "butce_s"))
@@ -135,7 +146,7 @@ def kontrol_et(
         loglama.hata(_kayitci, "el_goz_dosyasi_yok", sebep="zincirin ortasi eksik")
         return KontrolSonucu(DURUM_REFERANS_YOK, butce_s=butce_s)
 
-    baglam = _Baglam.kur(kol, kamera, hucre_cfg, kamera_flansta)
+    baglam = _Baglam.kur(kol, kamera, hucre_cfg, kamera_flansta, kapi)
 
     baslangic_s = kol.durum_al().zaman_damgasi_s
     sapmalar_mm: list[float] = []
@@ -211,8 +222,9 @@ class _Baglam:
     """
 
     def __init__(self, kol, kamera, hucre_cfg, ic, ic_kose, nesne_sablonu,
-                 kamera_flansta, taban_dunyada, hedef=None) -> None:
+                 kamera_flansta, taban_dunyada, hedef=None, kapi=None) -> None:
         self._kol = kol
+        self._kapi = kapi
         self._kamera = kamera
         self._hucre_cfg = hucre_cfg
         self._ic = ic
@@ -223,7 +235,7 @@ class _Baglam:
         self._hedef = hedef
 
     @classmethod
-    def kur(cls, kol, kamera, hucre_cfg, kamera_flansta) -> "_Baglam":
+    def kur(cls, kol, kamera, hucre_cfg, kamera_flansta, kapi=None) -> "_Baglam":
         ic, _ = kalibrasyon_elgoz.ic_parametreleri_sec(kamera)
         hedef = fabrika.kalibrasyon_hedefi_yap(hucre_cfg, kol)
         if hedef is not None:
@@ -239,6 +251,7 @@ class _Baglam:
             kamera_flansta,
             _poz_ayardan(ayarlar.al(hucre_cfg, "hucre.robot_tabani_dunyada")),
             hedef,
+            kapi,
         )
 
     def isareti_kaldir(self) -> None:
@@ -254,6 +267,24 @@ class _Baglam:
         if self._hedef is not None:
             self._hedef.kaldir()
 
+    def _bekle(self) -> bool:
+        """Hareket bitene kadar bekler; operatör durdurursa False döner.
+
+        `yetenek/bekleme.hareket_bitene_kadar`ın kalıbı. O fonksiyon `Hucre`
+        ister, burada `Hucre` yok — bu bir kalibrasyon aracı, yetenek katmanı
+        değil — o yüzden aynı karar burada kuruluyor.
+
+        KOL BURADA DURDURULUR, çağıranda değil: tuşa basma ile kolun durması
+        arasına başka bir iş girmemeli.
+        """
+        while not self._kol.bitti_mi():
+            if self._kapi is None:
+                continue
+            if self._kapi.yokla() is not Karar.DEVAM:
+                self._kol.dur()
+                return False
+        return True
+
     def olc(self, kamera_pozu_dunyada: Poz) -> Optional[Poz]:
         """Bir pozdan işaretin dünya pozunu ölçer; görülemezse None."""
         try:
@@ -262,8 +293,13 @@ class _Baglam:
             )
         except SurucuHatasi:
             return None
-        while not self._kol.bitti_mi():
-            pass
+        # MEŞGUL DÖNGÜ DEĞİL: `yetenek/bekleme.py` tam bu kalıbı ortadan
+        # kaldırmak için yazılmıştı ama bu kopya gözden kaçmıştı. Buradaki
+        # önemli: kontrol SEANS BAŞINDA, panel penceresi açıkken koşuyor
+        # (app/panel.py) ve kol altı poza giderken operatörün durdurma tuşu
+        # ÇALIŞMIYORDU. Kapı yoksa davranış eskisiyle birebir aynı kalır.
+        if not self._bekle():
+            return None
 
         # Poz ve görüntü AYNI ANDAN alınır; arası açılırsa zincir kayar.
         flans_tabanda = self._kol.durum_al().flans_pozu_robot_tabaninda

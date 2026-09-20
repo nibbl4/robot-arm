@@ -211,3 +211,54 @@ def test_bastirma_butcesi_olculen_sayiyla_tutarli() -> None:
     assert butce_m >= 2.0 * (inis_m + olculen_m), (
         "butce olculenin iki katindan az; bozulmaya pay kalmiyor"
     )
+
+
+# --- koruma kapandığında SESSİZ kalmamalı (2026-09-21) -------------------
+#
+# `Koruma.ayardan` `carpisma` bölümünü `ayarlar.varsa` ile okuyor ve bölüm
+# yoksa `None` dönüyordu — TEK SATIR LOG BİLE DÜŞMEDEN. Bölümün silinmesi de
+# adının YANLIŞ YAZILMASI da aynı sonucu veriyordu: her hareket korumasız
+# koşar, hiçbir yerde görünmez. Fonksiyonun kendi docstring'i bunun tersini
+# söylüyordu: "korumanın sessizce devre dışı kalması, olmamasından kötüdür".
+
+
+def test_carpisma_bolumu_yoksa_koruma_kurulmaz_ama_uyarir(caplog) -> None:
+    """Bölüm hiç yoksa (ya da adı yanlış yazılmışsa) uyarı düşmeli."""
+    hucre_cfg = ayarlar.yukle("cell.yaml")
+
+    with caplog.at_level("WARNING"):
+        koruma = koruma_modulu.Koruma.ayardan({"robot": {}}, hucre_cfg)
+
+    assert koruma is None
+    assert any("koruma_kurulamadi" in kayit.message for kayit in caplog.records), (
+        "koruma sessizce kapandi; log yok"
+    )
+
+
+def test_carpisma_kapaliysa_koruma_kurulmaz_ama_uyarir(caplog) -> None:
+    """Bilinçli kapatma da loglanır: hangi ölçümün korumasız alındığı sorulur."""
+    robot_cfg = ayarlar.yukle("robot.yaml")
+    hucre_cfg = ayarlar.yukle("cell.yaml")
+    robot_cfg["carpisma"]["etkin"] = False
+
+    with caplog.at_level("WARNING"):
+        koruma = koruma_modulu.Koruma.ayardan(robot_cfg, hucre_cfg)
+
+    assert koruma is None
+    assert any("koruma_kapali" in kayit.message for kayit in caplog.records)
+
+
+def test_ayar_yerindeyken_koruma_kuruluyor_ve_uyarmiyor(caplog) -> None:
+    """Olağan yolda uyarı ÇIKMAMALI — çıksaydı uyarı anlamsızlaşırdı."""
+    robot_cfg = ayarlar.yukle("robot.yaml")
+    hucre_cfg = ayarlar.yukle("cell.yaml")
+
+    with caplog.at_level("WARNING"):
+        koruma = koruma_modulu.Koruma.ayardan(robot_cfg, hucre_cfg)
+
+    assert koruma is not None, "olagan ayarla koruma kurulamadi"
+    assert not any(
+        "koruma_kurulamadi" in kayit.message or "koruma_kapali" in kayit.message
+        for kayit in caplog.records
+    )
+

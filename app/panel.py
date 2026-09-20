@@ -99,10 +99,29 @@ class CviKapisi(OperatorKapisi):
         # panel çizimi 0.66 ms, kare almak 565 ms (ölçüldü). Canlı
         # görüntü bu makinede bir kare = 5269 fizik adımı demek.
         self._ciz(None)
-        return self._tusu_karara_cevir(cv2.waitKey(1) & 0xFF)
+        # KOL HAREKET EDİYOR: karar yoksa yürümeye devam. `None`u burada
+        # DEVAM'a çeviren şey bu bağlamdır, çevirinin kendisi değil.
+        karar = self._tusu_karara_cevir(cv2.waitKey(1) & 0xFF, kol_durmus=False)
+        return Karar.DEVAM if karar is None else karar
 
     def devam_bekle(self) -> Karar:
-        """Kol durmuş hâlde bekler. BLOKLAR — ve bloklaması doğrudur."""
+        """Kol durmuş hâlde bekler. BLOKLAR — ve bloklaması doğrudur.
+
+        2026-09-21'e kadar BLOKLAMIYORDU ve duraklatma fiilen yoktu. Sebep
+        tek satırdı: `cv2.waitKey` tuş basılmadığında -1 döner, `& 0xFF` onu
+        255 yapar, çeviri de tanımadığı her tuş için DEVAM derdi. Yani
+        operatör boşluğa basıp kolu duraklattığında bu döngü ~30 ms sonra
+        DEVAM ile çıkıyor, hareket yeniden komutlanıyordu — "duraklat" fiilen
+        "anlık dur-devam"dı ve operatör kola bakacak zaman bulamıyordu.
+        İkinci etkisi daha kötüydü: panik anında basılan TANIMSIZ bir tuş da
+        "devam" demekti.
+
+        Kök sebep, aynı çevirinin iki ZIT bağlamda kullanılmasıydı. Kol
+        hareket ederken "tuş yok = devam" DOĞRU; kol durmuşken "tuş yok =
+        beklemeye devam" olmalı. Tek varsayılan ikisine birden hizmet edemez;
+        bu yüzden çeviri artık "karar yok" diyebiliyor (`None`) ve kararı
+        bağlam veriyor.
+        """
         loglama.olay(_kayitci, "operator_bekleniyor")
         secenek = "devam / cik" + (" / ogret" if self._ogret is not None else "")
         while True:
@@ -116,9 +135,11 @@ class CviKapisi(OperatorKapisi):
                 cv2.waitKey(1)
                 self._ogret()
                 continue
-            karar = self._tusu_karara_cevir(tus)
+            karar = self._tusu_karara_cevir(tus, kol_durmus=True)
             if karar is Karar.DEVAM or karar is Karar.DURDUR:
                 return karar
+            # None (tuş yok / tanımsız) ve DURAKLA burada BEKLEMEKTİR.
+            # Zaten duraklamış bir kolu yeniden duraklatmak bir şey demez.
 
     def sor(self, soru: Soru) -> Cevap:
         """Müdahale sınıfı hatada operatöre sorar (PROJE.md §4).
@@ -141,17 +162,41 @@ class CviKapisi(OperatorKapisi):
 
     # --- tuş çevirisi ----------------------------------------------------
 
-    def _tusu_karara_cevir(self, tus: int) -> Karar:
+    def _tusu_karara_cevir(self, tus: int, kol_durmus: bool) -> Optional[Karar]:
+        """Tuşu karara çevirir; KARAR YOKSA `None` döner.
+
+        `None` "devam" DEMEZ — "operatör bir şey söylemedi" demektir. Ayrımı
+        çağıran yapar: kol yürürken sessizlik devamdır, kol dururken
+        beklemektir. Eskiden burada doğrudan DEVAM dönülüyordu ve duraklatma
+        bu yüzden çalışmıyordu (bkz. `devam_bekle`).
+
+        `kol_durmus` gerekli çünkü AYNI TUŞUN iki anlamı var: ayar boşluğu
+        hem `duraklat` hem `devam` listesine koyuyor (aç/kapa niyeti,
+        config/cell.yaml). Kol yürürken boşluk "duraklat", durmuşken "devam"
+        demektir. Bağlam olmasaydı sıra birini daima yutardı — nitekim
+        yutuyordu: `devam` listesindeki boşluk hiç görülmüyordu.
+
+        Durdurma ve çıkış her iki bağlamda da aynıdır ve önce bakılır:
+        operatör "dur" dediğinde başka hiçbir eşleşme onu geçersiz kılmamalı.
+        """
         if tus in self._tuslar["cik"]:
             self.cikis_istendi = True
             return Karar.DURDUR
         if tus in self._tuslar["durdur"]:
             return Karar.DURDUR
+
+        if kol_durmus:
+            # Kol durmuş: aranan şey DEVAM. Duraklatma tuşu burada anlamsız
+            # (zaten duraklı) ve `None` ile beklemeye çevrilir.
+            if tus in self._tuslar["devam"]:
+                return Karar.DEVAM
+            return None
+
         if tus in self._tuslar["duraklat"]:
             return Karar.DURAKLA
         if tus in self._tuslar["devam"]:
             return Karar.DEVAM
-        return Karar.DEVAM
+        return None
 
 
 # --- panel ----------------------------------------------------------------
@@ -178,13 +223,30 @@ class Panel:
         self._kamera = None
         self._hucre = None
         self._kapi = None
+        # `_bagla()` içinde kuruluyor; burada da tanımlanması şart. Kurulum
+        # yarıda düşerse `_kes()` ve `_turlari_kos` bu alana bakıyor ve
+        # tanımsız olsaydı asıl hatanın üstüne bir `AttributeError` binerdi.
+        self._parca_sahnesi = None
 
     # --- yaşam döngüsü ---------------------------------------------------
 
     def kos(self) -> int:
-        self._bagla()
-        self._pencereyi_ac()
+        """Seansı yürütür. BAĞLANTI DA try/finally İÇİNDE.
+
+        2026-09-21'e kadar `_bagla()` ile `_pencereyi_ac()` try bloğunun
+        DIŞINDAYDI ve bu bir kaynak sızıntısıydı: `_bagla` önce kolu
+        bağlıyor, sonra kamera, dedektör, parça modeli ve sahneyi kuruyor.
+        O dördünden biri düşerse (ayar eksik, tarif bozuk, dosya yok)
+        `finally: self._kes()` HİÇ KOŞMUYORDU.
+
+        Simülasyonda bedeli sızan bir PyBullet istemcisi; gerçek hücrede
+        BAĞLI VE ENERJİLİ BIRAKILMIŞ BİR KOL ve operatörün ekranında bir
+        traceback. `finally` her istisna tipinde koştuğu için düzeltme
+        `SurucuHatasi` ile sınırlı değil.
+        """
         try:
+            self._bagla()
+            self._pencereyi_ac()
             if not self._kalibrasyonu_kontrol_et():
                 # Kontrol düştü: seans HATA'da ve §4'e göre KİLİTLİ. Ekran
                 # yine de gösterilir — operatörün sebebi görmesi gerekiyor.
@@ -355,8 +417,10 @@ class Panel:
             self._seans.gec(SeansDurumu.HAZIR, "kontrol atlandi")
             return True
 
+        # Kapı GEÇİLİR: kontrol sırasında da kol durdurulabilmeli. Kapısız
+        # çağrıldığında (ölçüm araçları, testler) davranış değişmez.
         self._kontrol_sonucu = kalibrasyon_kontrol.kontrol_et(
-            self._kol, self._kamera, self._hucre_cfg
+            self._kol, self._kamera, self._hucre_cfg, kapi=self._kapi
         )
         if self._kontrol_sonucu.gecti:
             self._seans.gec(SeansDurumu.HAZIR)
@@ -376,6 +440,25 @@ class Panel:
             self._seans.gec(SeansDurumu.CALISIYOR)
             tur = cevrim.bir_tur_kos(self._hucre, self._senaryo_cfg)
             ozet = ozet_modulu.ozetle(tur)
+
+            # ÖLÜMCÜL HATA — §4: "dur ve kilitlen". 2026-09-21'e kadar bu
+            # kontrol yoktu: ölümcül sebep yalnız hedef döngüsünü kırıyordu,
+            # tur "tamamlandı" dönüyor, panel seansı HAZIR'a alıp BİR SONRAKİ
+            # TURA giriyordu. Yani sürücüyle haberleşme koptuğunda sistem
+            # koşmaya devam ediyordu.
+            #
+            # Kilitlenme seans durumuyla yapılır: HATA'dan çıkış yalnız
+            # KAPALI'ya (app/seans.py). Operatör sebebi giderip seansı
+            # yeniden başlatır.
+            if tur.olumcul:
+                self._seans.gec(SeansDurumu.HATA, ozet.sebep)
+                loglama.hata(
+                    _kayitci, "panel_olumcul_hatada_kilitlendi",
+                    tur=tur_sirasi, sebep=ozet.sebep,
+                )
+                self._ekrani_sun(tur, ozet, tur_sirasi)
+                self._son_ekrani_bekle()
+                return 1
 
             durduruldu = _durduruldu_mu(self._kapi)
             self._seans.gec(
