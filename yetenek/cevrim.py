@@ -23,10 +23,11 @@ from dataclasses import dataclass, field
 from typing import Any, Optional
 
 from common import ayarlar
+from common import log as loglama
 from driver.base import SurucuHatasi
 from yetenek import tarama as tarama_yetenegi
 from yetenek.dolasma import hedefleri_dolas
-from yetenek.hatalar import HataSiniflari
+from yetenek.hatalar import SINIF_OLUMCUL, HataSiniflari
 from yetenek.hucre import Hucre
 from yetenek.sonuclar import (
     SEBEP_OPERATOR_DURDURDU,
@@ -75,6 +76,12 @@ class TurSonucu:
     dolasmalar: tuple[DolasmaKaydi, ...] = field(default_factory=tuple)
     basarisiz_tarama: Optional[TaramaSonucu] = None
     sebep: str = SEBEP_TAMAM
+
+    # Tur ÖLÜMCÜL bir hatayla kesildi mi (§4: "dur ve kilitlen"). Sınıflandırma
+    # tarifte durduğu için kararı BURADA veriyoruz ve bayrak olarak taşıyoruz:
+    # çağıranın (app/panel.py) tarifi yeniden okuyup sınıflandırmayı ikinci kez
+    # türetmesi, iki yerin ayrışabileceği bir kopya olurdu.
+    olumcul: bool = False
 
     def son_kayit(self) -> Optional[DolasmaKaydi]:
         """En son tarama+dolaşma çifti — operatör ekranının gösterdiği şey."""
@@ -140,6 +147,39 @@ def bir_tur_kos(hucre: Hucre, senaryo_cfg: dict[str, Any]) -> TurSonucu:
                     tur_suresi_s=_gecen_s(hucre, tur_baslangici_s),
                     dolasmalar=tuple(dolasmalar),
                     sebep=SEBEP_OPERATOR_DURDURDU,
+                )
+
+            # ÖLÜMCÜL SINIF — §4: "dur ve kilitlen". 2026-09-21'e kadar bu
+            # kontrol YOKTU ve belgeyle kod ayrışıyordu: `yetenek/dolasma.py`
+            # ölümcül sebepte yalnız HEDEF döngüsünü kırıyor, tur ise aşağıda
+            # `tur_sonunda_baslangica_don` ile KOLU HAREKET ETTİRİP
+            # `tamamlandi=True` dönüyordu. Panel de onu HAZIR sayıp bir
+            # sonraki tura giriyordu — yani sürücüyle haberleşme koptuğunda
+            # sistem koşmaya devam ediyordu.
+            #
+            # Dönüş YAPILMAZ, çünkü dönüş bir harekettir ve ölümcül hata tam
+            # olarak "artık bu kola komut verme" demektir.
+            if siniflar.sinif(dolasma_sonucu.sebep) == SINIF_OLUMCUL:
+                # Hangi delikte koptuğu son dokunuştan gelir: `DolasmaSonucu`
+                # sebebi taşır ama deliği taşımaz.
+                son_dokunus = (
+                    dolasma_sonucu.dokunuslar[-1]
+                    if dolasma_sonucu.dokunuslar
+                    else None
+                )
+                loglama.hata(
+                    _kayitci,
+                    "tur_olumcul_hatayla_kesildi",
+                    sebep=dolasma_sonucu.sebep,
+                    delik=son_dokunus.model_adi if son_dokunus else "-",
+                    basarisiz=dolasma_sonucu.basarisiz_sayisi,
+                )
+                return TurSonucu(
+                    tamamlandi=False,
+                    tur_suresi_s=_gecen_s(hucre, tur_baslangici_s),
+                    dolasmalar=tuple(dolasmalar),
+                    sebep=dolasma_sonucu.sebep,
+                    olumcul=True,
                 )
 
         else:

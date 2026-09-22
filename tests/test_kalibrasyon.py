@@ -25,6 +25,8 @@ import pytest
 
 from app import kalibrasyon_elgoz, kalibrasyon_ic
 from common import ayarlar, fabrika
+from app import kalibrasyon_kontrol
+from yetenek.kapi import Karar
 from driver.base import Poz, RobotDriver, SurucuHatasi
 from kinematics import cerceveler, el_goz
 
@@ -382,3 +384,76 @@ def test_elgoz_alt_kumeler_ayni_cevabi_veriyor(elgoz: dict) -> None:
     budur. Saçılma büyürse çözüm veriye değil gürültüye oturmuş demektir.
     """
     assert elgoz["alt_kume_sayisi"] >= 2, "alt kume cozulemedi; saclima olculemez"
+
+
+# --- kontrol sırasında durdurulabilmeli (2026-09-21) ---------------------
+#
+# `_Baglam.olc` hareketi `while not bitti_mi(): pass` ile bekliyordu. Bu
+# kontrol SEANS BAŞINDA, panel penceresi açıkken koşuyor ve kol altı poza
+# gidiyor; o süre boyunca operatörün durdurma tuşu çalışmıyordu. PyBullet
+# gerekmez: sınanan şey bekleme KARARI.
+
+
+class _SahteKolBekleme:
+    """`bitti_mi` birkaç kez False döner, sonra True. `dur()` sayılır."""
+
+    def __init__(self, kalan: int = 3) -> None:
+        self._kalan = kalan
+        self.durduruldu = 0
+
+    def bitti_mi(self) -> bool:
+        if self._kalan > 0:
+            self._kalan -= 1
+            return False
+        return True
+
+    def dur(self) -> None:
+        self.durduruldu += 1
+
+
+class _SahteKapi:
+    """Verilen kararları sırayla döndürür; bitince DEVAM."""
+
+    def __init__(self, kararlar) -> None:
+        self._kararlar = list(kararlar)
+        self.yoklama = 0
+
+    def yokla(self):
+        self.yoklama += 1
+        return self._kararlar.pop(0) if self._kararlar else Karar.DEVAM
+
+
+def _baglam(kol, kapi):
+    return kalibrasyon_kontrol._Baglam(
+        kol=kol, kamera=None, hucre_cfg={}, ic=None, ic_kose=(),
+        nesne_sablonu=None, kamera_flansta=None, taban_dunyada=None,
+        hedef=None, kapi=kapi,
+    )
+
+
+def test_kontrol_beklemesi_operator_durdurunca_kesiliyor() -> None:
+    """Operatör durdurunca bekleme biter ve KOL DURDURULUR."""
+    kol = _SahteKolBekleme(kalan=10)
+    kapi = _SahteKapi([Karar.DEVAM, Karar.DURDUR])
+
+    assert _baglam(kol, kapi)._bekle() is False
+    assert kol.durduruldu == 1, "kol durdurulmadi"
+
+
+def test_kontrol_beklemesi_kapisiz_eskisi_gibi_kosuyor() -> None:
+    """Kapı yoksa davranış DEĞİŞMEMELİ — ölçüm araçları kapısız çağırıyor."""
+    kol = _SahteKolBekleme(kalan=3)
+
+    assert _baglam(kol, None)._bekle() is True
+    assert kol.durduruldu == 0
+
+
+def test_kontrol_beklemesi_devam_derken_kesilmiyor() -> None:
+    """DEVAM kararı beklemeyi kesmemeli, yoksa kontrol hiç koşamaz."""
+    kol = _SahteKolBekleme(kalan=3)
+    kapi = _SahteKapi([Karar.DEVAM, Karar.DEVAM, Karar.DEVAM])
+
+    assert _baglam(kol, kapi)._bekle() is True
+    assert kol.durduruldu == 0
+    assert kapi.yoklama == 3
+
