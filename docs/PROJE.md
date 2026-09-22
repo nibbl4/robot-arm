@@ -1081,9 +1081,31 @@ kez sayıyla göründüğü yer. **Düzeltilmedi**, çünkü önce eğimin ne ka
 gerçek hücrede de olacağı ölçülmeli.
 
 Sınırlar bunun üzerine kondu (`config/regresyon.yaml`) ve ölçülenin ~1.6
-katında tutuldu. Kalan tek bilinmeyen **macOS ile Linux CI arasındaki fark**:
-yerelde ölçülemez, ilk CI koşusu söyleyecek. Fark çıkarsa buraya yazılacak,
-sınır sessizce gevşetilmeyecek.
+katında tutuldu. Kalan tek bilinmeyen **macOS ile Linux CI arasındaki fark**
+idi: yerelde ölçülemez.
+
+**ÖLÇÜLDÜ (2026-09-22) ve fark YOK.** Aynı 10 turluk koşu iki platformda:
+
+| | macOS (TinyRenderer) | Linux CI |
+|---|---|---|
+| ortalama sapma | 0.048 mm | **0.048 mm** |
+| en kötü sapma | 0.155 mm | **0.155 mm** |
+| kimlik doğruluğu | %100 | **%100** |
+| oturtulmuş ort. / en kötü | 0.0192 / 0.0409 mm | **0.0192 / 0.0409 mm** |
+| oturtma artığı | 0.0501 mm | **0.0501 mm** |
+
+Basılan her basamakta aynı, yani belirlenimcilik platformu da kapsıyor.
+Ölçümü görünür kılan şey CI'a eklenen **kayıt adımı**: pytest çıktıyı
+yuttuğu için test yeşil olduğunda ölçülen sapma hiçbir yerde görünmüyordu —
+*"geçti"* ile *"ne kadar geçti"* farklı sorular. Artık her CI koşusu bir
+ölçüm kaydı bırakıyor.
+
+**Sınırlar buna rağmen DARALTILMADI.** Platform payı sıfır çıktı ama pay
+yalnız onun için ayrılmamıştı: runner donanımı, OpenCV/PyBullet ara sürümleri
+ve tur sayısının kuyruğu ne kadar örneklediği de aynı payın içinde. 1.6 kat
+zaten 1.6 katlık bir bozulmayı yakalıyor; bugünkü 5-6 kattan gelen kazanç
+alındı. Daha da daraltmak ancak o üç kalemin her biri ölçüldükten sonra
+anlamlı olur.
 
 **Ölçülen bir kayma da not edildi:** oturtulmuş sapmanın EN KÖTÜSÜ bu belgede
 0.054 mm yazıyor (2026-09-05), bugün 0.0693 mm ölçülüyor. Ortalama tutuyor
@@ -2667,6 +2689,7 @@ Verilen kararlar ve gerekçeleri. Bir karar değişirse eskisi silinmez, üstü 
 | 2026-09-21 | Test eşikleri **ayara taşındı** (`config/regresyon.yaml`) | docs/CODING_RULES.md "kodda sabit sayı olmaz" diyor ve kural test tarafında uygulanmamıştı: `_ORTALAMA_ESIK_MM = 0.30` test kodunda duruyordu. Kalıp zaten vardı — çevrim süresi sınırı tarifte. Artık her sınırın yanında ölçüm günlüğü ve payı yazılı | Test eşiklerinin üretim ayarı olmadığı, dolayısıyla kuralın onları kapsamadığı savunulabilirdi. Reddedildi: bir sayının nereden geldiğini üç ay sonra soracak kişi için test eşiği ile üretim eşiği arasında fark yok. Dosya ayrı tutuldu ki üretim ayarıyla karışmasın |
 | 2026-09-21 | Dedektör sınırları **5-6 kattan ~1.6 kata** daraltıldı | Ölçülen 0.047/0.210 mm, sınır 0.30/1.00 idi: doğruluk 5-6 kat bozulsa CI yeşil kalırdı. Daraltmadan ÖNCE belirlenimcilik ölçüldü (aynı yerleşimde 4e-8 mm fark, ayrı süreçte birebir aynı) — ölçülmeseydi sıkı sınır CI'ı kırılgan yapardı. Oturtma artığına ilk kez MUTLAK sınır kondu: göreli test ("oturtulmuş < ham") kimlik kaybını görmez, yaw önceli deneyinde ham bit düzeyinde aynı kalmışken oturtulmuş sapma 37.58 mm'ye çıkmıştı | Sınırı ölçülenin hemen üstüne çekmek (1.1x) daha sıkı olurdu ve reddedildi: macOS ile Linux CI arasındaki fark HENÜZ ÖLÇÜLMEDİ, yerelde ölçülemez. 1.6 kat o bilinmeyene ayrılan paydır ve ilk CI koşusu farkı söyleyince §3'e yazılacak — sınır sessizce gevşetilmeyecek |
 | 2026-09-21 | `app/olcum.py` CI'a **kısa modda** girdi (`--tur`) | §3'ün birincil tablosunu üreten araç hiçbir testten geçmiyordu; sessizce bozulsaydı ancak elle koşan biri görürdü. 3 tur ~2.2 s ve çıkış kodu sapma, kaçırılan, yanlış sınıflandırma, oturtma geçerliliği, kimlik doğruluğu ve hedef listesinin hepsine birden bakıyor. Kısa koşunun yetmesi belirlenimcilikten geliyor, tahminden değil | Tam koşuyu (100 tur, ~30 s) CI'a koymak düşünüldü ve reddedildi: belirlenimcilik ölçüldüğü için 100 tur ile 3 tur aynı şeyi söylüyor, 100 tur yalnız kuyruğu daha iyi örnekliyor. `--tur` bayrağına VARSAYILAN VERİLMEDİ — verilseydi §3'ün tam koşusu sessizce kısalır ve tablodaki sayı artık 100 turu temsil etmezdi |
+| 2026-09-22 | CI her koşuda **ölçümü loga yazıyor**; platform farkı ölçüldü ve YOK | Zırh yeşil/kırmızı söylüyordu ama SAYIYI söylemiyordu (pytest çıktıyı yutuyor). Eklenen adım `app/olcum.py --tur 10` koşturup sonucu loga düşürüyor — kapı değil KAYIT, kapı zaten `tests/test_olcum.py`. İlk koşu açık soruyu kapattı: macOS ile Linux basılan her basamakta aynı (0.048 / 0.155 / %100 / 0.0192). Belirlenimcilik platformu da kapsıyor | Sınırları şimdi daraltmak cazipti ve reddedildi: ~1.6 katlık pay yalnız platform için ayrılmamıştı — runner donanımı, kütüphane ara sürümleri ve tur sayısının kuyruğu ne kadar örneklediği de aynı payın içinde ve üçü de ölçülmedi. Bir bilinmeyenin sıfır çıkması diğer ikisini ölçülmüş yapmaz |
 
 ### Fikir defteri
 
