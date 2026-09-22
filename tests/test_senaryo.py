@@ -25,6 +25,14 @@ from yetenek.dolasma import hedefleri_dolas
 from yetenek.hucre import Hucre
 
 
+# §3'ün birincil ölçütünün regresyon sınırı. Sayı değişmedi (1.0 mm), yalnız
+# YERİ değişti: kodda sabit durmak yerine config/regresyon.yaml'dan okunuyor
+# (docs/CODING_RULES.md). Ölçüm günlüğü ve neden daraltılmadığı orada.
+_UC_SAPMASI_ESIK_MM = float(
+    ayarlar.al(ayarlar.yukle("regresyon.yaml"), "senaryo.azami_uc_sapmasi_mm")
+)
+
+
 @pytest.fixture(scope="module")
 def senaryo_cfg() -> dict:
     return ayarlar.yukle("senaryo/delik_dolasma.yaml")
@@ -145,7 +153,10 @@ def test_uc_delik_merkezinin_uzerinde_duruyor(tur) -> None:
             )
             * 1000.0
         )
-        assert sapma_mm < 1.0, f"{dokunus.model_adi}: sapma {sapma_mm:.3f} mm"
+        assert sapma_mm < _UC_SAPMASI_ESIK_MM, (
+            f"{dokunus.model_adi}: sapma {sapma_mm:.3f} mm, "
+            f"sinir {_UC_SAPMASI_ESIK_MM} mm"
+        )
 
 
 def test_uc_delik_agzinda_duruyor_icine_girmiyor(tur) -> None:

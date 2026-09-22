@@ -551,8 +551,17 @@ def test_ogretilen_konumlar_gercege_yakin(ogretme_kosusu) -> None:
         )
         sapmalar_mm.append(en_yakin * 1000.0)
 
-    assert max(sapmalar_mm) < 0.6, f"en kotu sapma {max(sapmalar_mm):.4f} mm"
-    assert sum(sapmalar_mm) / len(sapmalar_mm) < 0.3
+    # Sınırlar ayardan; ölçülen 0.070 ort / 0.185 en kötü (config/regresyon.yaml).
+    from common import ayarlar as _ayarlar
+
+    _reg = _ayarlar.yukle("regresyon.yaml")
+    en_kotu_sinir = float(_ayarlar.al(_reg, "ogretme.azami_en_kotu_sapma_mm"))
+    ortalama_sinir = float(_ayarlar.al(_reg, "ogretme.azami_ortalama_sapma_mm"))
+
+    assert max(sapmalar_mm) < en_kotu_sinir, (
+        f"en kotu sapma {max(sapmalar_mm):.4f} mm, sinir {en_kotu_sinir} mm"
+    )
+    assert sum(sapmalar_mm) / len(sapmalar_mm) < ortalama_sinir
 
 
 def test_arac_sacilmayi_esigin_altinda_tutuyor(ogretme_kosusu) -> None:
