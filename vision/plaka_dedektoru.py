@@ -119,9 +119,15 @@ class PlakaDedektoru(Detector):
             return tespitler
 
         maske = self._delik_arama_maskesi(gri.shape, plaka_kutusu, olcek_m)
+        # Parlaklık REFERANSI arama bölgesinden AYRI bir maskeden gelir:
+        # arama maskesi kenardaki deliği kırpmamak için plakanın dışına
+        # bilerek taşıyor (`maske_payi_delik_capi_kati`), ama oradaki koyu
+        # masa yüzeyin parlaklığını tarif etmez.
+        referans_maske = self._plaka_maskesi(gri.shape, plaka_kutusu)
         tespitler.extend(
             self._delikleri_bul(
-                gri, maske, olcek_m, ic_parametreler, kamera_pozu_dunyada, ust_yuzey_z
+                gri, maske, referans_maske, olcek_m, ic_parametreler,
+                kamera_pozu_dunyada, ust_yuzey_z,
             )
         )
         return tespitler
@@ -202,6 +208,30 @@ class PlakaDedektoru(Detector):
             },
         )
 
+    @staticmethod
+    def _plaka_maskesi(
+        boyut: tuple[int, int], plaka_kutusu: Optional[np.ndarray]
+    ) -> np.ndarray:
+        """Yalnız plakanın kapladığı bölge — GENİŞLETİLMEMİŞ.
+
+        Arama maskesinden ayrı durmasının sebebi ölçüldü (2026-09-22):
+        parlaklık alanı genişletilmiş maskeden hesaplandığında kenar
+        bloklarının persentili masa ile plaka arasına düşüyor, eskiden TEK
+        PARÇA olup alan süzgecine takılan koyu masa halkası PARÇALANIYOR ve
+        parçalar delik boyutuna iniyordu. Bozulmamış sahnede 10 turda 13
+        yanlış tespit çıktı (merkeze 63-65 mm, yani plakanın dışında;
+        solidity 0.92, parlaklık oranı 0.76 — gerçek delikler 0.09 / 0.55).
+
+        Arama bölgesi ile parlaklık referansının farklı şeyler olduğu
+        buradan görüldü: biri "nereye bakayım", diğeri "yüzey ne kadar
+        parlak". Plaka bulunamadıysa referans yoktur ve None döner.
+        """
+        if plaka_kutusu is None:
+            return None
+        maske = np.zeros(boyut, dtype=np.uint8)
+        cv2.fillPoly(maske, [plaka_kutusu.astype(np.int32)], 255)
+        return maske
+
     def _delik_arama_maskesi(
         self,
         boyut: tuple[int, int],
@@ -237,6 +267,7 @@ class PlakaDedektoru(Detector):
         self,
         gri: np.ndarray,
         maske: np.ndarray,
+        referans_maske: Optional[np.ndarray],
         olcek_m: float,
         ic_parametreler: IcParametreler,
         kamera_pozu_dunyada: Poz,
@@ -246,9 +277,25 @@ class PlakaDedektoru(Detector):
         if yuzey_parlakligi <= 0.0:
             return []
 
-        leke_esigi = yuzey_parlakligi * float(
+        # Yüzey parlaklığı TEK SAYI DEĞİL, uzamsal bir alandır. Gerekçesi ve
+        # ölçümü `_yuzey_parlaklik_alani` docstring'inde.
+        cap_px = float(ayarlar.al(self._parca_cfg, "parca.delikler.cap_m")) / olcek_m
+        pencere_px = cap_px * float(
+            ayarlar.al(self._cfg, "dedektor.delik.parlaklik_penceresi_delik_capi_kati")
+        )
+        # Alan PLAKADAN ölçülür, arama bölgesinden değil. Plaka bulunamadıysa
+        # referans yok; o durumda eski davranış (tek sayı) korunur.
+        yuzey_alani = self._yuzey_parlaklik_alani(
+            gri,
+            maske if referans_maske is None else referans_maske,
+            pencere_px,
+            yuzey_parlakligi,
+        )
+
+        leke_esigi = yuzey_alani * float(
             ayarlar.al(self._cfg, "dedektor.delik.leke_esik_orani")
         )
+        # `leke_esigi` artık dizi; karşılaştırma piksel piksel yayılıyor.
         lekeler = ((gri < leke_esigi) & (maske > 0)).astype(np.uint8) * 255
         # RETR_LIST, RETR_EXTERNAL değil: maske plakanın biraz dışına taştığı
         # için etrafındaki koyu masa, plakayı çevreleyen bir halka lekesi
@@ -290,7 +337,15 @@ class PlakaDedektoru(Detector):
             if merkez_piksel is None:
                 continue
 
-            parlaklik_orani = self._leke_parlakligi(gri, kontur) / yuzey_parlakligi
+            # Payda da YEREL: lekenin durduğu yerdeki yüzey parlaklığı. Tek
+            # sayı kullanılsaydı gradyanın karanlık ucundaki DOLU delik, boş
+            # sanılırdı — kol vidanın üstüne inerdi (§3'ün en pahalı hatası).
+            ornek_x = min(max(int(round(merkez_piksel[0])), 0), gri.shape[1] - 1)
+            ornek_y = min(max(int(round(merkez_piksel[1])), 0), gri.shape[0] - 1)
+            yerel_yuzey = float(yuzey_alani[ornek_y, ornek_x])
+            if yerel_yuzey <= 0.0:
+                yerel_yuzey = yuzey_parlakligi
+            parlaklik_orani = self._leke_parlakligi(gri, kontur) / yerel_yuzey
             durum = self._durum(parlaklik_orani, solidity, asgari_solidity, bos_orani)
 
             duzlem_z = self._duzlem_yuksekligi_m(durum, ust_yuzey_z)
@@ -382,15 +437,75 @@ class PlakaDedektoru(Detector):
 
     @staticmethod
     def _yuzey_parlakligi(gri: np.ndarray, maske: np.ndarray) -> float:
-        """Plaka yüzeyinin referans parlaklığı.
+        """Plaka yüzeyinin TEK SAYILIK referans parlaklığı.
 
         Medyan değil üst çeyrek kullanılır: maskenin içinde delikler de var,
         medyan onlardan etkilenir. Yüzey, maske içindeki açık kısımdır.
+
+        Artık yalnız iki yerde kullanılıyor: alanın boş bloklarını doldurmak
+        ve "plaka hiç görünmüyor" kontrolü. Eşikleme ve sınıflandırma
+        `_yuzey_parlaklik_alani`na geçti — gerekçesi orada.
         """
         degerler = gri[maske > 0]
         if degerler.size == 0:
             return 0.0
         return float(np.percentile(degerler, 75))
+
+    @staticmethod
+    def _yuzey_parlaklik_alani(
+        gri: np.ndarray, maske: np.ndarray, pencere_px: float, kuresel: float
+    ) -> np.ndarray:
+        """Yüzey parlaklığının UZAMSAL alanı — her piksel için ayrı değer.
+
+        NEDEN TEK SAYI YETMİYOR (ölçüldü 2026-09-09, §3 dayanıklılık tablosu):
+        parlaklık gradyanı 0.4'te — yani plakanın bir kenarı %40 karanlıkken —
+        delik SAYISI doğru kalıyor ama konumlar **2.48 mm** kayıyor. Hata
+        bütçesinin %83'ü, ve sayıya bakan operatör hiçbir şeyin bozulmadığını
+        sanıyor. Sebep buydu: tek bir 75. persentil, bir ucu diğerinden
+        belirgin koyu olan plakayı tarif edemez. Karanlık uçta eşik fazla
+        yüksek kalıp leke şişer, aydınlık uçta fazla düşük kalıp leke incelir;
+        ağırlık merkezi iki uçta iki yöne kayar.
+
+        BU, BOZUNUMA ÖZEL BİR YAMA DEĞİL. "Plaka her yerde aynı parlaklıkta"
+        varsayımı gerçek hücrede de yanlıştır: her aydınlatma bir miktar tek
+        yönlüdür. Düzeltilen şey bozunum değil, modelin kendisi.
+
+        YÖNTEM: görüntü `pencere_px` kenarlı bloklara bölünür, her blokta
+        maske içindeki piksellerin 75. persentili alınır, kaba ızgara
+        çift-doğrusal olarak tam boyuta yükseltilir. Yükseltme ŞART: blok
+        sınırlarında basamak kalsaydı eşik orada sıçrar ve o sınıra denk gelen
+        lekeyi ikiye bölerdi.
+
+        Blokta hiç maske pikseli yoksa küresel değer konur (plakanın dışı).
+        Ayrı bir "yeterli örnek" eşiği KONMADI ve konmaması bilinçli: 75.
+        persentil koyu piksellere zaten dayanıklı, pencere birkaç delik çapı
+        genişliğinde olduğu için blok alanının ancak beşte birini delik
+        kaplayabiliyor. Eşik koymak, ölçülmemiş bir ayar daha demekti.
+        """
+        yukseklik, genislik = gri.shape[:2]
+        blok_y = max(1, int(round(yukseklik / max(pencere_px, 1.0))))
+        blok_x = max(1, int(round(genislik / max(pencere_px, 1.0))))
+
+        y_sinir = np.linspace(0, yukseklik, blok_y + 1).astype(int)
+        x_sinir = np.linspace(0, genislik, blok_x + 1).astype(int)
+
+        kaba = np.full((blok_y, blok_x), kuresel, dtype=np.float32)
+        icerde = maske > 0
+        for iy in range(blok_y):
+            for ix in range(blok_x):
+                dilim = (
+                    slice(y_sinir[iy], y_sinir[iy + 1]),
+                    slice(x_sinir[ix], x_sinir[ix + 1]),
+                )
+                degerler = gri[dilim][icerde[dilim]]
+                if degerler.size:
+                    kaba[iy, ix] = np.percentile(degerler, 75)
+
+        if kaba.shape == (yukseklik, genislik):
+            return kaba
+        return cv2.resize(
+            kaba, (genislik, yukseklik), interpolation=cv2.INTER_LINEAR
+        )
 
     @staticmethod
     def _solidity(kontur: np.ndarray, alan: float) -> float:

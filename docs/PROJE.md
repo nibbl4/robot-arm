@@ -1158,6 +1158,63 @@ toplam koşu ~55 s.
    tespit yok** — kenara değen konturlar reddediliyor. Kenar reddi olmasaydı
    kırpılmış lekeler milimetrelerce kaymış konumlarla bildirilirdi.
 
+##### Yeniden ölçüm — yüzey parlaklığı uzamsal alana çevrildikten sonra (2026-09-22)
+
+Yukarıdaki tablonun **sessiz satırı** düzeltildi: `_yuzey_parlakligi` maskenin
+tamamından tek bir 75. persentil döndürüyor, hem eşiklemeyi hem boş/dolu
+sınıflandırmasını besliyordu. Artık bloklara bölünüp uzamsal bir alan olarak
+ölçülüyor (`dedektor.delik.parlaklik_penceresi_delik_capi_kati`).
+
+**Düzeltilen şey bozunum değil MODEL:** "plaka her yerde aynı parlaklıkta"
+varsayımı gerçek hücrede de yanlıştır; her aydınlatma bir miktar tek yönlüdür.
+2026-09-09'daki "ölçüldü, düzeltilmedi" kararı bu ayrımla aşıldı — düzeltilen
+bir bozunumun belirtisi değil, varsayımın kendisi.
+
+| Bozunum | Önceki kopma | Şimdi | Okunuşu |
+|---|---|---|---|
+| Parlaklık gradyanı | 0.4 — **sapma 2.480 mm** | **0.7** | Sessiz kayma bitti: 0.4'te sapma **0.121 mm** (20 kat) |
+| Gama, karartma | kopmadı (4.0) | kopmadı | Değişmedi |
+| Gama, aydınlatma | 0.6 — **6/6 delik kayıp** | 0.6 | Kopma seviyesi aynı ama **delikler artık kaybolmuyor** (%67 → %100 bulunma); kopmayı yanlış tespit yapıyor |
+| Parlama | 80 — sapma 3.58 mm | **120** | İyileşti |
+| Gauss gürültüsü | 45 | **30** | **KÖTÜLEŞTİ** — aşağıda |
+| Örtüşme | 0.1 | **0.2** | İyileşti |
+| Kadraj kayması | kopmadı (0.10) | kopmadı | Değişmedi |
+
+**Bozulmamış sahnede §3 BİT DÜZEYİNDE AYNI** ve bu, düzeltmenin doğru
+olduğunun asıl kanıtıdır: ortalama 0.048 · en kötü 0.155 · kimlik %100 ·
+oturtulmuş 0.0192 / 0.0409 mm · kaçırılan 0 · yanlış tespit 0. Sayılar
+kıpırdasaydı yapılan şey düzeltme değil, eşiklerin sessizce kaydırılması
+olurdu.
+
+**Gürültü satırı kötüleşti ve bu bir bedeldir, not düşülüyor.** Blok
+persentilleri gürültüyle oynuyor, dolayısıyla eşik alanı da gürültülü oluyor;
+tek sayı bu açıdan daha kararlıydı. PyBullet gürültüsüz olduğu için bu satır
+sentetik bir zorlamadır, ama ölçülen bir gerilemedir ve mazur gösterilmiyor.
+Faz 15'te gerçek kamerayla birlikte bakılacak ilk yer burasıdır.
+
+**Pencere genişliği TAHMİNLE seçilmedi, süpürüldü.** Delik çapının katı
+olarak (piksel değil — ölçek değişince piksel anlamını kaybeder):
+
+| kat | gradyan kopması | gürültü kopması | aydınlatma 0.6'da yanlış tespit |
+|---|---|---|---|
+| 2.0 | 0.4 | 20 | 15 |
+| 3.0 | 0.4 | 30 | 8 |
+| **4.0** | **0.7** | 30 | **4** |
+| 6.0 | 0.5 | 30 | 2 |
+
+4.0 seçildi. 6.0'ın daha kötü olması tesadüf değil: pencere büyüdükçe alan
+tek sayıya yaklaşır ve gradyanı izleyemez.
+
+**Yol boyunca bulunan ikinci şey — arama bölgesi ile parlaklık referansı
+farklı şeylerdir.** Alan ilk denemede *arama maskesinden* hesaplandı ve
+bozulmamış sahnede 10 turda **13 yanlış tespit** çıktı. Sebep: arama maskesi
+kenardaki deliği kırpmamak için plakanın dışına bilerek taşıyor, oradaki koyu
+masa kenar bloklarının persentilini aşağı çekiyor ve eskiden TEK PARÇA olup
+alan süzgecine takılan masa halkası PARÇALANIP delik boyutuna iniyordu
+(merkeze 63-65 mm, solidity 0.92, parlaklık oranı 0.76 — gerçek delikler
+0.09 / 0.55). Referans artık genişletilmemiş plaka maskesinden alınıyor;
+yanlış tespit sıfıra döndü.
+
 **BU TABLO DÜZELTME DEĞİL KAYIT ÜRETİR.** Hangi bozunumun düzeltileceği ayrı
 ve sonraki bir karardır. Ölçmeden düzeltmek, simülasyonda kazanıp gerçekte
 kaybetmektir; hangi düzeltmenin gerçekten gerektiğini gerçek kamera söyleyecek
@@ -2716,6 +2773,10 @@ Verilen kararlar ve gerekçeleri. Bir karar değişirse eskisi silinmez, üstü 
 | 2026-09-21 | Kurulum `try/finally` içine alındı; koruma sessiz kapanmıyor | `Panel.kos` içinde `_bagla()` try bloğunun DIŞINDAYDI: kol bağlandıktan sonra kamera/dedektör/model/sahne kurulumundan biri düşerse `_kes()` hiç koşmuyordu — gerçek hücrede bağlı ve enerjili bırakılmış bir kol. Ayrıca `Koruma.ayardan` `carpisma` bölümü yoksa (ya da adı yanlış yazılmışsa) tek satır log bile düşmeden `None` dönüyordu; fonksiyonun kendi docstring'i bunun tersini söylüyordu | Korumanın yokluğunda hareketi tamamen reddetmek düşünüldü ve bu tura alınmadı: `app/senaryo.py` ve ölçüm araçları korumasız da koşabilmeli, karar tarifin. Bugün yapılan şey sessizliği bitirmek — operatör ekranına `!koruma kapali` satırı bir sonraki turda eklenecek |
 | 2026-09-21 | Kalibrasyon kontrolü **kesilebilir** oldu | `_Baglam.olc` hareketi `while not bitti_mi(): pass` ile bekliyordu; `yetenek/bekleme.py` tam bu kalıbı kaldırmak için yazılmıştı ama bu kopya gözden kaçmıştı. Kontrol SEANS BAŞINDA, panel penceresi açıkken koşuyor ve kol altı poza gidiyor — o süre boyunca durdurma tuşu çalışmıyordu | `bekleme.hareket_bitene_kadar` doğrudan çağrılamadı: o `Hucre` ister, kalibrasyon aracında `Hucre` yok (ve olmamalı — bu yetenek katmanı değil). Aynı karar `_bekle()` olarak kuruldu. Kapı İSTEĞE BAĞLI: verilmezse davranış birebir eski, böylece ölçüm araçları ve testler etkilenmiyor. Ölçüm araçlarındaki aynı kalıp bilerek bırakıldı — onlar operatörsüz koşuyor |
 | 2026-09-22 | CI her koşuda **ölçümü loga yazıyor**; platform farkı ölçüldü ve YOK | Zırh yeşil/kırmızı söylüyordu ama SAYIYI söylemiyordu (pytest çıktıyı yutuyor). Eklenen adım `app/olcum.py --tur 10` koşturup sonucu loga düşürüyor — kapı değil KAYIT, kapı zaten `tests/test_olcum.py`. İlk koşu açık soruyu kapattı: macOS ile Linux basılan her basamakta aynı (0.048 / 0.155 / %100 / 0.0192). Belirlenimcilik platformu da kapsıyor | Sınırları şimdi daraltmak cazipti ve reddedildi: ~1.6 katlık pay yalnız platform için ayrılmamıştı — runner donanımı, kütüphane ara sürümleri ve tur sayısının kuyruğu ne kadar örneklediği de aynı payın içinde ve üçü de ölçülmedi. Bir bilinmeyenin sıfır çıkması diğer ikisini ölçülmüş yapmaz |
+| 2026-09-22 | Yüzey parlaklığı **uzamsal alan** oldu; 2026-09-09'un "düzeltme üretme" kararı AŞILDI | O karar "hangi bozunumun gerçek sorun olduğunu sim söyleyemez" diyordu ve hâlâ doğru. Aşılmasının sebebi şu ayrım: düzeltilen şey bozunumun belirtisi değil, **modelin kendi varsayımı** — "plaka her yerde aynı parlaklıkta". Bu varsayım gerçek hücrede de yanlıştır, çünkü her aydınlatma bir miktar tek yönlüdür. Ölçülen: gradyan 0.4'te sapma 2.480 → 0.121 mm, kopma 0.4 → 0.7; parlama 80 → 120; örtüşme 0.1 → 0.2 | Gürültü için ön işleme eklemek aynı turda REDDEDİLDİ ve o karar değişmedi: PyBullet gürültüsüz, faydası sim'de ölçülemez. Ayrım burada net — gradyan düzeltmesi varsayımı onarıyor, blur eklemek belirtiyi bastırırdı. Doğruluğun kanıtı bozulmamış sahnenin BİT DÜZEYİNDE aynı kalması; kıpırdasaydı düzeltme değil kaydırma olurdu |
+| 2026-09-22 | Gürültü dayanıklılığı **kötüleşti** (45 → 30) ve bu kabul edildi, gizlenmedi | Blok persentilleri gürültüyle oynuyor, eşik alanı da gürültülü oluyor; tek sayı bu açıdan daha kararlıydı. Kazanç üç bozunumda (gradyan, parlama, örtüşme), bedel birinde. PyBullet gürültüsüz olduğu için bu satır sentetik bir zorlamadır ama ölçülen bir gerilemedir | Pencereyi büyüterek gürültüyü kurtarmak denendi (süpürme §3'te): 6.0'da gürültü aynı kalıyor, gradyan ise 0.7'den 0.5'e DÜŞÜYOR. Yani takas pencereyle çözülmüyor; çözümü gerçek kamerada ön işlemedir ve o Faz 15'e ait |
+| 2026-09-22 | Arama bölgesi ile parlaklık referansı **ayrıldı** | Alan ilk denemede arama maskesinden hesaplandı ve bozulmamış sahnede 13 yanlış tespit çıktı: arama maskesi plakanın dışına bilerek taşıyor, kenar bloklarının persentili masa ile plaka arasına düşüyor ve eskiden tek parça olup alan süzgecine takılan masa halkası parçalanıp delik boyutuna iniyordu. İkisi farklı sorular — biri "nereye bakayım", diğeri "yüzey ne kadar parlak" | Halkayı ayrı bir süzgeçle elemek düşünüldü ve reddedildi: bu, yanlış maskeden doğan bir belirtiyi ikinci bir kuralla bastırmak olurdu. Sebep maskenin kendisiydi |
+| 2026-09-22 | Gradyan testi **sentetik karede yazılamadı** ve sahte bir kare uydurulmadı | Önce `tests/test_dedektor_sentetik.py`'de denendi: elle çizilen plakada eski kod da yeni kod da aynı sapmayı veriyor (0.2548 mm, gradyan 0.0-0.8 arasında değişmiyor). Sebep sentetik karenin doğası — plaka 174, delik 17 DÜZ boyanıyor, geçiş tek piksel; eşiğin nereye düştüğü bir şeyi kıpırdatmıyor. Test render'lı dosyaya taşındı ve eski dedektörde **2.317 mm** ile düşüyor | Kareyi düşecek biçimde çizmek mümkündü ve yapılmadı: o, testin hatayı yakalaması değil, hatayı taklit eden bir kare uydurulması olurdu. Geçen bir test zırh değil süstür; ölçüt, testin ESKİ kodda düşmesidir |
 
 ### Fikir defteri
 

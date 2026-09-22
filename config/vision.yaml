@@ -60,6 +60,28 @@ dedektor:
     # perspektife dayanıklıdır; birincil şekil ölçütü budur.
     asgari_solidity: 0.85
 
+    # Yüzey parlaklığı TEK SAYI DEĞİL, uzamsal bir alan olarak ölçülür ve
+    # bu pencere o alanın çözünürlüğüdür: görüntü bu kenarlı bloklara
+    # bölünür, her blokta maske içindeki piksellerin 75. persentili alınır.
+    #
+    # NEDEN (ölçüldü 2026-09-09, §3 dayanıklılık tablosu): tek bir 75.
+    # persentil, bir ucu diğerinden koyu olan plakayı tarif edemez. Gradyan
+    # 0.4'te delik SAYISI doğru kalıyor ama konumlar 2.48 mm kayıyordu —
+    # bütçenin %83'ü, ve sayıya bakan operatör hiçbir şeyin bozulmadığını
+    # sanıyordu. Bu bozunuma özel bir yama değil: "plaka her yerde aynı
+    # parlaklıkta" varsayımı gerçek hücrede de yanlıştır.
+    #
+    # PİKSEL DEĞİL, DELİK ÇAPININ KATI — docs/CODING_RULES.md piksel cinsinden eşik
+    # yasaklıyor ve haklı: ölçek değişince (küçük makineye geçildiğinde
+    # 0.78 -> 0.54 mm/piksel) piksel sayısı anlamını kaybeder, fiziksel ölçü
+    # kaybetmez. `maske_payi_delik_capi_kati` ile aynı kalıp.
+    #
+    # 2.0 seçildi: pencere delik çapının iki katı olduğunda bir blokun
+    # ancak ~beşte birini delik kaplayabiliyor, yani 75. persentil hâlâ
+    # yüzeyi ölçüyor. Daha küçük pencere gradyanı daha iyi izler ama blok
+    # başına yüzey pikseli azalır; daha büyüğü tek sayıya yaklaşır.
+    parlaklik_penceresi_delik_capi_kati: 4.0
+
     # Leke ayıklama: plaka yüzeyinin bu oranından koyu pikseller aday lekedir.
     # Ölçülen değerler (plaka yüzeyi 174 gri): boş delik 17 (oran 0.10),
     # dolu delik 110 (oran 0.63). 0.80 ikisini de yakalar, plakayı almaz.

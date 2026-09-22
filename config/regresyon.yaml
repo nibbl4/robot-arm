@@ -57,6 +57,22 @@ dedektor:
     # 0.0196 mm'den 37.58 mm'ye çıkmıştı. Göreli test bunu görmezdi.
     azami_artik_rms_mm: 0.13        # ölçülen en kötü 0.0779 · pay 1.67x
 
+  # Parlaklık gradyanı altında sapma. §3'teki dayanıklılık tablosunun
+  # SESSİZ satırı buydu: gradyan 0.4'te delik SAYISI doğru kalıyor ama
+  # konumlar 2.48 mm kayıyordu — bütçenin %83'ü, ve sayıya bakan operatör
+  # hiçbir şeyin bozulmadığını sanıyordu.
+  #
+  # 2026-09-22'de yüzey parlaklığı uzamsal alana çevrilince 2.480 -> 0.121 mm
+  # oldu ve kopma noktası 0.4'ten 0.7'ye çıktı. Sınır ikisinin ARASINDA
+  # seçildi: eski kod bu testi geçemez, yenisi 4 kat marjla geçer.
+  #
+  # Sentetik karede sınanAMAZ ve denendi: elle çizilen plakada geçiş tek
+  # piksellik olduğu için eski kod da aynı sapmayı veriyor. Bu yüzden test
+  # render'lı (`tests/test_dedektor.py`).
+  gradyan:
+    siddet: 0.4
+    azami_en_kotu_sapma_mm: 0.50
+
   rastgele_yerlesim:
     # Ardışık rastgele yerleşimler (tohumlu dizi). Sabit yerleşimden daha
     # gevşek, çünkü zarfın her yerini deniyor ve kuyruk buradan geliyor:
