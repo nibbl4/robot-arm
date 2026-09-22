@@ -372,3 +372,99 @@ def test_distorsiyon_yok_sayilirsa_hata_butcesi_asiliyor(
         f"distorsiyon yok sayildiginda en kotu sapma {en_kotu:.2f} mm; "
         "kontrol testi ayirt edemiyor"
     )
+
+
+# --- yüzey parlaklığı UZAMSAL bir alan (2026-09-22) ----------------------
+#
+# `_yuzey_parlakligi` maskenin tamamından TEK 75. persentil döndürüyordu ve
+# hem eşiklemeyi hem boş/dolu sınıflandırmasını besliyordu. Gradyan altında
+# — plakanın bir ucu diğerinden koyuyken — delik SAYISI doğru kalıyor ama
+# konumlar kayıyordu; §3'te ölçülen 2.48 mm, hata bütçesinin %83'ü. Sinsi
+# olan buydu: sayıya bakan operatör hiçbir şeyin bozulmadığını sanıyordu.
+#
+# Burada render yok: gradyan kareye elle uygulanıyor, testler saniyenin
+# altında koşuyor.
+
+
+def _gradyan_uygula(kare: Kare, siddet: float) -> Kare:
+    """Soldan sağa doğrusal kararma — `vision/bozunum.parlaklik_gradyani`
+    ile aynı biçim, ama o modül ÜRETİM YOLUNDA KOŞMUYOR (AST testiyle
+    zorlanıyor) ve testten de import edilemez; o yüzden burada kuruluyor.
+    """
+    goruntu = kare.renk.astype(np.float32)
+    genislik = goruntu.shape[1]
+    carpan = np.linspace(1.0, 1.0 - siddet, genislik, dtype=np.float32)
+    goruntu *= carpan[None, :, None]
+    return Kare(
+        renk=np.clip(goruntu, 0, 255).astype(np.uint8),
+        derinlik_m=kare.derinlik_m,
+        zaman_damgasi_s=kare.zaman_damgasi_s,
+    )
+
+
+def test_parlaklik_alani_duz_isikta_kuresel_degerle_ayni(
+    hucre_cfg, parca_cfg, vision_cfg, duzlem_z
+) -> None:
+    """DÜZ aydınlatmada yerel kestirim, global persentille aynı olmalı.
+
+    Düzeltmenin doğru olduğunun asıl kanıtı budur: bozulmamış sahnede
+    hiçbir şey değişmemeli. Bu tutmazsa yapılan şey düzeltme değil,
+    eşiklerin sessizce kaydırılmasıdır.
+    """
+    ic = _ic_parametreler()
+    kamera_pozu = _kamera_pozu(duzlem_z)
+    # Kamera (0,0)'a tepeden bakıyor (`_kamera_pozu`); plaka oraya konur.
+    kare, _ = _kare_ciz(ic, kamera_pozu, duzlem_z, parca_cfg, (0.0, 0.0))
+
+    gri = cv2.cvtColor(kare.renk, cv2.COLOR_BGR2GRAY)
+    maske = np.zeros(gri.shape, dtype=np.uint8)
+    maske[gri > (_MASA_GRI + _PLAKA_GRI) // 2] = 255
+
+    dedektor = fabrika.dedektor_yap(vision_cfg, parca_cfg, hucre_cfg)
+    kuresel = dedektor._yuzey_parlakligi(gri, maske)
+    alan = dedektor._yuzey_parlaklik_alani(gri, maske, 40.0, kuresel)
+
+    plaka_icinde = alan[maske > 0]
+    assert np.allclose(plaka_icinde, kuresel, atol=1.0), (
+        f"duz isikta alan kuresel degerden ayrildi: "
+        f"{plaka_icinde.min():.1f}..{plaka_icinde.max():.1f} vs {kuresel:.1f}"
+    )
+
+
+def test_parlaklik_alani_gradyani_izliyor(
+    hucre_cfg, parca_cfg, vision_cfg, duzlem_z
+) -> None:
+    """Gradyan altında alan UZAMSAL olarak değişmeli — tek sayı olamaz."""
+    ic = _ic_parametreler()
+    kamera_pozu = _kamera_pozu(duzlem_z)
+    kare, _ = _kare_ciz(ic, kamera_pozu, duzlem_z, parca_cfg, (0.0, 0.0))
+    kare = _gradyan_uygula(kare, 0.4)
+
+    gri = cv2.cvtColor(kare.renk, cv2.COLOR_BGR2GRAY)
+    maske = np.zeros(gri.shape, dtype=np.uint8)
+    maske[gri > _MASA_GRI + 10] = 255
+
+    dedektor = fabrika.dedektor_yap(vision_cfg, parca_cfg, hucre_cfg)
+    kuresel = dedektor._yuzey_parlakligi(gri, maske)
+    alan = dedektor._yuzey_parlaklik_alani(gri, maske, 40.0, kuresel)
+
+    icerde = alan[maske > 0]
+    yayilim = float(icerde.max() - icerde.min())
+    assert yayilim > 10.0, (
+        f"alan gradyani izlemiyor; yayilim yalniz {yayilim:.1f} gri seviye"
+    )
+
+
+# NOT — GRADYAN ALTINDA KONUM TESTİ BURADA DEĞİL, `tests/test_dedektor.py`'de.
+#
+# Önce burada denendi ve ÇALIŞMADI: elle çizilen karede eski kod da yeni kod
+# da aynı sapmayı veriyor (0.2548 mm, gradyan 0.0 ile 0.8 arasında
+# değişmiyor). Sebep, sentetik karenin kusuru değil doğası: plaka 174, delik
+# 17 olarak DÜZ boyanıyor, yani aradaki geçiş bir pikselle bitiyor. Eşiğin
+# nereye düştüğü o rampada bir şeyi kıpırdatmıyor. Render'lı karede geçiş
+# gölgeyle birlikte birkaç piksele yayılıyor ve 2.48 mm'lik kayma tam orada
+# doğuyor.
+#
+# Kareyi düşecek şekilde çizmek mümkündü ve yapılmadı: o, testin hatayı
+# yakalaması değil, hatayı taklit eden bir kare uydurulması olurdu.
+

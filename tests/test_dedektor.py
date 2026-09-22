@@ -27,6 +27,7 @@ import copy
 import math
 import pathlib
 
+import numpy as np
 import pytest
 
 from common import ayarlar, fabrika
@@ -275,6 +276,71 @@ def test_oturtma_artigi_sinir_icinde(
     assert artik_rms_mm <= _ARTIK_RMS_ESIK_MM, (
         f"{kose}: oturtma artigi {artik_rms_mm:.4f} mm, "
         f"sinir {_ARTIK_RMS_ESIK_MM} mm"
+    )
+
+
+# --- parlaklık gradyanı: SESSİZ kayma (2026-09-22) -----------------------
+
+
+def _gradyan_uygula(kare, siddet: float):
+    """Soldan sağa doğrusal kararma — tek yönlü aydınlatmanın karşılığı.
+
+    `vision/bozunum.py` burada import EDİLEMEZ: bir AST testi onu yalnız
+    `app/dayaniklilik_olcum.py` ve kendi testine açık tutuyor, çünkü modül
+    üretim yolunda koşmamalı. Biçim aynı, dört satır.
+    """
+    from driver.camera import Kare
+
+    goruntu = kare.renk.astype(np.float32)
+    carpan = np.linspace(1.0, 1.0 - siddet, goruntu.shape[1], dtype=np.float32)
+    return Kare(
+        renk=np.clip(goruntu * carpan[None, :, None], 0, 255).astype(np.uint8),
+        derinlik_m=kare.derinlik_m,
+        zaman_damgasi_s=kare.zaman_damgasi_s,
+    )
+
+
+@pytest.mark.parametrize("kose", ["merkez", "uzak_kose"])
+def test_gradyan_altinda_konumlar_kaymiyor(
+    hucre, hucre_cfg, parca_cfg: dict, kose
+) -> None:
+    """ASIL REGRESYON TESTİ — §3'ün dayanıklılık tablosundaki SESSİZ satır.
+
+    Gradyan 0.4'te (plakanın bir kenarı %40 karanlık) delik SAYISI doğru
+    kalıyordu; kayan şey KONUMDU: 2.48 mm, hata bütçesinin %83'ü. Sayıya
+    bakan operatör hiçbir şeyin bozulmadığını sanardı — tablodaki "sinsi"
+    kelimesi bunu anlatıyor.
+
+    Sebep dedektörde tek satırdı: yüzey parlaklığı maskenin TAMAMINDAN tek
+    bir 75. persentil olarak alınıyordu. Karanlık uçta eşik fazla yüksek
+    kalıp leke şişer, aydınlık uçta fazla düşük kalıp incelir; ağırlık
+    merkezi iki uçta iki yöne kayar.
+
+    Bu test sentetik karede YAZILAMADI (gerekçesi
+    tests/test_dedektor_sentetik.py sonunda): elle çizilen plakada geçiş tek
+    piksellik olduğu için eski kod da aynı sapmayı veriyor.
+    """
+    gradyan_cfg = ayarlar.al(_REGRESYON_CFG, "dedektor.gradyan")
+    siddet = float(ayarlar.al(gradyan_cfg, "siddet"))
+    sinir_mm = float(ayarlar.al(gradyan_cfg, "azami_en_kotu_sapma_mm"))
+
+    parca_sahnesi, kamera, dedektor = hucre
+    konum_m, yaw_rad = _yerlesim(hucre_cfg, parca_cfg, kose)
+    parca_sahnesi.yerlestir(Poz.rpy_den(konum_m, [0.0, 0.0, yaw_rad]))
+
+    kamera_pozu_dunyada = kamera.poz_al_dunyada()
+    bozuk = _gradyan_uygula(kamera.kare_al(), siddet)
+    tespitler = dedektor.bul(bozuk, kamera.ic_parametreler(), kamera_pozu_dunyada)
+
+    eslesmeler = _eslestir(tespitler, parca_sahnesi.delikler())
+    assert len(eslesmeler) == len(parca_sahnesi.delikler()), (
+        "gradyan altinda delik sayisi degisti"
+    )
+
+    en_kotu = max(sapma for _, _, sapma in eslesmeler)
+    assert en_kotu <= sinir_mm, (
+        f"{kose}: gradyan {siddet} altinda en kotu sapma {en_kotu:.3f} mm, "
+        f"sinir {sinir_mm} mm"
     )
 
 
