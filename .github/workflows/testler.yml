@@ -76,3 +76,22 @@ jobs:
           # CI'da atlamamalı.
           QT_QPA_PLATFORM: offscreen
         run: timeout -s ABRT 480 pytest tests/ -v --durations=20
+
+      # §3 ÖLÇÜMÜ — kayıt için, kapı için değil. Kapı zaten yukarıda:
+      # tests/test_olcum.py aynı aracı koşturup çıkış kodunu sınıyor.
+      #
+      # Bu adımın tek işi SAYIYI LOGA DÜŞÜRMEK. pytest çıktıyı yutuyor,
+      # dolayısıyla test yeşil olduğunda ölçülen sapmanın ne olduğu hiçbir
+      # yerde görünmüyordu — "geçti" ile "ne kadar geçti" farklı sorular.
+      #
+      # Somut ihtiyaç: config/regresyon.yaml'daki sınırlar macOS'ta ölçülüp
+      # ~1.6 kat payla konuldu ve o payın içinde Linux farkının ne kadar yer
+      # kapladığı BİLİNMİYORDU. Bu adım her koşuda onu söyler; fark
+      # büyürse §3'e yazılır, sınır sessizce gevşetilmez.
+      #
+      # 10 tur seçildi: tespit belirlenimci (§3, "Regresyon zırhı"), yani
+      # tur sayısı kuyruğun ne kadar örneklendiğini belirler, ortalamayı
+      # değil. Maliyeti birkaç saniye.
+      - name: §3 olcumu (kayit)
+        timeout-minutes: 5
+        run: python app/olcum.py --tur 10
