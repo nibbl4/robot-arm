@@ -37,11 +37,12 @@ import yaml
 
 from common import ayarlar
 from common import log as loglama
-from driver.base import Poz
+from driver.base import Poz, SurucuHatasi
 from vision import ogretme as ogretme_mantigi
 from yetenek import tarama as tarama_yetenegi
 from yetenek.hareket import git
 from yetenek.hucre import Hucre
+from vision.tani import TaniVerebilen
 from yetenek.sonuclar import SEBEP_TAMAM
 
 _kayitci = logging.getLogger("yetenek.ogretme")
@@ -55,6 +56,36 @@ ASAMA_KARE = "kare"
 # gidip 12 kare alıyor (~7 s) ve arayüz bu sürede donmamalı; gereken tek
 # kanca budur.
 Ilerleme = Callable[[str, int, int], None]
+
+
+@dataclass(frozen=True)
+class Gozlem:
+    """Tek bir bakış: kare, o anki poz, bulunanlar ve karenin tanısı.
+
+    `yetenek/sonuclar.py`'deki `TaramaSonucu`'nun kare/kamera_pozu ikilisiyle
+    AYNI gerekçe: bunlar sunum verisi değil, kararın GİRDİSİDİR — "sistem
+    neye bakarak böyle dedi" sorusunun cevabı.
+
+    `Kare` bütünüyle taşınmıyor, yalnız `renk`: `derinlik_m` sim kamerada
+    (480,640) float32, yani 1.2 MB, ve süreç sınırından geçip arayüze
+    gidecek bu nesnenin hiçbir işine yaramıyor.
+
+    tani None olabilir: dedektör tanı vermek zorunda değil (vision/tani.py).
+    """
+
+    poz_adi: str
+    kare_bgr: Any
+    ic_parametreler: Any
+    kamera_pozu_dunyada: Poz
+    tespitler: tuple
+    tani: Optional[Any] = None
+
+
+# gozlemci(gozlem) — ilerleme kancasının ikizi, aynı gerekçeyle saf Python.
+# Ölçüm sırasında görülen kareleri dışarı sızdırır ki ölçüm DÜŞTÜĞÜNDE
+# operatöre son kare gösterilebilsin: bugün ekranda yalnız "plaka_yok"
+# yazıyor ve kadraj mı ışık mı beyan mı yanlış söylenmiyor.
+Gozlemci = Callable[["Gozlem"], None]
 
 
 @dataclass(frozen=True)
@@ -166,6 +197,79 @@ class OlcumSonucu:
         )
 
 
+def dedektoru_yenile(hucre: Hucre, beyan: "Beyan") -> None:
+    """Hücrenin dedektörünü beyandan yeniden kurar.
+
+    Uzun ömürlü bir ölçüm süreci (arayuz/olcum_sureci.py) kol ve kamera
+    bağlantısını AÇIK tutarken beyan değişebilir: operatör ölçüleri düzeltip
+    yeniden önizler. Dedektör `gecici_tarif(beyan)`'dan kurulduğu için o
+    durumda yenilenmesi ŞART — yenilenmezse önizleme bir önceki beyanın
+    aradığı şeyi gösterir ve operatör düzelttiğini sanır.
+
+    Bağlantıyı yeniden kurmak GEREKMİYOR: dedektör yapmak yalnız nesne
+    kurmaktır (common/fabrika.py), kola bağlanmak ise saniyeler alır.
+    """
+    from common import fabrika
+
+    hucre.dedektor = fabrika.dedektor_yap(
+        hucre.vision_cfg, gecici_tarif(beyan), hucre.hucre_cfg
+    )
+
+
+@contextlib.contextmanager
+def baglanti_kur(
+    robot_cfg: Mapping[str, Any],
+    hucre_cfg: Mapping[str, Any],
+    vision_cfg: Mapping[str, Any],
+):
+    """Kol, kamera ve parça sahnesini kurar — DEDEKTÖRSÜZ.
+
+    `hucre_kur`'un tabanı. Ayrı durmasının tek sebebi var: uzun ömürlü
+    ölçüm süreci beyanı açılışta BİLMEZ (operatör henüz yazmamıştır) ve
+    dedektör beyandan kurulur. Bağlantı bir kez kurulur, dedektör istek
+    başına `dedektoru_yenile` ile tazelenir.
+
+    EKSİKSİZ KURULUM HÂLÂ TEK ÇAĞRIDIR (`hucre_kur`) ve çağıranların
+    tamamı onu kullanır. Bu taban ondan TÜREMİŞTİR, yerine geçmez —
+    aksi hâlde `hucre_kur`'un aşağıdaki uyarısı boşa düşerdi.
+    """
+    from common import fabrika
+
+    kol = fabrika.robot_surucusu_yap(robot_cfg, hucre_cfg)
+    kol.baglan()
+    try:
+        kamera = fabrika.kamera_yap(hucre_cfg, kol)
+        kamera.baglan()
+        try:
+            # Simülasyonda parçayı sahne koyar; gerçek hücrede operatör
+            # koymuştur ve bu None döner. Aynı kod iki ortamda da koşar.
+            parca_sahnesi = fabrika.parca_sahnesi_yap(hucre_cfg, kol)
+            if parca_sahnesi is not None:
+                # YALNIZ BİR KEZ. `yerlestir()` her çağrıda rastgele
+                # diziyi ilerletip parçayı BAŞKA yere koyuyor
+                # (sim/sahne.py); uzun ömürlü süreçte istek başına
+                # çağrılsaydı önizleme ile ölçüm iki ayrı yerleşime
+                # bakardı ve §3 rakamları kayardı.
+                parca_sahnesi.yerlestir()
+
+            yield (
+                Hucre(
+                    kol=kol,
+                    kamera=kamera,
+                    dedektor=None,
+                    model=None,
+                    robot_cfg=dict(robot_cfg),
+                    hucre_cfg=dict(hucre_cfg),
+                    vision_cfg=dict(vision_cfg),
+                ),
+                parca_sahnesi,
+            )
+        finally:
+            kamera.kes()
+    finally:
+        kol.kes()
+
+
 @contextlib.contextmanager
 def hucre_kur(
     beyan: "Beyan",
@@ -188,39 +292,9 @@ def hucre_kur(
     Parça sahnesi de verilir: simülasyonda gerçek konumları bilen odur
     (`--olc`), gerçek hücrede None döner ve çağıran bunu varsayar.
     """
-    from common import fabrika
-
-    kol = fabrika.robot_surucusu_yap(robot_cfg, hucre_cfg)
-    kol.baglan()
-    try:
-        kamera = fabrika.kamera_yap(hucre_cfg, kol)
-        kamera.baglan()
-        try:
-            dedektor = fabrika.dedektor_yap(
-                vision_cfg, gecici_tarif(beyan), hucre_cfg
-            )
-            # Simülasyonda parçayı sahne koyar; gerçek hücrede operatör
-            # koymuştur ve bu None döner. Aynı kod iki ortamda da koşar.
-            parca_sahnesi = fabrika.parca_sahnesi_yap(hucre_cfg, kol)
-            if parca_sahnesi is not None:
-                parca_sahnesi.yerlestir()
-
-            yield (
-                Hucre(
-                    kol=kol,
-                    kamera=kamera,
-                    dedektor=dedektor,
-                    model=None,
-                    robot_cfg=dict(robot_cfg),
-                    hucre_cfg=dict(hucre_cfg),
-                    vision_cfg=dict(vision_cfg),
-                ),
-                parca_sahnesi,
-            )
-        finally:
-            kamera.kes()
-    finally:
-        kol.kes()
+    with baglanti_kur(robot_cfg, hucre_cfg, vision_cfg) as (hucre, parca_sahnesi):
+        dedektoru_yenile(hucre, beyan)
+        yield (hucre, parca_sahnesi)
 
 
 def delik_tipleri(vision_cfg: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
@@ -276,8 +350,81 @@ def gecici_tarif(beyan: Beyan) -> dict[str, Any]:
     }
 
 
+def bak(hucre: Hucre, poz_adi: str = "") -> Gozlem:
+    """Tek kare alır, tespitleri ve tanıyı üretir. KOLU HAREKET ETTİRMEZ.
+
+    Poz ve kare AYNI ANDA alınır; arası açılırsa koordinatlar kayar
+    (driver/camera.py'nin `poz_al_dunyada` sözleşmesi). Kural üç ayrı yerde
+    tekrarlanıyordu; öğretme yolunda artık tek yerde duruyor.
+
+    Tanı isteğe bağlı bir yetenektir: dedektör veremiyorsa None kalır ve
+    çağıran bunu varsayar (vision/tani.py).
+    """
+    kamera_pozu_dunyada = hucre.kamera.poz_al_dunyada()
+    kare = hucre.kamera.kare_al()
+    ic_parametreler = hucre.kamera.ic_parametreler()
+
+    if isinstance(hucre.dedektor, TaniVerebilen):
+        tespitler, tani = hucre.dedektor.bul_ve_tani(
+            kare, ic_parametreler, kamera_pozu_dunyada
+        )
+    else:
+        tespitler = hucre.dedektor.bul(kare, ic_parametreler, kamera_pozu_dunyada)
+        tani = None
+
+    return Gozlem(
+        poz_adi=poz_adi,
+        kare_bgr=kare.renk,
+        ic_parametreler=ic_parametreler,
+        kamera_pozu_dunyada=kamera_pozu_dunyada,
+        tespitler=tuple(tespitler),
+        tani=tani,
+    )
+
+
+def onizleme_karesi(hucre: Hucre) -> Gozlem:
+    """Kolu BİR tarama pozuna götürüp tek kare alır — ölçümden ÖNCE.
+
+    Ölçüm üç poza gidip 12 kare alıyor ve ~7.2 s sürüyor. Önizleme tek poz,
+    tek kare: operatör kadrajı ve ışığı ölçümü başlatmadan görür.
+
+    CANLI GÖRÜNTÜ DEĞİL, İSTEK ÜZERİNE TEK KARE. Simülasyonda 640x480 bir
+    kare 565 ms sürüyor (PROJE.md §8, ölçüldü); akış yapmak iş kamerasının
+    çözünürlüğünü düşürmeyi gerektirirdi ve o, dedektörün girdisini
+    değiştirip §3'ün bütün tablolarını yeniden koşturmak demekti.
+
+    Poz ADIYLA seçilir, "listenin ilki" diye değil: tarama pozlarının
+    sırası bir gün değişirse önizleme sessizce başka bir açıdan bakmaya
+    başlardı.
+    """
+    poz_adi = str(ayarlar.al(hucre.vision_cfg, "ogretme.onizleme_pozu"))
+    tarama_pozlari = list(ayarlar.al(hucre.hucre_cfg, "tarama.pozlar"))
+    secilen = next(
+        (p for p in tarama_pozlari if str(ayarlar.al(p, "ad")) == poz_adi), None
+    )
+    if secilen is None:
+        # Ayar hatası, çalışma anı durumu değil: tarama pozları yeniden
+        # adlandırılmış ve önizleme ayarı güncellenmemiş demektir.
+        raise ayarlar.AyarHatasi(
+            f"ogretme.onizleme_pozu '{poz_adi}' tarama.pozlar icinde yok"
+        )
+
+    if not _tarama_pozuna_git(hucre, secilen):
+        loglama.uyari(_kayitci, "onizleme_pozuna_gidilemedi", poz=poz_adi)
+        raise SurucuHatasi(f"onizleme tarama pozuna gidilemedi: {poz_adi}")
+
+    gozlem = bak(hucre, poz_adi)
+    loglama.olay(
+        _kayitci, "onizleme_karesi_alindi",
+        poz=poz_adi, tespit=len(gozlem.tespitler),
+    )
+    return gozlem
+
+
 def turlari_topla(
-    hucre: Hucre, ilerleme: Optional[Ilerleme] = None
+    hucre: Hucre,
+    ilerleme: Optional[Ilerleme] = None,
+    gozlemci: Optional[Gozlemci] = None,
 ) -> tuple[list[tuple], list[Poz]]:
     """Her tarama pozundan birkaç kare alır, delikleri plaka çerçevesine indirir.
 
@@ -303,12 +450,10 @@ def turlari_topla(
         for kare_sirasi in range(1, kare_sayisi + 1):
             _bildir(ilerleme, ASAMA_KARE, kare_sirasi, kare_sayisi)
 
-            # Poz ve kare AYNI ANDA alınır; arası açılırsa koordinatlar kayar.
-            kamera_pozu_dunyada = hucre.kamera.poz_al_dunyada()
-            kare = hucre.kamera.kare_al()
-            tespitler = hucre.dedektor.bul(
-                kare, hucre.kamera.ic_parametreler(), kamera_pozu_dunyada
-            )
+            gozlem = bak(hucre, ad)
+            if gozlemci is not None:
+                gozlemci(gozlem)
+            tespitler = gozlem.tespitler
 
             indirilen = ogretme_mantigi.plaka_cercevesine_indir(tespitler)
             if indirilen is None:
@@ -324,7 +469,10 @@ def turlari_topla(
 
 
 def olc(
-    hucre: Hucre, beyan: Beyan, ilerleme: Optional[Ilerleme] = None
+    hucre: Hucre,
+    beyan: Beyan,
+    ilerleme: Optional[Ilerleme] = None,
+    gozlemci: Optional[Gozlemci] = None,
 ) -> OlcumSonucu:
     """Kolu gezdirir, delikleri ölçer, kabul eşiklerini uygular. YAZMAZ.
 
@@ -332,7 +480,7 @@ def olc(
     arayüzün ömür yönetimi farklıdır (arayüzde ölçüm bir iş parçacığında
     koşar). Bu modül bağlantı sahibi olsaydı ikisinden biri yanlış olurdu.
     """
-    turlar, plaka_pozlari = turlari_topla(hucre, ilerleme)
+    turlar, plaka_pozlari = turlari_topla(hucre, ilerleme, gozlemci)
 
     if not plaka_pozlari:
         return _red(ogretme_mantigi.SEBEP_PLAKA_YOK)

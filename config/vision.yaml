@@ -254,6 +254,17 @@ ogretme:
   # edilebilir; darboğaz operatörün kumpasla ölçmesidir, sistem değil.
   poz_basina_kare: 4
 
+  # Önizlemenin bakacağı tarama pozu (config/cell.yaml -> tarama.pozlar).
+  #
+  # ADIYLA seçiliyor, "listenin ilki" diye DEĞİL: pozların sırası bir gün
+  # değişirse önizleme sessizce başka bir açıdan bakmaya başlardı ve
+  # operatör ölçümün kullanacağı kadrajı gördüğünü sanırdı.
+  #
+  # tarama_merkez seçildi çünkü yaw'ı 0 ve plakaya en dik bakan poz o
+  # (cell.yaml: ölçek 0.542 mm/piksel, yan pozlarda 0.586). Operatörün
+  # kadrajı ve ışığı değerlendireceği kare en az çarpık olan olmalı.
+  onizleme_pozu: tarama_merkez
+
   # Ölçüm bu sürede bitmezse arayüz vazgeçer ve ölçüm sürecini sonlandırır.
   # Bir kalite eşiği DEĞİL, takılma sınırıdır: ölçülen süre 7.2 s (12 kare,
   # üç tarama pozu) ve sınır onun ~8 katı. Gerekçesi CI'daki timeout ile
