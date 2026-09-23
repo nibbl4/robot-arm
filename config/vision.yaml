@@ -272,6 +272,17 @@ ogretme:
   # bakıp bekler ve neyin olduğunu hiç öğrenemez.
   azami_olcum_suresi_s: 60
 
+  # Önizleme bu sürede gelmezse arayüz vazgeçer.
+  #
+  # ÖLÇÜMÜN SINIRINDAN AYRI ve daha kısa, çünkü iş de daha küçük: ölçüm üç
+  # poz gezip 12 kare alıyor (7.2 s ölçüldü), önizleme tek poz tek kare.
+  # Aynı 60 saniyeyi önizlemeye de vermek takılmayı görünmez kılardı —
+  # operatör pencereye bakıp bekler ve neyin olduğunu öğrenemez.
+  #
+  # 20 s: ölçülen önizleme süresinin (~2-4 s, kurulum hariç) birkaç katı.
+  # Bir kalite eşiği DEĞİL, takılma sınırı.
+  azami_onizleme_suresi_s: 20
+
   # Tip atanmayan deliklerin tipi. Arayüzün açılır listesinde de, komut
   # satırının --varsayilan-tip bayrağında da varsayılan budur ve TEK yerde
   # durur: ayrışsalardı aynı parça iki yoldan farklı öğretilirdi.
