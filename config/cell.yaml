@@ -641,6 +641,19 @@ operator:
     eslesmeyen: [80, 80, 240]
     uyari: [80, 80, 240]
 
+    # --- önizleme (Faz 18 PR 4) ---
+    # Bu iki sınıf YALNIZ öğretme önizlemesinde çizilir. Çevrimin ekranında
+    # anlamları yoktur: orada model bellidir, hedef seçilmiştir, delik
+    # "aday" değil "hedef/atlanan/eksik"tir.
+    #
+    # Plaka konturu: dedektörün "aradığım şeyi burada buldum" dediği yer.
+    # Gri tonu bilinçli — konturun kendisi bir karar değil, deliklerin
+    # içinde durduğu çerçevedir; işaretlerin dikkatini çalmamalı.
+    plaka: [200, 200, 200]
+    # Ölçümde kullanılacak delik adayı. Sarı, çevrim ekranındaki
+    # hedef/atlanan/eksik renklerinin hiçbiriyle karışmıyor.
+    aday: [60, 220, 220]
+
 log:
   seviye: INFO
   bicim: "%(asctime)s %(levelname)s %(name)s %(message)s"

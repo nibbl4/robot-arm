@@ -36,6 +36,11 @@ SINIF_HEDEF = "hedef"
 SINIF_ATLANAN = "atlanan"
 SINIF_EKSIK = "eksik"
 SINIF_ESLESMEYEN = "eslesmeyen"
+# Önizleme sınıfları (Faz 18 PR 4): operatör ölçümden ÖNCE kameranın ne
+# gördüğüne bakar. Çevrim ekranındaki sınıflar orada anlamsızdır — daha
+# ortada bir model, bir hedef ya da bir atlama sebebi yoktur.
+SINIF_PLAKA = "plaka"
+SINIF_ADAY = "aday"
 
 
 @dataclass(frozen=True)
@@ -54,12 +59,30 @@ class Isaret:
     sinif: str
 
 
+@dataclass(frozen=True)
+class Cokgen:
+    """Kare üzerine çizilecek kapalı çokgen — plaka konturu gibi.
+
+    `Isaret` tek bir noktadır ve bir şeyin NEREDE olduğunu söyler; çokgen
+    bir şeyin NE BİÇİMDE durduğunu söyler. Plaka için ayrım önemli: dört
+    köşe ayrı ayrı dünyaya düşürüldüğü için çizilen dörtgen perspektifi de
+    taşır, yani operatör plakanın çarpık durduğunu ya da bir köşesinin
+    kadrajdan taştığını GÖREBİLİR. Merkez ve açıdan yeniden kurulan
+    kusursuz bir dikdörtgen bu bilgiyi kaybederdi.
+    """
+
+    noktalar_dunyada: tuple[tuple[float, float, float], ...]
+    etiket: str
+    sinif: str
+
+
 def isaretleri_ciz(
     kare_renk: np.ndarray,
     ic_parametreler: IcParametreler,
     kamera_pozu_dunyada: Poz,
     isaretler: Sequence[Isaret],
     cizim_cfg: dict[str, Any],
+    cokgenler: Sequence[Cokgen] = (),
 ) -> np.ndarray:
     """İşaretleri karenin bir KOPYASI üzerine çizer.
 
@@ -75,10 +98,17 @@ def isaretleri_ciz(
     yaricap = int(ayarlar.al(cizim_cfg, "isaret.yaricap_px"))
     kalinlik = int(ayarlar.al(cizim_cfg, "isaret.kalinlik"))
     kayma = ayarlar.al(cizim_cfg, "isaret.etiket_kaymasi_px")
-    olcek = float(ayarlar.al(cizim_cfg, "yazi.olcek"))
-    yazi_kalinligi = int(ayarlar.al(cizim_cfg, "yazi.kalinlik"))
     # Yerleşmiş etiket kutuları; yenisi çakışırsa aşağı kaydırılır.
     yerlesmis: list[tuple[int, int, int, int]] = []
+
+    # Çokgenler ÖNCE çizilir: plaka konturu bir çerçevedir, işaretler onun
+    # içinde durur. Sonra çizilseydi kontur çizgisi delik dairelerinin
+    # üstünden geçerdi.
+    for cokgen in cokgenler:
+        _cokgen_ciz(
+            tuval, ic_parametreler, kamera_pozu_dunyada, cokgen,
+            _renk(cizim_cfg, cokgen.sinif), kalinlik, cizim_cfg, yerlesmis, kayma,
+        )
 
     for isaret in isaretler:
         try:
@@ -289,6 +319,54 @@ def _yukseklige_getir(tuval: np.ndarray, yukseklik: int) -> np.ndarray:
         return tuval
     dolgu = np.zeros((yukseklik - tuval.shape[0], tuval.shape[1], 3), dtype=tuval.dtype)
     return np.vstack([tuval, dolgu])
+
+
+def _cokgen_ciz(
+    tuval: np.ndarray,
+    ic_parametreler: IcParametreler,
+    kamera_pozu_dunyada: Poz,
+    cokgen: Cokgen,
+    renk,
+    kalinlik: int,
+    cizim_cfg: dict[str, Any],
+    yerlesmis: list,
+    kayma,
+) -> None:
+    """Çokgeni kapalı olarak çizer; bir köşesi bile düşerse HİÇ çizmez.
+
+    İşaretlerde kadraj dışına düşen nokta sessizce atlanır ve bu doğrudur:
+    eksik bir işaret yalnız kendini kaybeder. Çokgende aynı şeyi yapmak
+    YANLIŞ olurdu — üç köşeden kurulan bir dörtgen, plakanın gerçekte
+    olmadığı bir biçimde durduğunu söyler. Eksik bilgiyi göstermemek,
+    yanlış bilgi göstermekten iyidir.
+    """
+    noktalar = []
+    for nokta in cokgen.noktalar_dunyada:
+        try:
+            piksel = projeksiyon.piksele_dusur(
+                ic_parametreler, kamera_pozu_dunyada, nokta
+            )
+        except projeksiyon.ProjeksiyonHatasi:
+            _kayitci.debug("cokgen kadraj disinda: %s", cokgen.etiket)
+            return
+        noktalar.append((int(round(piksel[0])), int(round(piksel[1]))))
+
+    if len(noktalar) < 2:
+        return
+
+    cv2.polylines(
+        tuval, [np.array(noktalar, dtype=np.int32)], True, renk, kalinlik,
+        lineType=cv2.LINE_AA,
+    )
+    if cokgen.etiket:
+        # Etiket en ÜST köşeye yazılır: plaka konturunun içi deliklerle
+        # dolu, dışarı taşan bir etiket okunaklı kalır.
+        koseye = min(noktalar, key=lambda n: n[1])
+        _etiket_ciz(
+            tuval, cokgen.etiket,
+            (koseye[0] + int(kayma[0]), koseye[1] - int(kayma[1])),
+            renk, cizim_cfg, yerlesmis,
+        )
 
 
 def _carpi_ciz(
