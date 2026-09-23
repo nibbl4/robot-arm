@@ -34,6 +34,14 @@ diziyi ilerletip parçayı başka yere koyuyor (sim/sahne.py); istek başına
 çağrılsaydı önizleme ile ölçüm iki ayrı yerleşime bakardı. Gerekçesi ve
 kapısı `yetenek/ogretme.baglanti_kur` içinde.
 
+KARENİN SÜREÇ SINIRINDAN GEÇME BEDELİ ÖLÇÜLDÜ (2026-09-23) ve küçültmeye
+değmiyor: 640x480x3 = 921 600 bayt, turşulama + çözme **0.05 ms** (20 koşunun
+medyanı, en kötüsü de 0.05). Aynı karenin RENDER EDİLMESİ 565 ms sürüyor
+(PROJE.md §8), yani taşıma üretimin **%0.01'i**. Paylaşımlı bellek de, JPEG
+sıkıştırma da bu sayının yanında çözdüğünden çok sorun getirirdi —
+`terminate()` edilen bir çocuk paylaşımlı segmenti sızdırır, JPEG ise
+arayüze cv2 sokar ve tanı amaçlı bir görüntüye kayıplı artefakt bindirir.
+
 HAM KARE KUYRUKTAN GEÇMEZ, ÇİZİLMİŞ KARE GEÇER. Çizimi burada yapmak
 bilinçli bir karar (PROJE.md §14): cv2 zaten bu süreçte, `vision/cizim.py`
 yazılmış ve testli (etiket çakışma çözümü, kontrast şeridi, renkler

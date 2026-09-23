@@ -1224,6 +1224,41 @@ Sayılar 3 yerleşimlik örnekten geliyor; örtüşmenin kopma noktası 0.1 ile 
 arasında yerleşime göre oynuyor. Aranan şey kesin bir olasılık değil, kopma
 noktasının MERTEBESİ.
 
+#### Önizleme gecikmesi ve süreç sınırı (ölçüldü 2026-09-23, Faz 18 PR 4)
+
+Operatör ölçümü başlatmadan kameranın gördüğünü görüyor. Ölçülen, gerçek
+süreç + gerçek kol + gerçek kamera ile (macOS, offscreen Qt):
+
+| Ne | Süre | Notu |
+|---|---|---|
+| İlk önizleme | **0.88 s** | süreç doğuyor: spawn + import + bağlantı dahil |
+| Sonraki önizlemeler (×5) | **0.71 s** | 0.71 · 0.71 · 0.71 · 0.71 · 0.71 — sapma yok |
+| Çocuk süreçte kurulum (`kurulus_s`) | **0.089 s** | kol + URDF + kamera + sahne |
+| Poza gidiş + kare (`hareket_s`) | **0.63-0.68 s** | bunun ~0.565'i karenin kendisi (§8) |
+| Tam ölçüm, aynı süreçte | **7.20 s** | 12 kare; §10'daki 7.2 s ile birebir |
+
+**Uzun ömürlü sürecin kazancı 0.17 saniyedir** ve bu, o kararın gerekçesini
+çürüttü: gerekçe "her önizleme ~2 s bağlantı bedeli ödemesin" idi. Varsayımın
+kaynağı §14'ün (2026-09-09) "~2 saniyelik açılış bedeli" satırıydı ve o satır
+**Qt/panel** sürecini ölçüyor, PyBullet bağlantısını değil. Karar korundu ama
+başka gerekçelerle; ayrıntısı §14'te (2026-09-23).
+
+**Önizleme akışının kendisi ölçülmedi, sınandı:** beyan bilerek bozuldu —
+plaka boyu 120 yerine 12 mm — ve ekran 0.88 saniyede şunu yazdı:
+
+    Plaka BULUNAMADI — bulduğum en büyük kontur 120x80 mm.
+    Beyan ettiğiniz plaka boyu bununla uyuşuyor mu?
+
+Eskiden bu, **7.2 saniyelik bir ölçümün sonunda** sebebi söylenmeyen bir
+`plaka_yok` idi. Kapatılan boşluk `arayuz/form.py:17-19`'da yazılıydı:
+*"0.12 yerine 12 yazılırsa ... sebebi operatöre hiç anlatılmaz."*
+
+Karenin süreç sınırından geçme bedeli ayrıca **ölçüldü**: 640×480×3 =
+921 600 bayt, turşulama + çözme **0.05 ms** (20 koşunun medyanı). Aynı karenin
+RENDER EDİLMESİ 565 ms (§8), yani taşıma üretimin **%0.01'i**. Paylaşımlı
+bellek ve JPEG sıkıştırma bu yüzden reddedildi: ikisi de çözdüklerinden çok
+sorun getirirdi.
+
 #### §2 madde 8'in uçtan uca ölçüm protokolü (2026-09-09 itibarıyla AÇIK)
 
 Tabloda duran 7.3 s **sistemin payıdır**: kol üç tarama pozuna gidip 12 kare
@@ -2442,6 +2477,48 @@ olması gerekir.
       Madde 8'in *(yarım)* işareti ancak gerçek ölçüm 10 dakikanın altında
       çıkarsa kalkar. Protokol §3'te.
 
+### Faz 18 nerede duruyor
+
+Faz 18 (demo ve teslim) açılmadan önce, yönergeyle birlikte bir yol haritası
+çıktı: *"operatör arayüzünü ve görüntü işleme kısımlarını geliştirelim."*
+Üç başlık: vizyon yapısal hatalar · arayüz saha işi · proaktif açıklar.
+
+- [x] **PR 0 — ölçüm zırhı** (2026-09-21). §3 rakamları sanıldığı kadar
+      korunmuyordu: dedektörün doğruluğu 5-6 kat bozulabilir ve CI yeşil
+      kalırdı. Eşikler `config/regresyon.yaml`'a taşındı, sınırlar ölçülene
+      yaklaştırıldı (0.30/1.00 → 0.10/0.28 mm), oturtma artığına ilk kez
+      MUTLAK sınır kondu ve `app/olcum.py` CI'a girdi. Belirlenimcilik
+      önkoşuldu ve ölçüldü; macOS ↔ Linux farkı da ölçüldü ve **yok**.
+- [x] **PR 1 — operatör güvenlik açıkları** (2026-09-21). §13 "operatör
+      müdahale edemiyor" satırı 15 gündür "kapandı" diyordu ve YANLIŞTI:
+      duraklatma fiilen çalışmıyordu. Altı açık kapatıldı; testler önce
+      ESKİ kodda koşuldu ve düştü — zırh olduklarının kanıtı.
+- [x] **PR 2 — yüzey parlaklığı uzamsal alan** (2026-09-22). Düzeltilen şey
+      bozunum değil MODELİN VARSAYIMI: "plaka her yerde aynı parlaklıkta".
+      Gradyan 0.4'te sapma 2.480 → 0.121 mm. Bozulmamış sahnede bit
+      düzeyinde aynı — düzeltmenin kaydırma olmadığının kanıtı.
+- [ ] **PR 3 — aydınlatmada oran sıkışması.** ATLANDI, iptal edilmedi.
+      `config/vision.yaml` "aydınlatma değişse de oran korunur" diyor ve
+      ölçüm yalanlıyor. PR 2 sonrası sorun "delik kayboluyor"dan
+      "doygunlukta yanlış leke"ye döndü, yani hedef yeniden ölçülmeli.
+      **PR 4 bu işin ölçüm aletini hazırladı** (doygunluk oranı); PR 3
+      eşiğini uydurmak yerine o ekrandan gelen sayıyla seçecek.
+- [x] **PR 4 — operatör kameranın gördüğünü görüyor** (2026-09-23).
+      Ölçümden ÖNCE tek kare önizleme, başarısızlıkta son kare, tanı satırı.
+      Sayılar §3'te ("Önizleme gecikmesi ve süreç sınırı"), kararlar §14'te
+      (dördü, 2026-09-23). Dedektöre dokunuldu ve **§3 rakamları iki yolda
+      da bit düzeyinde kıpırdamadı**: `app/olcum.py` dökümü 243 satır,
+      `app/ogretme.py` dökümü 6 delik + 12 plaka pozu, ikisinde de `diff`
+      boş. Testler 448 → 478.
+- [ ] **PR 5 — arayüz: yanlış seçimi önleme ve kurtarma.** Plaka boyu
+      çapraz kontrolü (girdisi PR 4'ün ürettiği `en_buyuk_aday_kenarlari_m`),
+      üzerine yazma uyarısı, toplu tip ataması, simetri uyarısının çizimde
+      görünmesi, ölçüm sırasında durdurma.
+- [ ] **PR 6 — altyapı ve kayıt.** Sessiz düşen delik tespiti, zaman aşımı
+      semantiği (`arayuz/isci.py`'de yorumla işaretli), iki ayrı kol
+      bağlantısı, ölçeğin tek skaler olması, dosya yolu güvenliği, log
+      dosyası, conftest/marker/lint.
+
 ### Eski numaralandırma
 
 Faz 0-8'lik eski sıralama (Faz 2 elektronik, Faz 5 görüntü işleme, Faz 8 arayüz) kaldırıldı. Paralel çalışan beş kişiye göre dizilmişti ve fiilen yapılan iş sırası ona uymadı: görüntü işleme bitti, elektroniğe hiç başlanmadı. Belgenin başka yerlerindeki ileriye dönük "Faz N" atıfları yeni tabloya göre güncellendi. §14 karar defterindeki atıflar **kayıt oldukları için** dokunulmadan bırakıldı; oradaki numaralar eski şemayı gösterir.
@@ -2641,6 +2718,7 @@ Toplantının tek kişideki karşılığı. Haftada bir, 30 dakika, sabit gün �
 | Tek kişi durursa proje durur (bus factor 1) | Sigortası yok, hasar azaltması var: `main` her zaman çalışır, kararlar defterde gerekçeli, ölçümler yeniden üretilebilir (§11) | Sürekli |
 | Donanım fazlarının süresi ölçülmedi | Tahmin olarak işaretlendi; ilk gerçek sayıda §10 tablosu güncellenir | Faz 12-14 |
 | ~~Operatör müdahale edemiyor~~ **2026-09-06'da kapatıldı, 2026-09-21'de YENİDEN AÇILDI ve kapatıldı** | `app/panel.py`: durdur/devam hareketin ortasında, müdahale sınıfı hatada operatöre soruluyor, seans başı kalibrasyon kontrolü koşuyor. Kapının maliyeti ölçüldü (koşunun %0.0004'ü); tuş ile kolun durması arasındaki gecikme `yoklama_araligi_s` kadar. **Donanımsal acil stop'un yerine geçmez** — o hâlâ Faz 13'te. **DÜZELTME 2026-09-21:** bu satır 2026-09-06'dan beri "kapandı" diyordu ve YANLIŞTI — duraklatma fiilen çalışmıyordu (`devam_bekle` tuş beklemeden ~30 ms sonra DEVAM ile çıkıyordu, ayrıntısı §4'te). Açık, panel testlerinin gerçek kapı yerine sahte kapı kullanması yüzünden 15 gün görünmeden durdu. Artık gerçek `cv2.waitKey` davranışını (-1) taklit eden testlerle korunuyor | ☑ Faz 11, düzeltme Faz 18 |
+| ~~Operatör ölçümün neden düştüğünü göremiyor~~ **KAPANDI 2026-09-23** | Öğretme arayüzü ölçüm düştüğünde yalnız bir sebep kodu (`plaka_yok`) yazıp forma dönüyordu: kadraj mı, ışık mı, beyan mı yanlış söylenmiyordu ve öğrenmenin tek yolu 7.2 saniyelik ölçümü yeniden koşmaktı. Risk `arayuz/form.py:17-19`'da yazılıydı ama §13'e hiç geçmemişti. Faz 18 PR 4: ölçümden ÖNCE tek kare önizleme, başarısızlıkta SON KARE, ve tanı satırı (yüzey parlaklığı · doygunluk · mm/piksel). Uçtan uca doğrulandı — yanlış beyanda ekran bulduğu konturun gerçek ölçüsünü söylüyor | ☑ Faz 18 |
 | **Yabancı cisim, kayan plaka, motor stall** | **Çarpışma koruması (Faz 10) BUNLARI ÖNLEMEZ** ve önlediğini iddia etmez: hareket öncesi kontrol yalnız modellediği dünyayı bilir. Sigortası akım/kuvvet ölçümüdür (§5 elektronik şartnamesi) ve MCU'daki servo döngüsüdür | Faz 13-14 |
 | **Uç plakaya bastırıyor ve sebebi J2'nin torku** | Yeniden ölçüldü (2026-09-06): bugünkü 2.0 Nm'de en derin aşma 3.571 mm — 3.0 mm'lik bütçenin tamamı. Tork tavanı yükseldikçe tek yönlü düşüyor ve **diz yok**, yani yazılımla kapatılacak bir şey değil. Bağlayıcı karar Faz 12/13'te motor ve redüksiyon seçimidir (§5) | Faz 12-13 |
 | Sapmanın en kötü durumu ortalamadan 17 kat büyük | 2026-09-06'da ölçüldü ve **sebebi bulunmadı**: cıvatalı temas düzeltilince ortalama 0.359 → 0.032 mm indi, en kötü 0.598 → 0.555 mm'de kaldı. Kuyruğu yapan şey ayrı bir mekanizmadır (§3) | Açık soru |
@@ -2775,6 +2853,10 @@ Verilen kararlar ve gerekçeleri. Bir karar değişirse eskisi silinmez, üstü 
 | 2026-09-22 | CI her koşuda **ölçümü loga yazıyor**; platform farkı ölçüldü ve YOK | Zırh yeşil/kırmızı söylüyordu ama SAYIYI söylemiyordu (pytest çıktıyı yutuyor). Eklenen adım `app/olcum.py --tur 10` koşturup sonucu loga düşürüyor — kapı değil KAYIT, kapı zaten `tests/test_olcum.py`. İlk koşu açık soruyu kapattı: macOS ile Linux basılan her basamakta aynı (0.048 / 0.155 / %100 / 0.0192). Belirlenimcilik platformu da kapsıyor | Sınırları şimdi daraltmak cazipti ve reddedildi: ~1.6 katlık pay yalnız platform için ayrılmamıştı — runner donanımı, kütüphane ara sürümleri ve tur sayısının kuyruğu ne kadar örneklediği de aynı payın içinde ve üçü de ölçülmedi. Bir bilinmeyenin sıfır çıkması diğer ikisini ölçülmüş yapmaz |
 | 2026-09-22 | Yüzey parlaklığı **uzamsal alan** oldu; 2026-09-09'un "düzeltme üretme" kararı AŞILDI | O karar "hangi bozunumun gerçek sorun olduğunu sim söyleyemez" diyordu ve hâlâ doğru. Aşılmasının sebebi şu ayrım: düzeltilen şey bozunumun belirtisi değil, **modelin kendi varsayımı** — "plaka her yerde aynı parlaklıkta". Bu varsayım gerçek hücrede de yanlıştır, çünkü her aydınlatma bir miktar tek yönlüdür. Ölçülen: gradyan 0.4'te sapma 2.480 → 0.121 mm, kopma 0.4 → 0.7; parlama 80 → 120; örtüşme 0.1 → 0.2 | Gürültü için ön işleme eklemek aynı turda REDDEDİLDİ ve o karar değişmedi: PyBullet gürültüsüz, faydası sim'de ölçülemez. Ayrım burada net — gradyan düzeltmesi varsayımı onarıyor, blur eklemek belirtiyi bastırırdı. Doğruluğun kanıtı bozulmamış sahnenin BİT DÜZEYİNDE aynı kalması; kıpırdasaydı düzeltme değil kaydırma olurdu |
 | 2026-09-22 | Gürültü dayanıklılığı **kötüleşti** (45 → 30) ve bu kabul edildi, gizlenmedi | Blok persentilleri gürültüyle oynuyor, eşik alanı da gürültülü oluyor; tek sayı bu açıdan daha kararlıydı. Kazanç üç bozunumda (gradyan, parlama, örtüşme), bedel birinde. PyBullet gürültüsüz olduğu için bu satır sentetik bir zorlamadır ama ölçülen bir gerilemedir | Pencereyi büyüterek gürültüyü kurtarmak denendi (süpürme §3'te): 6.0'da gürültü aynı kalıyor, gradyan ise 0.7'den 0.5'e DÜŞÜYOR. Yani takas pencereyle çözülmüyor; çözümü gerçek kamerada ön işlemedir ve o Faz 15'e ait |
+| 2026-09-23 | Dedektör **tanı** üretiyor ama tanı HİÇBİR KARARA girmiyor | Üç sayı (ölçek, yüzey parlaklığı, doygunluk oranı) zaten hesaplanıyor ve yerel değişken olarak atılıyordu; operatör ekranı onlarsız "plaka yok"tan başka bir şey söyleyemiyordu. Sınır keskin çizildi: **ölç ve BİLDİR, asla DAVRAN.** Doygunluk oranı hiçbir eşiğe beslenmiyor, çünkü dedektörün doygunlukta ne YAPACAĞI ayrı bir işin konusu (PR 3) ve o iş bir eşik seçmek zorunda — eşiği uydurmak yerine bu ekrandan gelen ölçümle seçsin diye tanı önce geldi. Atıl olduğu KANITLANDI: `doygunluk_esigi` 250→200 oynatıldı, §3 rakamları bit düzeyinde aynı kaldı | `Detector` arayüzüne zorunlu bir `tani()` metodu eklemek reddedildi: "yüzey parlaklığı" klasik eşiklemeye özgü bir kavramdır, öğrenme tabanlı bir dedektörde karşılığı yoktur ve zorunlu metot onu bu sayıyı UYDURMAYA zorlardı. İsteğe bağlı `TaniVerebilen` protokolü kullanıldı. Tanıyı dedektörden BAĞIMSIZ hesaplamak da reddedildi — bildirilen parlaklık dedektörün kullandığı parlaklık olmazsa, operatöre dedektörün davranışını AÇIKLAMAYAN bir sayı gösterilmiş olurdu |
+| 2026-09-23 | Önizleme tespitleri **çocuk süreçte cv2 ile** çiziliyor; `vision/cizim.py`'nin saf karar katmanına ayrılması REDDEDİLDİ | Yol haritası "karar mantığı saf bir katmana ayrılır, cv2 ve Qt aynı kararı iki backend'de uygular" diyordu. `vision/cizim.py` zaten yazılmış ve testli: etiket çakışma çözümü, kontrast şeridi, renkler ayardan. cv2 zaten ölçüm sürecinde. Aynı çizimi Qt'de yeniden yazmak, BUGÜN İKİNCİ BİR TÜKETİCİSİ OLMAYAN bir soyutlama üretmek olurdu — ve etiket yerleşimi metin genişliği ölçmeyi gerektirdiği için saf katmana bir "ölçer" enjekte etmeyi de gerektirirdi. cv2 sınırı korundu ve ilk kez TESTLE bağlandı: `arayuz/` ne cv2'yi ne de cv2 import eden bir vision modülünü içe aktarabiliyor | Ayrıştırma yapılsaydı renk/şekil kararları ilk kez doğrudan test edilebilir olurdu ve bu gerçek bir kazançtı. Ertelendi, iptal edilmedi: ikinci bir sunum (FastAPI, §14 2026-09-04) geldiği gün gerekçe doğar. Bugün yok |
+| 2026-09-23 | Ölçüm süreci **uzun ömürlü** oldu — gerekçesi ÖLÇÜMDE ÇÜRÜDÜ, karar başka sebeplerle korundu | Gerekçe "her önizleme ~2 s bağlantı bedeli ödemesin" idi. **Ölçüldü: ilk önizleme 0.88 s, sonrakiler 0.71 s — kazanç önizleme başına 0.17 s**, varsayılanın onda biri. Varsayımın kaynağı bulundu: §14'ün (2026-09-09) "~2 saniyelik açılış bedeli" **Qt/panel** sürecini ölçüyordu, PyBullet bağlantısını değil; PyBullet DIRECT bağlanması 0.089 s. Karar yine de korundu, ama ARTIK BAŞKA GEREKÇELERLE: (1) "Ölç" aynı bağlantıyı kullanıyor, (2) pencere kapanınca çocuk bağlam yöneticisinden çıkıp kol bağlantısını KENDİ kapatıyor — `terminate()` bunu yapmaz ve gerçek hücrede kolun enerjili bırakılmaması demek budur, (3) gerçek sürücüde kolu tekrar tekrar bağlayıp kesmenin bedeli HİÇ ÖLÇÜLMEDİ ve sim bunu söyleyemez | Tek atımlığa dönmek değerlendirildi: 0.17 s daha yavaş, daha az kod. Reddedilmedi çünkü yanlıştı — yukarıdaki üç sebep yüzünden reddedildi ve üçü de süreyle ilgili değil. Çürüyen gerekçe SİLİNMEDİ, çürüdüğü yazıldı: üç ay sonra "bu karmaşıklık neden var" diye soran kişi hız cevabını bulup inanmamalı |
+| 2026-09-23 | Öğretme penceresine **kamera görüntüsü girdi** — 2026-09-09'un "yeri burası değil, ayrı bir karardır" notu böyle kapandı | O not doğruydu ve karar şimdi verildi: görüntü AYRI SAYFADA duruyor, onay sayfası hâlâ fotoğrafı değil ÖLÇÜLEN GEOMETRİYİ çiziyor. İki sayfa iki farklı soruya bakıyor — önizleme "kamera ne görüyor", onay "tarife ne yazılacak". Kapattığı boşluk `arayuz/form.py:17-19`'da yazılıydı ve uçtan uca DOĞRULANDI: plaka boyu 120 yerine 12 mm beyan edildiğinde ekran 0.88 saniyede *"Plaka BULUNAMADI — bulduğum en büyük kontur 120x80 mm"* diyor. Eskiden bu, 7.2 saniyelik bir ölçümün sonunda sebepsiz bir "plaka_yok" idi | CANLI AKIŞ yine REDDEDİLDİ ve §8'in 2026-09-07 ölçümü hâlâ geçerli: 640x480 bir kare 565 ms. Akış, iş kamerasının çözünürlüğünü düşürmeyi gerektirirdi ve o da dedektörün girdisini değiştirip §3'ün bütün tablolarını yeniden koşturmak demekti. İstek üzerine TEK KARE yeterli: operatör kadraja sürekli değil, ölçümden önce bakıyor |
 | 2026-09-22 | Arama bölgesi ile parlaklık referansı **ayrıldı** | Alan ilk denemede arama maskesinden hesaplandı ve bozulmamış sahnede 13 yanlış tespit çıktı: arama maskesi plakanın dışına bilerek taşıyor, kenar bloklarının persentili masa ile plaka arasına düşüyor ve eskiden tek parça olup alan süzgecine takılan masa halkası parçalanıp delik boyutuna iniyordu. İkisi farklı sorular — biri "nereye bakayım", diğeri "yüzey ne kadar parlak" | Halkayı ayrı bir süzgeçle elemek düşünüldü ve reddedildi: bu, yanlış maskeden doğan bir belirtiyi ikinci bir kuralla bastırmak olurdu. Sebep maskenin kendisiydi |
 | 2026-09-22 | Gradyan testi **sentetik karede yazılamadı** ve sahte bir kare uydurulmadı | Önce `tests/test_dedektor_sentetik.py`'de denendi: elle çizilen plakada eski kod da yeni kod da aynı sapmayı veriyor (0.2548 mm, gradyan 0.0-0.8 arasında değişmiyor). Sebep sentetik karenin doğası — plaka 174, delik 17 DÜZ boyanıyor, geçiş tek piksel; eşiğin nereye düştüğü bir şeyi kıpırdatmıyor. Test render'lı dosyaya taşındı ve eski dedektörde **2.317 mm** ile düşüyor | Kareyi düşecek biçimde çizmek mümkündü ve yapılmadı: o, testin hatayı yakalaması değil, hatayı taklit eden bir kare uydurulması olurdu. Geçen bir test zırh değil süstür; ölçüt, testin ESKİ kodda düşmesidir |
 
