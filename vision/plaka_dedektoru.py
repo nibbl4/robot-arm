@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import logging
 import math
-from typing import Any, Optional
+from typing import Any, NamedTuple, Optional
 
 import cv2
 import numpy as np
@@ -42,6 +42,7 @@ from vision.detector import (
     Detector,
     Tespit,
 )
+from vision.tani import Tani
 
 _kayitci = logging.getLogger(__name__)
 
@@ -49,6 +50,18 @@ _DUZLEM_DIP = "dip"
 _DUZLEM_AGIZ = "agiz"
 
 _ESIKLEME_OTSU = "otsu"
+
+
+class _PlakaAramasi(NamedTuple):
+    """Plaka aramasının sonucu — bulunan kutu ve aramanın kendisi.
+
+    elenen_kutu, kutu None iken doludur: alan süzgecine takılan EN BÜYÜK
+    kontur. İkisi aynı anda dolu olmaz.
+    """
+
+    kutu: Optional[np.ndarray]
+    plaka_adayi_sayisi: int
+    elenen_kutu: Optional[np.ndarray]
 
 
 class PlakaDedektoru(Detector):
@@ -94,6 +107,26 @@ class PlakaDedektoru(Detector):
         ic_parametreler: IcParametreler,
         kamera_pozu_dunyada: Poz,
     ) -> list[Tespit]:
+        """Detector sözleşmesi — tanıyı atan ince sarmalayıcı.
+
+        Asıl yol `bul_ve_tani`. Tanı isteğe bağlı bir yetenek olduğu için
+        (vision/tani.py) arayüz metodu sade kalıyor.
+        """
+        return self.bul_ve_tani(kare, ic_parametreler, kamera_pozu_dunyada)[0]
+
+    def bul_ve_tani(
+        self,
+        kare: Kare,
+        ic_parametreler: IcParametreler,
+        kamera_pozu_dunyada: Poz,
+    ) -> tuple[list[Tespit], Tani]:
+        """Tespitleri ve karenin teşhis sayılarını birlikte üretir.
+
+        Tanı ÜRETİLİR AMA HİÇBİR KARARA GİRMEZ (Faz 18 PR 4). Buradan dönen
+        `Tani` yalnız operatör ekranına gider; tek bir eşiği, elemeyi ya da
+        sınıflandırmayı beslemez. Kararın değişmemesi, §3 rakamlarının bit
+        düzeyinde kıpırdamamasının da sebebidir.
+        """
         if kare.renk is None or kare.renk.size == 0:
             raise DedektorHatasi("bos kare")
 
@@ -106,7 +139,8 @@ class PlakaDedektoru(Detector):
             ic_parametreler, kamera_pozu_dunyada, ust_yuzey_z
         )
 
-        plaka_kutusu = self._plakayi_bul(gri, olcek_m)
+        arama = self._plakayi_bul(gri, olcek_m)
+        plaka_kutusu = arama.kutu
         tespitler: list[Tespit] = []
 
         if plaka_kutusu is not None:
@@ -116,7 +150,12 @@ class PlakaDedektoru(Detector):
                 )
             )
         elif not bool(ayarlar.al(self._cfg, "dedektor.plaka.bulunamazsa_tum_goruntu")):
-            return tespitler
+            # Delik hiç aranmayacak; tanı yine de üretilir. Operatörün
+            # sayılara en çok ihtiyaç duyduğu an tam olarak budur.
+            return tespitler, self._tani_uret(
+                gri, None, arama, olcek_m, ic_parametreler,
+                kamera_pozu_dunyada, ust_yuzey_z,
+            )
 
         maske = self._delik_arama_maskesi(gri.shape, plaka_kutusu, olcek_m)
         # Parlaklık REFERANSI arama bölgesinden AYRI bir maskeden gelir:
@@ -124,25 +163,40 @@ class PlakaDedektoru(Detector):
         # bilerek taşıyor (`maske_payi_delik_capi_kati`), ama oradaki koyu
         # masa yüzeyin parlaklığını tarif etmez.
         referans_maske = self._plaka_maskesi(gri.shape, plaka_kutusu)
+        # Yüzey parlaklığı `_delikleri_bul`dan BURAYA taşındı: tanının
+        # bildirdiği sayı, dedektörün fiilen kullandığı sayı olmalı.
+        # Argüman kimliği ve çağrı sırası korundu — arama maskesi, referans
+        # maske değil (aşağıdaki iki kullanım için gerekçesi orada).
+        yuzey_parlakligi = self._yuzey_parlakligi(gri, maske)
         tespitler.extend(
             self._delikleri_bul(
-                gri, maske, referans_maske, olcek_m, ic_parametreler,
-                kamera_pozu_dunyada, ust_yuzey_z,
+                gri, maske, referans_maske, yuzey_parlakligi, olcek_m,
+                ic_parametreler, kamera_pozu_dunyada, ust_yuzey_z,
             )
         )
-        return tespitler
+        return tespitler, self._tani_uret(
+            gri, referans_maske, arama, olcek_m, ic_parametreler,
+            kamera_pozu_dunyada, ust_yuzey_z, yuzey_parlakligi,
+        )
 
     # --- plaka -----------------------------------------------------------
 
-    def _plakayi_bul(self, gri: np.ndarray, olcek_m: float) -> Optional[np.ndarray]:
-        """Plakanın köşe noktalarını (4x2 piksel) döndürür, bulunamazsa None.
+    def _plakayi_bul(self, gri: np.ndarray, olcek_m: float) -> "_PlakaAramasi":
+        """Plakanın köşe noktalarını (4x2 piksel) arar ve ARAMAYI raporlar.
 
         Plaka masadan açık renklidir; Otsu iki kümeyi ayırır.
+
+        Bulunamadığında eskiden yalnız None dönüyordu ve alan süzgecine
+        takılan en büyük kontur sessizce atılıyordu. Oysa operatörün beyan
+        hatasını gösteren tek kanıt odur: plaka boyu 0.12 yerine 12 yazılınca
+        beklenen alan 10000 kat büyür, gerçek plaka süzgece takılır ve
+        sistem "plaka yok" demekten başka bir şey söyleyemez
+        (arayuz/form.py:17-19). Aday artık atılmıyor, tanıya geçiyor.
         """
         _, ikili = cv2.threshold(gri, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
         konturlar, _ = cv2.findContours(ikili, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         if not konturlar:
-            return None
+            return _PlakaAramasi(None, 0, None)
 
         boyut_m = ayarlar.al(self._parca_cfg, "parca.govde.boyut_m")
         beklenen_alan_px = (float(boyut_m[0]) / olcek_m) * (float(boyut_m[1]) / olcek_m)
@@ -156,10 +210,15 @@ class PlakaDedektoru(Detector):
         uygun = [k for k in konturlar if asgari <= cv2.contourArea(k) <= azami]
         if not uygun:
             _kayitci.debug("plaka konturu bulunamadi (aday %d)", len(konturlar))
-            return None
+            elenen = max(konturlar, key=cv2.contourArea)
+            return _PlakaAramasi(
+                None, 0, cv2.boxPoints(cv2.minAreaRect(elenen))
+            )
 
         en_buyuk = max(uygun, key=cv2.contourArea)
-        return cv2.boxPoints(cv2.minAreaRect(en_buyuk))
+        return _PlakaAramasi(
+            cv2.boxPoints(cv2.minAreaRect(en_buyuk)), len(uygun), None
+        )
 
     def _plaka_tespiti(
         self,
@@ -202,6 +261,20 @@ class PlakaDedektoru(Detector):
             guven=1.0,
             nitelikler={
                 "uzun_kenar_m": en_uzun_boy,
+                # Dört köşe DÜNYA çerçevesinde bildirilir — piksel değil,
+                # yani dosya başındaki "dönen hiçbir şeyde piksel yok"
+                # kuralı duruyor. Zaten yukarıda hesaplanıyordu ve atılıyordu.
+                #
+                # Merkez+yaw+kenar uzunluklarından yeniden kurulan dikdörtgen
+                # YETMEZ: o, dünya düzleminde kusursuz bir dikdörtgen olur.
+                # Gerçek kontur ise köşeleri tek tek ışınla düşürülmüş
+                # perspektif dörtgenidir ve operatörün önizlemeden alması
+                # gereken bilgi tam olarak aradaki farktır — plaka çarpık mı
+                # duruyor, bir köşesi kadrajdan taşıyor mu.
+                "koseler_dunyada": tuple(
+                    (float(kose[0]), float(kose[1]), float(kose[2]))
+                    for kose in koseler_dunyada
+                ),
                 # Plaka pozu bilgilendirme içindir; delik konumları buradan
                 # türetilmez (dosya başındaki tasarım notu).
                 "delik_hesabinda_kullanilmaz": True,
@@ -268,12 +341,14 @@ class PlakaDedektoru(Detector):
         gri: np.ndarray,
         maske: np.ndarray,
         referans_maske: Optional[np.ndarray],
+        yuzey_parlakligi: float,
         olcek_m: float,
         ic_parametreler: IcParametreler,
         kamera_pozu_dunyada: Poz,
         ust_yuzey_z: float,
     ) -> list[Tespit]:
-        yuzey_parlakligi = self._yuzey_parlakligi(gri, maske)
+        # `yuzey_parlakligi` artık çağırandan geliyor (bkz. `bul_ve_tani`);
+        # hesabı ve kullanımı değişmedi.
         if yuzey_parlakligi <= 0.0:
             return []
 
@@ -434,6 +509,103 @@ class PlakaDedektoru(Detector):
         return bool(np.any(ic_bolge[noktalar[:, 1], noktalar[:, 0]] == 0))
 
     # --- ölçüm yardımcıları ----------------------------------------------
+
+    # --- tanı -------------------------------------------------------------
+
+    def _tani_uret(
+        self,
+        gri: np.ndarray,
+        referans_maske: Optional[np.ndarray],
+        arama: "_PlakaAramasi",
+        olcek_m: float,
+        ic_parametreler: IcParametreler,
+        kamera_pozu_dunyada: Poz,
+        ust_yuzey_z: float,
+        yuzey_parlakligi: Optional[float] = None,
+    ) -> Tani:
+        """Karenin teşhis sayılarını toplar. Hiçbir karara girmez.
+
+        `yuzey_parlakligi` verilmezse (delik hiç aranmadıysa) tüm kareden
+        ölçülür. Bu yol yalnız plaka bulunamadığında koşar, yani ölçüm
+        yoluna hiç değmez.
+        """
+        if yuzey_parlakligi is None:
+            yuzey_parlakligi = self._yuzey_parlakligi(
+                gri, np.ones(gri.shape[:2], dtype=np.uint8)
+            )
+
+        kenarlar_m = None
+        if arama.elenen_kutu is not None:
+            kenarlar_m = self._kutu_kenarlari_m(
+                arama.elenen_kutu, ic_parametreler, kamera_pozu_dunyada, ust_yuzey_z
+            )
+
+        return Tani(
+            yuzey_parlakligi=float(yuzey_parlakligi),
+            doygunluk_orani=self._doygunluk_orani(gri, referans_maske),
+            olcek_m=float(olcek_m),
+            plaka_bulundu=arama.kutu is not None,
+            plaka_adayi_sayisi=arama.plaka_adayi_sayisi,
+            en_buyuk_aday_kenarlari_m=kenarlar_m,
+        )
+
+    def _doygunluk_orani(
+        self, gri: np.ndarray, referans_maske: Optional[np.ndarray]
+    ) -> float:
+        """Plaka yüzeyinin ne kadarının doygunluğa dayandığı, 0..1.
+
+        MASKE GENİŞLETİLMEMİŞ PLAKA MASKESİDİR, arama maskesi değil. Ayrım
+        `_plaka_maskesi`de ölçülmüş: arama maskesi kenardaki deliği kırpmamak
+        için plakanın dışına bilerek taşıyor ve oradaki koyu masa pikselleri,
+        PLAKADAKİ ışığın kırpılıp kırpılmadığı hakkında hiçbir şey söylemez.
+        Maske yoksa (plaka bulunamadı) tüm kareden ölçülür ve `plaka_bulundu`
+        bunu söyler — sessizce sıfır döndürmek yalan olurdu.
+
+        ÖLÇÜLEN KANAL `gri`dir, yani dedektörün fiilen eşiklediği dizi. Tek
+        kanalı kırpılmış bir piksel gri'nin içinde saklanabilir; bu asimetri
+        gerçektir ama PR 3'ün (aydınlatmada oran sıkışması) sorusudur.
+        Burada ölçülen şey dedektörün GÖRDÜĞÜDÜR.
+        """
+        esik = float(ayarlar.al(self._cfg, "dedektor.tani.doygunluk_esigi"))
+        degerler = gri if referans_maske is None else gri[referans_maske > 0]
+        if degerler.size == 0:
+            return 0.0
+        return float(np.count_nonzero(degerler >= esik)) / float(degerler.size)
+
+    @staticmethod
+    def _kutu_kenarlari_m(
+        kutu: np.ndarray,
+        ic_parametreler: IcParametreler,
+        kamera_pozu_dunyada: Poz,
+        ust_yuzey_z: float,
+    ) -> Optional[tuple[float, float]]:
+        """Piksel kutusunun dünya ölçüsündeki (uzun, kısa) kenarı.
+
+        Piksel dışarı SIZMAZ: kenarlar burada metreye çevrilir, dönen şey
+        iki fiziksel uzunluktur.
+        """
+        try:
+            koseler = [
+                projeksiyon.duzleme_dusur(
+                    ic_parametreler, kamera_pozu_dunyada, kose, ust_yuzey_z
+                )
+                for kose in kutu
+            ]
+        except projeksiyon.ProjeksiyonHatasi:
+            # Kamera düzleme paralel bakıyor; ölçek tanımsız. Teşhis
+            # üretilemedi demek, teşhis çökertti demekten iyidir.
+            return None
+
+        kenarlar = sorted(
+            math.hypot(
+                koseler[(i + 1) % 4][0] - koseler[i][0],
+                koseler[(i + 1) % 4][1] - koseler[i][1],
+            )
+            for i in range(4)
+        )
+        # Dikdörtgenin dört kenarı ikişer ikişer eşittir; ortadaki ikisi
+        # kısa ve uzun kenarın birer örneğidir.
+        return (float(kenarlar[3]), float(kenarlar[0]))
 
     @staticmethod
     def _yuzey_parlakligi(gri: np.ndarray, maske: np.ndarray) -> float:

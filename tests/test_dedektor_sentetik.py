@@ -28,6 +28,7 @@ from driver.base import Poz
 from driver.camera import IcParametreler, Kare
 from vision import projeksiyon
 from vision.detector import TIP_DELIK, TIP_PARCA
+from vision.tani import TaniVerebilen
 
 # Ölçülen gri değerler (config/vision.yaml, leke_esik_orani açıklaması):
 # plaka yüzeyi 174, boş delik 17. Masa plakadan koyu.
@@ -468,3 +469,223 @@ def test_parlaklik_alani_gradyani_izliyor(
 # Kareyi düşecek şekilde çizmek mümkündü ve yapılmadı: o, testin hatayı
 # yakalaması değil, hatayı taklit eden bir kare uydurulması olurdu.
 
+
+
+# --- tanı: ölçülür ve bildirilir, karara girmez --------------------------
+#
+# Faz 18 PR 4. Bu bölümdeki hiçbir sayı bir eşiği beslemiyor; testler de
+# bunu ayrıca kanıtlıyor (aşağıdaki ilk test).
+
+
+def test_bul_ve_tani_ayni_tespitleri_veriyor(
+    vision_cfg, parca_cfg, hucre_cfg, duzlem_z
+) -> None:
+    """`bul()` ile `bul_ve_tani()[0]` TAM FLOAT EŞİTLİKTE aynı olmalı.
+
+    Refactor'ün bekçisi: `bul()` artık `bul_ve_tani`'nin ince bir
+    sarmalayıcısı ve yüzey parlaklığı `_delikleri_bul`dan yukarı taşındı.
+    Yaklaşık karşılaştırma bu testi işe yaramaz kılardı — yakalaması
+    gereken kayma zaten son basamaklarda doğar.
+    """
+    ic = _ic_parametreler()
+    poz = _kamera_pozu(duzlem_z)
+    kare, _ = _kare_ciz(ic, poz, duzlem_z, parca_cfg, (0.0, 0.0))
+
+    dedektor = fabrika.dedektor_yap(vision_cfg, parca_cfg, hucre_cfg)
+    sade = dedektor.bul(kare, ic, poz)
+    tanili, tani = dedektor.bul_ve_tani(kare, ic, poz)
+
+    assert len(sade) == len(tanili)
+    for a, b in zip(sade, tanili):
+        assert a.tip == b.tip
+        assert a.poz_dunyada.konum_m == b.poz_dunyada.konum_m
+        assert a.guven == b.guven
+    assert tani.plaka_bulundu is True
+
+
+def test_tani_verebilen_sozlesmesi(vision_cfg, parca_cfg, hucre_cfg) -> None:
+    """Dedektör isteğe bağlı tanı yeteneğini gerçekten ilan etmeli.
+
+    Çağıran taraf `isinstance(..., TaniVerebilen)` ile soruyor; protokol
+    ile uygulama ayrışırsa tanı sessizce hiç üretilmez.
+    """
+    dedektor = fabrika.dedektor_yap(vision_cfg, parca_cfg, hucre_cfg)
+    assert isinstance(dedektor, TaniVerebilen)
+
+
+def test_doygunluk_orani_olculuyor(
+    vision_cfg, parca_cfg, hucre_cfg, duzlem_z
+) -> None:
+    """Plakanın bilinen bir kesri doygunluğa itilir; oran onu bulmalı."""
+    ic = _ic_parametreler()
+    poz = _kamera_pozu(duzlem_z)
+    kare, _ = _kare_ciz(ic, poz, duzlem_z, parca_cfg, (0.0, 0.0))
+
+    dedektor = fabrika.dedektor_yap(vision_cfg, parca_cfg, hucre_cfg)
+    _, temiz = dedektor.bul_ve_tani(kare, ic, poz)
+    assert temiz.doygunluk_orani == pytest.approx(0.0, abs=1e-6)
+
+    # Plakanın sol yarısını doyur. Plaka merkezi kadrajın ortasında, yani
+    # sol yarı plakanın da sol yarısını kesiyor.
+    parlak = kare.renk.copy()
+    parlak[:, : _GENISLIK // 2] = np.where(
+        parlak[:, : _GENISLIK // 2] == _PLAKA_GRI, 255, parlak[:, : _GENISLIK // 2]
+    )
+    _, doygun = dedektor.bul_ve_tani(
+        Kare(renk=parlak, derinlik_m=None, zaman_damgasi_s=0.0), ic, poz
+    )
+
+    assert doygun.doygunluk_orani > 0.3, (
+        f"plakanin yarisi 255 iken oran yalniz {doygun.doygunluk_orani:.3f}"
+    )
+    assert doygun.doygunluk_orani < 0.7
+
+
+def test_doygunluk_arama_bolgesinden_degil_plakadan_olculuyor(
+    vision_cfg, parca_cfg, hucre_cfg, duzlem_z
+) -> None:
+    """Oran GENİŞLETİLMEMİŞ plaka maskesinden ölçülmeli, arama bölgesinden değil.
+
+    Arama maskesi kenardaki deliği kırpmamak için plakanın dışına bilerek
+    taşıyor (`maske_payi_delik_capi_kati`). Oradaki pikseller PLAKADAKİ
+    ışığın kırpılıp kırpılmadığı hakkında hiçbir şey söylemez. Aynı ayrım
+    PR 2'de yüzey parlaklığı alanında ölçülmüştü ve gözden kaçtığında
+    10 turda 13 yanlış tespit üretmişti.
+
+    Sınama iki maskeyi DOĞRUDAN karşılaştırıyor (dosyadaki parlaklık alanı
+    testiyle aynı kalıp): taşma bölgesi doyurulur, iki maskenin verdiği
+    oran ayrışmalıdır. Kareyi baştan öyle çizmek mümkün değildi — plakanın
+    çevresine 255'lik bir bant koymak Otsu'nun ayırdığı kümeyi değiştirir
+    ve plakanın konturunu da büyütürdü.
+    """
+    ic = _ic_parametreler()
+    poz = _kamera_pozu(duzlem_z)
+    kare, _ = _kare_ciz(ic, poz, duzlem_z, parca_cfg, (0.0, 0.0))
+
+    dedektor = fabrika.dedektor_yap(vision_cfg, parca_cfg, hucre_cfg)
+    gri = cv2.cvtColor(kare.renk, cv2.COLOR_BGR2GRAY)
+    olcek_m = projeksiyon.piksel_basina_metre(ic, poz, duzlem_z)
+
+    arama = dedektor._plakayi_bul(gri, olcek_m)
+    assert arama.kutu is not None
+
+    arama_maskesi = dedektor._delik_arama_maskesi(gri.shape, arama.kutu, olcek_m)
+    referans_maske = dedektor._plaka_maskesi(gri.shape, arama.kutu)
+
+    tasma = (arama_maskesi > 0) & (referans_maske == 0)
+    assert tasma.any(), "arama maskesi plakanin disina hic tasmamis"
+    gri[tasma] = 255
+
+    plakadan = dedektor._doygunluk_orani(gri, referans_maske)
+    aramadan = dedektor._doygunluk_orani(gri, arama_maskesi)
+
+    assert plakadan == pytest.approx(0.0, abs=1e-6), (
+        f"tasma bolgesi plakaya sayildi: {plakadan:.3f}"
+    )
+    assert aramadan > 0.2, (
+        "test kendini sinamiyor: tasma bolgesi arama maskesinde de gorunmuyor"
+    )
+
+
+def test_olcek_mm_piksel_bildiriliyor(
+    vision_cfg, parca_cfg, hucre_cfg, duzlem_z
+) -> None:
+    """Bildirilen ölçek, projeksiyonun bağımsız hesabıyla aynı olmalı."""
+    ic = _ic_parametreler()
+    poz = _kamera_pozu(duzlem_z)
+    kare, _ = _kare_ciz(ic, poz, duzlem_z, parca_cfg, (0.0, 0.0))
+
+    dedektor = fabrika.dedektor_yap(vision_cfg, parca_cfg, hucre_cfg)
+    _, tani = dedektor.bul_ve_tani(kare, ic, poz)
+
+    beklenen = projeksiyon.piksel_basina_metre(ic, poz, duzlem_z)
+    assert tani.olcek_m == pytest.approx(beklenen, rel=1e-12)
+
+
+def test_plaka_koseleri_dunyada_bildiriliyor(
+    vision_cfg, parca_cfg, hucre_cfg, duzlem_z
+) -> None:
+    """Dört köşe DÜNYA koordinatında gelmeli — piksel sızmamalı.
+
+    Kanıt z'dedir: piksel olsaydı üçüncü bileşen olmazdı. Her köşenin z'si
+    ışının kestiği düzlemdir, yani plakanın üst yüzeyi.
+    """
+    ic = _ic_parametreler()
+    poz = _kamera_pozu(duzlem_z)
+    merkez_m = (0.0, 0.0)
+    kare, _ = _kare_ciz(ic, poz, duzlem_z, parca_cfg, merkez_m)
+
+    dedektor = fabrika.dedektor_yap(vision_cfg, parca_cfg, hucre_cfg)
+    tespitler = dedektor.bul(kare, ic, poz)
+    plaka = next(t for t in tespitler if t.tip == TIP_PARCA)
+
+    koseler = plaka.nitelikler["koseler_dunyada"]
+    assert len(koseler) == 4
+    for kose in koseler:
+        assert len(kose) == 3
+        assert kose[2] == pytest.approx(duzlem_z, abs=1e-9)
+
+    boyut_m = ayarlar.al(parca_cfg, "parca.govde.boyut_m")
+    yari_x, yari_y = float(boyut_m[0]) / 2.0, float(boyut_m[1]) / 2.0
+    for kose in koseler:
+        assert abs(abs(kose[0] - merkez_m[0]) - yari_x) < 0.002
+        assert abs(abs(kose[1] - merkez_m[1]) - yari_y) < 0.002
+
+
+def test_plaka_yokken_tani_yine_uretiliyor(
+    vision_cfg, parca_cfg, hucre_cfg, duzlem_z
+) -> None:
+    """Plaka bulunamadığında tanı SUSMAMALI.
+
+    Operatörün sayılara en çok ihtiyaç duyduğu an tam olarak budur: ekranda
+    "plaka yok"tan başka bir şey yoksa kadraj mı, ışık mı, beyan mı yanlış
+    söylenmemiş olur.
+    """
+    ic = _ic_parametreler()
+    poz = _kamera_pozu(duzlem_z)
+    # Plaka hiç çizilmiyor: tüm kare düz plaka grisi, kontur yok.
+    kare, _ = _kare_ciz(ic, poz, duzlem_z, parca_cfg, (0.0, 0.0), plaka_ciz=False)
+
+    dedektor = fabrika.dedektor_yap(vision_cfg, parca_cfg, hucre_cfg)
+    _, tani = dedektor.bul_ve_tani(kare, ic, poz)
+
+    assert tani.plaka_bulundu is False
+    assert tani.olcek_m > 0.0
+    assert tani.yuzey_parlakligi > 0.0
+    assert 0.0 <= tani.doygunluk_orani <= 1.0
+
+
+def test_dusen_adayin_kenarlari_bildiriliyor(
+    vision_cfg, parca_cfg, hucre_cfg, duzlem_z
+) -> None:
+    """Beyan 10 kat büyükse plaka elenir — ve ELENEN ADAY bildirilmeli.
+
+    `arayuz/form.py:17-19`'un işaret ettiği boşluk budur: plaka boyu için
+    çapraz kontrol yok, 0.12 yerine 12 yazılırsa dedektör alan süzgecini
+    geçemez ve "sebebi operatöre hiç anlatılmaz". Elenen adayın dünya
+    ölçüsü o cümleyi kurabilen tek sayıdır.
+    """
+    ic = _ic_parametreler()
+    poz = _kamera_pozu(duzlem_z)
+    kare, _ = _kare_ciz(ic, poz, duzlem_z, parca_cfg, (0.0, 0.0))
+
+    gercek_boyut_m = ayarlar.al(parca_cfg, "parca.govde.boyut_m")
+    sisirilmis = copy.deepcopy(parca_cfg)
+    sisirilmis["parca"]["govde"]["boyut_m"] = [
+        float(gercek_boyut_m[0]) * 10.0,
+        float(gercek_boyut_m[1]) * 10.0,
+        float(gercek_boyut_m[2]),
+    ]
+
+    dedektor = fabrika.dedektor_yap(vision_cfg, sisirilmis, hucre_cfg)
+    tespitler, tani = dedektor.bul_ve_tani(kare, ic, poz)
+
+    assert not [t for t in tespitler if t.tip == TIP_PARCA], (
+        "10 kat sisirilmis beyanda plaka BULUNMAMALIYDI"
+    )
+    assert tani.plaka_bulundu is False
+    assert tani.en_buyuk_aday_kenarlari_m is not None
+
+    uzun_m, kisa_m = tani.en_buyuk_aday_kenarlari_m
+    assert uzun_m == pytest.approx(float(gercek_boyut_m[0]), abs=0.004)
+    assert kisa_m == pytest.approx(float(gercek_boyut_m[1]), abs=0.004)
