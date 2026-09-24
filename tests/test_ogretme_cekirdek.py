@@ -21,6 +21,18 @@ from driver.base import SurucuHatasi
 from driver.camera import Kare
 from vision import ogretme as ogretme_mantigi
 from yetenek import ogretme as cekirdek
+from yetenek import tarama as tarama_yetenegi
+from yetenek.sonuclar import SEBEP_OPERATOR_DURDURDU, SEBEP_SURUCU_HATASI, SEBEP_TAMAM
+
+
+def _hep_tamam(hucre, tarama_pozu) -> str:
+    """Kol her poza gidebiliyor. `tarama_pozuna_git` SEBEP döner, bool değil."""
+    return SEBEP_TAMAM
+
+
+def _hep_basarisiz(hucre, tarama_pozu) -> str:
+    """Kol hiçbir poza gidemiyor — ARIZA (operatör durdurması değil)."""
+    return SEBEP_SURUCU_HATASI
 
 
 @pytest.fixture
@@ -138,7 +150,7 @@ def test_gecici_tarifte_delik_listesi_bos(beyan) -> None:
 
 
 def test_plaka_bulunamazsa_olcum_reddedilir(monkeypatch, vision_cfg, beyan) -> None:
-    monkeypatch.setattr(cekirdek, "turlari_topla", lambda hucre, ilerleme=None, gozlemci=None: ([], []))
+    monkeypatch.setattr(cekirdek, "turlari_topla", lambda hucre, ilerleme=None, gozlemci=None: ([], [], cekirdek.SEBEP_TAMAM))
     sonuc = cekirdek.olc(SahteHucre(vision_cfg), beyan)
 
     assert not sonuc.kabul
@@ -153,7 +165,7 @@ def test_sacilma_esigi_asilinca_tarif_yazilamaz(monkeypatch, vision_cfg, beyan) 
     asiri_m = (sinir_mm + 1.0) / 1000.0
 
     monkeypatch.setattr(
-        cekirdek, "turlari_topla", lambda hucre, ilerleme=None, gozlemci=None: ([()], [None])
+        cekirdek, "turlari_topla", lambda hucre, ilerleme=None, gozlemci=None: ([()], [None], cekirdek.SEBEP_TAMAM)
     )
     monkeypatch.setattr(ogretme_mantigi, "yaw_kabul", lambda poz, aralik: True)
     monkeypatch.setattr(
@@ -171,7 +183,7 @@ def test_sacilma_esigi_asilinca_tarif_yazilamaz(monkeypatch, vision_cfg, beyan) 
 
 def test_asgari_delik_altinda_reddedilir(monkeypatch, vision_cfg, beyan) -> None:
     monkeypatch.setattr(
-        cekirdek, "turlari_topla", lambda hucre, ilerleme=None, gozlemci=None: ([()], [None])
+        cekirdek, "turlari_topla", lambda hucre, ilerleme=None, gozlemci=None: ([()], [None], cekirdek.SEBEP_TAMAM)
     )
     monkeypatch.setattr(ogretme_mantigi, "yaw_kabul", lambda poz, aralik: True)
     monkeypatch.setattr(
@@ -185,7 +197,7 @@ def test_asgari_delik_altinda_reddedilir(monkeypatch, vision_cfg, beyan) -> None
 
 def test_yaw_araligi_disinda_plaka_reddedilir(monkeypatch, vision_cfg, beyan) -> None:
     monkeypatch.setattr(
-        cekirdek, "turlari_topla", lambda hucre, ilerleme=None, gozlemci=None: ([()], [None])
+        cekirdek, "turlari_topla", lambda hucre, ilerleme=None, gozlemci=None: ([()], [None], cekirdek.SEBEP_TAMAM)
     )
     monkeypatch.setattr(ogretme_mantigi, "yaw_kabul", lambda poz, aralik: False)
 
@@ -204,7 +216,7 @@ def test_cap_uyarisi_kabulu_dusurmez(monkeypatch, vision_cfg, beyan) -> None:
     sapkin_cap_m = beyan.cap_m + (sinir_mm + 1.0) / 1000.0
 
     monkeypatch.setattr(
-        cekirdek, "turlari_topla", lambda hucre, ilerleme=None, gozlemci=None: ([()], [None])
+        cekirdek, "turlari_topla", lambda hucre, ilerleme=None, gozlemci=None: ([()], [None], cekirdek.SEBEP_TAMAM)
     )
     monkeypatch.setattr(ogretme_mantigi, "yaw_kabul", lambda poz, aralik: True)
     monkeypatch.setattr(
@@ -229,7 +241,7 @@ def test_olcum_dosya_yazmaz(monkeypatch, vision_cfg, beyan, tmp_path) -> None:
     referans hâline gelirdi.
     """
     monkeypatch.setattr(
-        cekirdek, "turlari_topla", lambda hucre, ilerleme=None, gozlemci=None: ([()], [None])
+        cekirdek, "turlari_topla", lambda hucre, ilerleme=None, gozlemci=None: ([()], [None], cekirdek.SEBEP_TAMAM)
     )
     monkeypatch.setattr(ogretme_mantigi, "yaw_kabul", lambda poz, aralik: True)
     monkeypatch.setattr(
@@ -291,7 +303,7 @@ def test_ilerleme_her_poz_ve_kare_icin_bildirilir(monkeypatch, vision_cfg) -> No
         }
     }
 
-    monkeypatch.setattr(cekirdek, "_tarama_pozuna_git", lambda hucre, poz: True)
+    monkeypatch.setattr(tarama_yetenegi, "tarama_pozuna_git", _hep_tamam)
     monkeypatch.setattr(
         ogretme_mantigi, "plaka_cercevesine_indir", lambda tespitler: None
     )
@@ -309,7 +321,7 @@ def test_ilerleme_verilmezse_olcum_yine_kosar(monkeypatch, vision_cfg) -> None:
     """Komut satırı geri çağrı vermez; None geçilmesi bir hata olmamalı."""
     hucre = SahteHucre(vision_cfg)
     hucre.hucre_cfg = {"tarama": {"pozlar": []}}
-    turlar, pozlar = cekirdek.turlari_topla(hucre)
+    turlar, pozlar, _sebep = cekirdek.turlari_topla(hucre)
     assert turlar == [] and pozlar == []
 
 
@@ -357,7 +369,7 @@ def test_gozlemci_her_kareyi_goruyor(monkeypatch, vision_cfg) -> None:
     vision_cfg["ogretme"]["poz_basina_kare"] = 3
     hucre = _sahte_bakis_hucresi(vision_cfg)
 
-    monkeypatch.setattr(cekirdek, "_tarama_pozuna_git", lambda hucre, poz: True)
+    monkeypatch.setattr(tarama_yetenegi, "tarama_pozuna_git", _hep_tamam)
     monkeypatch.setattr(
         ogretme_mantigi, "plaka_cercevesine_indir", lambda tespitler: None
     )
@@ -381,12 +393,12 @@ def test_gozlemcisiz_olcum_ayni_yolu_kosuyor(monkeypatch, vision_cfg) -> None:
     vision_cfg["ogretme"]["poz_basina_kare"] = 2
     hucre = _sahte_bakis_hucresi(vision_cfg)
 
-    monkeypatch.setattr(cekirdek, "_tarama_pozuna_git", lambda hucre, poz: True)
+    monkeypatch.setattr(tarama_yetenegi, "tarama_pozuna_git", _hep_tamam)
     monkeypatch.setattr(
         ogretme_mantigi, "plaka_cercevesine_indir", lambda tespitler: None
     )
 
-    turlar, pozlar = cekirdek.turlari_topla(hucre)
+    turlar, pozlar, _sebep = cekirdek.turlari_topla(hucre)
     assert turlar == [] and pozlar == []
 
 
@@ -403,9 +415,9 @@ def test_onizleme_pozu_ADIYLA_seciliyor(monkeypatch, vision_cfg) -> None:
 
     def _git(hucre, poz):
         gidilen.append(str(poz["ad"]))
-        return True
+        return SEBEP_TAMAM
 
-    monkeypatch.setattr(cekirdek, "_tarama_pozuna_git", _git)
+    monkeypatch.setattr(tarama_yetenegi, "tarama_pozuna_git", _git)
 
     gozlem = cekirdek.onizleme_karesi(hucre)
 
@@ -418,7 +430,7 @@ def test_onizleme_pozu_tanimsizsa_AYAR_HATASI(monkeypatch, vision_cfg) -> None:
     vision_cfg["ogretme"]["onizleme_pozu"] = "boyle_bir_poz_yok"
     hucre = _sahte_bakis_hucresi(vision_cfg)
 
-    monkeypatch.setattr(cekirdek, "_tarama_pozuna_git", lambda hucre, poz: True)
+    monkeypatch.setattr(tarama_yetenegi, "tarama_pozuna_git", _hep_tamam)
 
     with pytest.raises(ayarlar.AyarHatasi):
         cekirdek.onizleme_karesi(hucre)
@@ -433,7 +445,7 @@ def test_onizleme_poza_gidemezse_SUSMUYOR(monkeypatch, vision_cfg) -> None:
     vision_cfg["ogretme"]["onizleme_pozu"] = "poz_a"
     hucre = _sahte_bakis_hucresi(vision_cfg)
 
-    monkeypatch.setattr(cekirdek, "_tarama_pozuna_git", lambda hucre, poz: False)
+    monkeypatch.setattr(tarama_yetenegi, "tarama_pozuna_git", _hep_basarisiz)
 
     with pytest.raises(SurucuHatasi):
         cekirdek.onizleme_karesi(hucre)
@@ -466,3 +478,96 @@ def test_dedektoru_yenile_yeni_beyani_kullaniyor(monkeypatch, vision_cfg, beyan)
     assert (
         ayarlar.al(verilen[0], "parca.govde.boyut_m")[0] == beyan.boyut_m[0]
     ), "dedektor beyanin olculeriyle kurulmadi"
+
+
+# --- operatör durdurması (Faz 18 PR 5) -----------------------------------
+#
+# Öğretme hücresi bugüne kadar kapısız kuruluyordu (OtomatikKapi) ve 3 poz /
+# 12 kare / ~7 s boyunca operatörün durdurma tuşu yoktu. Tek çıkış süreci
+# terminate etmekti — PyBullet çağrısının ortasında SIGTERM ve ölen bağlantı.
+
+
+def test_durdurma_SONRAKI_POZA_GITMIYOR(monkeypatch, vision_cfg) -> None:
+    """Bu dosyadaki en kritik test: "Durdur" bütün poz döngüsünü kırmalı.
+
+    Poza gidilememesi bir ARIZADIR ve sıradaki poz denenir; operatörün
+    durdurması bir KARARDIR ve denenmez. İkisi aynı `False`'a indirgenseydi
+    "Durdur"a basan operatör kolun bir sonraki poza gitmesini izlerdi —
+    düğmenin yalan söylemesi.
+    """
+    hucre = _sahte_bakis_hucresi(vision_cfg, poz_adlari=("poz_a", "poz_b", "poz_c"))
+    gidilen: list[str] = []
+
+    def _durdur(hucre_, tarama_pozu) -> str:
+        gidilen.append(str(tarama_pozu["ad"]))
+        return SEBEP_OPERATOR_DURDURDU
+
+    monkeypatch.setattr(tarama_yetenegi, "tarama_pozuna_git", _durdur)
+
+    turlar, pozlar, sebep = cekirdek.turlari_topla(hucre)
+
+    assert gidilen == ["poz_a"], f"durdurmadan sonra da gezilmis: {gidilen}"
+    assert sebep == SEBEP_OPERATOR_DURDURDU
+    assert turlar == [] and pozlar == []
+
+
+def test_poza_gidilemezse_SONRAKI_POZ_DENENIYOR(monkeypatch, vision_cfg) -> None:
+    """Arıza yolunun bugünkü davranışı KORUNUYOR — durdurmanın ikizi değil."""
+    hucre = _sahte_bakis_hucresi(vision_cfg, poz_adlari=("poz_a", "poz_b", "poz_c"))
+    gidilen: list[str] = []
+
+    def _ariza(hucre_, tarama_pozu) -> str:
+        gidilen.append(str(tarama_pozu["ad"]))
+        return SEBEP_SURUCU_HATASI
+
+    monkeypatch.setattr(tarama_yetenegi, "tarama_pozuna_git", _ariza)
+
+    _turlar, _pozlar, sebep = cekirdek.turlari_topla(hucre)
+
+    assert gidilen == ["poz_a", "poz_b", "poz_c"], "ariza butun turu dusurdu"
+    assert sebep == SEBEP_TAMAM, "ariza durdurmayla karistirildi"
+
+
+def test_durdurulan_olcum_PLAKA_YOK_demiyor(monkeypatch, vision_cfg, beyan) -> None:
+    """İlk pozda durdurulan ölçümde hiç plaka pozu toplanmamış olur.
+
+    Sıra ters olsaydı operatöre kendi bastığı düğmenin sonucu "plaka
+    görülemedi" diye gösterilir, o da parçayı yeniden yerleştirmeye
+    çalışırdı.
+    """
+    hucre = _sahte_bakis_hucresi(vision_cfg)
+    monkeypatch.setattr(
+        cekirdek,
+        "turlari_topla",
+        lambda hucre_, ilerleme=None, gozlemci=None: (
+            [], [], SEBEP_OPERATOR_DURDURDU
+        ),
+    )
+
+    sonuc = cekirdek.olc(hucre, beyan)
+
+    assert not sonuc.kabul
+    assert sonuc.sebep == SEBEP_OPERATOR_DURDURDU
+    assert sonuc.delikler == ()
+
+
+def test_kapisiz_ogretme_hucresi_bugunku_davranista(vision_cfg) -> None:
+    """Kapı verilmeyen hücre `OtomatikKapi` takar ve HİÇ durdurmaz.
+
+    §3'ün bütün rakamları bu yoldan koşuyor: komut satırı, senaryo ve
+    testler kapı geçmiyor. Kapı eklenirken bu yolun kıpırdamaması şart.
+    """
+    from yetenek.kapi import OtomatikKapi
+    from yetenek.hucre import Hucre
+
+    hucre = Hucre(
+        kol=None,
+        kamera=None,
+        dedektor=None,
+        model=None,
+        robot_cfg={},
+        hucre_cfg={},
+        vision_cfg=vision_cfg,
+    )
+    assert isinstance(hucre.kapi, OtomatikKapi)
+    assert hucre.kapi.yokla().value == "devam"

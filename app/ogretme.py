@@ -266,7 +266,8 @@ def _turlari_topla(
         hucre_cfg=hucre_cfg,
         vision_cfg=vision_cfg,
     )
-    return cekirdek.turlari_topla(hucre)
+    turlar, plaka_pozlari, _sebep = cekirdek.turlari_topla(hucre)
+    return turlar, plaka_pozlari
 
 
 def _tarifi_yaz(yol: Path, tarif: dict, sonuc: Any, beyan: dict) -> None:

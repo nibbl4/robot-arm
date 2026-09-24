@@ -25,7 +25,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Optional
+from typing import Callable, Optional
 
 
 class Karar(Enum):
@@ -141,3 +141,51 @@ def ayardan(senaryo_cfg: Optional[dict]) -> OtomatikKapi:
     if not senaryo_cfg:
         return OtomatikKapi()
     return OtomatikKapi(str(ayarlar.varsa(senaryo_cfg, "senaryo.otomatik_cevap", CEVAP_ATLA)))
+
+
+class BayrakKapisi(OperatorKapisi):
+    """Tek bir boole'a bakan kapı — durdurmanın süreç sınırını geçen hâli.
+
+    ÖĞRETME ÖLÇÜMÜ İÇİN YAZILDI (Faz 18 PR 5). Öğretme ayrı bir süreçte
+    koşuyor (arayuz/olcum_sureci.py) ve orada tuş okuyacak bir pencere yok;
+    operatörün "Durdur"u ana süreçte bir olayı kurar, çocuk süreç bu kapıdan
+    onu görür. Kolu durduran kod yeniden yazılmıyor: yetenek/bekleme.py
+    zaten her hareket yoklama döngüsünün İÇİNDE `yokla()` çağırıyor.
+
+    ÇAĞRILABİLİR ALIR, `multiprocessing.Event` DEĞİL. Bu dosyanın kuralı
+    "burada yalnız sözleşme durur" (modül açıklaması); `multiprocessing`
+    import etmek yetenek katmanına bir taşıma teknolojisi sokardı. Çağrılabilir
+    olunca aynı kapı `threading.Event().is_set`, `multiprocessing.Event().is_set`,
+    bir ağ yoklaması ya da testte `lambda: True` ile çalışır.
+
+    MALİYET: `yokla()` hareket döngüsünde saniyede çok kez çağrılıyor
+    (OperatorKapisi sözleşmesi). `Event.is_set` bir bayrak okumasıdır;
+    kısma gerekmiyor.
+    """
+
+    def __init__(self, durduruldu_mu: Callable[[], bool]) -> None:
+        self._durduruldu_mu = durduruldu_mu
+
+    def yokla(self) -> Karar:
+        return Karar.DURDUR if self._durduruldu_mu() else Karar.DEVAM
+
+    def devam_bekle(self) -> Karar:
+        """DURDUR döner — bu kapıda DURAKLATMA YOKTUR.
+
+        `yokla()` hiç `DURAKLA` üretmediği için buraya normalde gelinmez
+        (yetenek/hareket.py kısa devre yapıyor). Gelinirse durulur: DEVAM
+        dönseydi kol durdurulduktan sonra yeniden komutlanırdı, yani
+        operatörün bastığı düğme kolu yeniden başlatırdı. Beklemek de
+        seçenek değil — çocuk süreçte operatörden cevap alacak kanal yok,
+        bloklamak ölçümü sonsuza kadar dondururdu.
+        """
+        return Karar.DURDUR
+
+    def sor(self, soru: Soru) -> Cevap:
+        """Müdahale gerektiren hatada da durdurur.
+
+        Öğretme ölçümünde bu yola girilmiyor (soru soran yetenek
+        yetenek/dolasma.py). Yine de doğru cevap `durdur`: operatörsüz bir
+        kanalda "yeniden dene" demek, kimsenin bakmadığı bir döngü kurmaktır.
+        """
+        return Cevap(CEVAP_DURDUR)

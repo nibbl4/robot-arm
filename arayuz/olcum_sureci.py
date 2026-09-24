@@ -17,10 +17,25 @@ GIL'i BIRAKMIYOR, dolayısıyla ana iş parçacığı render süresince hiç
 
 Yani iş parçacığı, yazılma sebebini çözmüyordu. Ayrı süreçte GIL paylaşılmaz.
 
-İKİNCİ KAZANÇ, en az birincisi kadar önemli: ölçüm İPTAL EDİLEBİLİR hâle
-geldi. Koşan bir `QThread`'i güvenle öldürmenin yolu yoktur — PyBullet
-çağrısının ortasında kesilen bir iş parçacığı süreci bozar. Süreç ise
-sonlandırılabilir; operatörün "İptal" düğmesi ancak böyle gerçek olur.
+İKİNCİ KAZANÇ, en az birincisi kadar önemli: ölçüm KESİLEBİLİR hâle geldi.
+Koşan bir `QThread`'i güvenle öldürmenin yolu yoktur — PyBullet çağrısının
+ortasında kesilen bir iş parçacığı süreci bozar. Süreç ise sonlandırılabilir.
+
+DURDURMA İKİ KADEMELİ (Faz 18 PR 5) ve birinci kademe `terminate()` DEĞİL:
+
+  1. YUMUŞAK — ana süreç bir olayı kurar, çocuk onu `BayrakKapisi` üzerinden
+     görür (yetenek/kapi.py). Kolu durduran kod YENİDEN YAZILMADI:
+     `yetenek/bekleme.py` Faz 11'den beri her hareket yoklama döngüsünün
+     İÇİNDE `hucre.kapi.yokla()` çağırıyor ve `dur()`u orada veriyor.
+     Bağlantı YAŞAR, ölçüm `operator_durdurdu` diye sonuçlanır.
+  2. ZORLAMA — yumuşak durdurma ayardaki sürede cevap vermezse `terminate()`.
+     Kamera render'ının (565 ms) ortası ya da takılmış bir sürücü için.
+
+BU, PR 4'TE BU DOSYADA YAZILAN BİR GEREKÇEYİ DÜZELTİYOR. Orada *"işbirlikçi
+iptal ancak poz sınırlarında (~2.5 s gecikmeyle) tutardı ve `yetenek/`
+katmanına iptal kontrolleri serpiştirmeyi gerektirirdi"* yazıyordu. İkisi de
+gerçek değildi: kontroller zaten serpiştirilmişti (`yetenek/bekleme.py` tam
+bunun için yazılmış) ve gecikme poz sınırı değil bir sürücü adımı.
 
 SÜREÇ UZUN ÖMÜRLÜ (Faz 18 PR 4). Eskiden her ölçümde doğup ölüyordu.
 Önizleme eklenince bu kalıp pahalıya geldi: operatör beyanı düzeltip
@@ -58,6 +73,7 @@ from common import ayarlar
 from vision import cizim
 from vision.detector import TIP_DELIK, TIP_PARCA
 from yetenek import ogretme as cekirdek
+from yetenek.kapi import BayrakKapisi
 
 # --- istekler: ana süreç -> çocuk ----------------------------------------
 ISTEK_ONIZLE = "onizle"
@@ -171,11 +187,20 @@ def onizleme_yap(gozlem: "cekirdek.Gozlem", hucre_cfg: Mapping[str, Any]) -> Oni
 def kos(
     istek_kuyrugu,
     cevap_kuyrugu,
+    dur_olayi,
     robot_cfg: Mapping[str, Any],
     hucre_cfg: Mapping[str, Any],
     vision_cfg: Mapping[str, Any],
 ) -> None:
     """Çocuk süreç: bir kez bağlanır, istekleri sırayla karşılar.
+
+    `dur_olayi` operatörün "Durdur"udur ve kuyruktan GEÇMEZ: çocuk bir isteği
+    işlerken kuyruğu okuyamaz (`olc()` içinde, saniyelerce). Ayrı bir olay,
+    hareket döngüsünün içinden yoklanabilen tek kanaldır.
+
+    OLAYI ÇOCUK TEMİZLEMEZ — temizleme ana taraftadır (arayuz/isci.py, istek
+    gönderilirken). Çocuk kendi bayrağını temizleseydi, durdurma isteğiyle
+    yarışır ve bazen kaybederdi.
 
     İSTİSNA DIŞARI SIZMAZ: sızsaydı çocuk süreç sessizce ölür, ana taraf
     kuyruktan hiçbir şey alamaz ve pencere "ölçülüyor" ekranında kalırdı.
@@ -188,7 +213,8 @@ def kos(
     """
     baslangic = time.monotonic()
     try:
-        with cekirdek.baglanti_kur(robot_cfg, hucre_cfg, vision_cfg) as (
+        kapi = BayrakKapisi(dur_olayi.is_set)
+        with cekirdek.baglanti_kur(robot_cfg, hucre_cfg, vision_cfg, kapi) as (
             hucre,
             _parca_sahnesi,
         ):

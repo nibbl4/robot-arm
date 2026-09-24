@@ -380,13 +380,37 @@ def test_pencere_varsayilan_tipi_ayardan_seciyor(pencere, vision_cfg: dict) -> N
 
 
 @qt_gerekli
-def test_iptal_forma_donduruyor_ve_yazmiyor(pencere) -> None:
-    """İptal edilen ölçüm dosya YAZMAZ ve pencere forma döner."""
-    from arayuz.ogretme_penceresi import SAYFA_BEYAN
+def test_durdurma_dosya_yazmiyor_ve_sayfayi_DEGISTIRMIYOR(pencere) -> None:
+    """Durdurulan ölçüm dosya YAZMAZ — ve sayfa yerinde kalır.
 
-    pencere.sonucu_goster(_olcum_sonucu())
-    pencere.olcumu_iptal_et()
-    assert pencere.sayfa() == SAYFA_BEYAN
+    Sayfanın değişmemesi davranışın kendisi: yumuşak durdurma kolun
+    durmasını BEKLİYOR ve cevap çocuktan `operator_durdurdu` sonucu olarak
+    geliyor. Hemen Beyan sayfasına dönmek, kol hâlâ hareket ediyorken
+    operatöre "bitti" demek olurdu.
+    """
+    from arayuz.ogretme_penceresi import SAYFA_OLCUM
+
+    class _SahteIsci:
+        def __init__(self) -> None:
+            self.durduruldu = False
+            self.iptal_edildi = False
+
+        def durdur(self) -> None:
+            self.durduruldu = True
+
+        def iptal_et(self) -> None:
+            self.iptal_edildi = True
+
+    isci = _SahteIsci()
+    pencere._isci = isci
+    pencere._sayfalar.setCurrentIndex(SAYFA_OLCUM)
+
+    pencere.olcumu_durdur()
+
+    assert isci.durduruldu, "yumusak durdurma cagrilmadi"
+    assert not isci.iptal_edildi, "pencere DOGRUDAN terminate etti"
+    assert pencere.sayfa() == SAYFA_OLCUM, "kol dururken sayfa degisti"
+    assert not pencere.durdur_dugmesi.isEnabled(), "ikinci basis engellenmedi"
     assert pencere.kaydet() is None
     assert pencere.yazilan_yol is None
 
@@ -679,3 +703,92 @@ def test_karesiz_hata_beyana_donuyor(pencere) -> None:
 
     assert pencere.sayfa() == SAYFA_BEYAN
     assert not pencere._kare_gorunumu.kare_var_mi()
+
+
+# --- işçi: kademeli durdurma (Faz 18 PR 5) -------------------------------
+#
+# İşçinin durdurma mantığı Qt sinyali göndermiyor, yalnız durum tutuyor —
+# bu yüzden pencere açmadan sınanabiliyor. Sınanan şey iki karar: bayat bir
+# durdurma sonraki isteği zehirliyor mu, ve yumuşak durdurma cevapsız
+# kalınca zorlamaya yükseliyor mu.
+
+
+def _isci(vision_cfg):
+    """Qt'siz kurulabilen işçi — `run()` çağrılmadığı için süreç doğmaz."""
+    from arayuz.isci import OlcumIscisi
+
+    return OlcumIscisi({}, {}, vision_cfg)
+
+
+@qt_gerekli
+def test_istek_gonderilince_bayat_durdurma_temizleniyor(vision_cfg) -> None:
+    """Durdurulan bir ölçümden sonra "Ölç"e basılırsa yeniden ölçülmeli.
+
+    Olay kurulu kalsaydı yeni ölçüm ilk hareket yoklamasında anında durur
+    ve operatör düğmeye bastığı hâlde hiçbir şey olmadığını görürdü.
+    """
+    isci = _isci(vision_cfg)
+    try:
+        isci.durdur()
+        assert isci._dur_olayi.is_set()
+
+        isci.olc(beyan=None)
+
+        assert not isci._dur_olayi.is_set(), "bayat durdurma yeni istege tasindi"
+        assert isci._durdurma_baslangici_s is None
+    finally:
+        isci._istek_kuyrugu.close()
+
+
+@qt_gerekli
+def test_durdurma_butcesi_dolmadan_zorlamaya_YUKSELMIYOR(vision_cfg) -> None:
+    """Kol duruyor olabilir; bütçe dolmadan terminate etmek bağlantıyı
+    gereksiz yere öldürürdü."""
+    isci = _isci(vision_cfg)
+    try:
+        isci.durdur()
+        assert not isci._durdurmayi_zorlamali()
+    finally:
+        isci._istek_kuyrugu.close()
+
+
+@qt_gerekli
+def test_durdurma_cevapsiz_kalinca_zorlamaya_yukseliyor(vision_cfg) -> None:
+    """Kamera render'ının (565 ms) ortasında kapı yoklanamıyor; takılan bir
+    sürücüde yumuşak durdurma hiç cevap vermeyebilir."""
+    import time
+
+    isci = _isci(vision_cfg)
+    try:
+        isci.durdur()
+        # Son tarih MONOTONİK saatten okunuyor, mesaj başına sayaçtan değil:
+        # ilerleme üreten takılmış bir ölçüm bütçeyi uzatamamalı.
+        isci._durdurma_baslangici_s = time.monotonic() - (
+            isci._azami_durdurma_s + 1.0
+        )
+        assert isci._durdurmayi_zorlamali()
+    finally:
+        isci._istek_kuyrugu.close()
+
+
+@qt_gerekli
+def test_durdurma_istenmeden_zorlama_hic_gundeme_gelmiyor(vision_cfg) -> None:
+    """Boşta bekleyen bir işçi kendi kendini sonlandırmamalı."""
+    isci = _isci(vision_cfg)
+    try:
+        assert isci._durdurma_baslangici_s is None
+        assert not isci._durdurmayi_zorlamali()
+    finally:
+        isci._istek_kuyrugu.close()
+
+
+@qt_gerekli
+def test_cevap_gelince_durdurma_son_tarihi_kalkiyor(vision_cfg) -> None:
+    """Çocuktan nihai cevap geldi: durdurma yerine oturdu ya da iş bitti."""
+    isci = _isci(vision_cfg)
+    try:
+        isci.durdur()
+        isci._bekleyeni_temizle()
+        assert isci._durdurma_baslangici_s is None
+    finally:
+        isci._istek_kuyrugu.close()

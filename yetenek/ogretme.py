@@ -43,7 +43,8 @@ from yetenek import tarama as tarama_yetenegi
 from yetenek.hareket import git
 from yetenek.hucre import Hucre
 from vision.tani import TaniVerebilen
-from yetenek.sonuclar import SEBEP_TAMAM
+from yetenek.kapi import OperatorKapisi
+from yetenek.sonuclar import SEBEP_OPERATOR_DURDURDU, SEBEP_TAMAM
 
 _kayitci = logging.getLogger("yetenek.ogretme")
 
@@ -221,6 +222,7 @@ def baglanti_kur(
     robot_cfg: Mapping[str, Any],
     hucre_cfg: Mapping[str, Any],
     vision_cfg: Mapping[str, Any],
+    kapi: Optional[OperatorKapisi] = None,
 ):
     """Kol, kamera ve parça sahnesini kurar — DEDEKTÖRSÜZ.
 
@@ -232,6 +234,13 @@ def baglanti_kur(
     EKSİKSİZ KURULUM HÂLÂ TEK ÇAĞRIDIR (`hucre_kur`) ve çağıranların
     tamamı onu kullanır. Bu taban ondan TÜREMİŞTİR, yerine geçmez —
     aksi hâlde `hucre_kur`'un aşağıdaki uyarısı boşa düşerdi.
+
+    `kapi` OPERATÖRÜN DURDURMA YOLUDUR ve İSTEĞE BAĞLIDIR (Faz 18 PR 5).
+    Verilmezse `Hucre` `OtomatikKapi` takar (yetenek/hucre.py) ve davranış
+    kapı eklenmeden önceki hâliyle BİREBİR aynı kalır: komut satırı,
+    senaryo ve testler bu yoldan koşar, §3'ün rakamları kıpırdamaz.
+    Verilirse kolu durduran kod YENİDEN YAZILMAZ — yetenek/bekleme.py
+    zaten her hareket yoklama döngüsünün içinde `yokla()` çağırıyor.
     """
     from common import fabrika
 
@@ -261,6 +270,7 @@ def baglanti_kur(
                     robot_cfg=dict(robot_cfg),
                     hucre_cfg=dict(hucre_cfg),
                     vision_cfg=dict(vision_cfg),
+                    kapi=kapi,
                 ),
                 parca_sahnesi,
             )
@@ -276,6 +286,7 @@ def hucre_kur(
     robot_cfg: Mapping[str, Any],
     hucre_cfg: Mapping[str, Any],
     vision_cfg: Mapping[str, Any],
+    kapi: Optional[OperatorKapisi] = None,
 ):
     """Öğretme için kol, kamera ve dedektörü kurar; çıkışta kapatır.
 
@@ -292,7 +303,10 @@ def hucre_kur(
     Parça sahnesi de verilir: simülasyonda gerçek konumları bilen odur
     (`--olc`), gerçek hücrede None döner ve çağıran bunu varsayar.
     """
-    with baglanti_kur(robot_cfg, hucre_cfg, vision_cfg) as (hucre, parca_sahnesi):
+    with baglanti_kur(robot_cfg, hucre_cfg, vision_cfg, kapi) as (
+        hucre,
+        parca_sahnesi,
+    ):
         dedektoru_yenile(hucre, beyan)
         yield (hucre, parca_sahnesi)
 
@@ -409,9 +423,14 @@ def onizleme_karesi(hucre: Hucre) -> Gozlem:
             f"ogretme.onizleme_pozu '{poz_adi}' tarama.pozlar icinde yok"
         )
 
-    if not _tarama_pozuna_git(hucre, secilen):
-        loglama.uyari(_kayitci, "onizleme_pozuna_gidilemedi", poz=poz_adi)
-        raise SurucuHatasi(f"onizleme tarama pozuna gidilemedi: {poz_adi}")
+    sebep = tarama_yetenegi.tarama_pozuna_git(hucre, secilen)
+    if sebep != SEBEP_TAMAM:
+        loglama.uyari(
+            _kayitci, "onizleme_pozuna_gidilemedi", poz=poz_adi, sebep=sebep
+        )
+        raise SurucuHatasi(
+            f"onizleme tarama pozuna gidilemedi: {poz_adi} ({sebep})"
+        )
 
     gozlem = bak(hucre, poz_adi)
     loglama.olay(
@@ -425,13 +444,20 @@ def turlari_topla(
     hucre: Hucre,
     ilerleme: Optional[Ilerleme] = None,
     gozlemci: Optional[Gozlemci] = None,
-) -> tuple[list[tuple], list[Poz]]:
+) -> tuple[list[tuple], list[Poz], str]:
     """Her tarama pozundan birkaç kare alır, delikleri plaka çerçevesine indirir.
 
     Birden çok tarama pozu kullanılmasının sebebi tarama yeteneğindekiyle
     aynı: tek bir bakış geometrisine körleşmemek. Öğretmede bu daha da
     önemlidir, çünkü buradan çıkan sayı tarife YAZILIR ve sonraki bütün
     koşuların referansı olur; tek açının sistematik yanlılığı kalıcı olur.
+
+    ÜÇÜNCÜ DÖNÜŞ DEĞERİ SEBEPTİR (Faz 18 PR 5): `tamam` ya da
+    `operator_durdurdu`. Operatör durdurduğunda **bütün poz döngüsü kırılır**
+    ve bu bir poza gidilememesinden AYRI tutulur: gidilememek bir arızadır ve
+    bir sonraki poz denenir, durdurma ise bir karardır — "Durdur"a basan
+    operatörün kolun bir sonraki poza gitmesini izlemesi, düğmenin yalan
+    söylemesi olurdu.
     """
     kare_sayisi = int(ayarlar.al(hucre.vision_cfg, "ogretme.poz_basina_kare"))
     tarama_pozlari = list(ayarlar.al(hucre.hucre_cfg, "tarama.pozlar"))
@@ -443,8 +469,12 @@ def turlari_topla(
         ad = str(ayarlar.al(tarama_pozu, "ad"))
         _bildir(ilerleme, ASAMA_POZ, poz_sirasi, len(tarama_pozlari))
 
-        if not _tarama_pozuna_git(hucre, tarama_pozu):
-            loglama.uyari(_kayitci, "tarama_pozuna_gidilemedi", poz=ad)
+        sebep = tarama_yetenegi.tarama_pozuna_git(hucre, tarama_pozu)
+        if sebep == SEBEP_OPERATOR_DURDURDU:
+            loglama.olay(_kayitci, "ogretme_durduruldu", poz=ad, tur=len(turlar))
+            return turlar, plaka_pozlari, SEBEP_OPERATOR_DURDURDU
+        if sebep != SEBEP_TAMAM:
+            loglama.uyari(_kayitci, "tarama_pozuna_gidilemedi", poz=ad, sebep=sebep)
             continue
 
         for kare_sirasi in range(1, kare_sayisi + 1):
@@ -465,7 +495,7 @@ def turlari_topla(
 
         loglama.olay(_kayitci, "ogretme_pozu_tamam", poz=ad, tur=len(turlar))
 
-    return turlar, plaka_pozlari
+    return turlar, plaka_pozlari, SEBEP_TAMAM
 
 
 def olc(
@@ -480,7 +510,13 @@ def olc(
     arayüzün ömür yönetimi farklıdır (arayüzde ölçüm bir iş parçacığında
     koşar). Bu modül bağlantı sahibi olsaydı ikisinden biri yanlış olurdu.
     """
-    turlar, plaka_pozlari = turlari_topla(hucre, ilerleme, gozlemci)
+    turlar, plaka_pozlari, sebep = turlari_topla(hucre, ilerleme, gozlemci)
+
+    # DURDURMA, PLAKA YOKLUĞUNDAN ÖNCE KARŞILANIR. İlk pozda durdurulan bir
+    # ölçümde hiç plaka pozu toplanmamış olur; sıra ters olsaydı operatöre
+    # kendi bastığı düğmenin sonucu "plaka görülemedi" diye gösterilirdi.
+    if sebep == SEBEP_OPERATOR_DURDURDU:
+        return _red(SEBEP_OPERATOR_DURDURDU, plaka_pozlari=tuple(plaka_pozlari))
 
     if not plaka_pozlari:
         return _red(ogretme_mantigi.SEBEP_PLAKA_YOK)
@@ -669,21 +705,6 @@ def _cap_uyarilari(
             )
             uyarilar.append(uyari)
     return tuple(uyarilar)
-
-
-def _tarama_pozuna_git(hucre: Hucre, tarama_pozu: dict) -> bool:
-    """Kolu tarama pozuna götürür — tarama yeteneğiyle aynı yol.
-
-    Önce başlangıç duruşundan geçilir: ters kinematik yerel bir çözücüdür ve
-    bir tarama pozundan diğerine doğrudan geçildiğinde bilek limite dayanıp
-    çözüm bulunamayabiliyor (config/cell.yaml'daki ölçülmüş not).
-    """
-    if tarama_yetenegi.baslangic_durusuna_don(hucre) != SEBEP_TAMAM:
-        return False
-    hedef = Poz.rpy_den(
-        ayarlar.al(tarama_pozu, "konum_m"), ayarlar.al(tarama_pozu, "rpy_rad")
-    )
-    return git(hucre, hucre.tabandan_dunyaya(hedef)).basarili
 
 
 def _mantik_beyani(beyan: Beyan) -> dict[str, Any]:

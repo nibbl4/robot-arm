@@ -106,6 +106,10 @@ _SEBEP_METINLERI = {
     "tur_yetersiz": "Yeterli sayıda delik ölçülemedi.",
     "sacilma_buyuk": "Ölçümler tutarsız (saçılma büyük). Titreşim ya da "
     "kayan parça olabilir.",
+    # Bir ARIZA değil, operatörün KARARI. Metin bunu söylemeli ve en önemli
+    # kısmı son cümle: bağlantı yaşadığı için yeniden denemek ucuz.
+    "operator_durdurdu": "Ölçüm durduruldu. Kol durdu ve bağlantı açık "
+    "kaldı — beyanı düzeltip hemen yeniden ölçebilirsiniz.",
 }
 
 
@@ -403,11 +407,15 @@ class OgretmePenceresi(QWidget):
         uyari.setObjectName("uyari")
         duzen.addWidget(uyari)
 
-        # İptal ancak ölçüm ayrı SÜREÇTE koştuğu için gerçek: koşan bir iş
-        # parçacığı güvenle öldürülemez (arayuz/olcum_sureci.py).
-        self.iptal_dugmesi = QPushButton("İptal")
-        self.iptal_dugmesi.clicked.connect(self.olcumu_iptal_et)
-        duzen.addWidget(self.iptal_dugmesi)
+        # TEK DÜĞME, İKİ KADEME (Faz 18 PR 5). Basıldığında önce YUMUŞAK
+        # durdurma denenir: kol hareket yoklama döngüsünün içinde durur ve
+        # bağlantı YAŞAR (yetenek/bekleme.py). Cevapsız kalırsa işçi süreci
+        # zorla sonlandırır. Operatöre iki düğme vermek, ona kendi
+        # bilemeyeceği bir soruyu sormak olurdu — kolun o anda kamera
+        # render'ının mı hareketin mi ortasında olduğunu bilemez.
+        self.durdur_dugmesi = QPushButton("Durdur")
+        self.durdur_dugmesi.clicked.connect(self.olcumu_durdur)
+        duzen.addWidget(self.durdur_dugmesi)
         duzen.addStretch(2)
         return sayfa
 
@@ -581,16 +589,30 @@ class OgretmePenceresi(QWidget):
             return False
 
         self._beyan = beyan
+        self.durdur_dugmesi.setEnabled(True)
+        self._ilerleme_etiketi.setText("Kol tarama pozuna gidiyor…")
         self._sayfalar.setCurrentIndex(SAYFA_OLCUM)
         self._isciyi_al().olc(beyan)
         return True
 
-    def olcumu_iptal_et(self) -> None:
-        """Ölçümü durdurur ve forma döner. Dosya YAZILMAZ."""
-        if self._isci is not None:
-            self._isci.iptal_et()
+    def olcumu_durdur(self) -> None:
+        """Operatörün "Durdur"u. Dosya YAZILMAZ, sayfa DEĞİŞMEZ.
+
+        Sayfanın burada değişmemesi bilinçli: yumuşak durdurma kolun
+        durmasını bekliyor ve cevap çocuktan `operator_durdurdu` sonucu
+        olarak geliyor. Hemen Beyan sayfasına dönmek, kol hâlâ hareket
+        ediyorken operatöre "bitti" demek olurdu — oysa asıl bilmek
+        istediği şey kolun durup durmadığı.
+
+        Düğme kapatılıyor ki ikinci basış bir şey yapmasın: kademeyi
+        sistem yönetiyor (arayuz/isci.py), üst üste basmak onu hızlandırmaz.
+        """
+        if self._isci is None:
+            return
         self._sonuc = None
-        self._sayfalar.setCurrentIndex(SAYFA_BEYAN)
+        self.durdur_dugmesi.setEnabled(False)
+        self._ilerleme_etiketi.setText("Durduruluyor — kol güvenli şekilde duruyor…")
+        self._isci.durdur()
 
     # --- önizleme sunumu --------------------------------------------------
 

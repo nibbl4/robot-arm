@@ -283,6 +283,19 @@ ogretme:
   # Bir kalite eşiği DEĞİL, takılma sınırı.
   azami_onizleme_suresi_s: 20
 
+  # "Durdur"a basıldıktan sonra yumuşak durdurmanın cevap vermesi için
+  # tanınan süre. Aşılırsa arayüz ölçüm sürecini ZORLA sonlandırır
+  # (arayuz/isci.py, kademenin ikinci basamağı).
+  #
+  # Yumuşak durdurma kolu hareket YOKLAMA DÖNGÜSÜNÜN İÇİNDE durduruyor
+  # (yetenek/bekleme.py), yani gecikme bir sürücü adımıdır. Üst sınırı
+  # belirleyen şey hareket değil KAMERA: kare alınırken kapı yoklanamıyor
+  # ve 640x480 bir kare 565 ms sürüyor (PROJE.md §8).
+  #
+  # DEĞER ÖLÇÜLDÜKTEN SONRA YAZILACAK (Faz 18 PR 5, adım 7). Buradaki sayı
+  # o ölçümün sonucudur; ölçüm günlüğü PROJE.md §3'te.
+  azami_durdurma_suresi_s: 5.0
+
   # Tip atanmayan deliklerin tipi. Arayüzün açılır listesinde de, komut
   # satırının --varsayilan-tip bayrağında da varsayılan budur ve TEK yerde
   # durur: ayrışsalardı aynı parça iki yoldan farklı öğretilirdi.
