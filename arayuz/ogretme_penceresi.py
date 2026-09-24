@@ -486,6 +486,21 @@ class OgretmePenceresi(QWidget):
 
         self._onizleme_durumu = QLabel("")
         self._onizleme_durumu.setWordWrap(True)
+        # YERİ GARANTİ EDİLİYOR — tanı etiketiyle aynı sebep, aynı çözüm.
+        # Sarmalı bir QLabel'in yüksekliği genişliğine bağlıdır ve düzen onu
+        # esneyen kare alanının lehine sıkıştırıyor. PR 4'te tanı satırı
+        # böyle kırpılmıştı; PR 5 çapraz kontrol cümlesini eklediğinde bu
+        # etiket iki satıra çıktı ve AYNI KUSUR burada tekrarlandı — yine
+        # üretilen ekran görüntüsüne BAKILARAK bulundu, kod okunarak değil.
+        #
+        # Dört satır: "Plaka BULUNAMADI — ... kontur 120x80 mm." bir satır,
+        # ondalık kayması cümlesi bu genişlikte iki-üç satır sarıyor.
+        # Sayı sabit değil, yazı tipinin satır aralığından türetiliyor
+        # (docs/CODING_RULES.md piksel sabiti yasaklıyor ve haklı).
+        self._onizleme_durumu.setMinimumHeight(
+            QFontMetrics(self._onizleme_durumu.font()).lineSpacing() * 4
+        )
+        self._onizleme_durumu.setAlignment(Qt.AlignTop)
         duzen.addWidget(self._onizleme_durumu)
 
         self._kare_gorunumu = KareGorunumu(self._renkler)
@@ -644,10 +659,41 @@ class OgretmePenceresi(QWidget):
                 "Plaka BULUNAMADI — kadrajda plakaya benzer bir kontur hiç yok. "
                 "Parça görüş alanında mı, ışık yeterli mi?"
             )
-        return (
+
+        bulunan = (
             "Plaka BULUNAMADI — bulduğum en büyük kontur "
-            f"{kenarlar[0] * 1000.0:.0f}x{kenarlar[1] * 1000.0:.0f} mm. "
-            "Beyan ettiğiniz plaka boyu bununla uyuşuyor mu?"
+            f"{kenarlar[0] * 1000.0:.0f}x{kenarlar[1] * 1000.0:.0f} mm."
+        )
+        # ÇAPRAZ KONTROL KARARI ÇEKİRDEKTEN GELİYOR (Faz 18 PR 5); burası
+        # yalnız cümleye çeviriyor. `arayuz/form.py:16-19` bu boşluğu
+        # kendisi yazmıştı: 0.12 yerine 12 yazılırsa "sebebi operatöre hiç
+        # anlatılmaz."
+        uyari = onizleme.boyut_uyarisi
+        if uyari is None:
+            return f"{bulunan} Beyan ettiğiniz plaka boyu bununla uyuşuyor mu?"
+
+        if uyari.durum == cekirdek.BOYUT_ONDALIK_KAYMASI:
+            # `oran` = ölçülen / beyan. 10 ise operatör ondalığı SOLA
+            # kaydırmış (120 yerine 12), 0.1 ise sağa (12 yerine 120).
+            yon = "küçüğü" if uyari.oran >= 1.0 else "büyüğü"
+            return (
+                f"{bulunan}\nONDALIK KAYMASI — beyan ettiğiniz ölçü "
+                f"{uyari.beyan_mm[0]:.0f}x{uyari.beyan_mm[1]:.0f} mm, "
+                f"yani bulduğumun tam on katı {yon}. Ölçüleri MİLİMETRE "
+                "girdiğinizden emin misiniz?"
+            )
+
+        if uyari.durum == cekirdek.BOYUT_UYUYOR:
+            return (
+                f"{bulunan}\nBeyan ettiğiniz ölçü bununla UYUŞUYOR — sorun "
+                "ölçüde değil. Parça kadraja tam giriyor mu, ışık yeterli mi, "
+                "plaka düz mü duruyor?"
+            )
+
+        return (
+            f"{bulunan}\nBeyan ettiğiniz ölçü "
+            f"{uyari.beyan_mm[0]:.0f}x{uyari.beyan_mm[1]:.0f} mm — uyuşmuyor. "
+            "Masadaki parça beyan ettiğiniz parça mı?"
         )
 
     @staticmethod

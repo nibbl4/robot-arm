@@ -13,10 +13,18 @@ burası sunum katmanıdır ve çevirinin yapılacağı tek yer burasıdır. Sebe
 uygulamaya dair: operatör kumpasa bakıyor ve kumpas **12.0 mm** yazıyor.
 Ondan "0.012" yazmasını istemek, §2 madde 8'in "programcılık bilmeyen
 operatör" şartına konan gereksiz bir engeldir — ve ondalık kayması 10 kat
-hatadır. Çap için çapraz kontrol (`azami_cap_farki_mm`) böyle bir hatayı
-yakalar ama PLAKA BOYU için öyle bir kontrol yok: 0.12 yerine 12 yazılırsa
-dedektör alan süzgecini geçemez ve öğretme "plaka bulunamadı" der; sebebi
-operatöre hiç anlatılmaz.
+hatadır.
+
+Çap için çapraz kontrol (`azami_cap_farki_mm`) bunu baştan beri yakalıyordu;
+PLAKA BOYU için bir kontrol YOKTU ve bu dosya 2026-09-09'dan beri şunu
+yazıyordu: *"0.12 yerine 12 yazılırsa dedektör alan süzgecini geçemez ve
+öğretme 'plaka bulunamadı' der; sebebi operatöre hiç anlatılmaz."*
+
+O boşluk Faz 18 PR 5'te kapandı: `yetenek/ogretme.boyut_capraz_kontrol`
+beyanı karede bulunan en büyük konturla karşılaştırıyor ve önizleme ekranı
+ondalık kaymasını ADIYLA söylüyor. Kontrol burada DEĞİL çekirdekte, çünkü
+karşılaştırılan şey formun metni değil ölçülen bir kontur; bu dosya hâlâ
+yalnız "metin sayıya çevrilebiliyor mu" sorusuna bakar.
 
 VARSAYILAN DEĞER YOK — bilerek. Komut satırında `--dolu-cikinti` 0.002 ile
 geliyor. Ölçülmesi gereken bir sayıyı hazır yazmak, operatörün ona bakmadan

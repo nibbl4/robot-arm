@@ -571,3 +571,93 @@ def test_kapisiz_ogretme_hucresi_bugunku_davranista(vision_cfg) -> None:
     )
     assert isinstance(hucre.kapi, OtomatikKapi)
     assert hucre.kapi.yokla().value == "devam"
+
+
+# --- plaka boyu çapraz kontrolü (Faz 18 PR 5) ----------------------------
+#
+# Boşluğu `arayuz/form.py:16-19` kendisi yazmıştı: çap için çapraz kontrol
+# var, plaka boyu için yoktu ve 0.12 yerine 12 yazılınca dedektör "plaka
+# bulunamadı" deyip sebebini söyleyemiyordu.
+
+
+def test_ondalik_kaymasi_yakalaniyor(vision_cfg) -> None:
+    """Operatör 120 yerine 12 mm yazdı: tek teşhis edilebilir hata sınıfı."""
+    uyari = cekirdek.boyut_capraz_kontrol(
+        (0.012, 0.008, 0.006), (0.120, 0.080), vision_cfg
+    )
+    assert uyari is not None
+    assert uyari.durum == cekirdek.BOYUT_ONDALIK_KAYMASI
+    assert uyari.oran == pytest.approx(10.0)
+
+
+def test_ters_yonlu_ondalik_kaymasi_da_yakalaniyor(vision_cfg) -> None:
+    """12 mm'lik parçayı 120 mm diye beyan etmek de aynı hata."""
+    uyari = cekirdek.boyut_capraz_kontrol(
+        (0.120, 0.080, 0.006), (0.012, 0.008), vision_cfg
+    )
+    assert uyari is not None
+    assert uyari.durum == cekirdek.BOYUT_ONDALIK_KAYMASI
+    assert uyari.oran == pytest.approx(0.1)
+
+
+def test_uyusan_beyan_OLCUYU_ELIYOR(vision_cfg) -> None:
+    """Bu dal en az diğeri kadar değerli: beyanı eleyip operatörü kadraja
+    ve ışığa yolluyor."""
+    uyari = cekirdek.boyut_capraz_kontrol(
+        (0.120, 0.080, 0.006), (0.123, 0.082), vision_cfg
+    )
+    assert uyari is not None and uyari.durum == cekirdek.BOYUT_UYUYOR
+
+
+def test_EKSEN_SIRASI_TAKASI_hata_sayilmiyor(vision_cfg) -> None:
+    """`minAreaRect`'in (genişlik, yükseklik) sırası konturun dönüşüne göre
+    değişir.
+
+    Sırayı olduğu gibi karşılaştırmak, doğru ölçüyü ama eksenleri ters
+    beyan eden operatöre VAR OLMAYAN bir hata gösterirdi. Parçanın hangi
+    kenarının X olduğu ayrı bir sorudur ve cevabı besleme yönü beyanıdır.
+    """
+    duz = cekirdek.boyut_capraz_kontrol(
+        (0.120, 0.080, 0.006), (0.120, 0.080), vision_cfg
+    )
+    takas = cekirdek.boyut_capraz_kontrol(
+        (0.120, 0.080, 0.006), (0.080, 0.120), vision_cfg
+    )
+    assert duz is not None and takas is not None
+    assert duz.durum == takas.durum == cekirdek.BOYUT_UYUYOR
+    assert duz.olculen_mm == takas.olculen_mm
+
+
+def test_alakasiz_kontur_UYUSMUYOR_diyor(vision_cfg) -> None:
+    """Ne ondalık hatası ne de uyum: masada başka bir parça olabilir."""
+    uyari = cekirdek.boyut_capraz_kontrol(
+        (0.120, 0.080, 0.006), (0.300, 0.040), vision_cfg
+    )
+    assert uyari is not None and uyari.durum == cekirdek.BOYUT_UYUSMUYOR
+
+
+def test_tek_kenarin_on_kati_ondalik_kaymasi_SAYILMIYOR(vision_cfg) -> None:
+    """Ondalık hatası her iki kenarı birden kaydırır; tek kenarın on katı
+    olması yanlış parça ya da yanlış ölçüm demektir."""
+    uyari = cekirdek.boyut_capraz_kontrol(
+        (0.012, 0.080, 0.006), (0.120, 0.080), vision_cfg
+    )
+    assert uyari is not None and uyari.durum != cekirdek.BOYUT_ONDALIK_KAYMASI
+
+
+def test_kontur_yoksa_uyari_da_yok(vision_cfg) -> None:
+    """Plaka bulunduysa `en_buyuk_aday_kenarlari_m` None (vision/tani.py) —
+    karşılaştıracak bir uyuşmazlık da yok."""
+    assert cekirdek.boyut_capraz_kontrol(
+        (0.120, 0.080, 0.006), None, vision_cfg
+    ) is None
+
+
+def test_sifir_beyan_cokmuyor(vision_cfg) -> None:
+    """Form sıfır boyu zaten reddediyor ama çekirdek ona güvenmemeli."""
+    assert cekirdek.boyut_capraz_kontrol(
+        (0.0, 0.0, 0.0), (0.120, 0.080), vision_cfg
+    ) is None
+    assert cekirdek.boyut_capraz_kontrol(
+        (0.120, 0.080, 0.006), (0.0, 0.0), vision_cfg
+    ) is None

@@ -532,6 +532,7 @@ def _sahte_onizleme(**degisiklikler):
         "olcek_m": 0.000542,
         "plaka_bulundu": True,
         "en_buyuk_aday_kenarlari_m": None,
+        "boyut_uyarisi": None,
     }
     varsayilan.update(degisiklikler)
     return Onizleme(**varsayilan)
@@ -877,3 +878,92 @@ def test_DELIKLI_ret_onay_sayfasinda_kaliyor(pencere) -> None:
     assert pencere.sayfa() == SAYFA_ONAY
     assert pencere.tablo.rowCount() == 3
     assert not pencere.kaydet_dugmesi.isEnabled()
+
+
+# --- plaka boyu çapraz kontrolü, ekranda (Faz 18 PR 5) -------------------
+
+
+def _boyut_uyarisi(durum: str, beyan_mm=(12.0, 8.0), olculen_mm=(120.0, 80.0),
+                   oran: float = 10.0):
+    return cekirdek.BoyutUyarisi(
+        durum=durum, beyan_mm=beyan_mm, olculen_mm=olculen_mm, oran=oran
+    )
+
+
+def _kenarli_onizleme(uyari):
+    return _sahte_onizleme(
+        plaka_bulundu=False,
+        en_buyuk_aday_kenarlari_m=(0.120, 0.080),
+        boyut_uyarisi=uyari,
+    )
+
+
+@qt_gerekli
+def test_ondalik_kaymasi_EKRANDA_adiyla_soyleniyor(pencere) -> None:
+    """PR 5'in varlık sebebi bu cümle.
+
+    `arayuz/form.py` 2026-09-09'dan beri şunu yazıyordu: 0.12 yerine 12
+    yazılırsa *"sebebi operatöre hiç anlatılmaz."*
+    """
+    metin = pencere._onizleme_metni(
+        _kenarli_onizleme(_boyut_uyarisi(cekirdek.BOYUT_ONDALIK_KAYMASI))
+    )
+
+    assert "ONDALIK KAYMASI" in metin
+    assert "120x80 mm" in metin, "bulunan kontur olcusu kayboldu"
+    assert "12x8 mm" in metin, "beyan ekranda yok"
+    assert "küçüğü" in metin, "kaymanin YONU soylenmemis"
+    assert "MİLİMETRE" in metin
+
+
+@qt_gerekli
+def test_ters_yonlu_kayma_BUYUGU_diyor(pencere) -> None:
+    metin = pencere._onizleme_metni(
+        _kenarli_onizleme(
+            _boyut_uyarisi(
+                cekirdek.BOYUT_ONDALIK_KAYMASI,
+                beyan_mm=(120.0, 80.0),
+                olculen_mm=(12.0, 8.0),
+                oran=0.1,
+            )
+        )
+    )
+    assert "büyüğü" in metin
+
+
+@qt_gerekli
+def test_uyusan_beyan_operatoru_KADRAJA_yolluyor(pencere) -> None:
+    """Ölçüyü ELEMEK, yanlış olduğunu söylemek kadar değerli: operatör
+    aksi hâlde doğru olan sayıyı tekrar tekrar düzeltmeye çalışır."""
+    metin = pencere._onizleme_metni(
+        _kenarli_onizleme(_boyut_uyarisi(cekirdek.BOYUT_UYUYOR, oran=1.0))
+    )
+
+    assert "UYUŞUYOR" in metin
+    assert "sorun ölçüde değil" in metin
+    assert "kadraj" in metin.lower() or "ışık" in metin.lower()
+
+
+@qt_gerekli
+def test_capraz_kontrol_yoksa_ESKI_metin_korunuyor(pencere) -> None:
+    """Tanı üretmeyen bir dedektörde uyarı None kalır; ekran susmamalı."""
+    metin = pencere._onizleme_metni(_kenarli_onizleme(None))
+
+    assert "Plaka BULUNAMADI" in metin
+    assert "120x80 mm" in metin
+
+
+@qt_gerekli
+def test_boyut_uyarisi_sureç_sinirindan_geciyor() -> None:
+    """`BoyutUyarisi` çocuk süreçte üretilip kuyruktan geçiyor.
+
+    Turşulanamasaydı süreç kuyruğa hiçbir şey bırakmadan ölür ve pencere
+    sonsuza kadar "ölçülüyor" ekranında kalırdı.
+    """
+    import pickle
+
+    paket = _kenarli_onizleme(_boyut_uyarisi(cekirdek.BOYUT_ONDALIK_KAYMASI))
+    geri = pickle.loads(pickle.dumps(paket))
+
+    assert geri.boyut_uyarisi.durum == cekirdek.BOYUT_ONDALIK_KAYMASI
+    assert geri.boyut_uyarisi.olculen_mm == (120.0, 80.0)

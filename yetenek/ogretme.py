@@ -31,7 +31,7 @@ import contextlib
 import logging
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Mapping, Optional
+from typing import Any, Callable, Mapping, Optional, Sequence
 
 import yaml
 
@@ -196,6 +196,110 @@ class OlcumSonucu:
         return max(
             abs(delik.olculen_cap_m - beyan.cap_m) * 1000.0 for delik in self.delikler
         )
+
+
+
+# --- plaka boyu çapraz kontrolü (Faz 18 PR 5) ----------------------------
+#
+# `CapUyarisi`'nin ikizi ve aynı kuralla çalışır: REDDETMEZ, UYARIR. Boşluğu
+# `arayuz/form.py` kendisi yazmıştı — çap için çapraz kontrol var, PLAKA BOYU
+# için yoktu ve 0.12 yerine 12 yazılınca dedektör "plaka bulunamadı" deyip
+# sebebini söyleyemiyordu.
+
+BOYUT_UYUYOR = "uyuyor"
+BOYUT_ONDALIK_KAYMASI = "ondalik_kaymasi"
+BOYUT_UYUSMUYOR = "uyusmuyor"
+
+
+@dataclass(frozen=True)
+class BoyutUyarisi:
+    """Beyan edilen plaka boyu ile karede bulunan konturun karşılaştırması.
+
+    durum: üç sabitten biri. `ondalik_kaymasi` operatöre ne yaptığını
+        söyleyebilen tek teşhistir; `uyuyor` ise beyanı ELEYİP onu doğru
+        yere (kadraj, ışık, parçanın düzlüğü) yollar ve en az diğeri kadar
+        değerlidir.
+    beyan_mm / olculen_mm: (UZUN, KISA) sırasıyla — eksen sırası DEĞİL.
+        Gerekçesi `boyut_capraz_kontrol` docstring'inde.
+    oran: uzun kenarların oranı (ölçülen / beyan).
+    """
+
+    durum: str
+    beyan_mm: tuple[float, float]
+    olculen_mm: tuple[float, float]
+    oran: float
+
+
+def boyut_capraz_kontrol(
+    beyan_boyut_m: Sequence[float],
+    olculen_kenarlar_m: Optional[Sequence[float]],
+    vision_cfg: Mapping[str, Any],
+) -> Optional[BoyutUyarisi]:
+    """Beyan edilen plaka boyunu karede bulunan konturla karşılaştırır.
+
+    Girdi `Tani.en_buyuk_aday_kenarlari_m`'dir ve o alan YALNIZ plaka
+    bulunamadığında dolar (vision/tani.py) — zaten doğru an budur: plaka
+    bulunduysa dedektör beyandan kurulmuş alan süzgecini geçmiş demektir ve
+    karşılaştıracak bir uyuşmazlık kalmamıştır.
+
+    KENARLAR SIRALANARAK KARŞILAŞTIRILIR. `cv2.minAreaRect`'in verdiği
+    (genişlik, yükseklik) sırası konturun dönüşüne göre değişir; sırayı
+    olduğu gibi karşılaştırmak, 120x80'lik bir plakayı doğru ölçüyle ama
+    eksenleri ters beyan eden operatöre VAR OLMAYAN bir hata gösterirdi.
+    Parçanın hangi kenarının X olduğu ayrı bir sorudur ve onun cevabı
+    besleme yönü beyanıdır, bu kontrol değil.
+
+    Ölçek bağımsızlığı bilinçli: oran bakılıyor, fark değil. 10 kat sapma
+    ondalık hatasıdır ve 120 mm'lik bir plakada da 12 mm'lik bir plakada da
+    aynı ondalık hatasıdır.
+    """
+    beyan = sorted((float(beyan_boyut_m[0]), float(beyan_boyut_m[1])), reverse=True)
+    if olculen_kenarlar_m is None or beyan[0] <= 0.0 or beyan[1] <= 0.0:
+        return None
+
+    olculen = sorted(
+        (float(olculen_kenarlar_m[0]), float(olculen_kenarlar_m[1])), reverse=True
+    )
+    if olculen[0] <= 0.0 or olculen[1] <= 0.0:
+        return None
+
+    oranlar = (olculen[0] / beyan[0], olculen[1] / beyan[1])
+    orani_tolerans = float(
+        ayarlar.al(vision_cfg, "ogretme.esikler.boyut_orani_toleransi")
+    )
+    uyum_tolerans = float(
+        ayarlar.al(vision_cfg, "ogretme.esikler.boyut_uyum_toleransi")
+    )
+
+    def _yakin(oran: float, hedef: float, tolerans: float) -> bool:
+        return abs(oran - hedef) <= hedef * tolerans
+
+    # HER İKİ KENAR DA kaymış olmalı. Tek kenarın 10 katı olması ondalık
+    # hatası değil, yanlış parça ya da yanlış ölçüm demektir.
+    if all(_yakin(oran, 10.0, orani_tolerans) for oran in oranlar) or all(
+        _yakin(oran, 0.1, orani_tolerans) for oran in oranlar
+    ):
+        durum = BOYUT_ONDALIK_KAYMASI
+    elif all(_yakin(oran, 1.0, uyum_tolerans) for oran in oranlar):
+        durum = BOYUT_UYUYOR
+    else:
+        durum = BOYUT_UYUSMUYOR
+
+    uyari = BoyutUyarisi(
+        durum=durum,
+        beyan_mm=(round(beyan[0] * 1000.0, 3), round(beyan[1] * 1000.0, 3)),
+        olculen_mm=(round(olculen[0] * 1000.0, 3), round(olculen[1] * 1000.0, 3)),
+        oran=round(oranlar[0], 4),
+    )
+    loglama.uyari(
+        _kayitci,
+        "plaka_boyu_capraz_kontrol",
+        durum=uyari.durum,
+        beyan_mm=list(uyari.beyan_mm),
+        olculen_mm=list(uyari.olculen_mm),
+        oran=uyari.oran,
+    )
+    return uyari
 
 
 def dedektoru_yenile(hucre: Hucre, beyan: "Beyan") -> None:

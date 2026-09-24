@@ -350,6 +350,28 @@ ogretme:
     # çok kümeye bölünebilir (vision/ogretme.py, birlestir docstring'i).
     azami_sacilma_mm: 0.5
 
+    # PLAKA BOYU ÇAPRAZ KONTROLÜ (Faz 18 PR 5). Beyan edilen boy ile karede
+    # bulunan en büyük konturun ORANINA bakılır — farkına değil, çünkü 10 kat
+    # sapma 120 mm'lik bir plakada da 12 mm'lik bir plakada da aynı ondalık
+    # hatasıdır. REDDETMEZ, UYARIR: kontrol yalnız plaka BULUNAMADIĞINDA
+    # koşuyor ve orada zaten reddedilmiş bir ölçüm var; buradan çıkan tek şey
+    # operatöre sebebini söyleyen bir cümle.
+    #
+    # 0.25 — "10 kat" saydığımız aralık 7.5x ile 12.5x arası. Gevşek olması
+    # şart: ölçülen kontur plakanın kendisi değil, perspektifte görünen ve
+    # eşiklemeyle kenarları biraz şişmiş hâlidir. Dar bir aralık, ondalık
+    # hatasını tam yakalaması gereken yerde kaçırırdı.
+    boyut_orani_toleransi: 0.25
+
+    # Beyanın konturla "uyuştuğu" sayılan aralık: 0.85x - 1.15x. Bu dal
+    # operatöre beyanın SORUN OLMADIĞINI söyler ve onu kadraja/ışığa yollar;
+    # ölçünün doğru olduğunu ELEMEK, yanlış olduğunu söylemek kadar değerli.
+    #
+    # Çap kontrolünün (azami_cap_farki_mm) sistematik %11 şişmeye karşı
+    # gevşek tutulmasıyla aynı sebep: plaka konturu da alan tabanlı bir
+    # eşiklemeden çıkıyor ve birkaç piksel şişik.
+    boyut_uyum_toleransi: 0.15
+
     # Ölçülen çap ile operatörün kumpas değeri arasındaki fark. Çapraz
     # kontrol: uyuşmuyorsa ya masada yanlış parça var ya ölçek yanlış.
     # REDDETMEZ, UYARIR.

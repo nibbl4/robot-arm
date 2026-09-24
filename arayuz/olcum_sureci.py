@@ -99,6 +99,10 @@ class Onizleme:
 
     kare_cizilmis_bgr: üzerine plaka konturu ve delik adayları ÇİZİLMİŞ
         kare, (H,W,3) uint8, BGR. Arayüz bunu olduğu gibi gösterir.
+
+    boyut_uyarisi: `yetenek/ogretme.BoyutUyarisi` ya da None. Donmuş bir
+        `dataclass` ve yalnız `str`/`float` taşıyor — turşulanabilirlik
+        kuralını bozmuyor, `test_onizleme_cevabi_picklanabiliyor` kapsıyor.
     """
 
     def __init__(
@@ -111,6 +115,7 @@ class Onizleme:
         olcek_m: Optional[float],
         plaka_bulundu: bool,
         en_buyuk_aday_kenarlari_m: Optional[tuple],
+        boyut_uyarisi: Optional[Any] = None,
         kurulus_s: float = 0.0,
         hareket_s: float = 0.0,
         kare_s: float = 0.0,
@@ -123,12 +128,18 @@ class Onizleme:
         self.olcek_m = olcek_m
         self.plaka_bulundu = plaka_bulundu
         self.en_buyuk_aday_kenarlari_m = en_buyuk_aday_kenarlari_m
+        self.boyut_uyarisi = boyut_uyarisi
         self.kurulus_s = kurulus_s
         self.hareket_s = hareket_s
         self.kare_s = kare_s
 
 
-def onizleme_yap(gozlem: "cekirdek.Gozlem", hucre_cfg: Mapping[str, Any]) -> Onizleme:
+def onizleme_yap(
+    gozlem: "cekirdek.Gozlem",
+    hucre_cfg: Mapping[str, Any],
+    beyan: Optional["cekirdek.Beyan"] = None,
+    vision_cfg: Optional[Mapping[str, Any]] = None,
+) -> Onizleme:
     """Gözlemi çizilmiş bir önizleme paketine çevirir. SAF — kol kullanmaz.
 
     Ayrı durması testler içindir: çizim ve etiket kararları render
@@ -170,6 +181,17 @@ def onizleme_yap(gozlem: "cekirdek.Gozlem", hucre_cfg: Mapping[str, Any]) -> Oni
     )
 
     tani = gozlem.tani
+
+    # PLAKA BOYU ÇAPRAZ KONTROLÜ burada koşuyor, arayüzde değil: karar
+    # çekirdeğin (yetenek/ogretme.boyut_capraz_kontrol) ve Qt tarafına
+    # yalnız sonucu geçiyor. Beyan ya da ayar verilmemişse (testlerin
+    # çizim yolu) kontrol atlanır ve önizleme yine üretilir.
+    boyut_uyarisi = None
+    if beyan is not None and vision_cfg is not None and tani is not None:
+        boyut_uyarisi = cekirdek.boyut_capraz_kontrol(
+            beyan.boyut_m, tani.en_buyuk_aday_kenarlari_m, vision_cfg
+        )
+
     return Onizleme(
         kare_cizilmis_bgr=cizilmis,
         poz_adi=gozlem.poz_adi,
@@ -181,6 +203,7 @@ def onizleme_yap(gozlem: "cekirdek.Gozlem", hucre_cfg: Mapping[str, Any]) -> Oni
         en_buyuk_aday_kenarlari_m=(
             None if tani is None else tani.en_buyuk_aday_kenarlari_m
         ),
+        boyut_uyarisi=boyut_uyarisi,
     )
 
 
@@ -243,7 +266,9 @@ def _istekleri_karsila(
             cekirdek.dedektoru_yenile(hucre, istek[1])
 
             if tur == ISTEK_ONIZLE:
-                _onizlemeyi_karsila(cevap_kuyrugu, hucre, hucre_cfg, kurulus_s)
+                _onizlemeyi_karsila(
+                    cevap_kuyrugu, hucre, hucre_cfg, kurulus_s, istek[1]
+                )
             elif tur == ISTEK_OLC:
                 _olcumu_karsila(cevap_kuyrugu, hucre, hucre_cfg, istek[1])
             else:
@@ -252,12 +277,14 @@ def _istekleri_karsila(
             cevap_kuyrugu.put((MESAJ_HATA, f"{type(hata).__name__}: {hata}", None))
 
 
-def _onizlemeyi_karsila(cevap_kuyrugu, hucre, hucre_cfg, kurulus_s: float) -> None:
+def _onizlemeyi_karsila(
+    cevap_kuyrugu, hucre, hucre_cfg, kurulus_s: float, beyan
+) -> None:
     hareket_basi = time.monotonic()
     gozlem = cekirdek.onizleme_karesi(hucre)
     gecen_s = time.monotonic() - hareket_basi
 
-    onizleme = onizleme_yap(gozlem, hucre_cfg)
+    onizleme = onizleme_yap(gozlem, hucre_cfg, beyan, hucre.vision_cfg)
     onizleme.kurulus_s = round(kurulus_s, 3)
     # Hareket ve kare ayrı ayrı ölçülemiyor: `onizleme_karesi` ikisini
     # birlikte yapıyor ve arasına zamanlayıcı sokmak, kareyi pozla aynı
@@ -284,6 +311,8 @@ def _olcumu_karsila(cevap_kuyrugu, hucre, hucre_cfg, beyan) -> None:
     )
 
     onizleme = (
-        None if son["gozlem"] is None else onizleme_yap(son["gozlem"], hucre_cfg)
+        None
+        if son["gozlem"] is None
+        else onizleme_yap(son["gozlem"], hucre_cfg, beyan, hucre.vision_cfg)
     )
     cevap_kuyrugu.put((MESAJ_SONUC, sonuc, onizleme))
