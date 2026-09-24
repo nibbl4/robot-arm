@@ -689,7 +689,16 @@ class OgretmePenceresi(QWidget):
             )
 
     def _hatayi_goster(self, mesaj: str, onizleme: Any = None) -> None:
+        """Süreçten gelen HATA mesajını gösterir (bir arıza ya da iptal)."""
+        self._basarisizligi_goster(f"Ölçüm yapılamadı: {mesaj}", onizleme)
+
+    def _basarisizligi_goster(self, baslik: str, onizleme: Any = None) -> None:
         """Başarısızlığı gösterir — ve varsa SON KAREYİ de.
+
+        İKİ AYRI YOLUN TEK SUNUMU: süreçten gelen hata (`MESAJ_HATA`) ile
+        çekirdekten gelen deliksiz ret (`plaka_yok`, `operator_durdurdu`)
+        operatör açısından aynı şeydir — "olmadı, neden". İki ayrı ekran,
+        aynı soruya iki farklı cevap vermek olurdu.
 
         Eskiden burada yalnız bir metin vardı ve Beyan sayfasına
         dönülüyordu: operatör "plaka_yok" okuyup kadraj mı ışık mı beyan mı
@@ -700,7 +709,7 @@ class OgretmePenceresi(QWidget):
         ortada gösterilecek bir görüntü yok ve boş bir kare alanı
         "kamera bir şey görmüyor" diye okunurdu.
         """
-        self._form_hatasi.setText(f"Ölçüm yapılamadı: {mesaj}")
+        self._form_hatasi.setText(baslik)
         if onizleme is None:
             self._sayfalar.setCurrentIndex(SAYFA_BEYAN)
             return
@@ -708,7 +717,7 @@ class OgretmePenceresi(QWidget):
         self._son_onizleme = onizleme
         self._kare_gorunumu.goster(onizleme.kare_cizilmis_bgr)
         self._onizleme_durumu.setText(
-            f"Ölçüm yapılamadı: {mesaj}\n{self._onizleme_metni(onizleme)}"
+            f"{baslik}\n{self._onizleme_metni(onizleme)}"
         )
         self._tani_etiketi.setText(self._tani_metni(onizleme))
         self._sayfalar.setCurrentIndex(SAYFA_ONIZLEME)
@@ -716,7 +725,26 @@ class OgretmePenceresi(QWidget):
     def sonucu_goster(
         self, sonuc: cekirdek.OlcumSonucu, onizleme: Any = None
     ) -> None:
-        """Onay sayfasını doldurur ve Kaydet düğmesinin kaderini belirler."""
+        """Onay sayfasını doldurur ve Kaydet düğmesinin kaderini belirler.
+
+        DELİKSİZ BİR RET ONAY SAYFASINA GİTMEZ. `plaka_yok`,
+        `yaw_aralik_disi` ve `operator_durdurdu` ölçüm hiç delik üretmeden
+        döner; onay sayfası o durumda BOŞ BİR TABLO ve BOŞ BİR ÇİZİM
+        gösteriyordu — operatörün okuyabileceği tek şey kenardaki uyarı
+        satırıydı ve ekranın geri kalanı bozuk görünüyordu. Bakılacak yer
+        tabloda değil KAREDE; ölçümün son karesi orada duruyor.
+
+        Delikleri OLAN bir ret (ör. `sacilma_buyuk`) onay sayfasında kalır:
+        orada gerçekten bakılacak sayılar var.
+        """
+        if not sonuc.kabul and not sonuc.delikler:
+            self._sonuc = None
+            self._basarisizligi_goster(
+                _SEBEP_METINLERI.get(sonuc.sebep, f"Ölçüm yapılamadı: {sonuc.sebep}"),
+                onizleme,
+            )
+            return
+
         if onizleme is not None:
             # Ölçümün son karesi saklanıyor: onay ekranında bir şey tuhaf
             # görünürse operatörün bakacağı yer burası.

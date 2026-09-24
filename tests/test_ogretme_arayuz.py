@@ -792,3 +792,88 @@ def test_cevap_gelince_durdurma_son_tarihi_kalkiyor(vision_cfg) -> None:
         assert isci._durdurma_baslangici_s is None
     finally:
         isci._istek_kuyrugu.close()
+
+
+# --- deliksiz ret: boş tabloya düşmüyor (Faz 18 PR 5) --------------------
+
+
+def _deliksiz_ret(sebep: str):
+    """`plaka_yok`, `yaw_aralik_disi`, `operator_durdurdu` böyle döner.
+
+    `yetenek/ogretme._red` hiç delik üretmeden bir `OlcumSonucu` kurar;
+    onay sayfası o durumda boş bir tablo ve boş bir çizim gösteriyordu.
+    """
+    return cekirdek.OlcumSonucu(
+        kabul=False,
+        sebep=sebep,
+        ogretme=ogretme_mantigi.OgretmeSonucu(gecerli=False, sebep=sebep),
+    )
+
+
+@qt_gerekli
+def test_deliksiz_ret_KAREYE_dusuyor_bos_tabloya_degil(pencere) -> None:
+    """Bakılacak yer tabloda değil karede: orada hiç sayı yok."""
+    import numpy as np
+
+    from arayuz.ogretme_penceresi import SAYFA_ONIZLEME
+
+    pencere.sonucu_goster(
+        _deliksiz_ret("plaka_yok"),
+        _sahte_onizleme(
+            kare_cizilmis_bgr=np.zeros((8, 8, 3), dtype=np.uint8),
+            plaka_bulundu=False,
+            en_buyuk_aday_kenarlari_m=(0.120, 0.080),
+        ),
+    )
+
+    assert pencere.sayfa() == SAYFA_ONIZLEME
+    assert pencere._kare_gorunumu.kare_var_mi()
+    assert pencere.kaydet() is None, "reddedilen olcum yazilabilir kaldi"
+
+
+@qt_gerekli
+def test_durdurulan_olcum_SEBEBINI_cumleyle_soyluyor(pencere) -> None:
+    """Ekranda `operator_durdurdu` diye bir sebep kodu görünmemeli.
+
+    Sebep SABİTLERİ yetenek katmanının sözleşmesi; cümleye çevirmek sunumun
+    işi (yetenek/kapi.py'nin kuralı).
+    """
+    import numpy as np
+
+    pencere.sonucu_goster(
+        _deliksiz_ret("operator_durdurdu"),
+        _sahte_onizleme(kare_cizilmis_bgr=np.zeros((8, 8, 3), dtype=np.uint8)),
+    )
+
+    metin = pencere._onizleme_durumu.text()
+    assert "operator_durdurdu" not in metin, "ham sebep kodu ekrana sizdi"
+    assert "durduruldu" in metin.lower()
+    # En önemli kısım: bağlantı yaşadığı için yeniden denemek ucuz.
+    assert "yeniden" in metin.lower()
+
+
+@qt_gerekli
+def test_karesiz_deliksiz_ret_BEYANA_donuyor(pencere) -> None:
+    """Gösterilecek kare yoksa boş bir görüntü alanı bırakılmaz."""
+    from arayuz.ogretme_penceresi import SAYFA_BEYAN
+
+    pencere.sonucu_goster(_deliksiz_ret("plaka_yok"), None)
+
+    assert pencere.sayfa() == SAYFA_BEYAN
+    assert not pencere._kare_gorunumu.kare_var_mi()
+
+
+@qt_gerekli
+def test_DELIKLI_ret_onay_sayfasinda_kaliyor(pencere) -> None:
+    """Eşikte reddedilen ama ölçülmüş bir sonuçta bakılacak sayılar VAR.
+
+    `sacilma_buyuk` tam olarak bu: delikler ölçülmüş, saçılmaları tabloda
+    duruyor ve operatörün görmesi gereken şey o sayılar.
+    """
+    from arayuz.ogretme_penceresi import SAYFA_ONAY
+
+    pencere.sonucu_goster(_olcum_sonucu(kabul=False, sacilma_m=0.002))
+
+    assert pencere.sayfa() == SAYFA_ONAY
+    assert pencere.tablo.rowCount() == 3
+    assert not pencere.kaydet_dugmesi.isEnabled()
