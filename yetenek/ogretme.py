@@ -43,7 +43,7 @@ from yetenek import tarama as tarama_yetenegi
 from yetenek.hareket import git
 from yetenek.hucre import Hucre
 from vision.tani import TaniVerebilen
-from yetenek.kapi import OperatorKapisi
+from yetenek.kapi import Karar, OperatorKapisi
 from yetenek.sonuclar import SEBEP_OPERATOR_DURDURDU, SEBEP_TAMAM
 
 _kayitci = logging.getLogger("yetenek.ogretme")
@@ -582,6 +582,22 @@ def turlari_topla(
             continue
 
         for kare_sirasi in range(1, kare_sayisi + 1):
+            # KAPI KARE DÖNGÜSÜNDE DE YOKLANIYOR. `yetenek/bekleme.py` yalnız
+            # HAREKET beklemelerinin içinde yokluyor; kare almak hareket
+            # değildir ve poz başına dört kare ~2.4 saniye sürüyor. Yoklama
+            # burada olmasaydı durdurma ancak bir sonraki poz geçişinde
+            # yakalanırdı — ölçüldü: 1.204 s (2026-09-24). Kamera çağrısının
+            # ORTASINDA kesilemiyor, o yüzden sınır bir kare (~0.6 s).
+            #
+            # Kapısız hücrede `OtomatikKapi` daima DEVAM döner: bu satır
+            # komut satırı yolunda atıldır ve §3'ün rakamları kıpırdamaz.
+            if hucre.kapi.yokla() is not Karar.DEVAM:
+                loglama.olay(
+                    _kayitci, "ogretme_durduruldu",
+                    poz=ad, kare=kare_sirasi, tur=len(turlar),
+                )
+                return turlar, plaka_pozlari, SEBEP_OPERATOR_DURDURDU
+
             _bildir(ilerleme, ASAMA_KARE, kare_sirasi, kare_sayisi)
 
             gozlem = bak(hucre, ad)

@@ -22,6 +22,7 @@ from driver.camera import Kare
 from vision import ogretme as ogretme_mantigi
 from yetenek import ogretme as cekirdek
 from yetenek import tarama as tarama_yetenegi
+from yetenek.kapi import BayrakKapisi, OtomatikKapi
 from yetenek.sonuclar import SEBEP_OPERATOR_DURDURDU, SEBEP_SURUCU_HATASI, SEBEP_TAMAM
 
 
@@ -89,12 +90,16 @@ class SahteHucre:
     olmadan sınanabiliyor.
     """
 
-    def __init__(self, vision_cfg: dict) -> None:
+    def __init__(self, vision_cfg: dict, kapi=None) -> None:
         self.vision_cfg = vision_cfg
         self.hucre_cfg = {"tarama": {"pozlar": []}}
         self.kol = None
         self.kamera = None
         self.dedektor = None
+        # Gerçek `Hucre` kapı verilmezse `OtomatikKapi` takıyor
+        # (yetenek/hucre.py); sahtesi de takmalı, yoksa test gerçek
+        # hücrenin varsayılanını sınamamış olur.
+        self.kapi = kapi if kapi is not None else OtomatikKapi()
 
 
 # --- beyan ---------------------------------------------------------------
@@ -328,7 +333,9 @@ def test_ilerleme_verilmezse_olcum_yine_kosar(monkeypatch, vision_cfg) -> None:
 # --- önizleme ve gözlemci (Faz 18 PR 4) ----------------------------------
 
 
-def _sahte_bakis_hucresi(vision_cfg: dict, poz_adlari=("poz_a", "poz_b")):
+def _sahte_bakis_hucresi(
+    vision_cfg: dict, poz_adlari=("poz_a", "poz_b"), kapi=None
+):
     """Kolu ve kamerayı taklit eden, render etmeyen hücre."""
 
     class SahteKamera:
@@ -345,7 +352,7 @@ def _sahte_bakis_hucresi(vision_cfg: dict, poz_adlari=("poz_a", "poz_b")):
         def bul(self, kare, ic, poz):
             return []
 
-    hucre = SahteHucre(vision_cfg)
+    hucre = SahteHucre(vision_cfg, kapi=kapi)
     hucre.kamera = SahteKamera()
     hucre.dedektor = SahteDedektor()
     hucre.hucre_cfg = {
@@ -746,3 +753,54 @@ def test_okunamayan_dosya_ELLE_YAZILMIS_sayiliyor(tmp_path) -> None:
     yol.write_bytes(b"\xff\xfe\x00bozuk")
 
     assert cekirdek.tarif_durumu(yol) == cekirdek.TARIF_ELLE_YAZILMIS
+
+
+def test_KARE_DONGUSUNDE_de_durdurulabiliyor(monkeypatch, vision_cfg) -> None:
+    """Kare almak HAREKET DEĞİLDİR ve `yetenek/bekleme.py` orada yoklamaz.
+
+    Poz başına dört kare ~2.4 saniye sürüyor; yoklama kare döngüsünde
+    olmasaydı durdurma ancak bir sonraki poz geçişinde yakalanırdı.
+    ÖLÇÜLDÜ (2026-09-24): yoklama eklenmeden önce 1.204 s, sonra
+    0.052-0.498 s (gecikme o anki kare render'ının kalanı).
+    """
+    vision_cfg["ogretme"]["poz_basina_kare"] = 4
+    durduruldu = {"evet": False}
+    hucre = _sahte_bakis_hucresi(
+        vision_cfg, kapi=BayrakKapisi(lambda: durduruldu["evet"])
+    )
+    monkeypatch.setattr(tarama_yetenegi, "tarama_pozuna_git", _hep_tamam)
+
+    alinan_kare = {"sayi": 0}
+    asil_bak = cekirdek.bak
+
+    def _sayan_bak(hucre_, poz_adi=""):
+        alinan_kare["sayi"] += 1
+        # İkinci karede operatör "Durdur"a bastı.
+        if alinan_kare["sayi"] == 2:
+            durduruldu["evet"] = True
+        return asil_bak(hucre_, poz_adi)
+
+    monkeypatch.setattr(cekirdek, "bak", _sayan_bak)
+
+    _turlar, _pozlar, sebep = cekirdek.turlari_topla(hucre)
+
+    assert sebep == SEBEP_OPERATOR_DURDURDU
+    # Üçüncü kare HİÇ alınmamalı: iki poz x dört kare = 8 kare olacaktı.
+    assert alinan_kare["sayi"] == 2, f"durdurmadan sonra kare alinmis: {alinan_kare}"
+
+
+def test_kapisiz_hucrede_kare_dongusu_YOKLAMAYI_atlamiyor(monkeypatch, vision_cfg) -> None:
+    """`OtomatikKapi` daima DEVAM döner: yoklama satırı komut satırı
+    yolunda ATIL ve §3'ün rakamları kıpırdamaz."""
+    vision_cfg["ogretme"]["poz_basina_kare"] = 3
+    hucre = _sahte_bakis_hucresi(vision_cfg)
+    monkeypatch.setattr(tarama_yetenegi, "tarama_pozuna_git", _hep_tamam)
+    monkeypatch.setattr(
+        ogretme_mantigi, "plaka_cercevesine_indir", lambda tespitler: None
+    )
+
+    gorulenler: list = []
+    _turlar, _pozlar, sebep = cekirdek.turlari_topla(hucre, gozlemci=gorulenler.append)
+
+    assert sebep == SEBEP_TAMAM
+    assert len(gorulenler) == 2 * 3, "kapisiz hucrede kare sayisi degisti"

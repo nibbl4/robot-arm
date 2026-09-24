@@ -76,12 +76,13 @@ Bu depodaki komutlar **daima `.venv/bin/` üzerinden** koşulur; çıplak
 ## Koşturma
 
 ```bash
-.venv/bin/pytest tests/ -q               # 422 test, ~70 s
+.venv/bin/pytest tests/ -q               # 548 test, ~65 s
 .venv/bin/python app/senaryo.py --tur 20 # uçtan uca: tara, git, dokun, ölç
 .venv/bin/python app/panel.py --tur 5    # operatör paneli (§2 madde 7)
+                                         # --gui simülasyon penceresini de açar
 .venv/bin/python app/ogretme_arayuz.py   # yeni parça tanıt (§2 madde 8)
                                          # panelden de açılır: durdur (d), sonra (t)
-.venv/bin/python app/demo.py --gui       # pencerede canlı izle
+.venv/bin/python app/demo.py             # pencerede canlı izle
 ```
 
 Ölçüm ve kalibrasyon araçları:

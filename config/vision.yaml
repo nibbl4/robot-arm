@@ -288,12 +288,20 @@ ogretme:
   # (arayuz/isci.py, kademenin ikinci basamağı).
   #
   # Yumuşak durdurma kolu hareket YOKLAMA DÖNGÜSÜNÜN İÇİNDE durduruyor
-  # (yetenek/bekleme.py), yani gecikme bir sürücü adımıdır. Üst sınırı
-  # belirleyen şey hareket değil KAMERA: kare alınırken kapı yoklanamıyor
-  # ve 640x480 bir kare 565 ms sürüyor (PROJE.md §8).
+  # (yetenek/bekleme.py) ve kare döngüsünde de yokluyor
+  # (yetenek/ogretme.turlari_topla). Üst sınırı belirleyen şey hareket değil
+  # KAMERA: `getCameraImage` çağrısının ORTASINDA kapı yoklanamıyor ve
+  # 640x480 bir kare 565 ms sürüyor (PROJE.md §8).
   #
-  # DEĞER ÖLÇÜLDÜKTEN SONRA YAZILACAK (Faz 18 PR 5, adım 7). Buradaki sayı
-  # o ölçümün sonucudur; ölçüm günlüğü PROJE.md §3'te.
+  # ÖLÇÜLDÜ (2026-09-24, uçtan uca, gerçek süreç). Durdurmaya basıldığı an
+  # kare içinde nereye denk gelirse gecikme o kadar:
+  #   0.052 · 0.219 · 0.333 · 0.465 · 0.498 s  (beş farklı an)
+  # Yani gecikme = o anki kare render'ının KALANI ve üst sınır bir kare.
+  #
+  # 5.0 saniye, ölçülen üst sınırın (~0.63 s) yaklaşık 8 katı —
+  # azami_olcum_suresi_s'in (60 s, ölçülen 7.2 s) seçtiği oranın aynısı.
+  # Bir kalite eşiği DEĞİL: bu süre dolarsa yumuşak durdurma tutmamış
+  # demektir ve süreç zorla sonlandırılır.
   azami_durdurma_suresi_s: 5.0
 
   # Tip atanmayan deliklerin tipi. Arayüzün açılır listesinde de, komut
