@@ -1091,3 +1091,152 @@ def test_yeni_sonuc_eski_UZERINE_YAZ_dugmesini_temizliyor(
     pencere.sonucu_goster(_olcum_sonucu())
 
     assert not pencere.uzerine_yaz_dugmesi.isVisible()
+
+
+# --- simetri gölgesi ve toplu tip ataması (Faz 18 PR 5) ------------------
+
+
+@qt_gerekli
+def test_simetri_uyarisinda_GOLGE_ciziliyor(pencere) -> None:
+    """Uyarı 2026-09-09'dan beri yalnız metindi ve metin belirsizliği
+    ANLATIYOR, GÖSTERMİYORDU."""
+    pencere._beyan = _beyan()
+
+    pencere.sonucu_goster(_olcum_sonucu(simetri=True))
+    assert pencere._cizim._yansimalar, "golge ciziminde yansima yok"
+
+    pencere.sonucu_goster(_olcum_sonucu(simetri=False))
+    assert not pencere._cizim._yansimalar, "uyari yokken golge cizilmis"
+
+
+@qt_gerekli
+def test_golge_KARARIN_kullandigi_sayilar(pencere) -> None:
+    """Ayrı hesaplansaydı uyarı "simetrik" derken çizim örtüşmeyen iki küme
+    gösterebilir ve operatör hangisine inanacağını bilemezdi."""
+    sonuc = _olcum_sonucu(simetri=True)
+    pencere._beyan = _beyan()
+    pencere.sonucu_goster(sonuc)
+
+    assert pencere._cizim._yansimalar == ogretme_mantigi.yansima_noktalari(
+        sonuc.delikler
+    )
+
+
+@qt_gerekli
+def test_hepsine_uygula_BUTUN_satirlari_degistiriyor(pencere) -> None:
+    pencere._beyan = _beyan()
+    pencere.sonucu_goster(_olcum_sonucu())
+
+    pencere._toplu_tip.setCurrentText("pim")
+    pencere.hepsine_uygula()
+
+    secilenler = {ad: k.currentText() for ad, k in pencere._tip_kutulari.items()}
+    assert set(secilenler.values()) == {"pim"}
+
+
+@qt_gerekli
+def test_secilene_uygula_YALNIZ_secili_satiri_degistiriyor(pencere) -> None:
+    pencere._beyan = _beyan()
+    pencere.sonucu_goster(_olcum_sonucu())
+
+    pencere.tablo.selectRow(1)
+    pencere._toplu_tip.setCurrentText("gecis")
+    pencere.secilene_uygula()
+
+    assert pencere._tip_kutulari["delik_1"].currentText() == "gecis"
+    assert pencere._tip_kutulari["delik_0"].currentText() != "gecis"
+    assert pencere._tip_kutulari["delik_2"].currentText() != "gecis"
+
+
+@qt_gerekli
+def test_secim_yokken_secilene_uygula_HICBIR_SEYI_degistirmiyor(pencere) -> None:
+    """Boş seçimi "hepsi" saymak, operatörün bir deliği seçmeyi unuttuğu
+    anda bütün tabloyu sessizce değiştirirdi."""
+    pencere._beyan = _beyan()
+    pencere.sonucu_goster(_olcum_sonucu())
+    onceki = {ad: k.currentText() for ad, k in pencere._tip_kutulari.items()}
+
+    pencere.tablo.clearSelection()
+    pencere._toplu_tip.setCurrentText("pim")
+    pencere.secilene_uygula()
+
+    assert {ad: k.currentText() for ad, k in pencere._tip_kutulari.items()} == onceki
+
+
+@qt_gerekli
+def test_cizimden_secim_TABLO_SATIRINI_seciyor(pencere) -> None:
+    """20 delikte operatörün baktığı yer tablo değil örüntüdür."""
+    pencere._beyan = _beyan()
+    pencere.sonucu_goster(_olcum_sonucu())
+
+    pencere._cizimden_secildi("delik_2")
+
+    assert pencere._secili_delikler() == ["delik_2"]
+
+
+@qt_gerekli
+def test_tablo_secimi_CIZIME_yansiyor(pencere) -> None:
+    """Bağ çift yönlü: seçili delik çizimde de işaretlenmeli."""
+    pencere._beyan = _beyan()
+    pencere.sonucu_goster(_olcum_sonucu())
+
+    pencere.tablo.selectRow(0)
+
+    assert pencere._cizim._secililer == frozenset({"delik_0"})
+
+
+@qt_gerekli
+def test_toplu_atama_TARIFE_geciyor(pencere, monkeypatch, tmp_path) -> None:
+    """Uçtan uca: toplu seçim `form.tipleri_ata` üzerinden dosyaya yazılmalı."""
+    yol = tmp_path / "toplu.yaml"
+    monkeypatch.setattr(cekirdek, "cikti_yolu", lambda ad: yol)
+
+    pencere._beyan = _beyan()
+    pencere.sonucu_goster(_olcum_sonucu())
+    pencere._toplu_tip.setCurrentText("pim")
+    pencere.hepsine_uygula()
+    pencere.kaydet()
+
+    import yaml
+
+    tarif = yaml.safe_load(yol.read_text(encoding="utf-8"))
+    tipler = {
+        delik["ad"]: delik["tip"]
+        for delik in tarif["parca"]["delikler"]["ek_delikler"]
+    }
+    assert set(tipler.values()) == {"pim"}
+
+
+@qt_gerekli
+def test_golge_DELIK_CEMBERINDEN_BUYUK_ciziliyor(pencere) -> None:
+    """Gölge aynı yarıçapla çizilmişti ve GÖRÜNMÜYORDU.
+
+    Sebebi uyarının kendisi: örüntü simetrikse yansımalar ölçülen
+    deliklerin tam üstüne düşer ve düz çember kesikliyi örter — yani
+    gösterilmek istenen şey (iki kümenin çakışması) tam da onu görünmez
+    kılıyordu. Üretilen ekran görüntüsüne BAKILARAK bulundu.
+    """
+    assert pencere._cizim._GOLGE_KATI > 1.0, (
+        "golge delik cemberiyle ayni boyutta: simetrik oruntude gorunmez"
+    )
+
+
+@qt_gerekli
+def test_simetrik_oruntude_yansimalar_deliklere_OTURUYOR(pencere) -> None:
+    """Uyarının iddiası bu: her delik bir yansımanın üstünde.
+
+    Çizim bunu gösteriyorsa sayılar da bunu söylemeli; ayrışırlarsa
+    operatör hangisine inanacağını bilemez.
+    """
+    import math
+
+    sonuc = _olcum_sonucu(simetri=True)
+    pencere._beyan = _beyan()
+    pencere.sonucu_goster(sonuc)
+
+    for yansima in pencere._cizim._yansimalar:
+        en_yakin = min(
+            math.dist(delik.merkez_xy_parcada_m, yansima)
+            for delik in sonuc.delikler
+        )
+        assert en_yakin < 0.003, "yansima hicbir delige oturmuyor"

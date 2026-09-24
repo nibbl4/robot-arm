@@ -672,6 +672,14 @@ operator:
       plaka_kenari: "#7d8794"
       # Ölçülen delikler. Mavi; operatörün asıl baktığı şey.
       delik: "#4ea1ff"
+      # Simetri uyarısında çizilen GÖLGE: örüntünün 180° dönmüş hâli
+      # (Faz 18 PR 5). Kesikli çiziliyor ve ölçülen deliklerin renginden
+      # AYRI olmak zorunda — aynı renk olsaydı operatör iki kümeyi
+      # ayıramaz, "on iki delik var" sanırdı.
+      simetri_golgesi: "#ffb454"
+      # Tabloda ya da çizimde seçili delik. Beyaz; iki renkten de ayrı,
+      # çünkü seçim bir ÖLÇÜM değil bir DURUM.
+      secim: "#ffffff"
 
 log:
   seviye: INFO

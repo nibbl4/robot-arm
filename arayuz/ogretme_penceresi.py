@@ -48,7 +48,7 @@ import time
 from pathlib import Path
 from typing import Any, Mapping, Optional
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QFontMetrics,
@@ -58,6 +58,7 @@ from PySide6.QtGui import (
     QPixmap,
 )
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QCheckBox,
     QComboBox,
     QFormLayout,
@@ -78,9 +79,11 @@ from PySide6.QtWidgets import (
 
 from common import ayarlar
 from common import log as loglama
+from vision import ogretme as ogretme_mantigi
 from yetenek import ogretme as cekirdek
 
 from arayuz import form
+from arayuz import yerlesim
 from arayuz.isci import OlcumIscisi
 
 _kayitci = logging.getLogger("arayuz.ogretme")
@@ -189,7 +192,40 @@ class PlakaCizimi(QWidget):
     "altı delik iki sıra üç sütun mu" sorusunu tablodan değil buradan
     cevaplar. Yanlış eşleşmiş ya da hayalet bir delik burada hemen göze
     batar, tabloda batmaz.
+
+    SİMETRİ UYARISI ARTIK GÖRÜLÜYOR (Faz 18 PR 5). Uyarı 2026-09-09'dan beri
+    yalnız metindi ve metin belirsizliği ANLATIYOR, GÖSTERMİYORDU. Örüntünün
+    180° döndürülmüş hâli kesikli çizilince operatör iki kümenin üst üste
+    oturduğunu BAKINCA görüyor — ve gölge, uyarıyı üreten kararın kullandığı
+    sayıların ta kendisi (`vision/ogretme.yansima_noktalari`).
+
+    TIKLAMA İLE SEÇİM: 20 delikte operatörün baktığı yer tablo değil
+    örüntüdür ve "şu iki köşedeki pim" ancak burada gösterilebilir.
     """
+
+    # Tıklamanın bir deliğe sayılacağı azami uzaklık, delik yarıçapının
+    # katı olarak. Sınırsız olsaydı boş bir köşeye tıklamak uzaktaki bir
+    # deliği seçerdi; çok dar olsaydı küçük çaplı deliklerde operatör
+    # birkaç kez denemek zorunda kalırdı.
+    _ISABET_KATI = 2.0
+    _ASGARI_ISABET_PX = 12.0
+    _PAY_PX = 24.0
+
+    # Simetri gölgesi HALE olarak çiziliyor: deliğin çemberinden BÜYÜK.
+    #
+    # Aynı yarıçapla çizilmişti ve GÖRÜNMÜYORDU (üretilen ekran görüntüsüne
+    # bakılarak bulundu). Sebebi uyarının kendisi: örüntü tam simetrikse
+    # yansımalar ölçülen deliklerin TAM ÜSTÜNE düşer ve düz çember kesikliyi
+    # örter. Yani gösterilmek istenen şey — iki kümenin çakışması — tam da
+    # onu görünmez kılıyordu. Hale, çakışmayı örtmek yerine GÖSTERİYOR.
+    _GOLGE_KATI = 1.75
+    # Etiket çemberin ALTINA, ortalanarak yazılıyor. Sağa yazılınca yatay
+    # komşunun çemberine giriyordu (aynı ekran görüntüsünde görüldü);
+    # satırlar arası mesafe sütunlar arasından büyük olduğu için alt taraf
+    # boş kalıyor.
+    _ETIKET_BOSLUGU_PX = 4.0
+
+    secildi = Signal(str)
 
     def __init__(
         self, renkler: Mapping[str, str], parent: Optional[QWidget] = None
@@ -198,50 +234,128 @@ class PlakaCizimi(QWidget):
         self._arka_plan = QColor(str(ayarlar.al(renkler, "arka_plan")))
         self._plaka_kenari = QColor(str(ayarlar.al(renkler, "plaka_kenari")))
         self._delik_rengi = QColor(str(ayarlar.al(renkler, "delik")))
+        self._simetri_rengi = QColor(str(ayarlar.al(renkler, "simetri_golgesi")))
+        self._secim_rengi = QColor(str(ayarlar.al(renkler, "secim")))
         self._boyut_m: tuple[float, float] = (0.0, 0.0)
         self._delikler: tuple[Any, ...] = ()
+        self._yansimalar: tuple[tuple[float, float], ...] = ()
+        self._secililer: frozenset = frozenset()
         self._cap_m = 0.0
         self.setMinimumSize(320, 240)
 
-    def goster(self, beyan: cekirdek.Beyan, delikler) -> None:
+    def goster(
+        self, beyan: cekirdek.Beyan, delikler, simetri_uyarisi: bool = False
+    ) -> None:
         self._boyut_m = (beyan.boyut_m[0], beyan.boyut_m[1])
         self._cap_m = beyan.cap_m
         self._delikler = tuple(delikler)
+        # Yansıma KARARIN kullandığı fonksiyondan geliyor; burada yeniden
+        # hesaplansaydı uyarı ile çizim sessizce ayrışabilirdi.
+        self._yansimalar = (
+            ogretme_mantigi.yansima_noktalari(self._delikler)
+            if simetri_uyarisi
+            else ()
+        )
+        self._secililer = frozenset()
         self.update()
+
+    def secimi_bildir(self, adlar) -> None:
+        """Tablodan gelen seçimi çizime yansıtır."""
+        self._secililer = frozenset(adlar)
+        self.update()
+
+    def _yerlesim(self):
+        return yerlesim.yerlesim_kur(
+            self.width(), self.height(), self._boyut_m, self._PAY_PX
+        )
+
+    def _yaricap_px(self, kurulum) -> float:
+        return max(3.0, self._cap_m / 2.0 * kurulum.olcek_px_m)
+
+    def mousePressEvent(self, olay) -> None:  # noqa: N802 — Qt adı
+        kurulum = self._yerlesim()
+        if kurulum is None:
+            return
+        nokta = olay.position()
+        ad = yerlesim.en_yakin_delik(
+            kurulum,
+            self._delikler,
+            nokta.x(),
+            nokta.y(),
+            max(self._ASGARI_ISABET_PX, self._yaricap_px(kurulum) * self._ISABET_KATI),
+        )
+        if ad is not None:
+            self.secildi.emit(ad)
 
     def paintEvent(self, olay) -> None:  # noqa: N802 — Qt adı
         boya = QPainter(self)
         boya.setRenderHint(QPainter.Antialiasing)
         boya.fillRect(self.rect(), self._arka_plan)
-        if self._boyut_m[0] <= 0.0 or self._boyut_m[1] <= 0.0:
+
+        kurulum = self._yerlesim()
+        if kurulum is None:
             return
 
-        pay = 24
-        olcek = min(
-            (self.width() - 2 * pay) / self._boyut_m[0],
-            (self.height() - 2 * pay) / self._boyut_m[1],
-        )
-        genislik = self._boyut_m[0] * olcek
-        yukseklik = self._boyut_m[1] * olcek
-        sol = (self.width() - genislik) / 2.0
-        ust = (self.height() - yukseklik) / 2.0
-
         boya.setPen(QPen(self._plaka_kenari, 2))
-        boya.drawRect(int(sol), int(ust), int(genislik), int(yukseklik))
+        boya.drawRect(
+            int(kurulum.sol_px), int(kurulum.ust_px),
+            int(kurulum.genislik_px), int(kurulum.yukseklik_px),
+        )
 
-        boya.setPen(QPen(self._delik_rengi, 2))
-        yaricap = max(3.0, self._cap_m / 2.0 * olcek)
+        yaricap = self._yaricap_px(kurulum)
+
+        # GÖLGE ÖNCE: ölçülen delikler onun üstüne çizilsin, altında kalmasın.
+        if self._yansimalar:
+            golge_yaricapi = yaricap * self._GOLGE_KATI
+            boya.setPen(QPen(self._simetri_rengi, 2, Qt.DashLine))
+            for x_m, y_m in self._yansimalar:
+                x_px, y_px = yerlesim.noktayi_ekrana(kurulum, x_m, y_m)
+                boya.drawEllipse(
+                    int(x_px - golge_yaricapi), int(y_px - golge_yaricapi),
+                    int(2 * golge_yaricapi), int(2 * golge_yaricapi),
+                )
+            boya.setPen(QPen(self._simetri_rengi, 1))
+            # KIRPILMAK YERİNE KISALTILIYOR. Uzun metin widget'ın sağ
+            # kenarından taşıp yarıda kesiliyordu (ekran görüntüsünde
+            # görüldü) ve yarım bir açıklama hiç olmamasından kötüdür:
+            # operatör eksik cümleyi tamamlamaya çalışır. Uyarının tam
+            # metni zaten aşağıdaki `uyari_etiketi`'nde duruyor.
+            boya.drawText(
+                int(kurulum.sol_px),
+                int(kurulum.ust_px + kurulum.yukseklik_px + 20),
+                QFontMetrics(boya.font()).elidedText(
+                    "kesikli halka: 180° dönmüş örüntü",
+                    Qt.ElideRight,
+                    int(self.width() - kurulum.sol_px - 4),
+                ),
+            )
+
+        olculer = QFontMetrics(boya.font())
         for delik in self._delikler:
-            x_m, y_m = delik.merkez_xy_parcada_m
-            # Parça çerçevesinin merkezi plakanın ortası; ekranda +y YUKARI
-            # olsun diye işaret çevrilir (görüntü koordinatı aşağı büyür).
-            x_px = sol + genislik / 2.0 + x_m * olcek
-            y_px = ust + yukseklik / 2.0 - y_m * olcek
+            secili = delik.ad in self._secililer
+            boya.setPen(
+                QPen(self._secim_rengi, 3) if secili else QPen(self._delik_rengi, 2)
+            )
+            x_px, y_px = yerlesim.noktayi_ekrana(
+                kurulum, delik.merkez_xy_parcada_m[0], delik.merkez_xy_parcada_m[1]
+            )
             boya.drawEllipse(
                 int(x_px - yaricap), int(y_px - yaricap),
                 int(2 * yaricap), int(2 * yaricap),
             )
-            boya.drawText(int(x_px + yaricap + 3), int(y_px + 4), delik.ad)
+            # Etiket ALTTA ve ORTALANMIŞ: sağa yazılınca yatay komşunun
+            # çemberine giriyordu.
+            genislik = olculer.horizontalAdvance(delik.ad)
+            boya.drawText(
+                int(x_px - genislik / 2.0),
+                int(
+                    y_px
+                    + yaricap * self._GOLGE_KATI
+                    + self._ETIKET_BOSLUGU_PX
+                    + olculer.ascent()
+                ),
+                delik.ad,
+            )
 
 
 class OgretmePenceresi(QWidget):
@@ -443,7 +557,11 @@ class OgretmePenceresi(QWidget):
 
         orta = QGridLayout()
         self._cizim = PlakaCizimi(self._renkler)
+        self._cizim.secildi.connect(self._cizimden_secildi)
         orta.addWidget(self._cizim, 0, 0)
+
+        sag = QVBoxLayout()
+        sag.addLayout(self._toplu_tip_satiri())
 
         self.tablo = QTableWidget(0, 6)
         self.tablo.setHorizontalHeaderLabels(
@@ -451,7 +569,11 @@ class OgretmePenceresi(QWidget):
         )
         self.tablo.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.tablo.verticalHeader().setVisible(False)
-        orta.addWidget(self.tablo, 0, 1)
+        self.tablo.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.tablo.itemSelectionChanged.connect(self._secimi_cizime_yansit)
+        sag.addWidget(self.tablo, 1)
+
+        orta.addLayout(sag, 0, 1)
         orta.setColumnStretch(0, 1)
         orta.setColumnStretch(1, 2)
         duzen.addLayout(orta, 1)
@@ -486,6 +608,74 @@ class OgretmePenceresi(QWidget):
         dugmeler.addWidget(self.kaydet_dugmesi)
         duzen.addLayout(dugmeler)
         return sayfa
+
+    def _toplu_tip_satiri(self) -> QHBoxLayout:
+        """"Hepsine uygula" + "Seçili satırlara uygula".
+
+        Altı delikte satır başına bir açılır liste yönetilebilir; yirmi
+        delikte değil. Tek tek düzeltme DURUYOR — toplu atama onun yerine
+        geçmiyor, önüne geçiyor.
+        """
+        satir = QHBoxLayout()
+        satir.addWidget(QLabel("Tip:"))
+        self._toplu_tip = QComboBox()
+        self._toplu_tip.addItems(self._tip_sirasi)
+        self._toplu_tip.setCurrentText(self._varsayilan)
+        satir.addWidget(self._toplu_tip)
+
+        self.hepsine_uygula_dugmesi = QPushButton("Hepsine uygula")
+        self.hepsine_uygula_dugmesi.clicked.connect(self.hepsine_uygula)
+        satir.addWidget(self.hepsine_uygula_dugmesi)
+
+        self.secilene_uygula_dugmesi = QPushButton("Seçili satırlara uygula")
+        self.secilene_uygula_dugmesi.clicked.connect(self.secilene_uygula)
+        satir.addWidget(self.secilene_uygula_dugmesi)
+        satir.addStretch(1)
+        return satir
+
+    def hepsine_uygula(self) -> None:
+        self._tipi_uygula(self._tip_kutulari.keys())
+
+    def secilene_uygula(self) -> None:
+        """Seçim yoksa HİÇBİR ŞEY yapmaz.
+
+        Boş seçimi "hepsi" saymak, operatörün bir deliği seçmeyi unuttuğu
+        anda bütün tabloyu sessizce değiştirirdi ve bunu ancak kol yanlış
+        deliğe gittiğinde fark ederdi.
+        """
+        self._tipi_uygula(self._secili_delikler())
+
+    def _tipi_uygula(self, adlar) -> None:
+        tip = self._toplu_tip.currentText()
+        for ad in adlar:
+            kutu = self._tip_kutulari.get(ad)
+            if kutu is not None:
+                kutu.setCurrentText(tip)
+
+    def _secili_delikler(self) -> list[str]:
+        adlar = []
+        for satir in sorted({secim.row() for secim in self.tablo.selectedIndexes()}):
+            hucre = self.tablo.item(satir, 0)
+            if hucre is not None:
+                adlar.append(hucre.text())
+        return adlar
+
+    def _secimi_cizime_yansit(self) -> None:
+        self._cizim.secimi_bildir(self._secili_delikler())
+
+    def _cizimden_secildi(self, ad: str) -> None:
+        """Çizimdeki deliğe tıklandı: tablonun o satırı seçilir.
+
+        Tek yönlü değil ÇİFT yönlü bağ: tablodan seçmek çizimi
+        işaretliyor, çizimden seçmek tabloyu. Operatörün baktığı yer
+        20 delikte örüntüdür ve "şu köşedeki pim" ancak orada gösterilir.
+        """
+        for satir in range(self.tablo.rowCount()):
+            hucre = self.tablo.item(satir, 0)
+            if hucre is not None and hucre.text() == ad:
+                self.tablo.selectRow(satir)
+                self.tablo.scrollToItem(hucre)
+                return
 
     # --- sayfa 4: önizleme ------------------------------------------------
 
@@ -852,7 +1042,9 @@ class OgretmePenceresi(QWidget):
         self._sayfalar.setCurrentIndex(SAYFA_ONAY)
         self._tabloyu_doldur(sonuc)
         if self._beyan is not None:
-            self._cizim.goster(self._beyan, sonuc.delikler)
+            self._cizim.goster(
+                self._beyan, sonuc.delikler, sonuc.simetri_uyarisi
+            )
 
         # Kabul edilmeyen ölçüm KAYDEDİLEMEZ. Kötü bir öğretme dosyaya
         # yazılırsa sonraki bütün koşuların referansı olur ve kimse ona

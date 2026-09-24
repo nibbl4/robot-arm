@@ -190,20 +190,40 @@ def simetrik_mi(
     if len(delikler) < 2:
         return False
 
-    merkez_x = sum(delik.merkez_xy_parcada_m[0] for delik in delikler) / len(delikler)
-    merkez_y = sum(delik.merkez_xy_parcada_m[1] for delik in delikler) / len(delikler)
-
-    for delik in delikler:
-        yansima = (
-            2.0 * merkez_x - delik.merkez_xy_parcada_m[0],
-            2.0 * merkez_y - delik.merkez_xy_parcada_m[1],
-        )
+    for yansima in yansima_noktalari(delikler):
         en_yakin = min(
             math.dist(oteki.merkez_xy_parcada_m, yansima) for oteki in delikler
         )
         if en_yakin > tolerans_m:
             return False
     return True
+
+
+def yansima_noktalari(
+    delikler: Sequence[OlculenDelik],
+) -> tuple[tuple[float, float], ...]:
+    """Örüntünün ağırlık merkezine göre 180° döndürülmüş hâli.
+
+    `simetrik_mi` kararını tam olarak bu noktalar üzerinden veriyor ve
+    öğretme arayüzü simetri uyarısını ÇİZERKEN de bunları kullanıyor
+    (Faz 18 PR 5). Public olmasının tek sebebi bu: ayrı hesaplansaydı
+    uyarı "simetrik" derken çizim örtüşmeyen iki küme gösterebilir ve
+    operatör hangisine inanacağını bilemezdi.
+
+    Sıra girdiyle AYNI: i'inci yansıma i'inci deliğin karşılığıdır.
+    """
+    if not delikler:
+        return ()
+
+    merkez_x = sum(delik.merkez_xy_parcada_m[0] for delik in delikler) / len(delikler)
+    merkez_y = sum(delik.merkez_xy_parcada_m[1] for delik in delikler) / len(delikler)
+    return tuple(
+        (
+            2.0 * merkez_x - delik.merkez_xy_parcada_m[0],
+            2.0 * merkez_y - delik.merkez_xy_parcada_m[1],
+        )
+        for delik in delikler
+    )
 
 
 def birlestir(
