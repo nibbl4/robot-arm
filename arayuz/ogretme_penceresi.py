@@ -325,6 +325,16 @@ class OgretmePenceresi(QWidget):
         self._varsayilan_tip.addItems(self._tip_sirasi)
         self._varsayilan_tip.setCurrentText(self._varsayilan)
         kimlik_duzen.addRow("Deliklerin varsayılan tipi", self._varsayilan_tip)
+        # ÜZERİNE YAZMA, KAYDETTEN ÖNCE SÖYLENİYOR. Yanlış seçimi ÖNLEME
+        # yarısı bu: operatör ölçümü koşup onay ekranına geldikten sonra
+        # "bu ad zaten var" demek, on dakikayı harcadıktan sonra ad
+        # değiştirmek demektir. Hata DEĞİL bir not — ad meşru olarak
+        # yeniden öğretiliyor olabilir.
+        self._ad_notu = QLabel("")
+        self._ad_notu.setObjectName("aciklama")
+        self._ad_notu.setWordWrap(True)
+        kimlik_duzen.addRow("", self._ad_notu)
+        self._kutular[form.AD].textChanged.connect(self._ad_notunu_guncelle)
         duzen.addWidget(kimlik)
 
         olculer = QGroupBox("Kumpasla ölçülenler")
@@ -459,6 +469,17 @@ class OgretmePenceresi(QWidget):
         self.kapat_dugmesi.clicked.connect(self.close)
         dugmeler.addWidget(self.kapat_dugmesi)
         dugmeler.addStretch(1)
+        # İKİNCİ DÜĞME, ANLAM DEĞİŞTİREN BİR DÜĞME DEĞİL. "Kaydet" iki kez
+        # basılınca yazsaydı, üst üste tıklama üzerine yazmayı kazayla
+        # onaylardı. Ayrı düğme belirmek zorunda kalıyor ve normalde gizli.
+        #
+        # QMessageBox kullanılmadı: depoda hiç modal diyalog yok ve sayfa
+        # durumu olarak kurmak pencere açmadan sınanabiliyor.
+        self.uzerine_yaz_dugmesi = QPushButton("Üzerine yaz")
+        self.uzerine_yaz_dugmesi.setObjectName("uyari")
+        self.uzerine_yaz_dugmesi.clicked.connect(self._uzerine_yaz)
+        self.uzerine_yaz_dugmesi.setVisible(False)
+        dugmeler.addWidget(self.uzerine_yaz_dugmesi)
         self.kaydet_dugmesi = QPushButton("Kaydet")
         self.kaydet_dugmesi.setObjectName("birincil")
         self.kaydet_dugmesi.clicked.connect(self.kaydet)
@@ -537,6 +558,34 @@ class OgretmePenceresi(QWidget):
         return sayfa
 
     # --- akış -------------------------------------------------------------
+
+    def _ad_notunu_guncelle(self, ad: str) -> None:
+        """Ad kutusu değiştikçe o adda bir tarif olup olmadığını söyler."""
+        self._ad_notu.setText(self._ad_notu_metni(ad.strip()))
+
+    @staticmethod
+    def _ad_notu_metni(ad: str) -> str:
+        """Karar çekirdekten (`tarif_durumu`), cümle burada.
+
+        Elle yazılmış dosya AYRI söyleniyor çünkü kaybedilen şey farklı:
+        `config/parts/plaka.yaml` senaryonun referansı ve içinde öğretmenin
+        ÜRETMEDİĞİ bir `simulasyon` bölümü var.
+        """
+        if not ad:
+            return ""
+        durum = cekirdek.tarif_durumu(cekirdek.cikti_yolu(ad))
+        if durum == cekirdek.TARIF_OGRETILMIS:
+            return (
+                f"'{ad}' zaten öğretilmiş — kaydederken onay istenecek, "
+                "eski hâli yedeklenecek."
+            )
+        if durum == cekirdek.TARIF_ELLE_YAZILMIS:
+            return (
+                f"DİKKAT: '{ad}' ELLE YAZILMIŞ bir tarif. Öğretmenin "
+                "üretmediği bölümler (ör. 'simulasyon') içerebilir ve "
+                "üzerine yazılırsa o bölümler kaybolur."
+            )
+        return ""
 
     def _beyani_oku(self) -> Optional[cekirdek.Beyan]:
         """Formu doğrular. Geçersizse hataları gösterir ve None döner.
@@ -809,6 +858,10 @@ class OgretmePenceresi(QWidget):
         # yazılırsa sonraki bütün koşuların referansı olur ve kimse ona
         # şüpheyle bakmaz (yetenek/ogretme.py).
         self.kaydet_dugmesi.setEnabled(sonuc.kabul)
+        # Onay ekranı her yeni sonuçta temiz başlar: bir önceki ölçümde
+        # beliren "Üzerine yaz" düğmesi burada kalsaydı operatör onu şu anki
+        # sonucun onayı sanabilirdi.
+        self.uzerine_yaz_dugmesi.setVisible(False)
         self.uyari_etiketi.setText(self._uyari_metni(sonuc))
 
     def _tabloyu_doldur(self, sonuc: cekirdek.OlcumSonucu) -> None:
@@ -876,7 +929,43 @@ class OgretmePenceresi(QWidget):
         return "\n".join(satirlar)
 
     def kaydet(self) -> Optional[Path]:
-        """Onaylanan tarifi `config/parts/<ad>.yaml` altına yazar."""
+        """Onaylanan tarifi `config/parts/<ad>.yaml` altına yazar.
+
+        VAR OLAN DOSYAYI İLK TIKLAMADA YAZMAZ. Koruma çekirdekte
+        (`yetenek/ogretme.yaz` izinsiz yazmıyor); burası o izni operatörden
+        alan yer. Referans bir tarifi kaybetmek geri alınamaz, ve bu ekran
+        2026-09-24'e kadar onu sessizce siliyordu.
+        """
+        if self._sonuc is None or self._beyan is None or not self._sonuc.kabul:
+            return None
+
+        durum = cekirdek.tarif_durumu(cekirdek.cikti_yolu(self._beyan.ad))
+        if durum != cekirdek.TARIF_YOK:
+            self.uyari_etiketi.setText(self._uzerine_yazma_metni(self._beyan.ad, durum))
+            self.uzerine_yaz_dugmesi.setVisible(True)
+            return None
+        return self._yaz(uzerine_yaz=False)
+
+    def _uzerine_yaz(self) -> Optional[Path]:
+        """Operatör onayladı: eski hâl yedeklenir, üstüne yazılır."""
+        return self._yaz(uzerine_yaz=True)
+
+    @staticmethod
+    def _uzerine_yazma_metni(ad: str, durum: str) -> str:
+        yol = cekirdek.cikti_yolu(ad)
+        if durum == cekirdek.TARIF_ELLE_YAZILMIS:
+            return (
+                f"DİKKAT — {yol} ELLE YAZILMIŞ bir tarif ve öğretmenin "
+                "üretmediği bölümler (ör. 'simulasyon') içerebilir; üzerine "
+                "yazılırsa o bölümler KAYBOLUR. Devam ederseniz eski hâli "
+                f"{cekirdek.yedek_yolu(yol).name} olarak saklanacak."
+            )
+        return (
+            f"{yol} zaten var ve üzerine yazılacak. Eski hâli "
+            f"{cekirdek.yedek_yolu(yol).name} olarak saklanacak."
+        )
+
+    def _yaz(self, uzerine_yaz: bool) -> Optional[Path]:
         if self._sonuc is None or self._beyan is None or not self._sonuc.kabul:
             return None
         beyan = form.tipleri_ata(
@@ -884,9 +973,22 @@ class OgretmePenceresi(QWidget):
             {ad: kutu.currentText() for ad, kutu in self._tip_kutulari.items()},
         )
         tarif = cekirdek.tarife_cevir(beyan, self._sonuc)
-        yol = cekirdek.yaz(
-            cekirdek.cikti_yolu(beyan.ad), tarif, self._sonuc.ogretme
-        )
+        try:
+            yol = cekirdek.yaz(
+                cekirdek.cikti_yolu(beyan.ad),
+                tarif,
+                self._sonuc.ogretme,
+                uzerine_yaz=uzerine_yaz,
+            )
+        except (cekirdek.UzerineYazmaHatasi, OSError) as hata:
+            # Dosya iki tıklama arasında belirmiş ya da disk yazılamıyor.
+            # Sessiz kalınsaydı operatör kaydettiğini sanırdı.
+            loglama.hata(
+                _kayitci, "ogretme_arayuz_yazamadi",
+                ad=beyan.ad, mesaj=f"{type(hata).__name__}: {hata}",
+            )
+            self.uyari_etiketi.setText(f"Kaydedilemedi: {hata}")
+            return None
         self.yazilan_yol = yol
         loglama.olay(
             _kayitci,
@@ -899,13 +1001,19 @@ class OgretmePenceresi(QWidget):
             arayuz_suresi_s=round(time.monotonic() - self._acilis_s, 1),
             cikti=str(yol),
         )
-        self.uyari_etiketi.setText(f"Kaydedildi: {yol}")
+        yedek = cekirdek.yedek_yolu(yol)
+        self.uyari_etiketi.setText(
+            f"Kaydedildi: {yol}"
+            + (f"\nEski hâli: {yedek}" if uzerine_yaz else "")
+        )
         self.kaydet_dugmesi.setEnabled(False)
+        self.uzerine_yaz_dugmesi.setVisible(False)
         return yol
 
     def bastan_basla(self) -> None:
         self._sonuc = None
         self.yazilan_yol = None
+        self.uzerine_yaz_dugmesi.setVisible(False)
         self._sayfalar.setCurrentIndex(SAYFA_BEYAN)
 
     def sayfa(self) -> int:
@@ -954,6 +1062,9 @@ QPushButton#birincil { background: #1f6feb; border-color: #1f6feb;
                        font-weight: 600; }
 QPushButton#birincil:disabled { background: #2b323b; color: #6b7280;
                                 border-color: #2b323b; }
+/* Geri alınamaz bir işlemin düğmesi birincil MAVİ olamaz: mavi bu ekranda
+   "istenen yol" demek. Sarı çerçeve, uyarı etiketinin rengiyle aynı. */
+QPushButton#uyari { border-color: #ffcc66; color: #ffcc66; }
 QTableWidget { background: #1b2027; gridline-color: #2b323b; }
 QHeaderView::section { background: #232a33; border: 0; padding: 7px; }
 QProgressBar { border: 1px solid #2b323b; border-radius: 4px; height: 22px;

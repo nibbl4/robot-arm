@@ -967,3 +967,127 @@ def test_boyut_uyarisi_sureç_sinirindan_geciyor() -> None:
 
     assert geri.boyut_uyarisi.durum == cekirdek.BOYUT_ONDALIK_KAYMASI
     assert geri.boyut_uyarisi.olculen_mm == (120.0, 80.0)
+
+
+# --- üzerine yazma, ekranda (Faz 18 PR 5) --------------------------------
+
+
+def _beyan():
+    """Onay ekranının ihtiyaç duyduğu geçerli beyan."""
+    from common import ayarlar
+
+    tipler = cekirdek.delik_tipleri(ayarlar.yukle("vision.yaml"))
+    beyan, hatalar = form.beyani_kur(_metinler(), tipler, "vida", True)
+    assert not hatalar, hatalar
+    return beyan
+
+
+
+@qt_gerekli
+def test_var_olan_tarif_ILK_TIKLAMADA_yazilmiyor(pencere, monkeypatch, tmp_path) -> None:
+    """Referans bir tarifi kaybetmek geri alınamaz; bu ekran onu 2026-09-24'e
+    kadar sessizce siliyordu."""
+    yol = tmp_path / "zaten_var.yaml"
+    yol.write_text("elle yazilmis\n", encoding="utf-8")
+    monkeypatch.setattr(cekirdek, "cikti_yolu", lambda ad: yol)
+
+    pencere._beyan = _beyan()
+    pencere.sonucu_goster(_olcum_sonucu())
+
+    assert pencere.kaydet() is None, "ilk tiklamada yazdi"
+    assert yol.read_text(encoding="utf-8") == "elle yazilmis\n"
+    assert pencere.uzerine_yaz_dugmesi.isVisible() or pencere.isHidden()
+    assert pencere.yazilan_yol is None
+
+
+@qt_gerekli
+def test_onaydan_sonra_yaziyor_ve_YEDEGIN_YOLUNU_soyluyor(
+    pencere, monkeypatch, tmp_path
+) -> None:
+    yol = tmp_path / "zaten_var.yaml"
+    yol.write_text("elle yazilmis\n", encoding="utf-8")
+    monkeypatch.setattr(cekirdek, "cikti_yolu", lambda ad: yol)
+
+    pencere._beyan = _beyan()
+    pencere.sonucu_goster(_olcum_sonucu())
+    pencere.kaydet()
+
+    yazilan = pencere._uzerine_yaz()
+
+    assert yazilan == yol
+    assert cekirdek.yedek_yolu(yol).read_text(encoding="utf-8") == "elle yazilmis\n"
+    assert "Eski hâli" in pencere.uyari_etiketi.text()
+    assert cekirdek.yedek_yolu(yol).name in pencere.uyari_etiketi.text()
+
+
+@qt_gerekli
+def test_yeni_ad_TEK_TIKLAMADA_yaziliyor(pencere, monkeypatch, tmp_path) -> None:
+    """Koruma, olmayan bir dosya için operatörü ikinci bir tıklamaya
+    zorlamamalı — her kayıtta onay istemek onayı anlamsızlaştırır."""
+    yol = tmp_path / "yeni.yaml"
+    monkeypatch.setattr(cekirdek, "cikti_yolu", lambda ad: yol)
+
+    pencere._beyan = _beyan()
+    pencere.sonucu_goster(_olcum_sonucu())
+
+    assert pencere.kaydet() == yol
+    assert yol.exists()
+    assert not cekirdek.yedek_yolu(yol).exists()
+
+
+@qt_gerekli
+def test_ELLE_YAZILMIS_tarif_daha_agir_uyariyor(pencere) -> None:
+    """Kaybedilen şey farklı: elle yazılmış tarif öğretmenin üretmediği
+    bölümler içerebilir (`simulasyon`) ve senaryo bir daha koşmaz."""
+    ogretilmis = pencere._uzerine_yazma_metni("x", cekirdek.TARIF_OGRETILMIS)
+    elle = pencere._uzerine_yazma_metni("x", cekirdek.TARIF_ELLE_YAZILMIS)
+
+    assert "DİKKAT" not in ogretilmis
+    assert "DİKKAT" in elle
+    assert "simulasyon" in elle
+    for metin in (ogretilmis, elle):
+        assert ".yedek" in metin, "yedegin yolu soylenmemis"
+
+
+@qt_gerekli
+def test_beyan_sayfasi_var_olan_adi_ONCEDEN_soyluyor(pencere) -> None:
+    """Yanlış seçimi ÖNLEME yarısı: ölçümü koşup onay ekranına geldikten
+    sonra ad değiştirmek on dakikayı çöpe atmak demek."""
+    assert pencere._ad_notu_metni("") == ""
+    assert pencere._ad_notu_metni("boyle_bir_parca_yok") == ""
+
+    ogretilmis = pencere._ad_notu_metni("plaka_ogretilen")
+    assert "zaten öğretilmiş" in ogretilmis
+    assert "yedek" in ogretilmis
+
+    elle = pencere._ad_notu_metni("plaka")
+    assert "ELLE YAZILMIŞ" in elle
+    assert "simulasyon" in elle
+
+
+@qt_gerekli
+def test_ad_kutusu_degisince_not_guncelleniyor(pencere) -> None:
+    """Not doğrulamada değil YAZARKEN çıkmalı."""
+    pencere._kutular[form.AD].setText("plaka")
+    assert "ELLE YAZILMIŞ" in pencere._ad_notu.text()
+
+    pencere._kutular[form.AD].setText("boyle_bir_parca_yok")
+    assert pencere._ad_notu.text() == ""
+
+
+@qt_gerekli
+def test_yeni_sonuc_eski_UZERINE_YAZ_dugmesini_temizliyor(
+    pencere, monkeypatch, tmp_path
+) -> None:
+    """Bir önceki ölçümden kalan düğme, şu anki sonucun onayı sanılırdı."""
+    yol = tmp_path / "zaten_var.yaml"
+    yol.write_text("x\n", encoding="utf-8")
+    monkeypatch.setattr(cekirdek, "cikti_yolu", lambda ad: yol)
+
+    pencere._beyan = _beyan()
+    pencere.sonucu_goster(_olcum_sonucu())
+    pencere.kaydet()
+
+    pencere.sonucu_goster(_olcum_sonucu())
+
+    assert not pencere.uzerine_yaz_dugmesi.isVisible()

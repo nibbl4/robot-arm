@@ -661,3 +661,88 @@ def test_sifir_beyan_cokmuyor(vision_cfg) -> None:
     assert cekirdek.boyut_capraz_kontrol(
         (0.120, 0.080, 0.006), (0.0, 0.0), vision_cfg
     ) is None
+
+
+# --- üzerine yazma koruması (Faz 18 PR 5) --------------------------------
+#
+# `yaz()` 2026-09-24'e kadar var olan tarifin üstüne SESSİZCE yazıyordu ve
+# ad olarak `plaka` yazan bir operatör senaryonun referans tarifini geri
+# alınamaz biçimde siliyordu.
+
+
+def _tarif_ve_sonuc():
+    from vision import ogretme as mantik
+
+    return {"parca": {"ad": "x"}}, mantik.OgretmeSonucu(
+        gecerli=True, sebep=mantik.SEBEP_TAMAM, delikler=(), tur_sayisi=1
+    )
+
+
+def test_var_olan_tarifin_ustune_IZINSIZ_yazilmiyor(tmp_path) -> None:
+    yol = tmp_path / "plaka.yaml"
+    yol.write_text("elle yazilmis icerik\n", encoding="utf-8")
+    tarif, sonuc = _tarif_ve_sonuc()
+
+    with pytest.raises(cekirdek.UzerineYazmaHatasi):
+        cekirdek.yaz(yol, tarif, sonuc)
+
+    assert yol.read_text(encoding="utf-8") == "elle yazilmis icerik\n"
+
+
+def test_izin_verilince_yaziyor_ve_YEDEK_aliyor(tmp_path) -> None:
+    """Yedek operatörün geri dönüş yolu: onay bir kez verilir, hata kalıcıdır."""
+    yol = tmp_path / "plaka.yaml"
+    eski = "# Delikli plaka\nsimulasyon:\n  bu_bolum_ogretmeden_cikmaz: true\n"
+    yol.write_text(eski, encoding="utf-8")
+    tarif, sonuc = _tarif_ve_sonuc()
+
+    cekirdek.yaz(yol, tarif, sonuc, uzerine_yaz=True)
+
+    assert cekirdek.yedek_yolu(yol).read_text(encoding="utf-8") == eski
+    assert yol.read_text(encoding="utf-8").startswith(cekirdek.URETILDI_IMI)
+
+
+def test_yeni_dosyada_yedek_ALINMIYOR(tmp_path) -> None:
+    """Yedeklenecek bir şey yok; boş bir .yedek dosyası kafa karıştırırdı."""
+    yol = tmp_path / "yeni.yaml"
+    tarif, sonuc = _tarif_ve_sonuc()
+
+    cekirdek.yaz(yol, tarif, sonuc)
+
+    assert yol.exists()
+    assert not cekirdek.yedek_yolu(yol).exists()
+
+
+def test_tarif_durumu_ELLE_YAZILMISI_ayiriyor() -> None:
+    """Depodaki gerçek dosyalar üzerinde: ayrım işe yaramazsa uyarı da yanlış
+    ağırlıkta çıkar."""
+    from common import ayarlar
+
+    parts = ayarlar.CONFIG_KOKU / "parts"
+    assert cekirdek.tarif_durumu(parts / "plaka.yaml") == cekirdek.TARIF_ELLE_YAZILMIS
+    assert (
+        cekirdek.tarif_durumu(parts / "plaka_ogretilen.yaml")
+        == cekirdek.TARIF_OGRETILMIS
+    )
+    assert cekirdek.tarif_durumu(parts / "boyle_bir_parca_yok.yaml") == cekirdek.TARIF_YOK
+
+
+def test_URETILDI_IMI_yazilan_basligin_ILK_SATIRI(tmp_path) -> None:
+    """Sabit ile başlık ayrışırsa `tarif_durumu` her dosyayı 'elle yazılmış'
+    sayar ve üretilmiş tarifler gereksiz yere ağır uyarı alır."""
+    yol = tmp_path / "yeni.yaml"
+    tarif, sonuc = _tarif_ve_sonuc()
+
+    cekirdek.yaz(yol, tarif, sonuc)
+
+    ilk_satir = yol.read_text(encoding="utf-8").splitlines()[0]
+    assert ilk_satir.startswith(cekirdek.URETILDI_IMI)
+    assert cekirdek.tarif_durumu(yol) == cekirdek.TARIF_OGRETILMIS
+
+
+def test_okunamayan_dosya_ELLE_YAZILMIS_sayiliyor(tmp_path) -> None:
+    """Şüphede ağır olan taraf seçilir: yanlış tarafa düşmek dosyayı siler."""
+    yol = tmp_path / "bozuk.yaml"
+    yol.write_bytes(b"\xff\xfe\x00bozuk")
+
+    assert cekirdek.tarif_durumu(yol) == cekirdek.TARIF_ELLE_YAZILMIS

@@ -7,3 +7,8 @@ config/calib/*.yaml
 
 # macOS
 .DS_Store
+
+# Öğretme, var olan bir tarifin üstüne yazmadan önce yedek alır
+# (yetenek/ogretme.yedek_yolu). Yedek operatörün geri dönüş yolu, depoya
+# girecek bir ürün değil.
+config/parts/*.yedek

@@ -667,6 +667,48 @@ def olc(
     )
 
 
+# Üretilen tarifin başlığının İLK SATIRI. Hem yazılırken kullanılıyor hem de
+# bir dosyanın öğretmeden mi çıktığını anlamak için okunuyor — iki kopya,
+# elle yazılmış bir dosyayı "öğretilmiş" sanan bir tanıma demekti.
+URETILDI_IMI = "# ÖĞRETİLMİŞ PARÇA TARİFİ"
+
+TARIF_YOK = "yok"
+TARIF_OGRETILMIS = "ogretilmis"
+TARIF_ELLE_YAZILMIS = "elle_yazilmis"
+
+
+class UzerineYazmaHatasi(Exception):
+    """Var olan bir tarifin üstüne AÇIK izin olmadan yazılmak istendi."""
+
+
+def tarif_durumu(yol: Path) -> str:
+    """Bu yolda ne var: hiçbir şey, öğretilmiş bir tarif, ya da elle yazılmış.
+
+    Ayrım operatöre gösterilecek uyarının ağırlığını belirler, davranışı
+    DEĞİL (yedek her iki durumda da alınır). Elle yazılmış bir dosyanın
+    ağır olmasının sebebi somut: `config/parts/plaka.yaml` senaryonun
+    referansı ve içinde öğretmenin ÜRETMEDİĞİ bir `simulasyon` bölümü var
+    (`yaz`'ın başlığı bunu kendisi yazıyor). Üzerine öğretilmiş bir tarif
+    yazmak o bölümü sessizce siler ve `app/senaryo.py` bir daha koşmaz.
+
+    Okunamayan dosya ELLE YAZILMIŞ sayılır: şüphede ağır olan taraf seçilir.
+    """
+    yol = Path(yol)
+    if not yol.exists():
+        return TARIF_YOK
+    try:
+        ilk_satir = yol.read_text(encoding="utf-8").lstrip().splitlines()[0]
+    except (OSError, UnicodeDecodeError, IndexError):
+        return TARIF_ELLE_YAZILMIS
+    return TARIF_OGRETILMIS if ilk_satir.startswith(URETILDI_IMI) else TARIF_ELLE_YAZILMIS
+
+
+def yedek_yolu(yol: Path) -> Path:
+    """Üzerine yazmadan önce eski hâlin konacağı yer: `<ad>.yaml.yedek`."""
+    yol = Path(yol)
+    return yol.with_name(yol.name + ".yedek")
+
+
 def tarife_cevir(beyan: Beyan, sonuc: OlcumSonucu) -> dict[str, Any]:
     """Ölçüm sonucunu parça tarifine çevirir — `vision/ogretme.py`'ye devreder."""
     return ogretme_mantigi.tarife_cevir(
@@ -674,14 +716,45 @@ def tarife_cevir(beyan: Beyan, sonuc: OlcumSonucu) -> dict[str, Any]:
     )
 
 
-def yaz(yol: Path, tarif: dict, sonuc: ogretme_mantigi.OgretmeSonucu) -> Path:
+def yaz(
+    yol: Path,
+    tarif: dict,
+    sonuc: ogretme_mantigi.OgretmeSonucu,
+    uzerine_yaz: bool = False,
+) -> Path:
     """Tarifi diske yazar — hangi sayının nereden geldiği başlıkta durur.
 
     Altı ay sonra bu dosyaya bakan biri hangi sayıya ne kadar güveneceğini
     bilmelidir. Ölçülen konumların yanında saçılması da yazılır; kumpasla
     girilen değerlerin ise ölçüsü yoktur, operatörün elidir.
+
+    **VAR OLAN DOSYANIN ÜSTÜNE İZİNSİZ YAZILMAZ** (Faz 18 PR 5). Bu fonksiyon
+    2026-09-24'e kadar sessizce üzerine yazıyordu ve ad olarak `plaka` yazan
+    bir operatör senaryonun referans tarifini geri alınamaz biçimde
+    siliyordu. Koruma SUNUMDA değil BURADA: sunuma konsaydı yalnız o yolu
+    korurdu, oysa yazan üç taraf var (komut satırı, arayüz ve yarın
+    yazılacak üçüncüsü).
+
+    İzin verildiğinde ÖNCE YEDEK alınır (`yedek_yolu`). Öğretilmiş/elle
+    yazılmış ayrımı yalnız operatöre gösterilecek uyarının ağırlığını
+    değiştirir, buradaki davranışı değil — iki ayrı davranış, ikisinden
+    birinin sınanmadan kalması demekti.
     """
     yol = Path(yol)
+    if yol.exists():
+        if not uzerine_yaz:
+            raise UzerineYazmaHatasi(
+                f"tarif zaten var: {yol} (durum: {tarif_durumu(yol)})"
+            )
+        yedek = yedek_yolu(yol)
+        yedek.write_bytes(yol.read_bytes())
+        loglama.uyari(
+            _kayitci,
+            "tarif_uzerine_yazildi",
+            yol=str(yol),
+            durum=tarif_durumu(yol),
+            yedek=str(yedek),
+        )
     yol.parent.mkdir(parents=True, exist_ok=True)
 
     govde = yaml.safe_dump(
@@ -695,7 +768,7 @@ def yaz(yol: Path, tarif: dict, sonuc: ogretme_mantigi.OgretmeSonucu) -> Path:
         for delik in sonuc.delikler
     )
 
-    baslik = f"""# ÖĞRETİLMİŞ PARÇA TARİFİ — app/ogretme.py üretti, elle yazılmadı.
+    baslik = f"""{URETILDI_IMI} — app/ogretme.py üretti, elle yazılmadı.
 #
 # HANGİ SAYI NEREDEN GELDİ (PROJE.md §2 madde 8):
 #
