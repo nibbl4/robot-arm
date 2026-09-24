@@ -21,45 +21,243 @@ Yani iş parçacığı, yazılma sebebini çözmüyordu. Ayrı süreçte GIL pay
 geldi. Koşan bir `QThread`'i güvenle öldürmenin yolu yoktur — PyBullet
 çağrısının ortasında kesilen bir iş parçacığı süreci bozar. Süreç ise
 sonlandırılabilir; operatörün "İptal" düğmesi ancak böyle gerçek olur.
+
+SÜREÇ UZUN ÖMÜRLÜ (Faz 18 PR 4). Eskiden her ölçümde doğup ölüyordu.
+Önizleme eklenince bu kalıp pahalıya geldi: operatör beyanı düzeltip
+TEKRAR TEKRAR önizliyor ve her önizleme kurulum bedelini yeniden öderdi
+(kol bağlanması + URDF + kamera + sahne). Artık süreç pencere açılınca bir
+kez doğuyor, istek kuyruğundan hem önizleme hem tam ölçüm isteklerini
+karşılıyor.
+
+PARÇA SAHNEYE YALNIZ AÇILIŞTA KONUR. `yerlestir()` her çağrıda rastgele
+diziyi ilerletip parçayı başka yere koyuyor (sim/sahne.py); istek başına
+çağrılsaydı önizleme ile ölçüm iki ayrı yerleşime bakardı. Gerekçesi ve
+kapısı `yetenek/ogretme.baglanti_kur` içinde.
+
+KARENİN SÜREÇ SINIRINDAN GEÇME BEDELİ ÖLÇÜLDÜ (2026-09-23) ve küçültmeye
+değmiyor: 640x480x3 = 921 600 bayt, turşulama + çözme **0.05 ms** (20 koşunun
+medyanı, en kötüsü de 0.05). Aynı karenin RENDER EDİLMESİ 565 ms sürüyor
+(PROJE.md §8), yani taşıma üretimin **%0.01'i**. Paylaşımlı bellek de, JPEG
+sıkıştırma da bu sayının yanında çözdüğünden çok sorun getirirdi —
+`terminate()` edilen bir çocuk paylaşımlı segmenti sızdırır, JPEG ise
+arayüze cv2 sokar ve tanı amaçlı bir görüntüye kayıplı artefakt bindirir.
+
+HAM KARE KUYRUKTAN GEÇMEZ, ÇİZİLMİŞ KARE GEÇER. Çizimi burada yapmak
+bilinçli bir karar (PROJE.md §14): cv2 zaten bu süreçte, `vision/cizim.py`
+yazılmış ve testli (etiket çakışma çözümü, kontrast şeridi, renkler
+ayardan). Aynı çizimi Qt'de yeniden yazmak, bugün ikinci bir tüketicisi
+olmayan bir soyutlama üretmek olurdu.
 """
 
 from __future__ import annotations
 
-from typing import Any, Mapping
+import time
+from typing import Any, Mapping, Optional
 
+from common import ayarlar
+from vision import cizim
+from vision.detector import TIP_DELIK, TIP_PARCA
 from yetenek import ogretme as cekirdek
 
+# --- istekler: ana süreç -> çocuk ----------------------------------------
+ISTEK_ONIZLE = "onizle"
+ISTEK_OLC = "olc"
+ISTEK_KAPAN = "kapan"
+
+# --- cevaplar: çocuk -> ana süreç ----------------------------------------
+MESAJ_HAZIR = "hazir"
 MESAJ_ILERLEME = "ilerleme"
+MESAJ_ONIZLEME = "onizleme"
 MESAJ_SONUC = "sonuc"
 MESAJ_HATA = "hata"
 
 
-def olc(
-    kuyruk,
-    beyan: cekirdek.Beyan,
+class Onizleme:
+    """Arayüze giden önizleme paketi — TURŞULANABİLİR olmak zorunda.
+
+    `dataclass` değil sade sınıf: `multiprocessing` "spawn" ile çocuk
+    sürece geçerken bu nesne turşulanıyor ve içine cv2 nesnesi, lambda ya
+    da açık dosya sızarsa süreç SESSİZCE ölür — ana taraf kuyruktan hiçbir
+    şey alamaz ve pencere "ölçülüyor" ekranında kalır. Alanlar bu yüzden
+    yalnız ndarray, str, float ve None.
+
+    kare_cizilmis_bgr: üzerine plaka konturu ve delik adayları ÇİZİLMİŞ
+        kare, (H,W,3) uint8, BGR. Arayüz bunu olduğu gibi gösterir.
+    """
+
+    def __init__(
+        self,
+        kare_cizilmis_bgr,
+        poz_adi: str,
+        delik_adayi: int,
+        yuzey_parlakligi: Optional[float],
+        doygunluk_orani: Optional[float],
+        olcek_m: Optional[float],
+        plaka_bulundu: bool,
+        en_buyuk_aday_kenarlari_m: Optional[tuple],
+        kurulus_s: float = 0.0,
+        hareket_s: float = 0.0,
+        kare_s: float = 0.0,
+    ) -> None:
+        self.kare_cizilmis_bgr = kare_cizilmis_bgr
+        self.poz_adi = poz_adi
+        self.delik_adayi = delik_adayi
+        self.yuzey_parlakligi = yuzey_parlakligi
+        self.doygunluk_orani = doygunluk_orani
+        self.olcek_m = olcek_m
+        self.plaka_bulundu = plaka_bulundu
+        self.en_buyuk_aday_kenarlari_m = en_buyuk_aday_kenarlari_m
+        self.kurulus_s = kurulus_s
+        self.hareket_s = hareket_s
+        self.kare_s = kare_s
+
+
+def onizleme_yap(gozlem: "cekirdek.Gozlem", hucre_cfg: Mapping[str, Any]) -> Onizleme:
+    """Gözlemi çizilmiş bir önizleme paketine çevirir. SAF — kol kullanmaz.
+
+    Ayrı durması testler içindir: çizim ve etiket kararları render
+    olmadan, süreç açmadan sınanabilsin.
+
+    ETİKETLER KISA VE ASCII. Kısa, çünkü uzun etiket komşu deliği örtüyor
+    (üretilen PNG'ye BAKILARAK bulundu); operatörün önizlemeden alması
+    gereken şey "altı delik, iki sıra üç sütun, hepsi bulundu" ve bunu
+    örtülmemiş işaretler söylüyor, sayı ise panelde duruyor. ASCII, çünkü
+    `cv2.FONT_HERSHEY_*` Türkçe karakter basamaz.
+    """
+    operator_cfg = ayarlar.al(hucre_cfg, "operator")
+
+    isaretler = []
+    cokgenler = []
+    for tespit in gozlem.tespitler:
+        if tespit.tip == TIP_PARCA:
+            koseler = tespit.nitelikler.get("koseler_dunyada")
+            if koseler:
+                cokgenler.append(
+                    cizim.Cokgen(tuple(koseler), "plaka", cizim.SINIF_PLAKA)
+                )
+        elif tespit.tip == TIP_DELIK:
+            isaretler.append(
+                cizim.Isaret(
+                    tuple(tespit.poz_dunyada.konum_m),
+                    tespit.durum(),
+                    cizim.SINIF_ADAY,
+                )
+            )
+
+    cizilmis = cizim.isaretleri_ciz(
+        gozlem.kare_bgr,
+        gozlem.ic_parametreler,
+        gozlem.kamera_pozu_dunyada,
+        isaretler,
+        operator_cfg,
+        cokgenler=cokgenler,
+    )
+
+    tani = gozlem.tani
+    return Onizleme(
+        kare_cizilmis_bgr=cizilmis,
+        poz_adi=gozlem.poz_adi,
+        delik_adayi=len(isaretler),
+        yuzey_parlakligi=None if tani is None else tani.yuzey_parlakligi,
+        doygunluk_orani=None if tani is None else tani.doygunluk_orani,
+        olcek_m=None if tani is None else tani.olcek_m,
+        plaka_bulundu=bool(cokgenler) if tani is None else tani.plaka_bulundu,
+        en_buyuk_aday_kenarlari_m=(
+            None if tani is None else tani.en_buyuk_aday_kenarlari_m
+        ),
+    )
+
+
+def kos(
+    istek_kuyrugu,
+    cevap_kuyrugu,
     robot_cfg: Mapping[str, Any],
     hucre_cfg: Mapping[str, Any],
     vision_cfg: Mapping[str, Any],
 ) -> None:
-    """Çocuk süreçte koşar; her şeyi kuyruğa yazar, hiçbir şey döndürmez.
+    """Çocuk süreç: bir kez bağlanır, istekleri sırayla karşılar.
 
     İSTİSNA DIŞARI SIZMAZ: sızsaydı çocuk süreç sessizce ölür, ana taraf
     kuyruktan hiçbir şey alamaz ve pencere "ölçülüyor" ekranında kalırdı.
     Hata da bir sonuçtur ve kuyruktan geçer.
+
+    İSTEK BAŞINA YAKALANIR, SÜREÇ BAŞINA DEĞİL: bir önizlemenin patlaması
+    süreci öldürmemeli — operatör ölçüyü düzeltip yeniden deneyebilmeli.
+    Yalnız KURULUM istisnası ölümcüldür; bağlantı yoksa yapılacak iş de
+    yoktur.
     """
+    baslangic = time.monotonic()
     try:
-        with cekirdek.hucre_kur(beyan, robot_cfg, hucre_cfg, vision_cfg) as (
+        with cekirdek.baglanti_kur(robot_cfg, hucre_cfg, vision_cfg) as (
             hucre,
             _parca_sahnesi,
         ):
-            sonuc = cekirdek.olc(
-                hucre,
-                beyan,
-                lambda asama, sira, toplam: kuyruk.put(
-                    (MESAJ_ILERLEME, asama, sira, toplam)
-                ),
+            kurulus_s = time.monotonic() - baslangic
+            cevap_kuyrugu.put((MESAJ_HAZIR, round(kurulus_s, 3)))
+            _istekleri_karsila(
+                istek_kuyrugu, cevap_kuyrugu, hucre, hucre_cfg, kurulus_s
             )
     except BaseException as hata:  # noqa: BLE001 — gerekçe docstring'de
-        kuyruk.put((MESAJ_HATA, f"{type(hata).__name__}: {hata}"))
-        return
-    kuyruk.put((MESAJ_SONUC, sonuc))
+        cevap_kuyrugu.put((MESAJ_HATA, f"{type(hata).__name__}: {hata}", None))
+
+
+def _istekleri_karsila(
+    istek_kuyrugu, cevap_kuyrugu, hucre, hucre_cfg, kurulus_s: float
+) -> None:
+    while True:
+        istek = istek_kuyrugu.get()
+        tur = istek[0]
+        if tur == ISTEK_KAPAN:
+            return
+
+        try:
+            # Beyan HER istekle geliyor ve dedektör her seferinde yenileniyor.
+            # "Beyan değişti mi" diye sormuyoruz: durum tutmamak, durum
+            # senkronlamamaktır.
+            cekirdek.dedektoru_yenile(hucre, istek[1])
+
+            if tur == ISTEK_ONIZLE:
+                _onizlemeyi_karsila(cevap_kuyrugu, hucre, hucre_cfg, kurulus_s)
+            elif tur == ISTEK_OLC:
+                _olcumu_karsila(cevap_kuyrugu, hucre, hucre_cfg, istek[1])
+            else:
+                cevap_kuyrugu.put((MESAJ_HATA, f"bilinmeyen istek: {tur}", None))
+        except BaseException as hata:  # noqa: BLE001 — gerekçe `kos`ta
+            cevap_kuyrugu.put((MESAJ_HATA, f"{type(hata).__name__}: {hata}", None))
+
+
+def _onizlemeyi_karsila(cevap_kuyrugu, hucre, hucre_cfg, kurulus_s: float) -> None:
+    hareket_basi = time.monotonic()
+    gozlem = cekirdek.onizleme_karesi(hucre)
+    gecen_s = time.monotonic() - hareket_basi
+
+    onizleme = onizleme_yap(gozlem, hucre_cfg)
+    onizleme.kurulus_s = round(kurulus_s, 3)
+    # Hareket ve kare ayrı ayrı ölçülemiyor: `onizleme_karesi` ikisini
+    # birlikte yapıyor ve arasına zamanlayıcı sokmak, kareyi pozla aynı
+    # anda alma kuralını bulandırırdı. Toplam yazılıyor, kare süresi
+    # PROJE.md §8'den biliniyor (640x480 -> 565 ms).
+    onizleme.hareket_s = round(gecen_s, 3)
+    onizleme.kare_s = 0.0
+    cevap_kuyrugu.put((MESAJ_ONIZLEME, onizleme))
+
+
+def _olcumu_karsila(cevap_kuyrugu, hucre, hucre_cfg, beyan) -> None:
+    # Son kare bir yerel değişkende tutulur; her karede kuyruğa yazmak
+    # 12 x 0.9 MB'lık gereksiz bir trafik olurdu. Ölçüm DÜŞTÜĞÜNDE
+    # operatöre gösterilecek olan budur.
+    son = {"gozlem": None}
+
+    sonuc = cekirdek.olc(
+        hucre,
+        beyan,
+        lambda asama, sira, toplam: cevap_kuyrugu.put(
+            (MESAJ_ILERLEME, asama, sira, toplam)
+        ),
+        gozlemci=lambda gozlem: son.__setitem__("gozlem", gozlem),
+    )
+
+    onizleme = (
+        None if son["gozlem"] is None else onizleme_yap(son["gozlem"], hucre_cfg)
+    )
+    cevap_kuyrugu.put((MESAJ_SONUC, sonuc, onizleme))

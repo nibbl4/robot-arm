@@ -447,3 +447,71 @@ def test_panel_satirlari_ekran_modulunde_acik() -> None:
 
     for ad in ("ekrani_ciz", "panel_satirlari", "isaretler"):
         assert hasattr(ekran_modulu, ad), ad
+
+
+# --- çokgen: plaka konturu (Faz 18 PR 4) ---------------------------------
+#
+# Plaka kadrajın ortasında, kameranın 0.6 m altındaki düzlemde duruyor —
+# mevcut çizim testlerinin kullandığı geometrinin aynısı.
+
+# `_poz` KİMLİK yönelimli, yani +Z'ye (yukarı) bakar ve aşağıdaki plaka
+# kameranın arkasında kalır. Çizim testleri bu yüzden pozu açıkça kuruyor.
+def _kamera_asagi() -> Poz:
+    return Poz.rpy_den([0.55, 0.0, 0.9], [3.14159265, 0.0, 0.0])
+
+
+_PLAKA_KOSELERI = (
+    (0.49, -0.04, 0.3), (0.61, -0.04, 0.3),
+    (0.61, 0.04, 0.3), (0.49, 0.04, 0.3),
+)
+
+
+def test_cokgen_kareye_ciziliyor(cizim_cfg, ic_parametreler) -> None:
+    """Plaka konturu çizilmeli ve kaynak kareyi bozmamalı."""
+    kare = _bos_kare()
+    kopya = kare.copy()
+    cokgen = cizim.Cokgen(_PLAKA_KOSELERI, "plaka", cizim.SINIF_PLAKA)
+
+    cizilmis = cizim.isaretleri_ciz(
+        kare, ic_parametreler, _kamera_asagi(), (), cizim_cfg,
+        cokgenler=(cokgen,),
+    )
+
+    assert cizilmis.any(), "cokgen hic cizilmemis"
+    assert np.array_equal(kare, kopya), "kaynak kare yerinde degistirilmis"
+
+
+def test_cokgen_tek_kose_dusunce_HIC_cizilmiyor(cizim_cfg, ic_parametreler) -> None:
+    """Bir köşesi kadraj dışına düşen çokgen TAMAMEN atlanmalı.
+
+    İşaretlerde eksik nokta sessizce atlanır ve doğrudur: kaybolan işaret
+    yalnız kendini kaybeder. Çokgende aynısı yanlış olurdu — üç köşeden
+    kurulan bir dörtgen, plakanın gerçekte olmadığı bir biçimde durduğunu
+    söyler. Eksik bilgiyi göstermemek, yanlış bilgi göstermekten iyidir.
+    """
+    kare = _bos_kare()
+    # Son köşe kameranın ARKASINDA (kamera z = 0.9, bakış aşağı).
+    eksik = cizim.Cokgen(
+        _PLAKA_KOSELERI[:3] + ((0.49, 0.04, 5.0),),
+        "plaka",
+        cizim.SINIF_PLAKA,
+    )
+
+    cizilmis = cizim.isaretleri_ciz(
+        kare, ic_parametreler, _kamera_asagi(), (), cizim_cfg,
+        cokgenler=(eksik,),
+    )
+
+    assert not cizilmis.any(), "eksik kosesi olan cokgen yine de cizilmis"
+
+
+def test_onizleme_siniflarinin_rengi_ayarda(cizim_cfg) -> None:
+    """Yeni sınıf eklenip rengi unutulursa çizim çalışma anında patlar.
+
+    `_renk` sınıf adını doğrudan ayar anahtarı yapıyor; sözleşme örtük ve
+    bu test onu açık hâle getiriyor.
+    """
+    for sinif in (cizim.SINIF_PLAKA, cizim.SINIF_ADAY):
+        renk = cizim._renk(cizim_cfg, sinif)
+        assert len(renk) == 3
+        assert all(0 <= bilesen <= 255 for bilesen in renk)

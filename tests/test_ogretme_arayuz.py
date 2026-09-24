@@ -13,6 +13,9 @@ ENGELLER, seçilen tip tarife AYNEN düşer mi.
 
 from __future__ import annotations
 
+import ast
+import pickle
+import re
 import importlib.util
 import math
 from pathlib import Path
@@ -416,3 +419,263 @@ def test_simetri_uyarisi_kaydi_ENGELLEMEZ(pencere) -> None:
     """
     pencere.sonucu_goster(_olcum_sonucu(kabul=True, simetri=True))
     assert pencere.kaydet_dugmesi.isEnabled() is True
+
+
+# --- önizleme (Faz 18 PR 4) ----------------------------------------------
+
+
+def test_arayuz_cv2_ice_aktarmiyor() -> None:
+    """`arayuz/` paketi cv2'yi DOĞRUDAN DA DOLAYLI DA import etmemeli.
+
+    `app/panel.py:15`'in cv2 için koyduğu kuralın aynısı, ters yönde:
+    cv2 tek yerde durur. PR 4 kameranın gördüğü kareyi pencereye getirdi
+    ve tespitleri onun üzerine ÇİZDİ — ama çizim çocuk süreçte, cv2'nin
+    zaten bulunduğu yerde yapılıyor; buraya hazır piksel dizisi geliyor.
+
+    DOLAYLI DA sayılıyor çünkü `vision/projeksiyon.py` ve
+    `vision/cizim.py` modül düzeyinde cv2 import ediyor: arayüzde
+    projeksiyon yapmak cv2'yi bu pakete sessizce sokardı.
+
+    Kaynak metni üzerinden bakılıyor; kaçak bir import çalışma anında
+    hata VERMEZ, yalnız 318 MB'lık bir kütüphaneyi gereksiz yere yükler
+    ve sınırı sessizce kaldırır.
+    """
+    yasak_kok = {"cv2"}
+    yasak_modul = {"vision.cizim", "vision.projeksiyon", "vision.plaka_dedektoru"}
+
+    for kaynak in sorted((_KOK / "arayuz").rglob("*.py")):
+        agac = ast.parse(kaynak.read_text(encoding="utf-8"))
+        for dugum in ast.walk(agac):
+            adlar = []
+            if isinstance(dugum, ast.Import):
+                adlar = [ad.name for ad in dugum.names]
+            elif isinstance(dugum, ast.ImportFrom) and dugum.module:
+                adlar = [dugum.module]
+            for ad in adlar:
+                assert ad.split(".")[0] not in yasak_kok, (
+                    f"{kaynak.name} cv2'yi dogrudan import ediyor: {ad}"
+                )
+                assert ad not in yasak_modul, (
+                    f"{kaynak.name} cv2'yi DOLAYLI sokuyor: {ad}"
+                )
+
+
+def test_olcum_sureci_qt_ice_aktarmiyor() -> None:
+    """Çocuk sürecin gövdesinde Qt OLMAMALI.
+
+    `multiprocessing` "spawn" hedef fonksiyonun modülünü yeniden import
+    eder; Qt buraya sızsaydı her ölçümde 318 MB'lık PySide6 hiç pencere
+    açmayacak bir süreçte de yüklenirdi.
+    """
+    agac = ast.parse(
+        (_KOK / "arayuz" / "olcum_sureci.py").read_text(encoding="utf-8")
+    )
+    for dugum in ast.walk(agac):
+        adlar = []
+        if isinstance(dugum, ast.Import):
+            adlar = [ad.name for ad in dugum.names]
+        elif isinstance(dugum, ast.ImportFrom) and dugum.module:
+            adlar = [dugum.module]
+        for ad in adlar:
+            assert ad.split(".")[0] != "PySide6", (
+                f"olcum_sureci.py Qt import ediyor: {ad}"
+            )
+
+
+def test_onizleme_penceresinde_gomulu_renk_kalmadi() -> None:
+    """Çizim renkleri ayardan gelmeli (docs/CODING_RULES.md: kodda sabit sayı olmaz).
+
+    Stil sayfası (`_BICIM`) kapsam dışı ve bilinçli: o tek parça opak bir
+    varlık, ayrı bir işin konusu. Sınanan şey QPainter'ın çizdiği
+    GEOMETRİNİN rengi.
+    """
+    kaynak = (_KOK / "arayuz" / "ogretme_penceresi.py").read_text(encoding="utf-8")
+    govde = kaynak.split("_BICIM = ")[0]
+    kacaklar = re.findall(r'QColor\("#[0-9a-fA-F]{3,8}"\)', govde)
+    assert not kacaklar, f"kodda gomulu renk kalmis: {kacaklar}"
+
+
+def _sahte_onizleme(**degisiklikler):
+    """Süreç açmadan kurulan önizleme paketi."""
+    from arayuz.olcum_sureci import Onizleme
+
+    varsayilan = {
+        "kare_cizilmis_bgr": None,
+        "poz_adi": "tarama_merkez",
+        "delik_adayi": 6,
+        "yuzey_parlakligi": 174.0,
+        "doygunluk_orani": 0.004,
+        "olcek_m": 0.000542,
+        "plaka_bulundu": True,
+        "en_buyuk_aday_kenarlari_m": None,
+    }
+    varsayilan.update(degisiklikler)
+    return Onizleme(**varsayilan)
+
+
+def test_onizleme_paketi_picklanabiliyor() -> None:
+    """Önizleme süreç sınırından geçecek; turşulanamayan alan SESSİZ ölüm.
+
+    Çocuğa cv2 nesnesi, lambda ya da açık dosya sızarsa süreç kuyruğa
+    hiçbir şey bırakmadan ölür ve pencere sonsuza kadar "ölçülüyor"
+    der. Testte ise açık bir hata verir.
+    """
+    import numpy as np
+
+    paket = _sahte_onizleme(
+        kare_cizilmis_bgr=np.zeros((4, 4, 3), dtype=np.uint8)
+    )
+    geri = pickle.loads(pickle.dumps(paket))
+
+    assert geri.poz_adi == paket.poz_adi
+    assert geri.delik_adayi == paket.delik_adayi
+    assert geri.kare_cizilmis_bgr.shape == (4, 4, 3)
+
+
+def test_onizleme_metni_dusen_adayin_olcusunu_soyluyor() -> None:
+    """PR 4'ün varlık sebebi: "plaka yok" demek YETMEZ, sebebi söylenmeli.
+
+    `arayuz/form.py:17-19`: plaka boyu 0.12 yerine 12 yazılırsa dedektör
+    alan süzgecini geçemez ve *"sebebi operatöre hiç anlatılmaz."*
+    """
+    from arayuz.ogretme_penceresi import OgretmePenceresi
+
+    metin = OgretmePenceresi._onizleme_metni(
+        _sahte_onizleme(
+            plaka_bulundu=False, en_buyuk_aday_kenarlari_m=(0.120, 0.080)
+        )
+    )
+
+    assert "BULUNAMADI" in metin
+    # EKRANDA MİLİMETRE (arayuz/form.py:9), metre değil.
+    assert "120x80 mm" in metin
+
+
+def test_onizleme_metni_hic_kontur_yokken_baska_sey_soyluyor() -> None:
+    """Aday bile yoksa ölçü karşılaştırması anlamsız; sebep başka."""
+    from arayuz.ogretme_penceresi import OgretmePenceresi
+
+    metin = OgretmePenceresi._onizleme_metni(
+        _sahte_onizleme(plaka_bulundu=False, en_buyuk_aday_kenarlari_m=None)
+    )
+
+    assert "BULUNAMADI" in metin
+    assert "mm" not in metin
+
+
+def test_tani_satiri_operator_birimlerinde() -> None:
+    """Ekranda MİLİMETRE ve YÜZDE; çekirdekte metre ve oran.
+
+    Ve EŞİK YOK: "doygunluk çok yüksek" diyen bir sınır ölçülmemiş bir
+    kalite yargısıdır ve PR 3'ün konusudur. PR 4 sayıyı nötr gösterir.
+    """
+    from arayuz.ogretme_penceresi import OgretmePenceresi
+
+    metin = OgretmePenceresi._tani_metni(
+        _sahte_onizleme(yuzey_parlakligi=174.0, doygunluk_orani=0.004,
+                        olcek_m=0.000542)
+    )
+
+    assert "174" in metin
+    assert "%0.4" in metin
+    assert "0.542 mm/piksel" in metin
+    for yasak in ("UYARI", "YUKSEK", "çok yüksek"):
+        assert yasak not in metin, f"PR 4 kalite yargisi vermemeli: {yasak}"
+
+
+def test_tanisiz_dedektor_satiri_susturmuyor() -> None:
+    """Tanı isteğe bağlı bir yetenek; vermeyen dedektörde ekran yalan söylememeli."""
+    from arayuz.ogretme_penceresi import OgretmePenceresi
+
+    metin = OgretmePenceresi._tani_metni(
+        _sahte_onizleme(yuzey_parlakligi=None, doygunluk_orani=None, olcek_m=None)
+    )
+    assert "tanı yok" in metin
+
+
+@qt_gerekli
+def test_bgr_qimage_kanal_sirasi_dogru(uygulama) -> None:
+    """Saf MAVİ bir BGR kare ekranda MAVİ görünmeli.
+
+    Kanal takası başka hiçbir testin yakalamadığı, insanın bakar bakmaz
+    gördüğü hatadır: kırmızı ile mavi yer değiştirir ve her şey çalışıyor
+    görünür.
+    """
+    import numpy as np
+
+    from arayuz.ogretme_penceresi import pixmap_yap
+
+    # BGR düzeninde (255, 0, 0) = MAVİ (driver/camera.py:53).
+    kare = np.zeros((2, 2, 3), dtype=np.uint8)
+    kare[:, :, 0] = 255
+
+    renk = pixmap_yap(kare).toImage().pixelColor(0, 0)
+
+    assert (renk.red(), renk.green(), renk.blue()) == (0, 0, 255)
+
+
+@qt_gerekli
+def test_gecersiz_form_onizlemeyi_de_baslatmiyor(pencere) -> None:
+    """Önizleme de kolu hareket ettiriyor; doğrulama ondan ÖNCE olmalı."""
+    from arayuz.ogretme_penceresi import SAYFA_BEYAN
+
+    assert pencere.onizlemeyi_baslat() is False
+    assert pencere.sayfa() == SAYFA_BEYAN
+    assert pencere._isci is None, "gecersiz formda olcum sureci dogmus"
+
+
+@qt_gerekli
+def test_onizleme_sayfasi_kareyi_ve_taniyi_gosteriyor(pencere) -> None:
+    """Slot doğrudan çağrılıyor: süreç yok, kamera yok, render yok."""
+    import numpy as np
+
+    from arayuz.ogretme_penceresi import SAYFA_ONIZLEME
+
+    pencere.onizlemeyi_goster(
+        _sahte_onizleme(kare_cizilmis_bgr=np.zeros((8, 8, 3), dtype=np.uint8))
+    )
+
+    assert pencere.sayfa() == SAYFA_ONIZLEME
+    assert pencere._kare_gorunumu.kare_var_mi()
+    assert "174" in pencere._tani_etiketi.text()
+
+
+@qt_gerekli
+def test_basarisizlikta_son_kare_gosteriliyor(pencere) -> None:
+    """Ölçüm düştüğünde operatör KAREYİ görmeli, yalnız sebep kodunu değil.
+
+    Eskiden ekranda "Ölçüm yapılamadı: plaka_yok" yazıp Beyan sayfasına
+    dönülüyordu; operatör kadraj mı ışık mı beyan mı yanlış bilemeden
+    yedi saniyelik ölçümü yeniden koşuyordu.
+    """
+    import numpy as np
+
+    from arayuz.ogretme_penceresi import SAYFA_ONIZLEME
+
+    pencere._hatayi_goster(
+        "plaka_yok",
+        _sahte_onizleme(
+            kare_cizilmis_bgr=np.zeros((8, 8, 3), dtype=np.uint8),
+            plaka_bulundu=False,
+            en_buyuk_aday_kenarlari_m=(0.120, 0.080),
+        ),
+    )
+
+    assert pencere.sayfa() == SAYFA_ONIZLEME
+    assert pencere._kare_gorunumu.kare_var_mi()
+    assert "120x80 mm" in pencere._onizleme_durumu.text()
+
+
+@qt_gerekli
+def test_karesiz_hata_beyana_donuyor(pencere) -> None:
+    """İptal ve "süreç öldü" yollarında gösterilecek kare YOK.
+
+    Boş bir görüntü alanı "kamera bir şey görmüyor" diye okunurdu; oysa
+    kamera hiç bakmamıştır.
+    """
+    from arayuz.ogretme_penceresi import SAYFA_BEYAN
+
+    pencere._hatayi_goster("olcum iptal edildi", None)
+
+    assert pencere.sayfa() == SAYFA_BEYAN
+    assert not pencere._kare_gorunumu.kare_var_mi()

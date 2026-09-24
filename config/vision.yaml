@@ -76,7 +76,9 @@ dedektor:
     # 0.78 -> 0.54 mm/piksel) piksel sayısı anlamını kaybeder, fiziksel ölçü
     # kaybetmez. `maske_payi_delik_capi_kati` ile aynı kalıp.
     #
-    # 2.0 seçildi: pencere delik çapının iki katı olduğunda bir blokun
+    # 4.0 SÜPÜRÜLEREK seçildi (§3 tablosu): kat 2.0 -> gradyan kopması 0.4,
+    # 3.0 -> 0.4, **4.0 -> 0.7**, 6.0 -> 0.5. Altta yatan denge şu —
+    # pencere delik çapının birkaç katı olduğunda bir blokun
     # ancak ~beşte birini delik kaplayabiliyor, yani 75. persentil hâlâ
     # yüzeyi ölçüyor. Daha küçük pencere gradyanı daha iyi izler ama blok
     # başına yüzey pikseli azalır; daha büyüğü tek sayıya yaklaşır.
@@ -97,6 +99,26 @@ dedektor:
     # listesine girmez. Güven, şekil ve boyut ölçütlerine ne kadar uyduğundan
     # hesaplanır.
     asgari_guven: 0.5
+
+  # Teşhis — ÖLÇÜLÜR VE BİLDİRİLİR, HİÇBİR KARARA GİRMEZ.
+  #
+  # Buradaki sayılar operatör ekranına gider (Faz 18 PR 4: "operatör
+  # kameranın gördüğünü görür"). Tek bir eşiği, elemeyi ya da
+  # sınıflandırmayı beslemezler; beslemedikleri için de §3 rakamları bu
+  # blok eklendiğinde bit düzeyinde kıpırdamadı.
+  tani:
+    # Doygunluk oranı: plaka maskesinin yüzde kaçı bu değere DAYANMIŞ.
+    #
+    # 255 YAZILMADI: gama ve nicemleme sonrası 8-bit sensörler tam 255'e
+    # nadiren oturur; 250 "fiilen kırpılmış"ı yakalar, 255 çoğu kırpılmayı
+    # kaçırırdı.
+    #
+    # NEDEN BİLDİRİLİYOR (ölçüldü 2026-09-22, §3 dayanıklılık tablosu):
+    # gama aydınlatma 0.6'da delikler artık kaybolmuyor ama yanlış tespit
+    # çıkıyor. Sebebin doygunluk olduğundan şüpheleniliyor ve şüphe
+    # ölçülmeden düzeltilmeyecek — bu sayı o ölçümün aletidir. Dedektörün
+    # doygunlukta NE YAPTIĞI ayrı bir işin konusu (PR 3).
+    doygunluk_esigi: 250
 
 eslestirici:
   # Tespit takımını parça modeline oturtan katman (vision/eslestirici.py).
@@ -232,12 +254,34 @@ ogretme:
   # edilebilir; darboğaz operatörün kumpasla ölçmesidir, sistem değil.
   poz_basina_kare: 4
 
+  # Önizlemenin bakacağı tarama pozu (config/cell.yaml -> tarama.pozlar).
+  #
+  # ADIYLA seçiliyor, "listenin ilki" diye DEĞİL: pozların sırası bir gün
+  # değişirse önizleme sessizce başka bir açıdan bakmaya başlardı ve
+  # operatör ölçümün kullanacağı kadrajı gördüğünü sanırdı.
+  #
+  # tarama_merkez seçildi çünkü yaw'ı 0 ve plakaya en dik bakan poz o
+  # (cell.yaml: ölçek 0.542 mm/piksel, yan pozlarda 0.586). Operatörün
+  # kadrajı ve ışığı değerlendireceği kare en az çarpık olan olmalı.
+  onizleme_pozu: tarama_merkez
+
   # Ölçüm bu sürede bitmezse arayüz vazgeçer ve ölçüm sürecini sonlandırır.
   # Bir kalite eşiği DEĞİL, takılma sınırıdır: ölçülen süre 7.2 s (12 kare,
   # üç tarama pozu) ve sınır onun ~8 katı. Gerekçesi CI'daki timeout ile
   # aynı — takılan bir iş sessizce koşmaya devam eder, operatör pencereye
   # bakıp bekler ve neyin olduğunu hiç öğrenemez.
   azami_olcum_suresi_s: 60
+
+  # Önizleme bu sürede gelmezse arayüz vazgeçer.
+  #
+  # ÖLÇÜMÜN SINIRINDAN AYRI ve daha kısa, çünkü iş de daha küçük: ölçüm üç
+  # poz gezip 12 kare alıyor (7.2 s ölçüldü), önizleme tek poz tek kare.
+  # Aynı 60 saniyeyi önizlemeye de vermek takılmayı görünmez kılardı —
+  # operatör pencereye bakıp bekler ve neyin olduğunu öğrenemez.
+  #
+  # 20 s: ölçülen önizleme süresinin (~2-4 s, kurulum hariç) birkaç katı.
+  # Bir kalite eşiği DEĞİL, takılma sınırı.
+  azami_onizleme_suresi_s: 20
 
   # Tip atanmayan deliklerin tipi. Arayüzün açılır listesinde de, komut
   # satırının --varsayilan-tip bayrağında da varsayılan budur ve TEK yerde

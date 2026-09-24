@@ -5,27 +5,40 @@ parçayı sisteme tanıtabilmeli."* Ölçülen ise §10'da yazılı:
 *"12 bayraklı komut satırı yazmayı bilen biri tanıtır."* Bu dosya o farkı
 kapatır.
 
-Faz 17 kapsamının dört maddesi, ekranın üç sayfasına birebir düşer:
+Faz 17 kapsamının dört maddesi, ekranın sayfalarına birebir düşer:
 
     1. tarifin ekrandan girilmesi          -> Beyan sayfası
     2. ölçülen delik konumlarının onayı    -> Onay sayfası
     3. config/parts/ altına yazılması      -> Kaydet düğmesi
     4. panelden tek tuşla açılması         -> app/ogretme_arayuz.py (Adım 4)
 
+Faz 18 PR 4 dördüncü sayfayı ekledi: **Önizleme.** Operatör ölçümü
+başlatmadan kameranın ne gördüğünü görür, ve ölçüm düştüğünde son kare
+orada kalır. Kapattığı boşluk `arayuz/form.py:17-19`'da yazılıydı: plaka
+boyu 0.12 yerine 12 yazılırsa dedektör "plaka bulunamadı" der ve *"sebebi
+operatöre hiç anlatılmaz."*
+
 **Qt YALNIZ `arayuz/` ALTINDADIR.** `app/panel.py:15`'in cv2 için koyduğu
 kuralın aynısı: yetenek katmanı sunum bilmez. Karar veren mantık
 `arayuz/form.py`'de saf durur ve testleri pencere açmadan koşar.
 
-**cv2 BURAYA GİRMEZ.** Onay sayfası taramada çekilen fotoğrafı değil,
-ÖLÇÜLEN GEOMETRİYİ ölçekli olarak çizer. İki sebebi var ve ikincisi
-belirleyici:
-  - Operatörün onayladığı şey fotoğraf değil, tarife YAZILACAK sayılardır;
-    çizim doğrudan onları gösterir, perspektif bozması araya girmez.
-  - Fotoğrafı çizmek `vision/cizim.py` üzerinden cv2'yi bu pakete sokardı ve
-    projedeki "cv2 tek dosyada" sınırını kırardı.
-Kamera görüntüsü ileride eklenirse yeri burası değil, ayrı bir karardır
-(canlı önizleme zaten ayrı bir düşük çözünürlüklü kamera istiyor — §10'da
-ölçüldü: 640x480 karesi 565 ms).
+**cv2 BURAYA GİRMEZ — VE KAMERA GÖRÜNTÜSÜ EKLENDİKTEN SONRA DA GİRMEDİ.**
+Bu dosya 2026-09-09'dan beri "kamera görüntüsü ileride eklenirse yeri
+burası değil, ayrı bir karardır" diyordu. Karar 2026-09-23'te verildi:
+
+  - Görüntü AYRI SAYFADA duruyor. Onay sayfası hâlâ fotoğrafı değil
+    ÖLÇÜLEN GEOMETRİYİ çiziyor, çünkü operatörün onayladığı şey fotoğraf
+    değil tarife YAZILACAK sayılardır ve perspektif bozması araya
+    girmemeli. İki sayfa iki farklı soruya bakıyor: önizleme "kamera ne
+    görüyor", onay "tarife ne yazılacak".
+  - Tespitler kareye ÇOCUK SÜREÇTE çiziliyor (arayuz/olcum_sureci.py),
+    cv2'nin zaten bulunduğu yerde. Buraya hazır bir piksel dizisi geliyor
+    ve `KareGorunumu` onu yalnız ölçekleyip ortalıyor. "cv2 tek dosyada"
+    sınırı kırılmadı; testi de var.
+  - CANLI AKIŞ YOK, istek üzerine TEK KARE var. Simülasyonda 640x480 bir
+    kare 565 ms sürüyor (§8, ölçüldü) ve akış, iş kamerasının
+    çözünürlüğünü düşürmeyi gerektirirdi — o da dedektörün girdisini
+    değiştirip §3'ün bütün tablolarını yeniden koşturmak demekti.
 """
 
 from __future__ import annotations
@@ -35,7 +48,15 @@ import time
 from pathlib import Path
 from typing import Any, Mapping, Optional
 
-from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtCore import Qt
+from PySide6.QtGui import (
+    QColor,
+    QFontMetrics,
+    QImage,
+    QPainter,
+    QPen,
+    QPixmap,
+)
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -67,6 +88,13 @@ _kayitci = logging.getLogger("arayuz.ogretme")
 SAYFA_BEYAN = 0
 SAYFA_OLCUM = 1
 SAYFA_ONAY = 2
+# Önizleme sayfası (Faz 18 PR 4). Beyan sayfasına gömülü bir panel DEĞİL:
+# o sayfa zaten üç grup ve dokuz alanla dolu, 640x480'lik bir kare oraya
+# ya incelenemeyecek kadar küçülerek sığar ya pencereyi büyütür. Asıl
+# gerekçe ikinci: BAŞARISIZLIK KARESİ DE BU SAYFADA gösteriliyor ve
+# düzenlenebilir alanların yanında duran bir görüntü, operatöre o karenin
+# şu anki beyana mı bir öncekine mi ait olduğunu söyleyemezdi.
+SAYFA_ONIZLEME = 3
 
 # Ekranda görünen sebep metinleri. Sebep SABİTLERİ yetenek katmanının
 # sözleşmesidir (vision/ogretme.py SEBEP_*); cümleye çevirmek sunumun işidir
@@ -81,6 +109,75 @@ _SEBEP_METINLERI = {
 }
 
 
+def pixmap_yap(kare_bgr) -> QPixmap:
+    """BGR ndarray -> QPixmap. cv2 KULLANMADAN, üç tuzağı da kapatarak.
+
+    1. KANAL SIRASI ÇEVRİLMİYOR. `Kare.renk` BGR (driver/camera.py) ve
+       Qt'nin `Format_BGR888`'i onu doğrudan okuyor. numpy ile ters dilim
+       almak (`[:, :, ::-1]`) NEGATİF ADIMLI bir görünüm üretir ve Qt'ye
+       bitişik olmayan tampon vermek çöp görüntü ya da çökme demektir;
+       `ascontiguousarray` ile düzeltmek ise her karede 0.9 MB kopya.
+       Doğru biçimi seçmek ikisini birden gereksiz kılıyor — ve `arayuz/`
+       numpy'yi import bile etmiyor.
+
+    2. `bytesPerLine` AÇIKÇA VERİLİYOR. Verilmezse Qt satır başına 32-bit
+       hizalama varsayar; 640*3 = 1920 tesadüfen 4'e bölündüğü için 640
+       genişlikte ÇALIŞIR ve 641'de görüntüyü eğer. Tesadüfe dayanan kod
+       sessizce bozulur.
+
+    3. `QImage` TAMPONU KOPYALAMAZ. `kare_bgr` çöpe gidince Qt serbest
+       belleği okur ve bozulma ancak SONRAKİ bir repaint'te görünür —
+       yani hata, sebebinden uzakta ortaya çıkar. `QPixmap.fromImage`
+       kopyalıyor ve bağımlılığı tamamen kaldırıyor.
+    """
+    yukseklik, genislik = kare_bgr.shape[:2]
+    goruntu = QImage(
+        kare_bgr.data, genislik, yukseklik, 3 * genislik, QImage.Format_BGR888
+    )
+    return QPixmap.fromImage(goruntu)
+
+
+class KareGorunumu(QWidget):
+    """Kameranın gördüğü kareyi oranını bozmadan gösterir.
+
+    Kare ÜZERİNE ÇİZİLMİŞ gelir: plaka konturu ve delik adayları ölçüm
+    sürecinde, cv2 ile işlenmiştir (arayuz/olcum_sureci.py). Burada yalnız
+    ölçeklenip ortalanıyor — `arayuz/` cv2 tanımaz ve tanımamalı.
+    """
+
+    def __init__(self, renkler: Mapping[str, str], parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self._arka_plan = QColor(str(ayarlar.al(renkler, "arka_plan")))
+        self._pixmap: Optional[QPixmap] = None
+        # Taban KÜÇÜK tutuluyor ve alan esneme payıyla büyüyor. Büyük bir
+        # taban, altındaki tanı satırını aşağı itip kırpıyordu — üretilen
+        # ekran görüntüsüne BAKILARAK bulundu, kodu okuyarak değil.
+        self.setMinimumSize(320, 240)
+
+    def goster(self, kare_bgr) -> None:
+        self._pixmap = None if kare_bgr is None else pixmap_yap(kare_bgr)
+        self.update()
+
+    def kare_var_mi(self) -> bool:
+        return self._pixmap is not None
+
+    def paintEvent(self, olay) -> None:  # noqa: N802 — Qt adı
+        boya = QPainter(self)
+        boya.fillRect(self.rect(), self._arka_plan)
+        if self._pixmap is None:
+            return
+        # Oran KORUNUR: gerilmiş bir kare, operatörün kadraj hakkında
+        # vereceği kararı bozar — plaka çarpık görünür.
+        olcekli = self._pixmap.scaled(
+            self.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation
+        )
+        boya.drawPixmap(
+            (self.width() - olcekli.width()) // 2,
+            (self.height() - olcekli.height()) // 2,
+            olcekli,
+        )
+
+
 class PlakaCizimi(QWidget):
     """Ölçülen delik konumlarının ölçekli çizimi — onayın görsel yarısı.
 
@@ -90,8 +187,13 @@ class PlakaCizimi(QWidget):
     batar, tabloda batmaz.
     """
 
-    def __init__(self, parent: Optional[QWidget] = None) -> None:
+    def __init__(
+        self, renkler: Mapping[str, str], parent: Optional[QWidget] = None
+    ) -> None:
         super().__init__(parent)
+        self._arka_plan = QColor(str(ayarlar.al(renkler, "arka_plan")))
+        self._plaka_kenari = QColor(str(ayarlar.al(renkler, "plaka_kenari")))
+        self._delik_rengi = QColor(str(ayarlar.al(renkler, "delik")))
         self._boyut_m: tuple[float, float] = (0.0, 0.0)
         self._delikler: tuple[Any, ...] = ()
         self._cap_m = 0.0
@@ -106,7 +208,7 @@ class PlakaCizimi(QWidget):
     def paintEvent(self, olay) -> None:  # noqa: N802 — Qt adı
         boya = QPainter(self)
         boya.setRenderHint(QPainter.Antialiasing)
-        boya.fillRect(self.rect(), QColor("#1b1f24"))
+        boya.fillRect(self.rect(), self._arka_plan)
         if self._boyut_m[0] <= 0.0 or self._boyut_m[1] <= 0.0:
             return
 
@@ -120,10 +222,10 @@ class PlakaCizimi(QWidget):
         sol = (self.width() - genislik) / 2.0
         ust = (self.height() - yukseklik) / 2.0
 
-        boya.setPen(QPen(QColor("#7d8794"), 2))
+        boya.setPen(QPen(self._plaka_kenari, 2))
         boya.drawRect(int(sol), int(ust), int(genislik), int(yukseklik))
 
-        boya.setPen(QPen(QColor("#4ea1ff"), 2))
+        boya.setPen(QPen(self._delik_rengi, 2))
         yaricap = max(3.0, self._cap_m / 2.0 * olcek)
         for delik in self._delikler:
             x_m, y_m = delik.merkez_xy_parcada_m
@@ -175,10 +277,14 @@ class OgretmePenceresi(QWidget):
 
         self.setWindowTitle("Parça öğretme")
         self.setMinimumSize(880, 620)
+        self._renkler = ayarlar.al(hucre_cfg, "operator.ogretme.renkler")
+        self._son_onizleme: Optional[Any] = None
+
         self._sayfalar = QStackedWidget()
         self._sayfalar.addWidget(self._beyan_sayfasi())
         self._sayfalar.addWidget(self._olcum_sayfasi())
         self._sayfalar.addWidget(self._onay_sayfasi())
+        self._sayfalar.addWidget(self._onizleme_sayfasi())
 
         duzen = QVBoxLayout(self)
         duzen.setContentsMargins(0, 0, 0, 0)
@@ -242,10 +348,15 @@ class OgretmePenceresi(QWidget):
         self._form_hatasi.setWordWrap(True)
         duzen.addWidget(self._form_hatasi)
 
+        dugmeler = QHBoxLayout()
+        self.onizle_dugmesi = QPushButton("Önizle")
+        self.onizle_dugmesi.clicked.connect(self.onizlemeyi_baslat)
+        dugmeler.addWidget(self.onizle_dugmesi)
         self.olc_dugmesi = QPushButton("Ölç")
         self.olc_dugmesi.setObjectName("birincil")
         self.olc_dugmesi.clicked.connect(self.olcumu_baslat)
-        duzen.addWidget(self.olc_dugmesi)
+        dugmeler.addWidget(self.olc_dugmesi)
+        duzen.addLayout(dugmeler)
         return sayfa
 
     def _satir(self, anahtar: str, etiket: str, birim: str):
@@ -313,7 +424,7 @@ class OgretmePenceresi(QWidget):
         duzen.addWidget(baslik)
 
         orta = QGridLayout()
-        self._cizim = PlakaCizimi()
+        self._cizim = PlakaCizimi(self._renkler)
         orta.addWidget(self._cizim, 0, 0)
 
         self.tablo = QTableWidget(0, 6)
@@ -347,14 +458,71 @@ class OgretmePenceresi(QWidget):
         duzen.addLayout(dugmeler)
         return sayfa
 
+    # --- sayfa 4: önizleme ------------------------------------------------
+
+    def _onizleme_sayfasi(self) -> QWidget:
+        """Kameranın gördüğü kare + tanı satırı. Hata kipi de burada.
+
+        Başarısızlık AYRI bir sayfa değil, bu sayfanın bir kipi: operatörün
+        sorduğu soru ikisinde de aynı — "sistem ne gördü". Ayrı sayfa,
+        aynı görüntüyü iki yerde göstermek olurdu.
+        """
+        sayfa = QWidget()
+        duzen = QVBoxLayout(sayfa)
+        duzen.setContentsMargins(28, 24, 28, 24)
+        duzen.setSpacing(12)
+
+        baslik = QLabel("Kameranın gördüğü")
+        baslik.setObjectName("baslik")
+        duzen.addWidget(baslik)
+
+        self._onizleme_durumu = QLabel("")
+        self._onizleme_durumu.setWordWrap(True)
+        duzen.addWidget(self._onizleme_durumu)
+
+        self._kare_gorunumu = KareGorunumu(self._renkler)
+        duzen.addWidget(self._kare_gorunumu, 1)
+
+        self._tani_etiketi = QLabel("")
+        self._tani_etiketi.setObjectName("aciklama")
+        self._tani_etiketi.setWordWrap(True)
+        # İKİ SATIRLIK YERİ GARANTİ EDİLİYOR. Sarmalı bir QLabel'in
+        # yüksekliği genişliğine bağlıdır; düzen onu esneyen kare alanının
+        # lehine sıkıştırıp ALT SATIRI KIRPIYORDU (üretilen ekran
+        # görüntüsüne bakılarak bulundu). Sayı sabit değil, yazı tipinin
+        # satır aralığından türetiliyor — docs/CODING_RULES.md piksel sabiti
+        # yasaklıyor ve haklı: yazı tipi değişince kırpma geri gelirdi.
+        _satir_araligi = QFontMetrics(self._tani_etiketi.font()).lineSpacing()
+        self._tani_etiketi.setMinimumHeight(_satir_araligi * 3)
+        duzen.addWidget(self._tani_etiketi)
+
+        dugmeler = QHBoxLayout()
+        self.onizleme_geri_dugmesi = QPushButton("Beyana dön")
+        self.onizleme_geri_dugmesi.clicked.connect(
+            lambda: self._sayfalar.setCurrentIndex(SAYFA_BEYAN)
+        )
+        dugmeler.addWidget(self.onizleme_geri_dugmesi)
+        self.yeniden_onizle_dugmesi = QPushButton("Yeniden önizle")
+        self.yeniden_onizle_dugmesi.clicked.connect(self.onizlemeyi_baslat)
+        dugmeler.addWidget(self.yeniden_onizle_dugmesi)
+        dugmeler.addStretch(1)
+        self.onizlemeden_olc_dugmesi = QPushButton("Ölç")
+        self.onizlemeden_olc_dugmesi.setObjectName("birincil")
+        self.onizlemeden_olc_dugmesi.clicked.connect(self.olcumu_baslat)
+        dugmeler.addWidget(self.onizlemeden_olc_dugmesi)
+        duzen.addLayout(dugmeler)
+        return sayfa
+
     # --- akış -------------------------------------------------------------
 
-    def olcumu_baslat(self) -> bool:
-        """Formu doğrular ve ölçümü başlatır. Geçersizse HİÇ başlatmaz.
+    def _beyani_oku(self) -> Optional[cekirdek.Beyan]:
+        """Formu doğrular. Geçersizse hataları gösterir ve None döner.
 
-        Doğrulamanın ölçümden önce olması şart: kol yedi saniye gezip
-        döndükten sonra "plaka boyu boş bırakılmış" demek, operatörün
-        zamanını harcamanın yanında hatayı ölçüme bağlı sanmasına yol açar.
+        Doğrulamanın kolu hareket ettirmeden ÖNCE olması şart: kol yedi
+        saniye gezip döndükten sonra "plaka boyu boş bırakılmış" demek,
+        operatörün zamanını harcamanın yanında hatayı ölçüme bağlı
+        sanmasına yol açar. Önizleme de aynı kapıdan geçiyor — o da kolu
+        hareket ettiriyor.
         """
         beyan, hatalar = form.beyani_kur(
             {anahtar: kutu.text() for anahtar, kutu in self._kutular.items()},
@@ -363,18 +531,58 @@ class OgretmePenceresi(QWidget):
             self._yaw_biliniyor.isChecked(),
         )
         self._hatalari_goster(hatalar)
+        return beyan
+
+    def _isciyi_al(self) -> OlcumIscisi:
+        """Koşan işçiyi verir, yoksa yenisini kurar.
+
+        İşçi UZUN ÖMÜRLÜDÜR ve bu yüzden yeniden kullanılıyor: kurulum
+        bedeli (kol bağlanması + URDF + kamera + sahne) bir kez ödenmeli.
+        Operatör beyanı düzeltip tekrar tekrar önizleyecek; asıl kullanım
+        kalıbı bu.
+
+        İptalden sonra işçi ölmüş olur (süreç `terminate()` edildi) ve
+        burada yenisi doğar. Bedeli açık: o istek kurulumu yeniden öder.
+        """
+        if self._isci is not None and self._isci.isRunning():
+            return self._isci
+
+        isci = OlcumIscisi(
+            self._robot_cfg, self._hucre_cfg, self._vision_cfg, self
+        )
+        isci.ilerledi.connect(self._ilerlemeyi_goster)
+        isci.tamamlandi.connect(self.sonucu_goster)
+        isci.basarisiz.connect(self._hatayi_goster)
+        isci.onizleme_hazir.connect(self.onizlemeyi_goster)
+        isci.start()
+        self._isci = isci
+        return isci
+
+    def onizlemeyi_baslat(self) -> bool:
+        """Tek kare önizleme ister. Form geçersizse KOLU HAREKET ETTİRMEZ."""
+        beyan = self._beyani_oku()
         if beyan is None:
             return False
 
         self._beyan = beyan
+        self._onizleme_durumu.setText("Kare alınıyor — kol tarama pozuna gidiyor…")
+        self._tani_etiketi.setText("")
+        self._sayfalar.setCurrentIndex(SAYFA_ONIZLEME)
+        self._isciyi_al().onizle(beyan)
+        return True
+
+    def olcumu_baslat(self) -> bool:
+        """Formu doğrular ve ölçümü başlatır. Geçersizse HİÇ başlatmaz."""
+        beyan = self._beyani_oku()
+        if beyan is None:
+            # Önizleme sayfasından basıldıysa operatör hatayı formda
+            # görmeli; orada kalmak onu görünmez kılardı.
+            self._sayfalar.setCurrentIndex(SAYFA_BEYAN)
+            return False
+
+        self._beyan = beyan
         self._sayfalar.setCurrentIndex(SAYFA_OLCUM)
-        self._isci = OlcumIscisi(
-            beyan, self._robot_cfg, self._hucre_cfg, self._vision_cfg, self
-        )
-        self._isci.ilerledi.connect(self._ilerlemeyi_goster)
-        self._isci.tamamlandi.connect(self.sonucu_goster)
-        self._isci.basarisiz.connect(self._hatayi_goster)
-        self._isci.start()
+        self._isciyi_al().olc(beyan)
         return True
 
     def olcumu_iptal_et(self) -> None:
@@ -383,6 +591,62 @@ class OgretmePenceresi(QWidget):
             self._isci.iptal_et()
         self._sonuc = None
         self._sayfalar.setCurrentIndex(SAYFA_BEYAN)
+
+    # --- önizleme sunumu --------------------------------------------------
+
+    def onizlemeyi_goster(self, onizleme: Any) -> None:
+        """Gelen kareyi ve tanı satırını sayfaya yazar."""
+        self._son_onizleme = onizleme
+        self._kare_gorunumu.goster(onizleme.kare_cizilmis_bgr)
+        self._onizleme_durumu.setText(self._onizleme_metni(onizleme))
+        self._tani_etiketi.setText(self._tani_metni(onizleme))
+        self._sayfalar.setCurrentIndex(SAYFA_ONIZLEME)
+
+    @staticmethod
+    def _onizleme_metni(onizleme: Any) -> str:
+        """Plakanın bulunup bulunmadığı, ve bulunmadıysa NEDEN.
+
+        Bu iki cümle PR 4'ün varlık sebebi. Bugüne kadar ekranda yalnız
+        "plaka_yok" yazıyordu ve `arayuz/form.py:17-19`'un dediği gibi
+        *"sebebi operatöre hiç anlatılmaz."*
+        """
+        if onizleme.plaka_bulundu:
+            return (
+                f"Plaka bulundu · {onizleme.delik_adayi} delik adayı "
+                f"({onizleme.poz_adi})"
+            )
+
+        kenarlar = onizleme.en_buyuk_aday_kenarlari_m
+        if kenarlar is None:
+            return (
+                "Plaka BULUNAMADI — kadrajda plakaya benzer bir kontur hiç yok. "
+                "Parça görüş alanında mı, ışık yeterli mi?"
+            )
+        return (
+            "Plaka BULUNAMADI — bulduğum en büyük kontur "
+            f"{kenarlar[0] * 1000.0:.0f}x{kenarlar[1] * 1000.0:.0f} mm. "
+            "Beyan ettiğiniz plaka boyu bununla uyuşuyor mu?"
+        )
+
+    @staticmethod
+    def _tani_metni(onizleme: Any) -> str:
+        """Tanı satırı — EKRANDA MİLİMETRE VE YÜZDE (arayuz/form.py:9).
+
+        EŞİK YOK, RENK DEĞİŞİMİ YOK, UYARI YOK. "Doygunluk çok yüksek"
+        diyen bir eşik seçmek ölçülmemiş bir kalite yargısıdır ve
+        dedektörün doygunlukta ne yapacağı ayrı bir işin konusudur
+        (PR 3). PR 4 sayıyı nötr gösterir, yanına ne anlama geldiğini
+        yazar.
+        """
+        if onizleme.yuzey_parlakligi is None:
+            return "tanı yok: bu dedektör teşhis sayısı üretmiyor"
+
+        return (
+            f"yüzey parlaklığı {onizleme.yuzey_parlakligi:.0f}  ·  "
+            f"doygunluk %{onizleme.doygunluk_orani * 100.0:.1f}  ·  "
+            f"ölçek {onizleme.olcek_m * 1000.0:.3f} mm/piksel\n"
+            "doygunluk: plakanın parlak kısmı kırpılıyorsa bu sayı büyür"
+        )
 
     def _hatalari_goster(self, hatalar: Mapping[str, str]) -> None:
         for anahtar, etiket in self._hata_etiketleri.items():
@@ -402,12 +666,43 @@ class OgretmePenceresi(QWidget):
                 f"kare {sira}/{toplam}"
             )
 
-    def _hatayi_goster(self, mesaj: str) -> None:
-        self._form_hatasi.setText(f"Ölçüm yapılamadı: {mesaj}")
-        self._sayfalar.setCurrentIndex(SAYFA_BEYAN)
+    def _hatayi_goster(self, mesaj: str, onizleme: Any = None) -> None:
+        """Başarısızlığı gösterir — ve varsa SON KAREYİ de.
 
-    def sonucu_goster(self, sonuc: cekirdek.OlcumSonucu) -> None:
+        Eskiden burada yalnız bir metin vardı ve Beyan sayfasına
+        dönülüyordu: operatör "plaka_yok" okuyup kadraj mı ışık mı beyan mı
+        yanlış bilemeden yedi saniyelik ölçümü yeniden koşuyordu. Kare
+        varsa artık önizleme sayfasında duruyor.
+
+        KARE YOKSA BEYANA DÖNÜLÜYOR: iptal ve "süreç öldü" yollarında
+        ortada gösterilecek bir görüntü yok ve boş bir kare alanı
+        "kamera bir şey görmüyor" diye okunurdu.
+        """
+        self._form_hatasi.setText(f"Ölçüm yapılamadı: {mesaj}")
+        if onizleme is None:
+            self._sayfalar.setCurrentIndex(SAYFA_BEYAN)
+            return
+
+        self._son_onizleme = onizleme
+        self._kare_gorunumu.goster(onizleme.kare_cizilmis_bgr)
+        self._onizleme_durumu.setText(
+            f"Ölçüm yapılamadı: {mesaj}\n{self._onizleme_metni(onizleme)}"
+        )
+        self._tani_etiketi.setText(self._tani_metni(onizleme))
+        self._sayfalar.setCurrentIndex(SAYFA_ONIZLEME)
+
+    def sonucu_goster(
+        self, sonuc: cekirdek.OlcumSonucu, onizleme: Any = None
+    ) -> None:
         """Onay sayfasını doldurur ve Kaydet düğmesinin kaderini belirler."""
+        if onizleme is not None:
+            # Ölçümün son karesi saklanıyor: onay ekranında bir şey tuhaf
+            # görünürse operatörün bakacağı yer burası.
+            self._son_onizleme = onizleme
+            self._kare_gorunumu.goster(onizleme.kare_cizilmis_bgr)
+            self._onizleme_durumu.setText(self._onizleme_metni(onizleme))
+            self._tani_etiketi.setText(self._tani_metni(onizleme))
+
         self._sonuc = sonuc
         self._sayfalar.setCurrentIndex(SAYFA_ONAY)
         self._tabloyu_doldur(sonuc)
@@ -524,14 +819,23 @@ class OgretmePenceresi(QWidget):
         """Pencere ölçüm sürerken kapatılırsa süreç arkada KALMAZ.
 
         Ölçüm süreci `daemon` olduğu için ana süreçle birlikte ölür, ama
-        kolun bağlantısı düzgün kapansın diye açıkça iptal edilir ve
-        beklenir. Aksi hâlde kapanış anında yarım kalmış bir PyBullet
-        bağlantısı ve çalışan bir QThread kalır (Qt bunu 'Destroyed while
-        thread is still running' diye bildirir).
+        kolun bağlantısı düzgün kapansın diye açıkça kapatılır ve beklenir.
+        Aksi hâlde kapanış anında yarım kalmış bir PyBullet bağlantısı ve
+        çalışan bir QThread kalır (Qt bunu 'Destroyed while thread is still
+        running' diye bildirir).
+
+        ÖNCE `kapat()`, SONRA gerekirse `iptal_et()`. İkisi farklı şeyler:
+        `kapat()` istek kuyruğuna KAPAN koyar, çocuk bağlam yöneticisinden
+        çıkar ve kol/kamera bağlantısını KENDİ kapatır — gerçek hücrede
+        kolun enerjili bırakılmaması demek budur. `terminate()` bunu
+        yapmaz, süreci olduğu yerde keser. Zorla öldürme yalnız çocuk
+        zamanında çıkmazsa devreye giriyor.
         """
         if self._isci is not None and self._isci.isRunning():
-            self._isci.iptal_et()
-            self._isci.wait(3000)
+            self._isci.kapat()
+            if not self._isci.wait(3000):
+                self._isci.iptal_et()
+                self._isci.wait(1000)
         super().closeEvent(olay)
 
 

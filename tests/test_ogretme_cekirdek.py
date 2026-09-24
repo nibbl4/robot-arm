@@ -17,6 +17,8 @@ import copy
 import pytest
 
 from common import ayarlar
+from driver.base import SurucuHatasi
+from driver.camera import Kare
 from vision import ogretme as ogretme_mantigi
 from yetenek import ogretme as cekirdek
 
@@ -136,7 +138,7 @@ def test_gecici_tarifte_delik_listesi_bos(beyan) -> None:
 
 
 def test_plaka_bulunamazsa_olcum_reddedilir(monkeypatch, vision_cfg, beyan) -> None:
-    monkeypatch.setattr(cekirdek, "turlari_topla", lambda hucre, ilerleme=None: ([], []))
+    monkeypatch.setattr(cekirdek, "turlari_topla", lambda hucre, ilerleme=None, gozlemci=None: ([], []))
     sonuc = cekirdek.olc(SahteHucre(vision_cfg), beyan)
 
     assert not sonuc.kabul
@@ -151,7 +153,7 @@ def test_sacilma_esigi_asilinca_tarif_yazilamaz(monkeypatch, vision_cfg, beyan) 
     asiri_m = (sinir_mm + 1.0) / 1000.0
 
     monkeypatch.setattr(
-        cekirdek, "turlari_topla", lambda hucre, ilerleme=None: ([()], [None])
+        cekirdek, "turlari_topla", lambda hucre, ilerleme=None, gozlemci=None: ([()], [None])
     )
     monkeypatch.setattr(ogretme_mantigi, "yaw_kabul", lambda poz, aralik: True)
     monkeypatch.setattr(
@@ -169,7 +171,7 @@ def test_sacilma_esigi_asilinca_tarif_yazilamaz(monkeypatch, vision_cfg, beyan) 
 
 def test_asgari_delik_altinda_reddedilir(monkeypatch, vision_cfg, beyan) -> None:
     monkeypatch.setattr(
-        cekirdek, "turlari_topla", lambda hucre, ilerleme=None: ([()], [None])
+        cekirdek, "turlari_topla", lambda hucre, ilerleme=None, gozlemci=None: ([()], [None])
     )
     monkeypatch.setattr(ogretme_mantigi, "yaw_kabul", lambda poz, aralik: True)
     monkeypatch.setattr(
@@ -183,7 +185,7 @@ def test_asgari_delik_altinda_reddedilir(monkeypatch, vision_cfg, beyan) -> None
 
 def test_yaw_araligi_disinda_plaka_reddedilir(monkeypatch, vision_cfg, beyan) -> None:
     monkeypatch.setattr(
-        cekirdek, "turlari_topla", lambda hucre, ilerleme=None: ([()], [None])
+        cekirdek, "turlari_topla", lambda hucre, ilerleme=None, gozlemci=None: ([()], [None])
     )
     monkeypatch.setattr(ogretme_mantigi, "yaw_kabul", lambda poz, aralik: False)
 
@@ -202,7 +204,7 @@ def test_cap_uyarisi_kabulu_dusurmez(monkeypatch, vision_cfg, beyan) -> None:
     sapkin_cap_m = beyan.cap_m + (sinir_mm + 1.0) / 1000.0
 
     monkeypatch.setattr(
-        cekirdek, "turlari_topla", lambda hucre, ilerleme=None: ([()], [None])
+        cekirdek, "turlari_topla", lambda hucre, ilerleme=None, gozlemci=None: ([()], [None])
     )
     monkeypatch.setattr(ogretme_mantigi, "yaw_kabul", lambda poz, aralik: True)
     monkeypatch.setattr(
@@ -227,7 +229,7 @@ def test_olcum_dosya_yazmaz(monkeypatch, vision_cfg, beyan, tmp_path) -> None:
     referans hâline gelirdi.
     """
     monkeypatch.setattr(
-        cekirdek, "turlari_topla", lambda hucre, ilerleme=None: ([()], [None])
+        cekirdek, "turlari_topla", lambda hucre, ilerleme=None, gozlemci=None: ([()], [None])
     )
     monkeypatch.setattr(ogretme_mantigi, "yaw_kabul", lambda poz, aralik: True)
     monkeypatch.setattr(
@@ -265,7 +267,10 @@ def test_ilerleme_her_poz_ve_kare_icin_bildirilir(monkeypatch, vision_cfg) -> No
             return None
 
         def kare_al(self):
-            return None
+            # `Gozlem` karenin RENK dizisini taşıyor (ölçüm düştüğünde
+            # operatöre son kare gösterilebilsin diye), o yüzden sahte
+            # kamera da kare biçiminde bir şey üretmeli.
+            return Kare(renk=object(), derinlik_m=None, zaman_damgasi_s=0.0)
 
         def ic_parametreler(self):
             return None
@@ -306,3 +311,158 @@ def test_ilerleme_verilmezse_olcum_yine_kosar(monkeypatch, vision_cfg) -> None:
     hucre.hucre_cfg = {"tarama": {"pozlar": []}}
     turlar, pozlar = cekirdek.turlari_topla(hucre)
     assert turlar == [] and pozlar == []
+
+
+# --- önizleme ve gözlemci (Faz 18 PR 4) ----------------------------------
+
+
+def _sahte_bakis_hucresi(vision_cfg: dict, poz_adlari=("poz_a", "poz_b")):
+    """Kolu ve kamerayı taklit eden, render etmeyen hücre."""
+
+    class SahteKamera:
+        def poz_al_dunyada(self):
+            return None
+
+        def kare_al(self):
+            return Kare(renk=object(), derinlik_m=None, zaman_damgasi_s=0.0)
+
+        def ic_parametreler(self):
+            return None
+
+    class SahteDedektor:
+        def bul(self, kare, ic, poz):
+            return []
+
+    hucre = SahteHucre(vision_cfg)
+    hucre.kamera = SahteKamera()
+    hucre.dedektor = SahteDedektor()
+    hucre.hucre_cfg = {
+        "tarama": {
+            "pozlar": [
+                {"ad": ad, "konum_m": [0, 0, 0], "rpy_rad": [0, 0, 0]}
+                for ad in poz_adlari
+            ]
+        }
+    }
+    return hucre
+
+
+def test_gozlemci_her_kareyi_goruyor(monkeypatch, vision_cfg) -> None:
+    """Ölçüm sırasında görülen HER kare gözlemciye düşmeli.
+
+    Kanca, ölçüm düştüğünde operatöre son kareyi gösterebilmek için var:
+    bugün ekranda yalnız "plaka_yok" yazıyor ve kadraj mı ışık mı beyan mı
+    yanlış söylenmiyor.
+    """
+    vision_cfg["ogretme"]["poz_basina_kare"] = 3
+    hucre = _sahte_bakis_hucresi(vision_cfg)
+
+    monkeypatch.setattr(cekirdek, "_tarama_pozuna_git", lambda hucre, poz: True)
+    monkeypatch.setattr(
+        ogretme_mantigi, "plaka_cercevesine_indir", lambda tespitler: None
+    )
+
+    gorulenler: list = []
+    cekirdek.turlari_topla(hucre, gozlemci=gorulenler.append)
+
+    assert len(gorulenler) == 2 * 3, "poz x kare sayisi kadar gozlem bekleniyordu"
+    assert [g.poz_adi for g in gorulenler[:3]] == ["poz_a"] * 3
+    assert [g.poz_adi for g in gorulenler[3:]] == ["poz_b"] * 3
+    for gozlem in gorulenler:
+        assert gozlem.kare_bgr is not None
+
+
+def test_gozlemcisiz_olcum_ayni_yolu_kosuyor(monkeypatch, vision_cfg) -> None:
+    """Gözlemci verilmediğinde davranış BİREBİR eskisi gibi olmalı.
+
+    Komut satırı hiçbir şey geçmiyor (app/ogretme.py); kanca oraya
+    sızsaydı aynı ölçüm iki yoldan farklı koşardı.
+    """
+    vision_cfg["ogretme"]["poz_basina_kare"] = 2
+    hucre = _sahte_bakis_hucresi(vision_cfg)
+
+    monkeypatch.setattr(cekirdek, "_tarama_pozuna_git", lambda hucre, poz: True)
+    monkeypatch.setattr(
+        ogretme_mantigi, "plaka_cercevesine_indir", lambda tespitler: None
+    )
+
+    turlar, pozlar = cekirdek.turlari_topla(hucre)
+    assert turlar == [] and pozlar == []
+
+
+def test_onizleme_pozu_ADIYLA_seciliyor(monkeypatch, vision_cfg) -> None:
+    """Önizleme, ayarda ADI yazan poza gitmeli — listenin ilkine değil.
+
+    Pozların sırası bir gün değişirse önizleme sessizce başka bir açıdan
+    bakmaya başlar ve operatör ölçümün kullanacağı kadrajı gördüğünü sanır.
+    """
+    vision_cfg["ogretme"]["onizleme_pozu"] = "poz_b"
+    hucre = _sahte_bakis_hucresi(vision_cfg)
+
+    gidilen: list[str] = []
+
+    def _git(hucre, poz):
+        gidilen.append(str(poz["ad"]))
+        return True
+
+    monkeypatch.setattr(cekirdek, "_tarama_pozuna_git", _git)
+
+    gozlem = cekirdek.onizleme_karesi(hucre)
+
+    assert gidilen == ["poz_b"], "listenin ilkine gidilmis"
+    assert gozlem.poz_adi == "poz_b"
+
+
+def test_onizleme_pozu_tanimsizsa_AYAR_HATASI(monkeypatch, vision_cfg) -> None:
+    """Ayarda olmayan poz adı sessizce ilk poza düşmemeli."""
+    vision_cfg["ogretme"]["onizleme_pozu"] = "boyle_bir_poz_yok"
+    hucre = _sahte_bakis_hucresi(vision_cfg)
+
+    monkeypatch.setattr(cekirdek, "_tarama_pozuna_git", lambda hucre, poz: True)
+
+    with pytest.raises(ayarlar.AyarHatasi):
+        cekirdek.onizleme_karesi(hucre)
+
+
+def test_onizleme_poza_gidemezse_SUSMUYOR(monkeypatch, vision_cfg) -> None:
+    """Kol poza gidemediyse önizleme boş kare döndürmemeli, HATA vermeli.
+
+    Boş bir önizleme "kamera bir şey görmüyor" diye okunur; oysa sorun
+    kolun oraya hiç gitmemiş olmasıdır.
+    """
+    vision_cfg["ogretme"]["onizleme_pozu"] = "poz_a"
+    hucre = _sahte_bakis_hucresi(vision_cfg)
+
+    monkeypatch.setattr(cekirdek, "_tarama_pozuna_git", lambda hucre, poz: False)
+
+    with pytest.raises(SurucuHatasi):
+        cekirdek.onizleme_karesi(hucre)
+
+
+def test_dedektoru_yenile_yeni_beyani_kullaniyor(monkeypatch, vision_cfg, beyan) -> None:
+    """Beyan değişince dedektör yeni ÖLÇÜLERLE kurulmalı.
+
+    Uzun ömürlü ölçüm süreci bağlantıyı açık tutarken operatör ölçüleri
+    düzeltip yeniden önizliyor. Dedektör yenilenmezse önizleme bir önceki
+    beyanın aradığı şeyi gösterir ve operatör düzelttiğini sanır.
+    """
+    hucre = SahteHucre(vision_cfg)
+    hucre.hucre_cfg = {}
+
+    verilen: list = []
+
+    def _sahte_yap(vision_cfg, parca_cfg, hucre_cfg):
+        verilen.append(parca_cfg)
+        return object()
+
+    from common import fabrika
+
+    monkeypatch.setattr(fabrika, "dedektor_yap", _sahte_yap)
+
+    cekirdek.dedektoru_yenile(hucre, beyan)
+
+    assert hucre.dedektor is not None
+    assert len(verilen) == 1
+    assert (
+        ayarlar.al(verilen[0], "parca.govde.boyut_m")[0] == beyan.boyut_m[0]
+    ), "dedektor beyanin olculeriyle kurulmadi"
