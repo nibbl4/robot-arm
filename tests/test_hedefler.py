@@ -9,12 +9,12 @@ from __future__ import annotations
 
 import pytest
 
-from yetenek import hedefler
 from common import ayarlar
 from common.parca_modeli import DelikModeli, ParcaModeli
 from driver.base import Poz
 from vision.detector import TIP_DELIK, Tespit
 from vision.eslestirici import EslesenDelik, Oturtma
+from yetenek import hedefler
 
 UST_YUZEY_Z_M = 0.306
 KALINLIK_M = 0.006

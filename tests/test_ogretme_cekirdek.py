@@ -155,7 +155,11 @@ def test_gecici_tarifte_delik_listesi_bos(beyan) -> None:
 
 
 def test_plaka_bulunamazsa_olcum_reddedilir(monkeypatch, vision_cfg, beyan) -> None:
-    monkeypatch.setattr(cekirdek, "turlari_topla", lambda hucre, ilerleme=None, gozlemci=None: ([], [], cekirdek.SEBEP_TAMAM))
+    monkeypatch.setattr(
+        cekirdek,
+        "turlari_topla",
+        lambda hucre, ilerleme=None, gozlemci=None: ([], [], cekirdek.SEBEP_TAMAM),
+    )
     sonuc = cekirdek.olc(SahteHucre(vision_cfg), beyan)
 
     assert not sonuc.kabul
@@ -170,7 +174,11 @@ def test_sacilma_esigi_asilinca_tarif_yazilamaz(monkeypatch, vision_cfg, beyan) 
     asiri_m = (sinir_mm + 1.0) / 1000.0
 
     monkeypatch.setattr(
-        cekirdek, "turlari_topla", lambda hucre, ilerleme=None, gozlemci=None: ([()], [None], cekirdek.SEBEP_TAMAM)
+        cekirdek,
+        "turlari_topla",
+        lambda hucre, ilerleme=None, gozlemci=None: (
+            [()], [None], cekirdek.SEBEP_TAMAM
+        ),
     )
     monkeypatch.setattr(ogretme_mantigi, "yaw_kabul", lambda poz, aralik: True)
     monkeypatch.setattr(
@@ -188,7 +196,11 @@ def test_sacilma_esigi_asilinca_tarif_yazilamaz(monkeypatch, vision_cfg, beyan) 
 
 def test_asgari_delik_altinda_reddedilir(monkeypatch, vision_cfg, beyan) -> None:
     monkeypatch.setattr(
-        cekirdek, "turlari_topla", lambda hucre, ilerleme=None, gozlemci=None: ([()], [None], cekirdek.SEBEP_TAMAM)
+        cekirdek,
+        "turlari_topla",
+        lambda hucre, ilerleme=None, gozlemci=None: (
+            [()], [None], cekirdek.SEBEP_TAMAM
+        ),
     )
     monkeypatch.setattr(ogretme_mantigi, "yaw_kabul", lambda poz, aralik: True)
     monkeypatch.setattr(
@@ -202,7 +214,11 @@ def test_asgari_delik_altinda_reddedilir(monkeypatch, vision_cfg, beyan) -> None
 
 def test_yaw_araligi_disinda_plaka_reddedilir(monkeypatch, vision_cfg, beyan) -> None:
     monkeypatch.setattr(
-        cekirdek, "turlari_topla", lambda hucre, ilerleme=None, gozlemci=None: ([()], [None], cekirdek.SEBEP_TAMAM)
+        cekirdek,
+        "turlari_topla",
+        lambda hucre, ilerleme=None, gozlemci=None: (
+            [()], [None], cekirdek.SEBEP_TAMAM
+        ),
     )
     monkeypatch.setattr(ogretme_mantigi, "yaw_kabul", lambda poz, aralik: False)
 
@@ -221,7 +237,11 @@ def test_cap_uyarisi_kabulu_dusurmez(monkeypatch, vision_cfg, beyan) -> None:
     sapkin_cap_m = beyan.cap_m + (sinir_mm + 1.0) / 1000.0
 
     monkeypatch.setattr(
-        cekirdek, "turlari_topla", lambda hucre, ilerleme=None, gozlemci=None: ([()], [None], cekirdek.SEBEP_TAMAM)
+        cekirdek,
+        "turlari_topla",
+        lambda hucre, ilerleme=None, gozlemci=None: (
+            [()], [None], cekirdek.SEBEP_TAMAM
+        ),
     )
     monkeypatch.setattr(ogretme_mantigi, "yaw_kabul", lambda poz, aralik: True)
     monkeypatch.setattr(
@@ -246,7 +266,11 @@ def test_olcum_dosya_yazmaz(monkeypatch, vision_cfg, beyan, tmp_path) -> None:
     referans hâline gelirdi.
     """
     monkeypatch.setattr(
-        cekirdek, "turlari_topla", lambda hucre, ilerleme=None, gozlemci=None: ([()], [None], cekirdek.SEBEP_TAMAM)
+        cekirdek,
+        "turlari_topla",
+        lambda hucre, ilerleme=None, gozlemci=None: (
+            [()], [None], cekirdek.SEBEP_TAMAM
+        ),
     )
     monkeypatch.setattr(ogretme_mantigi, "yaw_kabul", lambda poz, aralik: True)
     monkeypatch.setattr(
@@ -564,8 +588,8 @@ def test_kapisiz_ogretme_hucresi_bugunku_davranista(vision_cfg) -> None:
     §3'ün bütün rakamları bu yoldan koşuyor: komut satırı, senaryo ve
     testler kapı geçmiyor. Kapı eklenirken bu yolun kıpırdamaması şart.
     """
-    from yetenek.kapi import OtomatikKapi
     from yetenek.hucre import Hucre
+    from yetenek.kapi import OtomatikKapi
 
     hucre = Hucre(
         kol=None,

@@ -9,6 +9,10 @@ opencv-python==5.0.0.93
 PyYAML==6.0.3
 pytest==8.4.2
 
+# Lint (Faz 18 PR 6g). Kural seti ve line-length gerekçesi pyproject.toml'da;
+# 100 uydurulmadı, gövdenin kendi %99.5'i (92 karakter) ölçülerek seçildi.
+ruff==0.14.0
+
 # Operatör arayüzü (Faz 17, PROJE.md §14 2026-09-09). Qt yalnız arayuz/
 # altında kullanılır; yetenek ve görüntü katmanları onu tanımaz.
 #

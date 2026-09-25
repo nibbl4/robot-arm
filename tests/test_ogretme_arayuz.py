@@ -14,10 +14,10 @@ ENGELLER, seçilen tip tarife AYNEN düşer mi.
 from __future__ import annotations
 
 import ast
-import pickle
-import re
 import importlib.util
 import math
+import pickle
+import re
 from pathlib import Path
 
 import pytest

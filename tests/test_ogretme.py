@@ -21,6 +21,12 @@ from driver.base import Poz
 from vision import ogretme
 from vision.detector import TIP_DELIK, TIP_PARCA, Tespit
 
+# BU DOSYA AĞIR: PyBullet bağlantısı kuruyor ve/veya kare render ediyor
+# (Faz 18 PR 6g). `pytest -m "not agir"` ile dışarıda bırakılabilir.
+pytestmark = pytest.mark.agir
+
+
+
 # Eşleştiricinin kullandığı sayının aynısı (config/vision.yaml).
 _AZAMI_ARTIK_M = 0.003
 
@@ -267,7 +273,8 @@ def test_ad_tip_degisince_degismez() -> None:
     beyan = _beyan({"delik_0": "pim"})
     tipli = ogretme.tarife_cevir("p", sonuc, beyan, beyan["tipler"])
 
-    adlar = lambda tarif: [d["ad"] for d in tarif["parca"]["delikler"]["ek_delikler"]]
+    def adlar(tarif):
+        return [d["ad"] for d in tarif["parca"]["delikler"]["ek_delikler"]]
     assert adlar(tipsiz) == adlar(tipli)
     assert all(not ad.startswith("vida") for ad in adlar(tipli))
 
@@ -282,7 +289,7 @@ def test_tarifte_simulasyon_bolumu_yok() -> None:
     assert "simulasyon" not in tarif
 
 
-def test_simulasyon_bolumsuz_tarif_sahnenin_parcasi_olabiliyor() -> None:
+def test_simulasyon_bolumsuz_tarif_sahnenin_parcasi_olabiliyor(hucre_cfg) -> None:
     """Öğretilen tarif, ELLE DÜZENLENMEDEN sahnenin parçası olabilmeli.
 
     Yukarıdaki testin diğer yarısı ve Faz 17'nin "panelden tek tuşla aç"
@@ -297,17 +304,11 @@ def test_simulasyon_bolumsuz_tarif_sahnenin_parcasi_olabiliyor() -> None:
     hucre.parca.tanim_dosyasi belirler ve kusur ancak orada ortaya çıkar.
     Test o yüzden sahneyi doğrudan kurar.
     """
-    import copy
-
     from common import ayarlar, fabrika
     from sim.sahne import ParcaSahnesi
 
     tarif = ogretme.tarife_cevir("plaka_v2", _ornek_sonuc(), _beyan(), _beyan()["tipler"])
     assert "simulasyon" not in tarif, "on kosul: tarifte sahne suslemesi yok"
-
-    hucre_cfg = copy.deepcopy(ayarlar.yukle("cell.yaml"))
-    hucre_cfg["simulasyon"]["gui"] = False
-    hucre_cfg["simulasyon"]["gercek_zamanli"] = False
 
     kol = fabrika.robot_surucusu_yap(ayarlar.yukle("robot.yaml"), hucre_cfg)
     kol.baglan()
@@ -326,21 +327,16 @@ def test_simulasyon_bolumsuz_tarif_sahnenin_parcasi_olabiliyor() -> None:
     assert len(sahne.delikler()) == len(ayarlar.al(tarif, "parca.delikler.ek_delikler"))
 
 
-def test_tarifin_kendi_simulasyon_bolumu_hucre_varsayilanini_yener() -> None:
+def test_tarifin_kendi_simulasyon_bolumu_hucre_varsayilanini_yener(hucre_cfg) -> None:
     """Varsayılanlar yalnız BOŞLUĞU doldurur, mevcut değeri ezmez.
 
     Ters olsaydı plaka_kucuk gibi kendi renk ve gezinme zarfını ölçmüş
     tarifler sessizce hücrenin varsayılanına düşerdi ve §3'ün bütün ölçümleri
     tek bir noktada yapılmış olurdu — sapma sahte biçimde küçülürdü.
     """
-    import copy
-
     from common import ayarlar, fabrika
     from sim.sahne import ParcaSahnesi
 
-    hucre_cfg = copy.deepcopy(ayarlar.yukle("cell.yaml"))
-    hucre_cfg["simulasyon"]["gui"] = False
-    hucre_cfg["simulasyon"]["gercek_zamanli"] = False
     parca_cfg = ayarlar.yukle(ayarlar.al(hucre_cfg, "hucre.parca.tanim_dosyasi"))
 
     varsayilan_x = ayarlar.al(
@@ -452,17 +448,13 @@ def test_sacilma_esige_yaklasinca_kumeleme_bolunebilir() -> None:
 
 
 @pytest.fixture(scope="module")
-def ogretme_kosusu():
+def ogretme_kosusu(robot_cfg, hucre_cfg):
     import copy
 
     from app import ogretme as ogretme_araci
     from common import ayarlar, fabrika
 
-    robot_cfg = ayarlar.yukle("robot.yaml")
-    hucre_cfg = copy.deepcopy(ayarlar.yukle("cell.yaml"))
-    hucre_cfg["simulasyon"]["gui"] = False
-    hucre_cfg["simulasyon"]["gercek_zamanli"] = False
-
+    # robot_cfg/hucre_cfg tests/conftest.py'den (Faz 18 PR 6g).
     vision_cfg = copy.deepcopy(ayarlar.yukle("vision.yaml"))
     # Testte poz başına 2 kare: 3 tarama pozu × 2 = 6 tur. Render pahalıdır
     # (~0.65 s/kare) ve buradaki soru "araç çalışıyor mu", "ne kadar iyi" değil.

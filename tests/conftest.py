@@ -7,9 +7,49 @@ dosyasında on bir kez kopyalanmıştı.
 
 from __future__ import annotations
 
+import copy
+
 import pytest
 
+from common import ayarlar
 from common import log as loglama
+
+
+@pytest.fixture(scope="module")
+def robot_cfg() -> dict:
+    return ayarlar.yukle("robot.yaml")
+
+
+@pytest.fixture(scope="module")
+def hucre_ayari():
+    """Çağrıldıkça TAZE bir hücre ayarı üreten fabrika.
+
+    Varyant isteyen dosyalar (`test_dedektor.py` uçta kamera,
+    `test_projeksiyon.py` sabit kamera) bunu çağırıp kendi kopyalarını
+    değiştirir; ortak fixture'ın örneğini ezmezler.
+
+    `deepcopy` gerekiyor mu? Bugün `ayarlar.yukle` her çağrıda dosyayı
+    yeniden okuyor, yani teknik olarak gerekmiyor. Yine de duruyor:
+    `test_carpisma.py` ve `test_koruma.py` kopyalamadan değiştiriyordu ve
+    bir gün `yukle`'ye önbellek eklenirse o iki dosya diğer testlerin
+    ayarını sessizce kirletirdi.
+    """
+
+    def uret() -> dict:
+        cfg = copy.deepcopy(ayarlar.yukle("cell.yaml"))
+        # Pencere açılmaz, gerçek zaman beklenmez: yüz turu duvar saatine
+        # yaslanarak beklemenin testte anlamı yok.
+        cfg["simulasyon"]["gui"] = False
+        cfg["simulasyon"]["gercek_zamanli"] = False
+        return cfg
+
+    return uret
+
+
+@pytest.fixture(scope="module")
+def hucre_cfg(hucre_ayari) -> dict:
+    """Penceresiz, gerçek zamansız hücre ayarı — dokuz dosyanın ortak hâli."""
+    return hucre_ayari()
 
 
 @pytest.fixture(scope="session", autouse=True)

@@ -12,7 +12,6 @@ giderse sapma mükemmel çıkar, üretimde parça bozulur.
 
 from __future__ import annotations
 
-import copy
 import math
 
 import pytest
@@ -20,9 +19,15 @@ import pytest
 from common import ayarlar, fabrika, parca_modeli
 from driver.base import DurumKodu
 from yetenek import tarama as tarama_yetenegi
-from yetenek.sonuclar import SEBEP_TAMAM
 from yetenek.dolasma import hedefleri_dolas
 from yetenek.hucre import Hucre
+from yetenek.sonuclar import SEBEP_TAMAM
+
+# BU DOSYA AĞIR: PyBullet bağlantısı kuruyor ve/veya kare render ediyor
+# (Faz 18 PR 6g). `pytest -m "not agir"` ile dışarıda bırakılabilir.
+pytestmark = pytest.mark.agir
+
+
 
 
 # §3'ün birincil ölçütünün regresyon sınırı. Sayı değişmedi (1.0 mm), yalnız
@@ -39,11 +44,8 @@ def senaryo_cfg() -> dict:
 
 
 @pytest.fixture(scope="module")
-def hucre_ve_sahne(senaryo_cfg: dict):
-    robot_cfg = ayarlar.yukle("robot.yaml")
-    hucre_cfg = copy.deepcopy(ayarlar.yukle("cell.yaml"))
-    hucre_cfg["simulasyon"]["gui"] = False
-    hucre_cfg["simulasyon"]["gercek_zamanli"] = False
+def hucre_ve_sahne(senaryo_cfg: dict, robot_cfg, hucre_cfg):
+    # Ayarlar tests/conftest.py'den (Faz 18 PR 6g).
     vision_cfg = ayarlar.yukle("vision.yaml")
     parca_cfg = ayarlar.yukle(ayarlar.al(senaryo_cfg, "senaryo.parca"))
 

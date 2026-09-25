@@ -24,8 +24,8 @@ from common import log as loglama
 from driver.base import DurumKodu, IKCozumsuz, LimitIhlali, Poz, SurucuHatasi
 from yetenek import bekleme
 from yetenek import koruma as koruma_modulu
-from yetenek.kapi import Karar
 from yetenek.hucre import Hucre
+from yetenek.kapi import Karar
 from yetenek.sonuclar import (
     SEBEP_BASTIRMA_BUTCESI,
     SEBEP_CARPISMA_RISKI,
@@ -127,7 +127,9 @@ def git(
     )
 
 
-def dokun(hucre: Hucre, model_adi: str, hedef_poz_dunyada: Poz, dokun_cfg: dict[str, Any]) -> DokunSonucu:
+def dokun(
+    hucre: Hucre, model_adi: str, hedef_poz_dunyada: Poz, dokun_cfg: dict[str, Any]
+) -> DokunSonucu:
     """Deliğin üstüne gider, iner, temas eder, kalkar.
 
     Üç aşama: yaklaşma (serbest yol) → iniş (düz çizgi) → kalkış (düz çizgi).

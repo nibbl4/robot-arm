@@ -166,7 +166,10 @@ class PyBulletCamera(Camera):
             renderer=self._olusturucu,
         )
 
-        renk = np.reshape(np.asarray(renk_rgba, dtype=np.uint8), (self._yukseklik, self._genislik, 4))
+        renk = np.reshape(
+            np.asarray(renk_rgba, dtype=np.uint8),
+            (self._yukseklik, self._genislik, 4),
+        )
         renk_bgr = np.ascontiguousarray(renk[:, :, [2, 1, 0]])  # RGBA -> BGR
 
         derinlik_m = None

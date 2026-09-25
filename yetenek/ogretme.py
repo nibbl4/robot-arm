@@ -40,10 +40,9 @@ from common import ayarlar
 from common import log as loglama
 from driver.base import Poz, SurucuHatasi
 from vision import ogretme as ogretme_mantigi
-from yetenek import tarama as tarama_yetenegi
-from yetenek.hareket import git
-from yetenek.hucre import Hucre
 from vision.tani import TaniVerebilen
+from yetenek import tarama as tarama_yetenegi
+from yetenek.hucre import Hucre
 from yetenek.kapi import Karar, OperatorKapisi
 from yetenek.sonuclar import SEBEP_OPERATOR_DURDURDU, SEBEP_TAMAM
 

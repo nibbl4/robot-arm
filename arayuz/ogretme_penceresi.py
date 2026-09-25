@@ -77,14 +77,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from arayuz import form, yerlesim
+from arayuz.isci import OlcumIscisi
 from common import ayarlar
 from common import log as loglama
 from vision import ogretme as ogretme_mantigi
 from yetenek import ogretme as cekirdek
-
-from arayuz import form
-from arayuz import yerlesim
-from arayuz.isci import OlcumIscisi
 
 _kayitci = logging.getLogger("arayuz.ogretme")
 

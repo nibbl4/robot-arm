@@ -26,23 +26,18 @@ from driver.base import (
 from driver.camera import Camera, IcParametreler, Kare
 from kinematics import cerceveler
 
+# BU DOSYA AĞIR: PyBullet bağlantısı kuruyor ve/veya kare render ediyor
+# (Faz 18 PR 6g). `pytest -m "not agir"` ile dışarıda bırakılabilir.
+pytestmark = pytest.mark.agir
+
+
+
 # Testin kendi sabiti değil; hareketin sonsuza kadar yoklanmasını engelleyen
 # güvenlik sınırı. Sürücünün zaman aşımı ayarı bundan çok daha küçüktür.
 _AZAMI_YOKLAMA = 200_000
 
 
-@pytest.fixture(scope="module")
-def robot_cfg() -> dict:
-    return ayarlar.yukle("robot.yaml")
-
-
-@pytest.fixture(scope="module")
-def hucre_cfg() -> dict:
-    """Hücre ayarının test kopyası: pencere açılmaz, gerçek zaman beklenmez."""
-    cfg = copy.deepcopy(ayarlar.yukle("cell.yaml"))
-    cfg["simulasyon"]["gui"] = False
-    cfg["simulasyon"]["gercek_zamanli"] = False
-    return cfg
+# `robot_cfg` ve `hucre_cfg` tests/conftest.py'den geliyor (Faz 18 PR 6g).
 
 
 @pytest.fixture

@@ -97,7 +97,6 @@ from common import ayarlar, fabrika, parca_modeli  # noqa: E402
 from common import log as loglama  # noqa: E402
 from driver.base import Poz, RobotDriver, RobotDurumu, SurucuHatasi  # noqa: E402
 from kinematics import carpisma, cerceveler  # noqa: E402
-from kinematics.analitik import KolGeometrisi  # noqa: E402
 from yetenek import cevrim  # noqa: E402
 from yetenek import koruma as koruma_modulu  # noqa: E402
 from yetenek.hucre import Hucre  # noqa: E402

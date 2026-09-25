@@ -26,15 +26,18 @@ from typing import Any, Optional, Sequence
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from common import ayarlar, fabrika  # noqa: E402
+from common import (  # noqa: E402
+    ayarlar,
+    fabrika,
+    parca_modeli,  # noqa: E402
+)
 from common import log as loglama  # noqa: E402
+from common.parca_modeli import ParcaModeli  # noqa: E402
 from driver.base import DurumKodu, Poz, RobotDriver, SurucuHatasi  # noqa: E402
 from driver.camera import Camera  # noqa: E402
-from vision.detector import TIP_DELIK, TIP_PARCA, Detector, Tespit  # noqa: E402
-from vision import eslestirici  # noqa: E402
-from common import parca_modeli  # noqa: E402
-from common.parca_modeli import ParcaModeli  # noqa: E402
 from kinematics import cerceveler  # noqa: E402
+from vision import eslestirici  # noqa: E402
+from vision.detector import TIP_DELIK, TIP_PARCA, Detector, Tespit  # noqa: E402
 from yetenek import hedefler as hedef_secici  # noqa: E402
 
 _kayitci = logging.getLogger("app.olcum")

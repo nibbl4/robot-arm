@@ -1,0 +1,26 @@
+# Lint ayarı. Tek kişilik projede bu, üç ay sonra kendi koduna bakan kişinin
+# sigortası (Faz 18 PR 6g).
+
+[tool.ruff]
+# Depodaki yorumlayıcı ile aynı: pybullet 3.14'te derlenmiyor (§14).
+target-version = "py39"
+
+# 100 UYDURULMADI, ÖLÇÜLDÜ: 31 746 satırlık gövdede medyan 37, %99 90,
+# %99.5 92, en uzun 126 karakter. Yani sınır kodun kendi alışkanlığının
+# ÜSTÜNDE duruyor ve yalnız aykırıları işaretliyor. Ruff'ın varsayılanı
+# (88) 263 ihlal verirdi; o, biçim düzeltmesi değil kitlesel yeniden
+# biçimlendirme olurdu ve bu PR'ın "rakamlar kıpırdamadı" savunmasını
+# bulanıklaştırırdı.
+line-length = 100
+
+[tool.ruff.lint]
+# DAR KÜME, bilinçli: E (pycodestyle), F (gerçek hatalar: tanımsız ad,
+# kullanılmayan import), I (import sırası). Stil zorlayan kural setleri
+# (N, D, ANN...) bu turda YOK -- kod Türkçe adlandırma kullanıyor ve
+# yerleşik stil kurallarının çoğu onunla kavga eder.
+select = ["E", "F", "I"]
+
+[tool.ruff.lint.per-file-ignores]
+# app/ araçları depo kökünü sys.path'e ekledikten SONRA import ediyor; bu
+# bilinçli ve dosyalarda zaten `# noqa: E402` ile işaretli.
+"app/*.py" = ["E402"]

@@ -214,7 +214,9 @@ def _nokta_kutle_torku_nm(
     return -float(np.dot(np.cross(kol, kuvvet), np.asarray(j2_ekseni_dunyada, dtype=float)))
 
 
-def _j2_ekseni(geom: analitik.KolGeometrisi, taban_pozu: Poz, q1: float) -> tuple[np.ndarray, np.ndarray]:
+def _j2_ekseni(
+    geom: analitik.KolGeometrisi, taban_pozu: Poz, q1: float
+) -> tuple[np.ndarray, np.ndarray]:
     """J2 ekseninin dünya çerçevesindeki merkezi ve birim yönü.
 
     J2, kaide sütununun tepesindedir ve ekseni j1 ile döner (URDF: eksen

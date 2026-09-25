@@ -96,7 +96,7 @@ def parca_sahnesi_yap(
         return None
 
     from sim.pybullet_driver import PyBulletDriver
-    from sim.sahne import ParcaSahnesi, SatrancTahtasi
+    from sim.sahne import ParcaSahnesi
 
     if not isinstance(kol, PyBulletDriver):
         raise SurucuHatasi("parca sahnesi ayni simulasyonu paylasan bir sim surucusu ister")

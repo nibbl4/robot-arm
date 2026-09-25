@@ -33,11 +33,10 @@ from typing import Any, Mapping, Optional
 
 from PySide6.QtCore import QThread, Signal
 
+from arayuz import olcum_sureci
 from common import ayarlar
 from common import log as loglama
 from yetenek import ogretme as cekirdek
-
-from arayuz import olcum_sureci
 
 _kayitci = logging.getLogger("arayuz.isci")
 
