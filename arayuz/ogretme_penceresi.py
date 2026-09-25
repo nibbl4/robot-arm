@@ -763,7 +763,16 @@ class OgretmePenceresi(QWidget):
         """
         if not ad:
             return ""
-        durum = cekirdek.tarif_durumu(cekirdek.cikti_yolu(ad))
+        try:
+            yol = cekirdek.cikti_yolu(ad)
+        except cekirdek.GecersizAdHatasi:
+            # Operatör YAZARKEN çağrılıyor, yani ad yarım olabilir
+            # ("plaka/" gibi). Çekirdek artık adı doğruluyor (Faz 18 PR 6e)
+            # ve burada patlamak, geçerli bir uyarı yerine çöken bir pencere
+            # üretirdi. Mesaj formunkiyle AYNI sabitten geliyor: aynı kural
+            # iki farklı cümleyle anlatılmamalı.
+            return f"'{ad}' dosya adı olamaz — {form.HATA_AD_BICIMI}."
+        durum = cekirdek.tarif_durumu(yol)
         if durum == cekirdek.TARIF_OGRETILMIS:
             return (
                 f"'{ad}' zaten öğretilmiş — kaydederken onay istenecek, "

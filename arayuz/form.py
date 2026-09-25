@@ -36,7 +36,6 @@ vision/plaka_dedektoru.py). Boş alan hata verir, hazır sayı vermez.
 from __future__ import annotations
 
 import math
-import re
 from dataclasses import dataclass
 from typing import Any, Mapping, Optional
 
@@ -54,10 +53,14 @@ YAW_ALT = "yaw_alt"
 YAW_UST = "yaw_ust"
 
 # Parça adı doğrudan dosya yoluna giriyor (`yetenek/ogretme.cikti_yolu`).
-# Komut satırında bu operatörün kendi sorumluluğuydu; serbest metin yazılan
-# bir formda değil. Nokta ve eğik çizgi dışarıda: "../../cell" diye bir ad
-# hücre ayarının üstüne yazardı.
-_AD_KALIBI = re.compile(r"^[A-Za-z0-9_-]+$")
+# Nokta ve eğik çizgi dışarıda: "../../cell" diye bir ad hücre ayarının
+# üstüne yazardı.
+#
+# KALIP ÇEKİRDEKTEN GELİYOR, burada KOPYASI TUTULMUYOR (Faz 18 PR 6e).
+# İki kopya ayrışsaydı bir ad formda geçerli, komut satırında geçersiz
+# olurdu. Buradaki kontrol yine de duruyor: form hatayı ALANIN YANINDA
+# göstermek zorunda, istisna yakalamak o mesajı üretmez.
+_AD_KALIBI = cekirdek.AD_KALIBI
 
 
 @dataclass(frozen=True)

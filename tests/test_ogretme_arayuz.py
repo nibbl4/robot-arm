@@ -1180,6 +1180,20 @@ def test_ad_kutusu_degisince_not_guncelleniyor(pencere) -> None:
 
 
 @qt_gerekli
+def test_gecersiz_ad_YAZILIRKEN_pencere_cokmuyor(pencere) -> None:
+    """Not operatör YAZARKEN üretiliyor, yani ad yarım olabilir.
+
+    Çekirdek Faz 18 PR 6e'den beri adı doğruluyor ve `cikti_yolu` geçersiz
+    adda istisna atıyor. Burada yakalanmasaydı "plaka/" yazan operatör
+    uyarı yerine ÇÖKEN bir pencere görürdü.
+    """
+    pencere._kutular[form.AD].setText("plaka/alt")
+
+    not_metni = pencere._ad_notu.text()
+    assert form.HATA_AD_BICIMI in not_metni
+
+
+@qt_gerekli
 def test_yeni_sonuc_eski_UZERINE_YAZ_dugmesini_temizliyor(
     pencere, monkeypatch, tmp_path
 ) -> None:

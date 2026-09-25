@@ -804,3 +804,48 @@ def test_kapisiz_hucrede_kare_dongusu_YOKLAMAYI_atlamiyor(monkeypatch, vision_cf
 
     assert sebep == SEBEP_TAMAM
     assert len(gorulenler) == 2 * 3, "kapisiz hucrede kare sayisi degisti"
+
+
+# --- ad doğrulaması: dosya yolu tek geçitten (Faz 18 PR 6e) --------------
+
+
+@pytest.mark.parametrize(
+    "ad",
+    [
+        "../cell",          # config/parts/../cell.yaml = config/cell.yaml
+        "../../etc/passwd",
+        "/mutlak/yol",
+        "plaka/alt",
+        "plaka.yaml",       # nokta: uzantıyı çekirdek koyar
+        "plaka v2",         # boşluk
+        "",
+    ],
+)
+def test_cikti_yolu_tehlikeli_adi_REDDEDIYOR(ad) -> None:
+    """Ad dosya yoluna doğrudan giriyor; kapı `cikti_yolu`'nda.
+
+    `--ad ../cell` komut satırında doğrulanmıyordu ve
+    `config/parts/../cell.yaml`, yani hücre ayarının ta kendisini hedef
+    gösteriyordu. PR 5'in üzerine yazma koruması bu deliği daralttı ama
+    kapatmadı: `--uzerine-yaz` ile birlikte dosya gerçekten eziliyordu.
+    """
+    with pytest.raises(cekirdek.GecersizAdHatasi):
+        cekirdek.cikti_yolu(ad)
+
+
+def test_cikti_yolu_gecerli_adi_config_parts_altina_koyuyor() -> None:
+    yol = cekirdek.cikti_yolu("plaka-v2_kucuk")
+
+    assert yol.parent == cekirdek.ayarlar.CONFIG_KOKU / "parts"
+    assert yol.name == "plaka-v2_kucuk.yaml"
+
+
+def test_ad_kalibi_TEK_YERDE_duruyor() -> None:
+    """Form ile çekirdek aynı kalıbı kullanmalı.
+
+    İki kopya ayrışsaydı bir ad formda geçerli, komut satırında geçersiz
+    olurdu — ya da tersi, ki tehlikeli olan o.
+    """
+    from arayuz import form
+
+    assert form._AD_KALIBI is cekirdek.AD_KALIBI
