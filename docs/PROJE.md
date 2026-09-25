@@ -1259,6 +1259,61 @@ RENDER EDİLMESİ 565 ms (§8), yani taşıma üretimin **%0.01'i**. Paylaşıml
 bellek ve JPEG sıkıştırma bu yüzden reddedildi: ikisi de çözdüklerinden çok
 sorun getirirdi.
 
+#### Ayrı süreçte log ve eleme sayaçları (ölçüldü 2026-09-25, Faz 18 PR 6)
+
+**Çocuk süreç logging durumunu miras ALMIYOR.** `spawn` ile doğan süreçte
+kök logger boş; taze yorumlayıcıda ölçüldü:
+
+| Ne | Değer |
+|---|---|
+| Kök logger handler sayısı | **0** |
+| Kök logger seviyesi | **30 (WARNING)** — `lastResort`'un seviyesi |
+| INFO geçiyor mu | **hayır** |
+| DEBUG geçiyor mu | **hayır** |
+| WARNING geçiyor mu | evet, ama biçimsiz (zaman damgası ve kaynak adı yok) |
+
+Yani `arayuz/olcum_sureci.kos` içinde `loglama.kur(...)` çağrılana kadar,
+öğretme penceresinden koşan ölçümün bütün INFO telemetrisi sessizce
+düşüyordu — üstelik operatörün fiilen kullandığı yol orası.
+
+Kabul testi gerçek süreçle koşuldu (pencere + gerçek kol + gerçek kamera,
+bir önizleme isteği). `logs/<tarih>.log` içinde iki pid **kronolojik olarak
+yan yana**:
+
+```
+13:21:39 INFO pid=80156 arayuz.isci olcum_sureci_hazir kurulus_s=0.086
+13:21:39 INFO pid=80158 sim.pybullet_driver poz_git konum_m=[0.112,0,0.19]
+13:21:40 INFO pid=80158 vision.plaka_dedektoru delik_elemesi kontur=8 ... kabul=6
+13:21:40 INFO pid=80158 yetenek.ogretme onizleme_karesi_alindi poz=tarama_merkez
+13:21:40 INFO pid=80156 arayuz.isci onizleme_hazir plaka=True delik_adayi=6
+```
+
+Çocuk süreçten gelen dokuz INFO satırının tamamı, bu PR'dan önce hiç
+yazılmıyordu.
+
+**Delik eleme kapıları.** Bozulmamış sahnede, `app/olcum.py --tur 10`, kare
+başına (on turda da aynı):
+
+| Kapı | Adet |
+|---|---|
+| Ham kontur | 8 |
+| Alan süzgeci | **2** |
+| Kırpılmış leke | 0 |
+| Ağırlık merkezi yok | 0 |
+| Projeksiyon hatası | 0 |
+| Kabul | **6** |
+
+Sayılar hiçbir eşiğe girmiyor; §3 rakamları eklenmeden önceki hâliyle bit
+düzeyinde aynı (243 satırlık ham döküm, `diff` boş).
+
+**Test kümesinin ikiye ayrılması.** `pytest -m "not agir"`:
+
+| Küme | Test | Süre |
+|---|---|---|
+| Tam takım | 577 | **64.5 s** |
+| Hızlı (`not agir`) | 440 | **11.3 s** |
+| Ağır (`agir`) | 137 | 53.3 s |
+
 #### Durdurma gecikmesi (ölçüldü 2026-09-24, Faz 18 PR 5)
 
 Öğretme ölçümü artık durdurulabiliyor. Ölçülen, gerçek süreç + gerçek kol +
@@ -2550,10 +2605,26 @@ Faz 18 (demo ve teslim) açılmadan önce, yönergeyle birlikte bir yol haritas�
       `app/olcum.py` dökümü 243 satır, `app/ogretme.py` dökümü 27 satır,
       ikisinde de `diff` boş; dayanıklılık kopma noktaları 7/7 aynı.
       Testler 478 → 548.
-- [ ] **PR 6 — altyapı ve kayıt.** Sessiz düşen delik tespiti, zaman aşımı
-      semantiği (`arayuz/isci.py`'de yorumla işaretli), iki ayrı kol
-      bağlantısı, ölçeğin tek skaler olması, dosya yolu güvenliği, log
-      dosyası, conftest/marker/lint.
+- [x] **PR 6 — altyapı ve kayıt** (2026-09-25). Beş iş: kalıcı log dosyası ·
+      sessizce düşen delik adayları · zaman aşımı semantiği · dosya yolu
+      güvenliği · test altyapısı (conftest/marker/lint). **6c** (iki ayrı
+      kol bağlantısı) ve **6d** (ölçeğin tek skaler olması, önce ÖLÇ) bu
+      tura girmedi.
+
+      İki madde planlarken BÜYÜDÜ ve ikisi de ölçümle bulundu. (1) Log
+      dosyası tek başına yetmiyordu: ölçüm süreci `spawn` ile doğduğu için
+      log kurulumunu miras almıyor ve öğretme penceresinden koşan ölçümün
+      BÜTÜN INFO telemetrisi düşüyordu. (2) Dedektörde dört eleme kapısı
+      var, yol haritası birini sayıyordu; üçü sessiz, dördüncüsü DEBUG'a
+      yazıldığı için INFO ayarında hiç basılmıyordu.
+
+      Bir madde ise KÜÇÜLDÜ: `--ad ../cell` artık "sessiz üzerine yazma"
+      değil — PR 5'in koruması deliği daraltmıştı, kalan kısmı kapandı.
+
+      Kararlar §14'te (yedisi, 2026-09-25), log mimarisi §12'de. Dedektöre
+      ve 33 dosyaya dokunuldu, **§3 rakamları bit düzeyinde kıpırdamadı**:
+      `app/olcum.py` dökümü 243 satır, `diff` boş. Testler 548 → 577;
+      `pytest -m "not agir"` 440 test 11.3 s (tam takım 64.5 s).
 
 ### Eski numaralandırma
 
@@ -2711,9 +2782,17 @@ Sıra tesadüf değil, §10'daki sıranın kendisi: bitenler donanım bağımsı
 
 - Tek depo, `main` dalı her zaman çalışır durumda
 - Her iş kendi dalında, PR ile birleşir. Gözden geçirecek ikinci kişi yok; yerine **CI yeşil olmadan birleştirilmez** (§11)
-- `print` kullanılmaz — yapılandırılmış log yazılır (zaman damgası, çevrim no, olay tipi, veri)
+- `print` kullanılmaz — yapılandırılmış log yazılır (zaman damgası, süreç kimliği, olay tipi, veri)
 - Kodda sabit sayı yok, hepsi ayar dosyasında
 - Yeni bir arayüz uygulaması eklerken mevcut arayüz **değiştirilmez**
+- Testler `pytest -m "not agir"` ile hızlı koşar (440 test, 11.3 s); tam takım 577 test, 64.5 s
+- `ruff check .` CI kapısıdır ve testlerden önce koşar
+
+**Log nerede durur (Faz 18 PR 6f).** `logs/<tarih>.log` — günlük tek dosya, depo kökünde ve gitignore'da. Pencere ile ölçüm süreci **aynı dosyaya** yazar; hangi satırın kimin olduğu satırdaki `pid=` alanından okunur. Saklama süresi `config/cell.yaml` → `log.dosya.saklama_gun` (30 gün), aşanlar açılışta silinir.
+
+Sahada bir arızaya bakarken sıra şudur: `logs/<o gün>.log` açılır, `delik_elemesi` satırları aranır (delik adaylarının hangi kapıda elendiğini kare başına tek satırda söyler), sonra `ogretme_*` ve `olcum_*` olaylarına bakılır. Her satır `anahtar=deger` biçimindedir, yani `grep -o` ile sayı çekilebilir.
+
+**Ayrı süreçte log kurulur.** `multiprocessing` "spawn" ile doğan süreç ana sürecin logging durumunu miras almaz: kök logger'da handler olmaz, Python'un `lastResort`'u devreye girer ve INFO/DEBUG **hiç** basılmaz. Yeni bir alt süreç yazan herkes ilk satırda `loglama.kur(...)` çağırmak zorundadır.
 
 ### Haftalık gözden geçirme
 
@@ -2904,6 +2983,13 @@ Verilen kararlar ve gerekçeleri. Bir karar değişirse eskisi silinmez, üstü 
 | 2026-09-24 | Üzerine yazma koruması **çekirdeğe** kondu, sunuma değil; ve **yedek alınıyor** | `yaz()` sessizce üzerine yazıyordu; ad olarak `plaka` yazan bir operatör senaryonun referans tarifini siliyordu. Koruma sunuma konsaydı YALNIZ o yolu korurdu — yazan üç taraf var (komut satırı, arayüz, yarınki üçüncüsü). Varsayılan katı: `uzerine_yaz=False` → `UzerineYazmaHatasi`. Öğretilmiş/elle yazılmış ayrımı yalnız UYARININ AĞIRLIĞINI değiştiriyor, davranışı değil | Elle yazılmış dosyayı tamamen reddetmek reddedildi: meşru bir yeniden öğretmeyi de bloklardı. İki ayrı davranış (birinde yedek, diğerinde değil) da reddedildi — ikisinden birinin sınanmadan kalması demekti. `QMessageBox` kullanılmadı: depoda hiç modal diyalog yok ve sayfa durumu olarak kurmak pencere açmadan sınanabiliyor |
 | 2026-09-24 | Simetri uyarısı **çiziliyor**, ve gölge KARARIN kullandığı sayılardan | Uyarı 2026-09-09'dan beri yalnız metindi; metin belirsizliği anlatıyor, GÖSTERMİYOR. `simetrik_mi` içindeki yansıma hesabı `yansima_noktalari` olarak çıkarıldı ve hem karar hem çizim onu çağırıyor. Gölge **hale** olarak, delik çemberinden büyük çiziliyor — aynı yarıçapla çizilmişti ve GÖRÜNMÜYORDU: örüntü simetrikse yansımalar deliklerin tam üstüne düşüyor ve düz çember kesikliyi örtüyordu, yani gösterilmek istenen şey tam da onu görünmez kılıyordu (üretilen ekran görüntüsüne bakılarak bulundu) | Yansımayı çizim tarafında yeniden hesaplamak reddedildi: ayrışırlarsa uyarı "simetrik" derken çizim örtüşmeyen iki küme gösterir ve operatör hangisine inanacağını bilemezdi |
 | 2026-09-24 | `arayuz/yerlesim.py` çıkarıldı — **üçüncü tüketici gelince**, öncesinde değil | Metre↔piksel dönüşümü `paintEvent` içinde gömülüydü ve tek tüketicisi vardı; PR 4'te `vision/cizim.py` için verilen "bugün ikinci tüketici yok, spekülatif genelleme olur" kararının ölçütü buydu. PR 5 iki tüketici daha ekledi (simetri gölgesi, tıklama isabet testi) ve ölçüt karşılandı. Üç kopya, ikisinin sessizce ayrışması demekti: ölçek kayması ekranda "delik orada değil" diye görünür, sebebi çizimde mi tıklamada mı belli olmazdı | Dönüşümü üç yerde tekrarlamak kısa vadede daha az dosya demekti. Modülün Qt'siz olması testlerin pencere açmadan koşmasını sağlıyor — `arayuz/form.py`'nin baştan beri uyguladığı ayrımın geometrik yarısı |
+| 2026-09-25 | Log **dosyaya da** yazılıyor: GÜNLÜK TEK DOSYA (`logs/<tarih>.log`), iki süreç aynı dosyaya | Terminal kapanınca "dün gece hangi delik neden atlandı" sorusunun cevabı kayboluyordu; endüstriyel hücrede kalıcı denetim izi zorunlu. Dosya adı TARİHTEN türüyor, rotasyondan değil — iki süreç aynı anda döndürmeye kalkamaz, yani rotasyon yarışı yok. `O_APPEND` ile PIPE_BUF altındaki satırlar atomik. Satırda `pid=` var | **Süreç başına dosya**: sahiplik net ama bir olayı incelemek iki dosyayı zaman damgasından birleştirmek demekti; sahada ilk hareket "dün geceye bak". **Kuyrukla tek yazıcı**: en temiz dosyayı üretirdi ama yeni mesaj tipi, pompada dağıtım ve "pompa ölürse çocuğun logu susar" şartı getirirdi |
+| 2026-09-25 | Ölçüm sürecinde log **yeniden kuruluyor** (`arayuz/olcum_sureci.kos`) | `spawn` ile doğan çocuk ana sürecin logging durumunu miras ALMIYOR. Ölçüldü: kök logger'da handler yok, seviye WARNING, `lastResort` devrede — yani INFO ve DEBUG hiç geçmiyor, WARNING/ERROR zaman damgasız ve kaynak adsız çıkıyor. Öğretme penceresinden koşan ölçümün BÜTÜN INFO telemetrisi bu satır yazılana kadar sessizce düşüyordu | Logu kuyruktan ana sürece taşımak: yukarıdaki satırın aynı gerekçesi. Ayarı ayrı bir kanaldan geçirmek: `hucre_cfg` zaten parametre olarak gidiyor |
+| 2026-09-25 | `log:` ayarı `cell.yaml`'da BIRAKILDI (bilinçli koku) | Log bir koşturma özelliği, fiziksel hücre özelliği değil — yeri yanlış. Taşımak 14 giriş noktasına dokunmak demek ve bu PR'ın "rakamlar kıpırdamadı" savunmasını bulandırırdı | Ayrı `config/calisma.yaml`: doğru yer, ama ayrı bir turun işi. `app/tork_dinamik_olcum.py`'nin `cell.yaml`'ı ikinci kez okuması bu yanlış yerleşimin sonucu sanılmıştı; koda bakınca öyle değil — o dosyanın `main()`'inde `hucre_cfg` hiç yok |
+| 2026-09-25 | Delik eleme sayaçları **tanı kanalına** girdi, ekrana değil | Dört eleme kapısının üçü hiçbir iz bırakmıyordu; dördüncüsü DEBUG'a yazıldığı için INFO ayarında hiç basılmıyordu. Sayılar `Tani`'ya konunca PR 4'ün "ölçer, davranmaz" kuralı korunuyor: hiçbiri bir eşiğe beslenmiyor ve §3 bit düzeyinde kıpırdamadı | Aday başına log satırı: bozulmamış sahnede bile kare başına onlarca leke eleniyor, günlük kullanılamaz hâle gelirdi. Ekranda göstermek: arayüz yüzeyini büyütürdü; sayı `Tani`'da durduğu için istendiğinde çekirdeğe dokunmadan eklenir |
+| 2026-09-25 | Ölçüm zaman aşımı **toplam süre** oldu | Ayar "ölçüm bu sürede bitmezse" diyordu, kod "iki mesaj arasında bu kadar sessizlik olursa" yapıyordu: sayaç her mesajda sıfırlanıyordu ve 12 ilerleme mesajıyla 60 s'lik ayarın gerçek tavanı ~720 s idi. Belgelenen sözleşme ile davranış ayrıştığında güvenilen şey belgedir | Ayarın adını `mesajlar_arasi_azami_bosluk_s` yapmak: sıfır risk, ama ilerleme üreten takılmış bir ölçüm hâlâ ~720 s sürerdi. İki ayrı sınır (toplam + sessizlik): iki ayar, iki hata metni; bugünkü ihtiyacın üstünde |
+| 2026-09-25 | Parça adı doğrulaması **çekirdekte** (`cikti_yolu`) | `--ad ../cell` komut satırında doğrulanmıyordu ve `config/parts/../cell.yaml`, yani hücre ayarının kendisini hedef gösteriyordu. PR 5'in üzerine yazma koruması deliği daralttı ama kapatmadı: `--uzerine-yaz` ile dosya gerçekten eziliyordu. Yazan üç taraf var, kapı hepsinin geçtiği yerde durmalı | Kalıbı formda tutmak: yalnız formu korurdu ve iki kopya ayrışsaydı bir ad formda geçerli, komut satırında geçersiz olurdu |
+| 2026-09-25 | Lint: **ruff, dar küme (E, F, I)**; mypy YOK | Tek kişilik projede lint, üç ay sonra kendi koduna bakan kişinin sigortası. `line-length=100` uydurulmadı, ölçüldü: 31 746 satırda medyan 37, %99.5 92, en uzun 126 — sınır gövdenin kendi alışkanlığının üstünde ve yalnız aykırıları işaretliyor | Ruff varsayılanı (88): 263 ihlal, yani kitlesel yeniden biçimlendirme; sıfır-regresyon iddiasını bulandırırdı. mypy: tipsiz gövdede yüzlerce uyarı üretir, ayrı tur. Stil kuralları (N, D, ANN): kod Türkçe adlandırma kullanıyor, çoğuyla kavga eder |
 
 ### Fikir defteri
 
