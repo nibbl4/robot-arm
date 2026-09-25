@@ -70,6 +70,7 @@ import time
 from typing import Any, Mapping, Optional
 
 from common import ayarlar
+from common import log as loglama
 from vision import cizim
 from vision.detector import TIP_DELIK, TIP_PARCA
 from yetenek import ogretme as cekirdek
@@ -234,6 +235,17 @@ def kos(
     Yalnız KURULUM istisnası ölümcüldür; bağlantı yoksa yapılacak iş de
     yoktur.
     """
+    # LOG BU SÜREÇTE YENİDEN KURULUR. `spawn` ile doğan çocuk ana sürecin
+    # logging durumunu MİRAS ALMAZ: kök logger'da hiç handler olmaz ve
+    # Python'un `lastResort`'u devreye girer (seviye WARNING, biçimsiz).
+    # Ölçüldü (2026-09-25, taze yorumlayıcı): INFO ve DEBUG geçmiyor,
+    # WARNING zaman damgasız ve kaynak adsız çıkıyor. Yani bu satır
+    # yazılana kadar ÖLÇÜMÜN BÜTÜN INFO TELEMETRİSİ sessizce düşüyordu --
+    # üstelik operatörün fiilen kullandığı yol burası.
+    #
+    # Ayar zaten elde: `hucre_cfg` parametreyle geliyor, yeni kanal gerekmedi.
+    loglama.kur(ayarlar.al(hucre_cfg, "log"))
+
     baslangic = time.monotonic()
     try:
         kapi = BayrakKapisi(dur_olayi.is_set)

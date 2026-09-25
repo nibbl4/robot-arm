@@ -683,5 +683,24 @@ operator:
 
 log:
   seviye: INFO
-  bicim: "%(asctime)s %(levelname)s %(name)s %(message)s"
+  # pid ALANI ŞART (Faz 18 PR 6f): öğretme penceresi ile ölçüm süreci AYNI
+  # dosyaya yazıyor (common/log.py) ve hangi satırı hangi sürecin yazdığı
+  # ancak buradan okunur.
+  bicim: "%(asctime)s %(levelname)s pid=%(process)d %(name)s %(message)s"
   zaman_bicimi: "%Y-%m-%d %H:%M:%S"
+
+  # Kalıcı denetim izi. Terminal kapanınca "dün gece hangi delik neden
+  # atlandı" sorusunun cevabı kaybolmamalı; endüstriyel hücrede zorunlu.
+  dosya:
+    # Kapatılabilir olması ölçüm koşuları içindir: log altyapısının hiçbir
+    # sayıyı değiştirmediği, bunu kapatıp §3 rakamlarının aynı çıktığı
+    # gösterilerek kanıtlanır (PR 4'te doygunluk_esigi ile yapılanın aynısı).
+    acik: true
+    # Depo köküne göre çözülür (common/log.LOG_KOKU); mutlak yol da yazılabilir.
+    dizin: logs
+    # GÜNLÜK dosya. Ad tarihten türediği için iki süreç aynı anda dosya
+    # döndürmeye kalkmaz -- rotasyon yarışı diye bir şey olmaz.
+    ad_bicimi: "%Y-%m-%d"
+    # Bundan eski log dosyaları açılışta silinir. Yaş, dosya adından değil
+    # son yazma zamanından okunur (gerekçe: common/log._eskileri_sil).
+    saklama_gun: 30
