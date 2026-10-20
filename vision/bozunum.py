@@ -87,8 +87,13 @@ def gama(goruntu: np.ndarray, siddet: float) -> np.ndarray:
     """Ortam ışığı değişimi. siddet = gama üssü (1.0 = değişiklik yok).
 
     >1 kareyi karartır, <1 aydınlatır. Dedektörün eşikleri ORANSAL olduğu
-    için (leke_esik_orani, bos_parlaklik_orani) buna dayanması BEKLENİR;
-    ölçüm o beklentiyi sınar.
+    için (leke_esik_orani, bos_parlaklik_orani) buna dayanması BEKLENİYORDU.
+
+    ÖLÇÜM BEKLENTİYİ YALANLADI ve asimetrik çıktı (§3 dayanıklılık
+    tablosu): karartma 4.0'a kadar kopmuyor, AYDINLATMA 0.6'da kopuyor.
+    PR 2'den sonra belirti değişti — delik kaybolmuyor, doygunlukta yanlış
+    leke çıkıyor (2026-09-22). Gerçek hücrede "ışığı biraz artırdık" en
+    olası müdahale olduğu için kopan yön tam da pahalı olan yön.
     """
     if siddet <= 0.0:
         raise ValueError("gama sifirdan buyuk olmali")

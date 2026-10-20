@@ -448,40 +448,18 @@ def test_simetri_uyarisi_kaydi_ENGELLEMEZ(pencere) -> None:
 # --- önizleme (Faz 18 PR 4) ----------------------------------------------
 
 
-def test_arayuz_cv2_ice_aktarmiyor() -> None:
-    """`arayuz/` paketi cv2'yi DOĞRUDAN DA DOLAYLI DA import etmemeli.
-
-    `app/panel.py:15`'in cv2 için koyduğu kuralın aynısı, ters yönde:
-    cv2 tek yerde durur. PR 4 kameranın gördüğü kareyi pencereye getirdi
-    ve tespitleri onun üzerine ÇİZDİ — ama çizim çocuk süreçte, cv2'nin
-    zaten bulunduğu yerde yapılıyor; buraya hazır piksel dizisi geliyor.
-
-    DOLAYLI DA sayılıyor çünkü `vision/projeksiyon.py` ve
-    `vision/cizim.py` modül düzeyinde cv2 import ediyor: arayüzde
-    projeksiyon yapmak cv2'yi bu pakete sessizce sokardı.
-
-    Kaynak metni üzerinden bakılıyor; kaçak bir import çalışma anında
-    hata VERMEZ, yalnız 318 MB'lık bir kütüphaneyi gereksiz yere yükler
-    ve sınırı sessizce kaldırır.
-    """
-    yasak_kok = {"cv2"}
-    yasak_modul = {"vision.cizim", "vision.projeksiyon", "vision.plaka_dedektoru"}
-
-    for kaynak in sorted((_KOK / "arayuz").rglob("*.py")):
-        agac = ast.parse(kaynak.read_text(encoding="utf-8"))
-        for dugum in ast.walk(agac):
-            adlar = []
-            if isinstance(dugum, ast.Import):
-                adlar = [ad.name for ad in dugum.names]
-            elif isinstance(dugum, ast.ImportFrom) and dugum.module:
-                adlar = [dugum.module]
-            for ad in adlar:
-                assert ad.split(".")[0] not in yasak_kok, (
-                    f"{kaynak.name} cv2'yi dogrudan import ediyor: {ad}"
-                )
-                assert ad not in yasak_modul, (
-                    f"{kaynak.name} cv2'yi DOLAYLI sokuyor: {ad}"
-                )
+# `test_arayuz_cv2_ice_aktarmiyor` BURADAN TAŞINDI → tests/test_mimari.py
+#
+# Sebebi bir ölçüm, üslup değil: buradaki hâli dolaylı cv2'yi `vision.cizim`
+# adıyla arıyordu, ama `arayuz/olcum_sureci.py:74` `from vision import cizim`
+# yazıyor ve AST'de modül adı yalnız `'vision'` görünüyor — yasak liste o
+# satırı hiç görmüyordu. Ölçüldü (2026-10-20): `import arayuz.olcum_sureci`
+# sonrası `'cv2' in sys.modules` **True**, yani kural TESADÜFEN geçiyordu.
+#
+# Yeni yerinde delik kapalı (`ice_aktarilanlar()` iki import biçimini tek ada
+# indiriyor) ve istisna adı konmuş: pencere cv2 görmez (`_qt_tarafi()`),
+# çocuk süreç Qt görmez (`_COCUK_SURECLERI`). Çocukta cv2 bilinçlidir —
+# gerekçesi `arayuz/olcum_sureci.py:60-65`.
 
 
 def test_olcum_sureci_qt_ice_aktarmiyor() -> None:

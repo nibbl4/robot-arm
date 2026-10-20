@@ -92,7 +92,21 @@ dedektor:
     # Boş/dolu ayrımı: lekenin ortalama parlaklığı, plaka yüzeyininkine oranla
     # bu eşiğin altındaysa delik boş (koyu), üstündeyse dolu (vida başı).
     # Ölçülen iki küme 0.10 ve 0.63'te; eşik aradaki boşluğun ortasındadır.
-    # Oran kullanılması kasıtlı: aydınlatma değişse de oran korunur.
+    #
+    # ORAN KULLANILMASI KASITLI, AMA "AYDINLATMA DEĞİŞSE DE ORAN KORUNUR"
+    # YANLIŞ — ve bu satır 2026-10-20'ye kadar onu olgu olarak yazıyordu.
+    # Ölçüm yalanladı (§3 dayanıklılık tablosu, 2026-09-09): gama
+    # aydınlatma 0.6'da 6 deliğin 6'sı kayboluyordu. Sebep çift: normalize
+    # oran gama altında 1'e sıkışıyor VE yüzey 255'e doyunca payda kısılıyor,
+    # yani delik `leke_esigi`nin üstünde kalıp hiç leke üretmiyor.
+    #
+    # PR 2'den (uzamsal parlaklık alanı) sonra BELİRTİ DEĞİŞTİ: delik artık
+    # kaybolmuyor, doygunlukta YANLIŞ LEKE çıkıyor (§3, 2026-09-22). Yani
+    # oranın kırılma biçimi değişti, kırılmadığı gösterilmedi.
+    #
+    # Oran yine de korunuyor: alternatifi mutlak gri eşiği ve o aydınlatmaya
+    # DAHA duyarlı. Düzeltmenin yönü PR 3'ün konusu ve eşiği uydurulmayacak,
+    # `tani.doygunluk_orani` ölçümünden seçilecek.
     bos_parlaklik_orani: 0.35
 
     # Bu güvenin altındaki tespitler üst katmana bildirilir ama hedef
@@ -221,8 +235,12 @@ dayaniklilik:
 
     # Gama üssü; 1.0 = değişiklik yok. İki yön AYRI süpürülür — tek
     # listede karışsalardı "ilk kopmada dur" mantığı anlamını yitirirdi.
+    #
     # Oransal eşiklerin (leke_esik_orani, bos_parlaklik_orani) buna
-    # dayanması BEKLENİR; ölçüm o beklentiyi sınar.
+    # dayanması BEKLENİYORDU; ölçüm beklentiyi YALANLADI ve iki yönün
+    # ayrı süpürülmesi tam bu yüzden işe yaradı: karartma 4.0'a kadar
+    # dayanıyor, aydınlatma 0.6'da kopuyor. Ayrıntı `bos_parlaklik_orani`
+    # açıklamasında.
     gama_karartma: [1.0, 1.5, 2.0, 2.5, 3.0, 4.0]
     gama_aydinlatma: [1.0, 0.85, 0.7, 0.6, 0.5, 0.4]
 
