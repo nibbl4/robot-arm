@@ -17,10 +17,25 @@ GIL'i BIRAKMIYOR, dolayısıyla ana iş parçacığı render süresince hiç
 
 Yani iş parçacığı, yazılma sebebini çözmüyordu. Ayrı süreçte GIL paylaşılmaz.
 
-İKİNCİ KAZANÇ, en az birincisi kadar önemli: ölçüm İPTAL EDİLEBİLİR hâle
-geldi. Koşan bir `QThread`'i güvenle öldürmenin yolu yoktur — PyBullet
-çağrısının ortasında kesilen bir iş parçacığı süreci bozar. Süreç ise
-sonlandırılabilir; operatörün "İptal" düğmesi ancak böyle gerçek olur.
+İKİNCİ KAZANÇ, en az birincisi kadar önemli: ölçüm KESİLEBİLİR hâle geldi.
+Koşan bir `QThread`'i güvenle öldürmenin yolu yoktur — PyBullet çağrısının
+ortasında kesilen bir iş parçacığı süreci bozar. Süreç ise sonlandırılabilir.
+
+DURDURMA İKİ KADEMELİ (Faz 18 PR 5) ve birinci kademe `terminate()` DEĞİL:
+
+  1. YUMUŞAK — ana süreç bir olayı kurar, çocuk onu `BayrakKapisi` üzerinden
+     görür (yetenek/kapi.py). Kolu durduran kod YENİDEN YAZILMADI:
+     `yetenek/bekleme.py` Faz 11'den beri her hareket yoklama döngüsünün
+     İÇİNDE `hucre.kapi.yokla()` çağırıyor ve `dur()`u orada veriyor.
+     Bağlantı YAŞAR, ölçüm `operator_durdurdu` diye sonuçlanır.
+  2. ZORLAMA — yumuşak durdurma ayardaki sürede cevap vermezse `terminate()`.
+     Kamera render'ının (565 ms) ortası ya da takılmış bir sürücü için.
+
+BU, PR 4'TE BU DOSYADA YAZILAN BİR GEREKÇEYİ DÜZELTİYOR. Orada *"işbirlikçi
+iptal ancak poz sınırlarında (~2.5 s gecikmeyle) tutardı ve `yetenek/`
+katmanına iptal kontrolleri serpiştirmeyi gerektirirdi"* yazıyordu. İkisi de
+gerçek değildi: kontroller zaten serpiştirilmişti (`yetenek/bekleme.py` tam
+bunun için yazılmış) ve gecikme poz sınırı değil bir sürücü adımı.
 
 SÜREÇ UZUN ÖMÜRLÜ (Faz 18 PR 4). Eskiden her ölçümde doğup ölüyordu.
 Önizleme eklenince bu kalıp pahalıya geldi: operatör beyanı düzeltip
@@ -58,6 +73,7 @@ from common import ayarlar
 from vision import cizim
 from vision.detector import TIP_DELIK, TIP_PARCA
 from yetenek import ogretme as cekirdek
+from yetenek.kapi import BayrakKapisi
 
 # --- istekler: ana süreç -> çocuk ----------------------------------------
 ISTEK_ONIZLE = "onizle"
@@ -83,6 +99,10 @@ class Onizleme:
 
     kare_cizilmis_bgr: üzerine plaka konturu ve delik adayları ÇİZİLMİŞ
         kare, (H,W,3) uint8, BGR. Arayüz bunu olduğu gibi gösterir.
+
+    boyut_uyarisi: `yetenek/ogretme.BoyutUyarisi` ya da None. Donmuş bir
+        `dataclass` ve yalnız `str`/`float` taşıyor — turşulanabilirlik
+        kuralını bozmuyor, `test_onizleme_cevabi_picklanabiliyor` kapsıyor.
     """
 
     def __init__(
@@ -95,6 +115,7 @@ class Onizleme:
         olcek_m: Optional[float],
         plaka_bulundu: bool,
         en_buyuk_aday_kenarlari_m: Optional[tuple],
+        boyut_uyarisi: Optional[Any] = None,
         kurulus_s: float = 0.0,
         hareket_s: float = 0.0,
         kare_s: float = 0.0,
@@ -107,12 +128,18 @@ class Onizleme:
         self.olcek_m = olcek_m
         self.plaka_bulundu = plaka_bulundu
         self.en_buyuk_aday_kenarlari_m = en_buyuk_aday_kenarlari_m
+        self.boyut_uyarisi = boyut_uyarisi
         self.kurulus_s = kurulus_s
         self.hareket_s = hareket_s
         self.kare_s = kare_s
 
 
-def onizleme_yap(gozlem: "cekirdek.Gozlem", hucre_cfg: Mapping[str, Any]) -> Onizleme:
+def onizleme_yap(
+    gozlem: "cekirdek.Gozlem",
+    hucre_cfg: Mapping[str, Any],
+    beyan: Optional["cekirdek.Beyan"] = None,
+    vision_cfg: Optional[Mapping[str, Any]] = None,
+) -> Onizleme:
     """Gözlemi çizilmiş bir önizleme paketine çevirir. SAF — kol kullanmaz.
 
     Ayrı durması testler içindir: çizim ve etiket kararları render
@@ -154,6 +181,17 @@ def onizleme_yap(gozlem: "cekirdek.Gozlem", hucre_cfg: Mapping[str, Any]) -> Oni
     )
 
     tani = gozlem.tani
+
+    # PLAKA BOYU ÇAPRAZ KONTROLÜ burada koşuyor, arayüzde değil: karar
+    # çekirdeğin (yetenek/ogretme.boyut_capraz_kontrol) ve Qt tarafına
+    # yalnız sonucu geçiyor. Beyan ya da ayar verilmemişse (testlerin
+    # çizim yolu) kontrol atlanır ve önizleme yine üretilir.
+    boyut_uyarisi = None
+    if beyan is not None and vision_cfg is not None and tani is not None:
+        boyut_uyarisi = cekirdek.boyut_capraz_kontrol(
+            beyan.boyut_m, tani.en_buyuk_aday_kenarlari_m, vision_cfg
+        )
+
     return Onizleme(
         kare_cizilmis_bgr=cizilmis,
         poz_adi=gozlem.poz_adi,
@@ -165,17 +203,27 @@ def onizleme_yap(gozlem: "cekirdek.Gozlem", hucre_cfg: Mapping[str, Any]) -> Oni
         en_buyuk_aday_kenarlari_m=(
             None if tani is None else tani.en_buyuk_aday_kenarlari_m
         ),
+        boyut_uyarisi=boyut_uyarisi,
     )
 
 
 def kos(
     istek_kuyrugu,
     cevap_kuyrugu,
+    dur_olayi,
     robot_cfg: Mapping[str, Any],
     hucre_cfg: Mapping[str, Any],
     vision_cfg: Mapping[str, Any],
 ) -> None:
     """Çocuk süreç: bir kez bağlanır, istekleri sırayla karşılar.
+
+    `dur_olayi` operatörün "Durdur"udur ve kuyruktan GEÇMEZ: çocuk bir isteği
+    işlerken kuyruğu okuyamaz (`olc()` içinde, saniyelerce). Ayrı bir olay,
+    hareket döngüsünün içinden yoklanabilen tek kanaldır.
+
+    OLAYI ÇOCUK TEMİZLEMEZ — temizleme ana taraftadır (arayuz/isci.py, istek
+    gönderilirken). Çocuk kendi bayrağını temizleseydi, durdurma isteğiyle
+    yarışır ve bazen kaybederdi.
 
     İSTİSNA DIŞARI SIZMAZ: sızsaydı çocuk süreç sessizce ölür, ana taraf
     kuyruktan hiçbir şey alamaz ve pencere "ölçülüyor" ekranında kalırdı.
@@ -188,7 +236,8 @@ def kos(
     """
     baslangic = time.monotonic()
     try:
-        with cekirdek.baglanti_kur(robot_cfg, hucre_cfg, vision_cfg) as (
+        kapi = BayrakKapisi(dur_olayi.is_set)
+        with cekirdek.baglanti_kur(robot_cfg, hucre_cfg, vision_cfg, kapi) as (
             hucre,
             _parca_sahnesi,
         ):
@@ -217,7 +266,9 @@ def _istekleri_karsila(
             cekirdek.dedektoru_yenile(hucre, istek[1])
 
             if tur == ISTEK_ONIZLE:
-                _onizlemeyi_karsila(cevap_kuyrugu, hucre, hucre_cfg, kurulus_s)
+                _onizlemeyi_karsila(
+                    cevap_kuyrugu, hucre, hucre_cfg, kurulus_s, istek[1]
+                )
             elif tur == ISTEK_OLC:
                 _olcumu_karsila(cevap_kuyrugu, hucre, hucre_cfg, istek[1])
             else:
@@ -226,12 +277,14 @@ def _istekleri_karsila(
             cevap_kuyrugu.put((MESAJ_HATA, f"{type(hata).__name__}: {hata}", None))
 
 
-def _onizlemeyi_karsila(cevap_kuyrugu, hucre, hucre_cfg, kurulus_s: float) -> None:
+def _onizlemeyi_karsila(
+    cevap_kuyrugu, hucre, hucre_cfg, kurulus_s: float, beyan
+) -> None:
     hareket_basi = time.monotonic()
     gozlem = cekirdek.onizleme_karesi(hucre)
     gecen_s = time.monotonic() - hareket_basi
 
-    onizleme = onizleme_yap(gozlem, hucre_cfg)
+    onizleme = onizleme_yap(gozlem, hucre_cfg, beyan, hucre.vision_cfg)
     onizleme.kurulus_s = round(kurulus_s, 3)
     # Hareket ve kare ayrı ayrı ölçülemiyor: `onizleme_karesi` ikisini
     # birlikte yapıyor ve arasına zamanlayıcı sokmak, kareyi pozla aynı
@@ -258,6 +311,8 @@ def _olcumu_karsila(cevap_kuyrugu, hucre, hucre_cfg, beyan) -> None:
     )
 
     onizleme = (
-        None if son["gozlem"] is None else onizleme_yap(son["gozlem"], hucre_cfg)
+        None
+        if son["gozlem"] is None
+        else onizleme_yap(son["gozlem"], hucre_cfg, beyan, hucre.vision_cfg)
     )
     cevap_kuyrugu.put((MESAJ_SONUC, sonuc, onizleme))

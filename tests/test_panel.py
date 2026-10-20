@@ -33,6 +33,7 @@ from yetenek.kapi import (
     CEVAP_DURDUR,
     CEVAP_TURU_BITIR,
     CEVAP_YENIDEN_DENE,
+    BayrakKapisi,
     Karar,
     OperatorKapisi,
     OtomatikKapi,
@@ -1226,3 +1227,52 @@ def test_tarif_kurtarilabilir_sinifta_tekrar_denemeyi_ISTIYOR() -> None:
     assert siniflar.azami_otomatik_deneme == int(
         ayarlar.al(tarif, "senaryo.azami_otomatik_deneme")
     )
+
+
+# --- BayrakKapisi (Faz 18 PR 5) ------------------------------------------
+#
+# Öğretme ölçümü ayrı süreçte koşuyor ve orada tuş okuyacak pencere yok.
+# Bu kapı ana süreçteki bir olayı yetenek katmanının sözleşmesine çeviriyor.
+
+
+def test_bayrak_kapisi_bayraksiz_devam_diyor() -> None:
+    assert BayrakKapisi(lambda: False).yokla() is Karar.DEVAM
+
+
+def test_bayrak_kapisi_bayrak_kalkinca_durdur_diyor() -> None:
+    assert BayrakKapisi(lambda: True).yokla() is Karar.DURDUR
+
+
+def test_bayrak_kapisi_bayragi_HER_YOKLAMADA_okuyor() -> None:
+    """Durum kopyalanmıyor: bayrak ölçümün ortasında kalkabilmeli.
+
+    Kapı `__init__`'te bir kez okusaydı operatörün düğmesi hiç işlemezdi —
+    kapı ölçüm başlarken kuruluyor ve bayrak sonradan kalkıyor.
+    """
+    durduruldu = {"evet": False}
+    kapi = BayrakKapisi(lambda: durduruldu["evet"])
+
+    assert kapi.yokla() is Karar.DEVAM
+    durduruldu["evet"] = True
+    assert kapi.yokla() is Karar.DURDUR
+
+
+def test_bayrak_kapisi_devam_bekle_BLOKLAMADAN_durdur_diyor() -> None:
+    """Çocuk süreçte operatörden cevap alacak kanal yok; beklemek donmaktır.
+
+    DEVAM dönseydi daha kötüsü olurdu: kol durdurulduktan sonra hareket
+    YENİDEN komutlanır, yani operatörün bastığı düğme kolu yeniden
+    başlatırdı (yetenek/hareket.py).
+    """
+    assert BayrakKapisi(lambda: True).devam_bekle() is Karar.DURDUR
+    assert BayrakKapisi(lambda: False).devam_bekle() is Karar.DURDUR
+
+
+def test_bayrak_kapisi_muDAHALE_sorusunda_da_durduruyor() -> None:
+    """Operatörsüz bir kanalda "yeniden dene" demek, kimsenin bakmadığı
+    bir döngü kurmaktır."""
+    assert BayrakKapisi(lambda: True).sor(Soru(sebep="ik_cozumsuz")).secim == CEVAP_DURDUR
+
+
+def test_bayrak_kapisi_operator_kapisi_sozlesmesini_uyguluyor() -> None:
+    assert isinstance(BayrakKapisi(lambda: False), OperatorKapisi)

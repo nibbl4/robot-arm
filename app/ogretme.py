@@ -73,6 +73,23 @@ def main(argv: Optional[list[str]] = None) -> int:
     beyan_sozlugu = _beyani_kur(secenekler, vision_cfg)
     beyan = cekirdek.Beyan.sozlukten(beyan_sozlugu, ad=secenekler.ad)
 
+    # ÜZERİNE YAZMA KONTROLÜ ÖLÇÜMDEN ÖNCE. Yedi saniye ölçüp sonunda
+    # "dosya zaten var" demek, operatörün zamanını harcamanın yanında
+    # hatayı ölçüme bağlı sanmasına yol açar. Arayüz aynı kuralı beyan
+    # doğrulamasında uyguluyor (arayuz/ogretme_penceresi._beyani_oku).
+    cikti_yolu = _cikti_yolu(secenekler)
+    durum = cekirdek.tarif_durumu(cikti_yolu)
+    if durum != cekirdek.TARIF_YOK and not secenekler.uzerine_yaz:
+        loglama.hata(
+            _kayitci,
+            "ogretme_baslamadi",
+            sebep="tarif_zaten_var",
+            durum=durum,
+            cikti=str(cikti_yolu),
+            cozum="--uzerine-yaz",
+        )
+        return 1
+
     baslangic_s = time.monotonic()
     loglama.olay(
         _kayitci, "ogretme_basladi", ad=secenekler.ad, **_beyan_ozeti(beyan_sozlugu)
@@ -106,8 +123,9 @@ def main(argv: Optional[list[str]] = None) -> int:
         return 1
 
     tarif = cekirdek.tarife_cevir(beyan, sonuc)
-    cikti_yolu = _cikti_yolu(secenekler)
-    cekirdek.yaz(cikti_yolu, tarif, sonuc.ogretme)
+    cekirdek.yaz(
+        cikti_yolu, tarif, sonuc.ogretme, uzerine_yaz=secenekler.uzerine_yaz
+    )
 
     gecen_s = time.monotonic() - baslangic_s
     loglama.olay(
@@ -266,13 +284,16 @@ def _turlari_topla(
         hucre_cfg=hucre_cfg,
         vision_cfg=vision_cfg,
     )
-    return cekirdek.turlari_topla(hucre)
+    turlar, plaka_pozlari, _sebep = cekirdek.turlari_topla(hucre)
+    return turlar, plaka_pozlari
 
 
-def _tarifi_yaz(yol: Path, tarif: dict, sonuc: Any, beyan: dict) -> None:
+def _tarifi_yaz(
+    yol: Path, tarif: dict, sonuc: Any, beyan: dict, uzerine_yaz: bool = False
+) -> None:
     # `beyan` kullanılmıyor: başlıktaki bütün sayılar ölçümden gelir. İmzada
     # duruyor çünkü çağıranların elinde zaten var ve çıkarmak onları bozar.
-    cekirdek.yaz(yol, tarif, sonuc)
+    cekirdek.yaz(yol, tarif, sonuc, uzerine_yaz=uzerine_yaz)
 
 
 def _secenekleri_oku(argv: Optional[list[str]]) -> argparse.Namespace:
@@ -314,6 +335,11 @@ def _secenekleri_oku(argv: Optional[list[str]]) -> argparse.Namespace:
         help="bir deliğin tipini beyan eder, ör. --tip vida_0=pim (tekrarlanabilir)",
     )
     ayristirici.add_argument("--cikti", help="tarif dosyasının yazılacağı yol")
+    ayristirici.add_argument(
+        "--uzerine-yaz",
+        action="store_true",
+        help="var olan tarifin üstüne yaz (önce <ad>.yaml.yedek alınır)",
+    )
     ayristirici.add_argument("--gui", action="store_true", help="pencere aç")
     ayristirici.add_argument(
         "--olc", action="store_true",

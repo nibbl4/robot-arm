@@ -283,6 +283,27 @@ ogretme:
   # Bir kalite eşiği DEĞİL, takılma sınırı.
   azami_onizleme_suresi_s: 20
 
+  # "Durdur"a basıldıktan sonra yumuşak durdurmanın cevap vermesi için
+  # tanınan süre. Aşılırsa arayüz ölçüm sürecini ZORLA sonlandırır
+  # (arayuz/isci.py, kademenin ikinci basamağı).
+  #
+  # Yumuşak durdurma kolu hareket YOKLAMA DÖNGÜSÜNÜN İÇİNDE durduruyor
+  # (yetenek/bekleme.py) ve kare döngüsünde de yokluyor
+  # (yetenek/ogretme.turlari_topla). Üst sınırı belirleyen şey hareket değil
+  # KAMERA: `getCameraImage` çağrısının ORTASINDA kapı yoklanamıyor ve
+  # 640x480 bir kare 565 ms sürüyor (PROJE.md §8).
+  #
+  # ÖLÇÜLDÜ (2026-09-24, uçtan uca, gerçek süreç). Durdurmaya basıldığı an
+  # kare içinde nereye denk gelirse gecikme o kadar:
+  #   0.052 · 0.219 · 0.333 · 0.465 · 0.498 s  (beş farklı an)
+  # Yani gecikme = o anki kare render'ının KALANI ve üst sınır bir kare.
+  #
+  # 5.0 saniye, ölçülen üst sınırın (~0.63 s) yaklaşık 8 katı —
+  # azami_olcum_suresi_s'in (60 s, ölçülen 7.2 s) seçtiği oranın aynısı.
+  # Bir kalite eşiği DEĞİL: bu süre dolarsa yumuşak durdurma tutmamış
+  # demektir ve süreç zorla sonlandırılır.
+  azami_durdurma_suresi_s: 5.0
+
   # Tip atanmayan deliklerin tipi. Arayüzün açılır listesinde de, komut
   # satırının --varsayilan-tip bayrağında da varsayılan budur ve TEK yerde
   # durur: ayrışsalardı aynı parça iki yoldan farklı öğretilirdi.
@@ -336,6 +357,28 @@ ogretme:
     # yarısını aşarsa tek bir delik ölçümlerin geliş sırasına göre birden
     # çok kümeye bölünebilir (vision/ogretme.py, birlestir docstring'i).
     azami_sacilma_mm: 0.5
+
+    # PLAKA BOYU ÇAPRAZ KONTROLÜ (Faz 18 PR 5). Beyan edilen boy ile karede
+    # bulunan en büyük konturun ORANINA bakılır — farkına değil, çünkü 10 kat
+    # sapma 120 mm'lik bir plakada da 12 mm'lik bir plakada da aynı ondalık
+    # hatasıdır. REDDETMEZ, UYARIR: kontrol yalnız plaka BULUNAMADIĞINDA
+    # koşuyor ve orada zaten reddedilmiş bir ölçüm var; buradan çıkan tek şey
+    # operatöre sebebini söyleyen bir cümle.
+    #
+    # 0.25 — "10 kat" saydığımız aralık 7.5x ile 12.5x arası. Gevşek olması
+    # şart: ölçülen kontur plakanın kendisi değil, perspektifte görünen ve
+    # eşiklemeyle kenarları biraz şişmiş hâlidir. Dar bir aralık, ondalık
+    # hatasını tam yakalaması gereken yerde kaçırırdı.
+    boyut_orani_toleransi: 0.25
+
+    # Beyanın konturla "uyuştuğu" sayılan aralık: 0.85x - 1.15x. Bu dal
+    # operatöre beyanın SORUN OLMADIĞINI söyler ve onu kadraja/ışığa yollar;
+    # ölçünün doğru olduğunu ELEMEK, yanlış olduğunu söylemek kadar değerli.
+    #
+    # Çap kontrolünün (azami_cap_farki_mm) sistematik %11 şişmeye karşı
+    # gevşek tutulmasıyla aynı sebep: plaka konturu da alan tabanlı bir
+    # eşiklemeden çıkıyor ve birkaç piksel şişik.
+    boyut_uyum_toleransi: 0.15
 
     # Ölçülen çap ile operatörün kumpas değeri arasındaki fark. Çapraz
     # kontrol: uyuşmuyorsa ya masada yanlış parça var ya ölçek yanlış.

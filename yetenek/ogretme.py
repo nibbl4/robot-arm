@@ -31,7 +31,7 @@ import contextlib
 import logging
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Mapping, Optional
+from typing import Any, Callable, Mapping, Optional, Sequence
 
 import yaml
 
@@ -43,7 +43,8 @@ from yetenek import tarama as tarama_yetenegi
 from yetenek.hareket import git
 from yetenek.hucre import Hucre
 from vision.tani import TaniVerebilen
-from yetenek.sonuclar import SEBEP_TAMAM
+from yetenek.kapi import Karar, OperatorKapisi
+from yetenek.sonuclar import SEBEP_OPERATOR_DURDURDU, SEBEP_TAMAM
 
 _kayitci = logging.getLogger("yetenek.ogretme")
 
@@ -197,6 +198,110 @@ class OlcumSonucu:
         )
 
 
+
+# --- plaka boyu çapraz kontrolü (Faz 18 PR 5) ----------------------------
+#
+# `CapUyarisi`'nin ikizi ve aynı kuralla çalışır: REDDETMEZ, UYARIR. Boşluğu
+# `arayuz/form.py` kendisi yazmıştı — çap için çapraz kontrol var, PLAKA BOYU
+# için yoktu ve 0.12 yerine 12 yazılınca dedektör "plaka bulunamadı" deyip
+# sebebini söyleyemiyordu.
+
+BOYUT_UYUYOR = "uyuyor"
+BOYUT_ONDALIK_KAYMASI = "ondalik_kaymasi"
+BOYUT_UYUSMUYOR = "uyusmuyor"
+
+
+@dataclass(frozen=True)
+class BoyutUyarisi:
+    """Beyan edilen plaka boyu ile karede bulunan konturun karşılaştırması.
+
+    durum: üç sabitten biri. `ondalik_kaymasi` operatöre ne yaptığını
+        söyleyebilen tek teşhistir; `uyuyor` ise beyanı ELEYİP onu doğru
+        yere (kadraj, ışık, parçanın düzlüğü) yollar ve en az diğeri kadar
+        değerlidir.
+    beyan_mm / olculen_mm: (UZUN, KISA) sırasıyla — eksen sırası DEĞİL.
+        Gerekçesi `boyut_capraz_kontrol` docstring'inde.
+    oran: uzun kenarların oranı (ölçülen / beyan).
+    """
+
+    durum: str
+    beyan_mm: tuple[float, float]
+    olculen_mm: tuple[float, float]
+    oran: float
+
+
+def boyut_capraz_kontrol(
+    beyan_boyut_m: Sequence[float],
+    olculen_kenarlar_m: Optional[Sequence[float]],
+    vision_cfg: Mapping[str, Any],
+) -> Optional[BoyutUyarisi]:
+    """Beyan edilen plaka boyunu karede bulunan konturla karşılaştırır.
+
+    Girdi `Tani.en_buyuk_aday_kenarlari_m`'dir ve o alan YALNIZ plaka
+    bulunamadığında dolar (vision/tani.py) — zaten doğru an budur: plaka
+    bulunduysa dedektör beyandan kurulmuş alan süzgecini geçmiş demektir ve
+    karşılaştıracak bir uyuşmazlık kalmamıştır.
+
+    KENARLAR SIRALANARAK KARŞILAŞTIRILIR. `cv2.minAreaRect`'in verdiği
+    (genişlik, yükseklik) sırası konturun dönüşüne göre değişir; sırayı
+    olduğu gibi karşılaştırmak, 120x80'lik bir plakayı doğru ölçüyle ama
+    eksenleri ters beyan eden operatöre VAR OLMAYAN bir hata gösterirdi.
+    Parçanın hangi kenarının X olduğu ayrı bir sorudur ve onun cevabı
+    besleme yönü beyanıdır, bu kontrol değil.
+
+    Ölçek bağımsızlığı bilinçli: oran bakılıyor, fark değil. 10 kat sapma
+    ondalık hatasıdır ve 120 mm'lik bir plakada da 12 mm'lik bir plakada da
+    aynı ondalık hatasıdır.
+    """
+    beyan = sorted((float(beyan_boyut_m[0]), float(beyan_boyut_m[1])), reverse=True)
+    if olculen_kenarlar_m is None or beyan[0] <= 0.0 or beyan[1] <= 0.0:
+        return None
+
+    olculen = sorted(
+        (float(olculen_kenarlar_m[0]), float(olculen_kenarlar_m[1])), reverse=True
+    )
+    if olculen[0] <= 0.0 or olculen[1] <= 0.0:
+        return None
+
+    oranlar = (olculen[0] / beyan[0], olculen[1] / beyan[1])
+    orani_tolerans = float(
+        ayarlar.al(vision_cfg, "ogretme.esikler.boyut_orani_toleransi")
+    )
+    uyum_tolerans = float(
+        ayarlar.al(vision_cfg, "ogretme.esikler.boyut_uyum_toleransi")
+    )
+
+    def _yakin(oran: float, hedef: float, tolerans: float) -> bool:
+        return abs(oran - hedef) <= hedef * tolerans
+
+    # HER İKİ KENAR DA kaymış olmalı. Tek kenarın 10 katı olması ondalık
+    # hatası değil, yanlış parça ya da yanlış ölçüm demektir.
+    if all(_yakin(oran, 10.0, orani_tolerans) for oran in oranlar) or all(
+        _yakin(oran, 0.1, orani_tolerans) for oran in oranlar
+    ):
+        durum = BOYUT_ONDALIK_KAYMASI
+    elif all(_yakin(oran, 1.0, uyum_tolerans) for oran in oranlar):
+        durum = BOYUT_UYUYOR
+    else:
+        durum = BOYUT_UYUSMUYOR
+
+    uyari = BoyutUyarisi(
+        durum=durum,
+        beyan_mm=(round(beyan[0] * 1000.0, 3), round(beyan[1] * 1000.0, 3)),
+        olculen_mm=(round(olculen[0] * 1000.0, 3), round(olculen[1] * 1000.0, 3)),
+        oran=round(oranlar[0], 4),
+    )
+    loglama.uyari(
+        _kayitci,
+        "plaka_boyu_capraz_kontrol",
+        durum=uyari.durum,
+        beyan_mm=list(uyari.beyan_mm),
+        olculen_mm=list(uyari.olculen_mm),
+        oran=uyari.oran,
+    )
+    return uyari
+
+
 def dedektoru_yenile(hucre: Hucre, beyan: "Beyan") -> None:
     """Hücrenin dedektörünü beyandan yeniden kurar.
 
@@ -221,6 +326,7 @@ def baglanti_kur(
     robot_cfg: Mapping[str, Any],
     hucre_cfg: Mapping[str, Any],
     vision_cfg: Mapping[str, Any],
+    kapi: Optional[OperatorKapisi] = None,
 ):
     """Kol, kamera ve parça sahnesini kurar — DEDEKTÖRSÜZ.
 
@@ -232,6 +338,13 @@ def baglanti_kur(
     EKSİKSİZ KURULUM HÂLÂ TEK ÇAĞRIDIR (`hucre_kur`) ve çağıranların
     tamamı onu kullanır. Bu taban ondan TÜREMİŞTİR, yerine geçmez —
     aksi hâlde `hucre_kur`'un aşağıdaki uyarısı boşa düşerdi.
+
+    `kapi` OPERATÖRÜN DURDURMA YOLUDUR ve İSTEĞE BAĞLIDIR (Faz 18 PR 5).
+    Verilmezse `Hucre` `OtomatikKapi` takar (yetenek/hucre.py) ve davranış
+    kapı eklenmeden önceki hâliyle BİREBİR aynı kalır: komut satırı,
+    senaryo ve testler bu yoldan koşar, §3'ün rakamları kıpırdamaz.
+    Verilirse kolu durduran kod YENİDEN YAZILMAZ — yetenek/bekleme.py
+    zaten her hareket yoklama döngüsünün içinde `yokla()` çağırıyor.
     """
     from common import fabrika
 
@@ -261,6 +374,7 @@ def baglanti_kur(
                     robot_cfg=dict(robot_cfg),
                     hucre_cfg=dict(hucre_cfg),
                     vision_cfg=dict(vision_cfg),
+                    kapi=kapi,
                 ),
                 parca_sahnesi,
             )
@@ -276,6 +390,7 @@ def hucre_kur(
     robot_cfg: Mapping[str, Any],
     hucre_cfg: Mapping[str, Any],
     vision_cfg: Mapping[str, Any],
+    kapi: Optional[OperatorKapisi] = None,
 ):
     """Öğretme için kol, kamera ve dedektörü kurar; çıkışta kapatır.
 
@@ -292,7 +407,10 @@ def hucre_kur(
     Parça sahnesi de verilir: simülasyonda gerçek konumları bilen odur
     (`--olc`), gerçek hücrede None döner ve çağıran bunu varsayar.
     """
-    with baglanti_kur(robot_cfg, hucre_cfg, vision_cfg) as (hucre, parca_sahnesi):
+    with baglanti_kur(robot_cfg, hucre_cfg, vision_cfg, kapi) as (
+        hucre,
+        parca_sahnesi,
+    ):
         dedektoru_yenile(hucre, beyan)
         yield (hucre, parca_sahnesi)
 
@@ -409,9 +527,14 @@ def onizleme_karesi(hucre: Hucre) -> Gozlem:
             f"ogretme.onizleme_pozu '{poz_adi}' tarama.pozlar icinde yok"
         )
 
-    if not _tarama_pozuna_git(hucre, secilen):
-        loglama.uyari(_kayitci, "onizleme_pozuna_gidilemedi", poz=poz_adi)
-        raise SurucuHatasi(f"onizleme tarama pozuna gidilemedi: {poz_adi}")
+    sebep = tarama_yetenegi.tarama_pozuna_git(hucre, secilen)
+    if sebep != SEBEP_TAMAM:
+        loglama.uyari(
+            _kayitci, "onizleme_pozuna_gidilemedi", poz=poz_adi, sebep=sebep
+        )
+        raise SurucuHatasi(
+            f"onizleme tarama pozuna gidilemedi: {poz_adi} ({sebep})"
+        )
 
     gozlem = bak(hucre, poz_adi)
     loglama.olay(
@@ -425,13 +548,20 @@ def turlari_topla(
     hucre: Hucre,
     ilerleme: Optional[Ilerleme] = None,
     gozlemci: Optional[Gozlemci] = None,
-) -> tuple[list[tuple], list[Poz]]:
+) -> tuple[list[tuple], list[Poz], str]:
     """Her tarama pozundan birkaç kare alır, delikleri plaka çerçevesine indirir.
 
     Birden çok tarama pozu kullanılmasının sebebi tarama yeteneğindekiyle
     aynı: tek bir bakış geometrisine körleşmemek. Öğretmede bu daha da
     önemlidir, çünkü buradan çıkan sayı tarife YAZILIR ve sonraki bütün
     koşuların referansı olur; tek açının sistematik yanlılığı kalıcı olur.
+
+    ÜÇÜNCÜ DÖNÜŞ DEĞERİ SEBEPTİR (Faz 18 PR 5): `tamam` ya da
+    `operator_durdurdu`. Operatör durdurduğunda **bütün poz döngüsü kırılır**
+    ve bu bir poza gidilememesinden AYRI tutulur: gidilememek bir arızadır ve
+    bir sonraki poz denenir, durdurma ise bir karardır — "Durdur"a basan
+    operatörün kolun bir sonraki poza gitmesini izlemesi, düğmenin yalan
+    söylemesi olurdu.
     """
     kare_sayisi = int(ayarlar.al(hucre.vision_cfg, "ogretme.poz_basina_kare"))
     tarama_pozlari = list(ayarlar.al(hucre.hucre_cfg, "tarama.pozlar"))
@@ -443,11 +573,31 @@ def turlari_topla(
         ad = str(ayarlar.al(tarama_pozu, "ad"))
         _bildir(ilerleme, ASAMA_POZ, poz_sirasi, len(tarama_pozlari))
 
-        if not _tarama_pozuna_git(hucre, tarama_pozu):
-            loglama.uyari(_kayitci, "tarama_pozuna_gidilemedi", poz=ad)
+        sebep = tarama_yetenegi.tarama_pozuna_git(hucre, tarama_pozu)
+        if sebep == SEBEP_OPERATOR_DURDURDU:
+            loglama.olay(_kayitci, "ogretme_durduruldu", poz=ad, tur=len(turlar))
+            return turlar, plaka_pozlari, SEBEP_OPERATOR_DURDURDU
+        if sebep != SEBEP_TAMAM:
+            loglama.uyari(_kayitci, "tarama_pozuna_gidilemedi", poz=ad, sebep=sebep)
             continue
 
         for kare_sirasi in range(1, kare_sayisi + 1):
+            # KAPI KARE DÖNGÜSÜNDE DE YOKLANIYOR. `yetenek/bekleme.py` yalnız
+            # HAREKET beklemelerinin içinde yokluyor; kare almak hareket
+            # değildir ve poz başına dört kare ~2.4 saniye sürüyor. Yoklama
+            # burada olmasaydı durdurma ancak bir sonraki poz geçişinde
+            # yakalanırdı — ölçüldü: 1.204 s (2026-09-24). Kamera çağrısının
+            # ORTASINDA kesilemiyor, o yüzden sınır bir kare (~0.6 s).
+            #
+            # Kapısız hücrede `OtomatikKapi` daima DEVAM döner: bu satır
+            # komut satırı yolunda atıldır ve §3'ün rakamları kıpırdamaz.
+            if hucre.kapi.yokla() is not Karar.DEVAM:
+                loglama.olay(
+                    _kayitci, "ogretme_durduruldu",
+                    poz=ad, kare=kare_sirasi, tur=len(turlar),
+                )
+                return turlar, plaka_pozlari, SEBEP_OPERATOR_DURDURDU
+
             _bildir(ilerleme, ASAMA_KARE, kare_sirasi, kare_sayisi)
 
             gozlem = bak(hucre, ad)
@@ -465,7 +615,7 @@ def turlari_topla(
 
         loglama.olay(_kayitci, "ogretme_pozu_tamam", poz=ad, tur=len(turlar))
 
-    return turlar, plaka_pozlari
+    return turlar, plaka_pozlari, SEBEP_TAMAM
 
 
 def olc(
@@ -480,7 +630,13 @@ def olc(
     arayüzün ömür yönetimi farklıdır (arayüzde ölçüm bir iş parçacığında
     koşar). Bu modül bağlantı sahibi olsaydı ikisinden biri yanlış olurdu.
     """
-    turlar, plaka_pozlari = turlari_topla(hucre, ilerleme, gozlemci)
+    turlar, plaka_pozlari, sebep = turlari_topla(hucre, ilerleme, gozlemci)
+
+    # DURDURMA, PLAKA YOKLUĞUNDAN ÖNCE KARŞILANIR. İlk pozda durdurulan bir
+    # ölçümde hiç plaka pozu toplanmamış olur; sıra ters olsaydı operatöre
+    # kendi bastığı düğmenin sonucu "plaka görülemedi" diye gösterilirdi.
+    if sebep == SEBEP_OPERATOR_DURDURDU:
+        return _red(SEBEP_OPERATOR_DURDURDU, plaka_pozlari=tuple(plaka_pozlari))
 
     if not plaka_pozlari:
         return _red(ogretme_mantigi.SEBEP_PLAKA_YOK)
@@ -527,6 +683,48 @@ def olc(
     )
 
 
+# Üretilen tarifin başlığının İLK SATIRI. Hem yazılırken kullanılıyor hem de
+# bir dosyanın öğretmeden mi çıktığını anlamak için okunuyor — iki kopya,
+# elle yazılmış bir dosyayı "öğretilmiş" sanan bir tanıma demekti.
+URETILDI_IMI = "# ÖĞRETİLMİŞ PARÇA TARİFİ"
+
+TARIF_YOK = "yok"
+TARIF_OGRETILMIS = "ogretilmis"
+TARIF_ELLE_YAZILMIS = "elle_yazilmis"
+
+
+class UzerineYazmaHatasi(Exception):
+    """Var olan bir tarifin üstüne AÇIK izin olmadan yazılmak istendi."""
+
+
+def tarif_durumu(yol: Path) -> str:
+    """Bu yolda ne var: hiçbir şey, öğretilmiş bir tarif, ya da elle yazılmış.
+
+    Ayrım operatöre gösterilecek uyarının ağırlığını belirler, davranışı
+    DEĞİL (yedek her iki durumda da alınır). Elle yazılmış bir dosyanın
+    ağır olmasının sebebi somut: `config/parts/plaka.yaml` senaryonun
+    referansı ve içinde öğretmenin ÜRETMEDİĞİ bir `simulasyon` bölümü var
+    (`yaz`'ın başlığı bunu kendisi yazıyor). Üzerine öğretilmiş bir tarif
+    yazmak o bölümü sessizce siler ve `app/senaryo.py` bir daha koşmaz.
+
+    Okunamayan dosya ELLE YAZILMIŞ sayılır: şüphede ağır olan taraf seçilir.
+    """
+    yol = Path(yol)
+    if not yol.exists():
+        return TARIF_YOK
+    try:
+        ilk_satir = yol.read_text(encoding="utf-8").lstrip().splitlines()[0]
+    except (OSError, UnicodeDecodeError, IndexError):
+        return TARIF_ELLE_YAZILMIS
+    return TARIF_OGRETILMIS if ilk_satir.startswith(URETILDI_IMI) else TARIF_ELLE_YAZILMIS
+
+
+def yedek_yolu(yol: Path) -> Path:
+    """Üzerine yazmadan önce eski hâlin konacağı yer: `<ad>.yaml.yedek`."""
+    yol = Path(yol)
+    return yol.with_name(yol.name + ".yedek")
+
+
 def tarife_cevir(beyan: Beyan, sonuc: OlcumSonucu) -> dict[str, Any]:
     """Ölçüm sonucunu parça tarifine çevirir — `vision/ogretme.py`'ye devreder."""
     return ogretme_mantigi.tarife_cevir(
@@ -534,14 +732,45 @@ def tarife_cevir(beyan: Beyan, sonuc: OlcumSonucu) -> dict[str, Any]:
     )
 
 
-def yaz(yol: Path, tarif: dict, sonuc: ogretme_mantigi.OgretmeSonucu) -> Path:
+def yaz(
+    yol: Path,
+    tarif: dict,
+    sonuc: ogretme_mantigi.OgretmeSonucu,
+    uzerine_yaz: bool = False,
+) -> Path:
     """Tarifi diske yazar — hangi sayının nereden geldiği başlıkta durur.
 
     Altı ay sonra bu dosyaya bakan biri hangi sayıya ne kadar güveneceğini
     bilmelidir. Ölçülen konumların yanında saçılması da yazılır; kumpasla
     girilen değerlerin ise ölçüsü yoktur, operatörün elidir.
+
+    **VAR OLAN DOSYANIN ÜSTÜNE İZİNSİZ YAZILMAZ** (Faz 18 PR 5). Bu fonksiyon
+    2026-09-24'e kadar sessizce üzerine yazıyordu ve ad olarak `plaka` yazan
+    bir operatör senaryonun referans tarifini geri alınamaz biçimde
+    siliyordu. Koruma SUNUMDA değil BURADA: sunuma konsaydı yalnız o yolu
+    korurdu, oysa yazan üç taraf var (komut satırı, arayüz ve yarın
+    yazılacak üçüncüsü).
+
+    İzin verildiğinde ÖNCE YEDEK alınır (`yedek_yolu`). Öğretilmiş/elle
+    yazılmış ayrımı yalnız operatöre gösterilecek uyarının ağırlığını
+    değiştirir, buradaki davranışı değil — iki ayrı davranış, ikisinden
+    birinin sınanmadan kalması demekti.
     """
     yol = Path(yol)
+    if yol.exists():
+        if not uzerine_yaz:
+            raise UzerineYazmaHatasi(
+                f"tarif zaten var: {yol} (durum: {tarif_durumu(yol)})"
+            )
+        yedek = yedek_yolu(yol)
+        yedek.write_bytes(yol.read_bytes())
+        loglama.uyari(
+            _kayitci,
+            "tarif_uzerine_yazildi",
+            yol=str(yol),
+            durum=tarif_durumu(yol),
+            yedek=str(yedek),
+        )
     yol.parent.mkdir(parents=True, exist_ok=True)
 
     govde = yaml.safe_dump(
@@ -555,7 +784,7 @@ def yaz(yol: Path, tarif: dict, sonuc: ogretme_mantigi.OgretmeSonucu) -> Path:
         for delik in sonuc.delikler
     )
 
-    baslik = f"""# ÖĞRETİLMİŞ PARÇA TARİFİ — app/ogretme.py üretti, elle yazılmadı.
+    baslik = f"""{URETILDI_IMI} — app/ogretme.py üretti, elle yazılmadı.
 #
 # HANGİ SAYI NEREDEN GELDİ (PROJE.md §2 madde 8):
 #
@@ -669,21 +898,6 @@ def _cap_uyarilari(
             )
             uyarilar.append(uyari)
     return tuple(uyarilar)
-
-
-def _tarama_pozuna_git(hucre: Hucre, tarama_pozu: dict) -> bool:
-    """Kolu tarama pozuna götürür — tarama yeteneğiyle aynı yol.
-
-    Önce başlangıç duruşundan geçilir: ters kinematik yerel bir çözücüdür ve
-    bir tarama pozundan diğerine doğrudan geçildiğinde bilek limite dayanıp
-    çözüm bulunamayabiliyor (config/cell.yaml'daki ölçülmüş not).
-    """
-    if tarama_yetenegi.baslangic_durusuna_don(hucre) != SEBEP_TAMAM:
-        return False
-    hedef = Poz.rpy_den(
-        ayarlar.al(tarama_pozu, "konum_m"), ayarlar.al(tarama_pozu, "rpy_rad")
-    )
-    return git(hucre, hucre.tabandan_dunyaya(hedef)).basarili
 
 
 def _mantik_beyani(beyan: Beyan) -> dict[str, Any]:

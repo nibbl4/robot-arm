@@ -380,13 +380,37 @@ def test_pencere_varsayilan_tipi_ayardan_seciyor(pencere, vision_cfg: dict) -> N
 
 
 @qt_gerekli
-def test_iptal_forma_donduruyor_ve_yazmiyor(pencere) -> None:
-    """İptal edilen ölçüm dosya YAZMAZ ve pencere forma döner."""
-    from arayuz.ogretme_penceresi import SAYFA_BEYAN
+def test_durdurma_dosya_yazmiyor_ve_sayfayi_DEGISTIRMIYOR(pencere) -> None:
+    """Durdurulan ölçüm dosya YAZMAZ — ve sayfa yerinde kalır.
 
-    pencere.sonucu_goster(_olcum_sonucu())
-    pencere.olcumu_iptal_et()
-    assert pencere.sayfa() == SAYFA_BEYAN
+    Sayfanın değişmemesi davranışın kendisi: yumuşak durdurma kolun
+    durmasını BEKLİYOR ve cevap çocuktan `operator_durdurdu` sonucu olarak
+    geliyor. Hemen Beyan sayfasına dönmek, kol hâlâ hareket ediyorken
+    operatöre "bitti" demek olurdu.
+    """
+    from arayuz.ogretme_penceresi import SAYFA_OLCUM
+
+    class _SahteIsci:
+        def __init__(self) -> None:
+            self.durduruldu = False
+            self.iptal_edildi = False
+
+        def durdur(self) -> None:
+            self.durduruldu = True
+
+        def iptal_et(self) -> None:
+            self.iptal_edildi = True
+
+    isci = _SahteIsci()
+    pencere._isci = isci
+    pencere._sayfalar.setCurrentIndex(SAYFA_OLCUM)
+
+    pencere.olcumu_durdur()
+
+    assert isci.durduruldu, "yumusak durdurma cagrilmadi"
+    assert not isci.iptal_edildi, "pencere DOGRUDAN terminate etti"
+    assert pencere.sayfa() == SAYFA_OLCUM, "kol dururken sayfa degisti"
+    assert not pencere.durdur_dugmesi.isEnabled(), "ikinci basis engellenmedi"
     assert pencere.kaydet() is None
     assert pencere.yazilan_yol is None
 
@@ -508,6 +532,7 @@ def _sahte_onizleme(**degisiklikler):
         "olcek_m": 0.000542,
         "plaka_bulundu": True,
         "en_buyuk_aday_kenarlari_m": None,
+        "boyut_uyarisi": None,
     }
     varsayilan.update(degisiklikler)
     return Onizleme(**varsayilan)
@@ -679,3 +704,539 @@ def test_karesiz_hata_beyana_donuyor(pencere) -> None:
 
     assert pencere.sayfa() == SAYFA_BEYAN
     assert not pencere._kare_gorunumu.kare_var_mi()
+
+
+# --- işçi: kademeli durdurma (Faz 18 PR 5) -------------------------------
+#
+# İşçinin durdurma mantığı Qt sinyali göndermiyor, yalnız durum tutuyor —
+# bu yüzden pencere açmadan sınanabiliyor. Sınanan şey iki karar: bayat bir
+# durdurma sonraki isteği zehirliyor mu, ve yumuşak durdurma cevapsız
+# kalınca zorlamaya yükseliyor mu.
+
+
+def _isci(vision_cfg):
+    """Qt'siz kurulabilen işçi — `run()` çağrılmadığı için süreç doğmaz."""
+    from arayuz.isci import OlcumIscisi
+
+    return OlcumIscisi({}, {}, vision_cfg)
+
+
+@qt_gerekli
+def test_istek_gonderilince_bayat_durdurma_temizleniyor(vision_cfg) -> None:
+    """Durdurulan bir ölçümden sonra "Ölç"e basılırsa yeniden ölçülmeli.
+
+    Olay kurulu kalsaydı yeni ölçüm ilk hareket yoklamasında anında durur
+    ve operatör düğmeye bastığı hâlde hiçbir şey olmadığını görürdü.
+    """
+    isci = _isci(vision_cfg)
+    try:
+        isci.durdur()
+        assert isci._dur_olayi.is_set()
+
+        isci.olc(beyan=None)
+
+        assert not isci._dur_olayi.is_set(), "bayat durdurma yeni istege tasindi"
+        assert isci._durdurma_baslangici_s is None
+    finally:
+        isci._istek_kuyrugu.close()
+
+
+@qt_gerekli
+def test_durdurma_butcesi_dolmadan_zorlamaya_YUKSELMIYOR(vision_cfg) -> None:
+    """Kol duruyor olabilir; bütçe dolmadan terminate etmek bağlantıyı
+    gereksiz yere öldürürdü."""
+    isci = _isci(vision_cfg)
+    try:
+        isci.durdur()
+        assert not isci._durdurmayi_zorlamali()
+    finally:
+        isci._istek_kuyrugu.close()
+
+
+@qt_gerekli
+def test_durdurma_cevapsiz_kalinca_zorlamaya_yukseliyor(vision_cfg) -> None:
+    """Kamera render'ının (565 ms) ortasında kapı yoklanamıyor; takılan bir
+    sürücüde yumuşak durdurma hiç cevap vermeyebilir."""
+    import time
+
+    isci = _isci(vision_cfg)
+    try:
+        isci.durdur()
+        # Son tarih MONOTONİK saatten okunuyor, mesaj başına sayaçtan değil:
+        # ilerleme üreten takılmış bir ölçüm bütçeyi uzatamamalı.
+        isci._durdurma_baslangici_s = time.monotonic() - (
+            isci._azami_durdurma_s + 1.0
+        )
+        assert isci._durdurmayi_zorlamali()
+    finally:
+        isci._istek_kuyrugu.close()
+
+
+@qt_gerekli
+def test_durdurma_istenmeden_zorlama_hic_gundeme_gelmiyor(vision_cfg) -> None:
+    """Boşta bekleyen bir işçi kendi kendini sonlandırmamalı."""
+    isci = _isci(vision_cfg)
+    try:
+        assert isci._durdurma_baslangici_s is None
+        assert not isci._durdurmayi_zorlamali()
+    finally:
+        isci._istek_kuyrugu.close()
+
+
+@qt_gerekli
+def test_cevap_gelince_durdurma_son_tarihi_kalkiyor(vision_cfg) -> None:
+    """Çocuktan nihai cevap geldi: durdurma yerine oturdu ya da iş bitti."""
+    isci = _isci(vision_cfg)
+    try:
+        isci.durdur()
+        isci._bekleyeni_temizle()
+        assert isci._durdurma_baslangici_s is None
+    finally:
+        isci._istek_kuyrugu.close()
+
+
+# --- deliksiz ret: boş tabloya düşmüyor (Faz 18 PR 5) --------------------
+
+
+def _deliksiz_ret(sebep: str):
+    """`plaka_yok`, `yaw_aralik_disi`, `operator_durdurdu` böyle döner.
+
+    `yetenek/ogretme._red` hiç delik üretmeden bir `OlcumSonucu` kurar;
+    onay sayfası o durumda boş bir tablo ve boş bir çizim gösteriyordu.
+    """
+    return cekirdek.OlcumSonucu(
+        kabul=False,
+        sebep=sebep,
+        ogretme=ogretme_mantigi.OgretmeSonucu(gecerli=False, sebep=sebep),
+    )
+
+
+@qt_gerekli
+def test_deliksiz_ret_KAREYE_dusuyor_bos_tabloya_degil(pencere) -> None:
+    """Bakılacak yer tabloda değil karede: orada hiç sayı yok."""
+    import numpy as np
+
+    from arayuz.ogretme_penceresi import SAYFA_ONIZLEME
+
+    pencere.sonucu_goster(
+        _deliksiz_ret("plaka_yok"),
+        _sahte_onizleme(
+            kare_cizilmis_bgr=np.zeros((8, 8, 3), dtype=np.uint8),
+            plaka_bulundu=False,
+            en_buyuk_aday_kenarlari_m=(0.120, 0.080),
+        ),
+    )
+
+    assert pencere.sayfa() == SAYFA_ONIZLEME
+    assert pencere._kare_gorunumu.kare_var_mi()
+    assert pencere.kaydet() is None, "reddedilen olcum yazilabilir kaldi"
+
+
+@qt_gerekli
+def test_durdurulan_olcum_SEBEBINI_cumleyle_soyluyor(pencere) -> None:
+    """Ekranda `operator_durdurdu` diye bir sebep kodu görünmemeli.
+
+    Sebep SABİTLERİ yetenek katmanının sözleşmesi; cümleye çevirmek sunumun
+    işi (yetenek/kapi.py'nin kuralı).
+    """
+    import numpy as np
+
+    pencere.sonucu_goster(
+        _deliksiz_ret("operator_durdurdu"),
+        _sahte_onizleme(kare_cizilmis_bgr=np.zeros((8, 8, 3), dtype=np.uint8)),
+    )
+
+    metin = pencere._onizleme_durumu.text()
+    assert "operator_durdurdu" not in metin, "ham sebep kodu ekrana sizdi"
+    assert "durduruldu" in metin.lower()
+    # En önemli kısım: bağlantı yaşadığı için yeniden denemek ucuz.
+    assert "yeniden" in metin.lower()
+
+
+@qt_gerekli
+def test_karesiz_deliksiz_ret_BEYANA_donuyor(pencere) -> None:
+    """Gösterilecek kare yoksa boş bir görüntü alanı bırakılmaz."""
+    from arayuz.ogretme_penceresi import SAYFA_BEYAN
+
+    pencere.sonucu_goster(_deliksiz_ret("plaka_yok"), None)
+
+    assert pencere.sayfa() == SAYFA_BEYAN
+    assert not pencere._kare_gorunumu.kare_var_mi()
+
+
+@qt_gerekli
+def test_DELIKLI_ret_onay_sayfasinda_kaliyor(pencere) -> None:
+    """Eşikte reddedilen ama ölçülmüş bir sonuçta bakılacak sayılar VAR.
+
+    `sacilma_buyuk` tam olarak bu: delikler ölçülmüş, saçılmaları tabloda
+    duruyor ve operatörün görmesi gereken şey o sayılar.
+    """
+    from arayuz.ogretme_penceresi import SAYFA_ONAY
+
+    pencere.sonucu_goster(_olcum_sonucu(kabul=False, sacilma_m=0.002))
+
+    assert pencere.sayfa() == SAYFA_ONAY
+    assert pencere.tablo.rowCount() == 3
+    assert not pencere.kaydet_dugmesi.isEnabled()
+
+
+# --- plaka boyu çapraz kontrolü, ekranda (Faz 18 PR 5) -------------------
+
+
+def _boyut_uyarisi(durum: str, beyan_mm=(12.0, 8.0), olculen_mm=(120.0, 80.0),
+                   oran: float = 10.0):
+    return cekirdek.BoyutUyarisi(
+        durum=durum, beyan_mm=beyan_mm, olculen_mm=olculen_mm, oran=oran
+    )
+
+
+def _kenarli_onizleme(uyari):
+    return _sahte_onizleme(
+        plaka_bulundu=False,
+        en_buyuk_aday_kenarlari_m=(0.120, 0.080),
+        boyut_uyarisi=uyari,
+    )
+
+
+@qt_gerekli
+def test_ondalik_kaymasi_EKRANDA_adiyla_soyleniyor(pencere) -> None:
+    """PR 5'in varlık sebebi bu cümle.
+
+    `arayuz/form.py` 2026-09-09'dan beri şunu yazıyordu: 0.12 yerine 12
+    yazılırsa *"sebebi operatöre hiç anlatılmaz."*
+    """
+    metin = pencere._onizleme_metni(
+        _kenarli_onizleme(_boyut_uyarisi(cekirdek.BOYUT_ONDALIK_KAYMASI))
+    )
+
+    assert "ONDALIK KAYMASI" in metin
+    assert "120x80 mm" in metin, "bulunan kontur olcusu kayboldu"
+    assert "12x8 mm" in metin, "beyan ekranda yok"
+    assert "küçüğü" in metin, "kaymanin YONU soylenmemis"
+    assert "MİLİMETRE" in metin
+
+
+@qt_gerekli
+def test_ters_yonlu_kayma_BUYUGU_diyor(pencere) -> None:
+    metin = pencere._onizleme_metni(
+        _kenarli_onizleme(
+            _boyut_uyarisi(
+                cekirdek.BOYUT_ONDALIK_KAYMASI,
+                beyan_mm=(120.0, 80.0),
+                olculen_mm=(12.0, 8.0),
+                oran=0.1,
+            )
+        )
+    )
+    assert "büyüğü" in metin
+
+
+@qt_gerekli
+def test_uyusan_beyan_operatoru_KADRAJA_yolluyor(pencere) -> None:
+    """Ölçüyü ELEMEK, yanlış olduğunu söylemek kadar değerli: operatör
+    aksi hâlde doğru olan sayıyı tekrar tekrar düzeltmeye çalışır."""
+    metin = pencere._onizleme_metni(
+        _kenarli_onizleme(_boyut_uyarisi(cekirdek.BOYUT_UYUYOR, oran=1.0))
+    )
+
+    assert "UYUŞUYOR" in metin
+    assert "sorun ölçüde değil" in metin
+    assert "kadraj" in metin.lower() or "ışık" in metin.lower()
+
+
+@qt_gerekli
+def test_capraz_kontrol_yoksa_ESKI_metin_korunuyor(pencere) -> None:
+    """Tanı üretmeyen bir dedektörde uyarı None kalır; ekran susmamalı."""
+    metin = pencere._onizleme_metni(_kenarli_onizleme(None))
+
+    assert "Plaka BULUNAMADI" in metin
+    assert "120x80 mm" in metin
+
+
+@qt_gerekli
+def test_boyut_uyarisi_sureç_sinirindan_geciyor() -> None:
+    """`BoyutUyarisi` çocuk süreçte üretilip kuyruktan geçiyor.
+
+    Turşulanamasaydı süreç kuyruğa hiçbir şey bırakmadan ölür ve pencere
+    sonsuza kadar "ölçülüyor" ekranında kalırdı.
+    """
+    import pickle
+
+    paket = _kenarli_onizleme(_boyut_uyarisi(cekirdek.BOYUT_ONDALIK_KAYMASI))
+    geri = pickle.loads(pickle.dumps(paket))
+
+    assert geri.boyut_uyarisi.durum == cekirdek.BOYUT_ONDALIK_KAYMASI
+    assert geri.boyut_uyarisi.olculen_mm == (120.0, 80.0)
+
+
+# --- üzerine yazma, ekranda (Faz 18 PR 5) --------------------------------
+
+
+def _beyan():
+    """Onay ekranının ihtiyaç duyduğu geçerli beyan."""
+    from common import ayarlar
+
+    tipler = cekirdek.delik_tipleri(ayarlar.yukle("vision.yaml"))
+    beyan, hatalar = form.beyani_kur(_metinler(), tipler, "vida", True)
+    assert not hatalar, hatalar
+    return beyan
+
+
+
+@qt_gerekli
+def test_var_olan_tarif_ILK_TIKLAMADA_yazilmiyor(pencere, monkeypatch, tmp_path) -> None:
+    """Referans bir tarifi kaybetmek geri alınamaz; bu ekran onu 2026-09-24'e
+    kadar sessizce siliyordu."""
+    yol = tmp_path / "zaten_var.yaml"
+    yol.write_text("elle yazilmis\n", encoding="utf-8")
+    monkeypatch.setattr(cekirdek, "cikti_yolu", lambda ad: yol)
+
+    pencere._beyan = _beyan()
+    pencere.sonucu_goster(_olcum_sonucu())
+
+    assert pencere.kaydet() is None, "ilk tiklamada yazdi"
+    assert yol.read_text(encoding="utf-8") == "elle yazilmis\n"
+    assert pencere.uzerine_yaz_dugmesi.isVisible() or pencere.isHidden()
+    assert pencere.yazilan_yol is None
+
+
+@qt_gerekli
+def test_onaydan_sonra_yaziyor_ve_YEDEGIN_YOLUNU_soyluyor(
+    pencere, monkeypatch, tmp_path
+) -> None:
+    yol = tmp_path / "zaten_var.yaml"
+    yol.write_text("elle yazilmis\n", encoding="utf-8")
+    monkeypatch.setattr(cekirdek, "cikti_yolu", lambda ad: yol)
+
+    pencere._beyan = _beyan()
+    pencere.sonucu_goster(_olcum_sonucu())
+    pencere.kaydet()
+
+    yazilan = pencere._uzerine_yaz()
+
+    assert yazilan == yol
+    assert cekirdek.yedek_yolu(yol).read_text(encoding="utf-8") == "elle yazilmis\n"
+    assert "Eski hâli" in pencere.uyari_etiketi.text()
+    assert cekirdek.yedek_yolu(yol).name in pencere.uyari_etiketi.text()
+
+
+@qt_gerekli
+def test_yeni_ad_TEK_TIKLAMADA_yaziliyor(pencere, monkeypatch, tmp_path) -> None:
+    """Koruma, olmayan bir dosya için operatörü ikinci bir tıklamaya
+    zorlamamalı — her kayıtta onay istemek onayı anlamsızlaştırır."""
+    yol = tmp_path / "yeni.yaml"
+    monkeypatch.setattr(cekirdek, "cikti_yolu", lambda ad: yol)
+
+    pencere._beyan = _beyan()
+    pencere.sonucu_goster(_olcum_sonucu())
+
+    assert pencere.kaydet() == yol
+    assert yol.exists()
+    assert not cekirdek.yedek_yolu(yol).exists()
+
+
+@qt_gerekli
+def test_ELLE_YAZILMIS_tarif_daha_agir_uyariyor(pencere) -> None:
+    """Kaybedilen şey farklı: elle yazılmış tarif öğretmenin üretmediği
+    bölümler içerebilir (`simulasyon`) ve senaryo bir daha koşmaz."""
+    ogretilmis = pencere._uzerine_yazma_metni("x", cekirdek.TARIF_OGRETILMIS)
+    elle = pencere._uzerine_yazma_metni("x", cekirdek.TARIF_ELLE_YAZILMIS)
+
+    assert "DİKKAT" not in ogretilmis
+    assert "DİKKAT" in elle
+    assert "simulasyon" in elle
+    for metin in (ogretilmis, elle):
+        assert ".yedek" in metin, "yedegin yolu soylenmemis"
+
+
+@qt_gerekli
+def test_beyan_sayfasi_var_olan_adi_ONCEDEN_soyluyor(pencere) -> None:
+    """Yanlış seçimi ÖNLEME yarısı: ölçümü koşup onay ekranına geldikten
+    sonra ad değiştirmek on dakikayı çöpe atmak demek."""
+    assert pencere._ad_notu_metni("") == ""
+    assert pencere._ad_notu_metni("boyle_bir_parca_yok") == ""
+
+    ogretilmis = pencere._ad_notu_metni("plaka_ogretilen")
+    assert "zaten öğretilmiş" in ogretilmis
+    assert "yedek" in ogretilmis
+
+    elle = pencere._ad_notu_metni("plaka")
+    assert "ELLE YAZILMIŞ" in elle
+    assert "simulasyon" in elle
+
+
+@qt_gerekli
+def test_ad_kutusu_degisince_not_guncelleniyor(pencere) -> None:
+    """Not doğrulamada değil YAZARKEN çıkmalı."""
+    pencere._kutular[form.AD].setText("plaka")
+    assert "ELLE YAZILMIŞ" in pencere._ad_notu.text()
+
+    pencere._kutular[form.AD].setText("boyle_bir_parca_yok")
+    assert pencere._ad_notu.text() == ""
+
+
+@qt_gerekli
+def test_yeni_sonuc_eski_UZERINE_YAZ_dugmesini_temizliyor(
+    pencere, monkeypatch, tmp_path
+) -> None:
+    """Bir önceki ölçümden kalan düğme, şu anki sonucun onayı sanılırdı."""
+    yol = tmp_path / "zaten_var.yaml"
+    yol.write_text("x\n", encoding="utf-8")
+    monkeypatch.setattr(cekirdek, "cikti_yolu", lambda ad: yol)
+
+    pencere._beyan = _beyan()
+    pencere.sonucu_goster(_olcum_sonucu())
+    pencere.kaydet()
+
+    pencere.sonucu_goster(_olcum_sonucu())
+
+    assert not pencere.uzerine_yaz_dugmesi.isVisible()
+
+
+# --- simetri gölgesi ve toplu tip ataması (Faz 18 PR 5) ------------------
+
+
+@qt_gerekli
+def test_simetri_uyarisinda_GOLGE_ciziliyor(pencere) -> None:
+    """Uyarı 2026-09-09'dan beri yalnız metindi ve metin belirsizliği
+    ANLATIYOR, GÖSTERMİYORDU."""
+    pencere._beyan = _beyan()
+
+    pencere.sonucu_goster(_olcum_sonucu(simetri=True))
+    assert pencere._cizim._yansimalar, "golge ciziminde yansima yok"
+
+    pencere.sonucu_goster(_olcum_sonucu(simetri=False))
+    assert not pencere._cizim._yansimalar, "uyari yokken golge cizilmis"
+
+
+@qt_gerekli
+def test_golge_KARARIN_kullandigi_sayilar(pencere) -> None:
+    """Ayrı hesaplansaydı uyarı "simetrik" derken çizim örtüşmeyen iki küme
+    gösterebilir ve operatör hangisine inanacağını bilemezdi."""
+    sonuc = _olcum_sonucu(simetri=True)
+    pencere._beyan = _beyan()
+    pencere.sonucu_goster(sonuc)
+
+    assert pencere._cizim._yansimalar == ogretme_mantigi.yansima_noktalari(
+        sonuc.delikler
+    )
+
+
+@qt_gerekli
+def test_hepsine_uygula_BUTUN_satirlari_degistiriyor(pencere) -> None:
+    pencere._beyan = _beyan()
+    pencere.sonucu_goster(_olcum_sonucu())
+
+    pencere._toplu_tip.setCurrentText("pim")
+    pencere.hepsine_uygula()
+
+    secilenler = {ad: k.currentText() for ad, k in pencere._tip_kutulari.items()}
+    assert set(secilenler.values()) == {"pim"}
+
+
+@qt_gerekli
+def test_secilene_uygula_YALNIZ_secili_satiri_degistiriyor(pencere) -> None:
+    pencere._beyan = _beyan()
+    pencere.sonucu_goster(_olcum_sonucu())
+
+    pencere.tablo.selectRow(1)
+    pencere._toplu_tip.setCurrentText("gecis")
+    pencere.secilene_uygula()
+
+    assert pencere._tip_kutulari["delik_1"].currentText() == "gecis"
+    assert pencere._tip_kutulari["delik_0"].currentText() != "gecis"
+    assert pencere._tip_kutulari["delik_2"].currentText() != "gecis"
+
+
+@qt_gerekli
+def test_secim_yokken_secilene_uygula_HICBIR_SEYI_degistirmiyor(pencere) -> None:
+    """Boş seçimi "hepsi" saymak, operatörün bir deliği seçmeyi unuttuğu
+    anda bütün tabloyu sessizce değiştirirdi."""
+    pencere._beyan = _beyan()
+    pencere.sonucu_goster(_olcum_sonucu())
+    onceki = {ad: k.currentText() for ad, k in pencere._tip_kutulari.items()}
+
+    pencere.tablo.clearSelection()
+    pencere._toplu_tip.setCurrentText("pim")
+    pencere.secilene_uygula()
+
+    assert {ad: k.currentText() for ad, k in pencere._tip_kutulari.items()} == onceki
+
+
+@qt_gerekli
+def test_cizimden_secim_TABLO_SATIRINI_seciyor(pencere) -> None:
+    """20 delikte operatörün baktığı yer tablo değil örüntüdür."""
+    pencere._beyan = _beyan()
+    pencere.sonucu_goster(_olcum_sonucu())
+
+    pencere._cizimden_secildi("delik_2")
+
+    assert pencere._secili_delikler() == ["delik_2"]
+
+
+@qt_gerekli
+def test_tablo_secimi_CIZIME_yansiyor(pencere) -> None:
+    """Bağ çift yönlü: seçili delik çizimde de işaretlenmeli."""
+    pencere._beyan = _beyan()
+    pencere.sonucu_goster(_olcum_sonucu())
+
+    pencere.tablo.selectRow(0)
+
+    assert pencere._cizim._secililer == frozenset({"delik_0"})
+
+
+@qt_gerekli
+def test_toplu_atama_TARIFE_geciyor(pencere, monkeypatch, tmp_path) -> None:
+    """Uçtan uca: toplu seçim `form.tipleri_ata` üzerinden dosyaya yazılmalı."""
+    yol = tmp_path / "toplu.yaml"
+    monkeypatch.setattr(cekirdek, "cikti_yolu", lambda ad: yol)
+
+    pencere._beyan = _beyan()
+    pencere.sonucu_goster(_olcum_sonucu())
+    pencere._toplu_tip.setCurrentText("pim")
+    pencere.hepsine_uygula()
+    pencere.kaydet()
+
+    import yaml
+
+    tarif = yaml.safe_load(yol.read_text(encoding="utf-8"))
+    tipler = {
+        delik["ad"]: delik["tip"]
+        for delik in tarif["parca"]["delikler"]["ek_delikler"]
+    }
+    assert set(tipler.values()) == {"pim"}
+
+
+@qt_gerekli
+def test_golge_DELIK_CEMBERINDEN_BUYUK_ciziliyor(pencere) -> None:
+    """Gölge aynı yarıçapla çizilmişti ve GÖRÜNMÜYORDU.
+
+    Sebebi uyarının kendisi: örüntü simetrikse yansımalar ölçülen
+    deliklerin tam üstüne düşer ve düz çember kesikliyi örter — yani
+    gösterilmek istenen şey (iki kümenin çakışması) tam da onu görünmez
+    kılıyordu. Üretilen ekran görüntüsüne BAKILARAK bulundu.
+    """
+    assert pencere._cizim._GOLGE_KATI > 1.0, (
+        "golge delik cemberiyle ayni boyutta: simetrik oruntude gorunmez"
+    )
+
+
+@qt_gerekli
+def test_simetrik_oruntude_yansimalar_deliklere_OTURUYOR(pencere) -> None:
+    """Uyarının iddiası bu: her delik bir yansımanın üstünde.
+
+    Çizim bunu gösteriyorsa sayılar da bunu söylemeli; ayrışırlarsa
+    operatör hangisine inanacağını bilemez.
+    """
+    import math
+
+    sonuc = _olcum_sonucu(simetri=True)
+    pencere._beyan = _beyan()
+    pencere.sonucu_goster(sonuc)
+
+    for yansima in pencere._cizim._yansimalar:
+        en_yakin = min(
+            math.dist(delik.merkez_xy_parcada_m, yansima)
+            for delik in sonuc.delikler
+        )
+        assert en_yakin < 0.003, "yansima hicbir delige oturmuyor"

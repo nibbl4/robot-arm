@@ -83,7 +83,7 @@ def tara(hucre: Hucre, tara_cfg: dict[str, Any]) -> TaramaSonucu:
 def _tek_pozda_tara(
     hucre: Hucre, tarama_pozu: dict, ad: str, denenen: int, baslangic_s: float
 ) -> TaramaSonucu:
-    varis_sebebi = _tarama_pozuna_git(hucre, tarama_pozu)
+    varis_sebebi = tarama_pozuna_git(hucre, tarama_pozu)
     if varis_sebebi != SEBEP_TAMAM:
         return TaramaSonucu(
             False, varis_sebebi, kullanilan_tarama_pozu=ad, denenen_poz_sayisi=denenen
@@ -149,12 +149,17 @@ def _tek_pozda_tara(
     )
 
 
-def _tarama_pozuna_git(hucre: Hucre, tarama_pozu: dict) -> str:
+def tarama_pozuna_git(hucre: Hucre, tarama_pozu: dict) -> str:
     """Kolu tarama pozuna götürür — önce başlangıç duruşundan geçerek.
 
     Başarılıysa `tamam`, değilse başarısızlık SEBEBİ döner. Sebep taşınmak
     zorunda: operatör durdurması ile erişilemeyen bir poz aynı şey değildir
     ve ikincisinde sıradaki tarama pozu denenir, birincisinde denenmez.
+
+    **PUBLIC, çünkü ikinci tüketicisi var** (Faz 18 PR 5): öğretme yeteneği
+    de aynı pozlara aynı şekilde gidiyor ve bugüne kadar bunun bir KOPYASINI
+    taşıyordu. Kopya, öğretme yolunda operatör durdurmasını bool'a düşürüp
+    sürücü arızasından ayırt edilemez kılmıştı. Tek fonksiyon = tek sözleşme.
 
     Ters kinematik yerel bir çözücüdür ve mevcut eklem durumundan tohumlanır;
     bir tarama pozundan diğerine doğrudan geçildiğinde bilek limite dayanıp

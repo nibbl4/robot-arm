@@ -1259,6 +1259,32 @@ RENDER EDİLMESİ 565 ms (§8), yani taşıma üretimin **%0.01'i**. Paylaşıml
 bellek ve JPEG sıkıştırma bu yüzden reddedildi: ikisi de çözdüklerinden çok
 sorun getirirdi.
 
+#### Durdurma gecikmesi (ölçüldü 2026-09-24, Faz 18 PR 5)
+
+Öğretme ölçümü artık durdurulabiliyor. Ölçülen, gerçek süreç + gerçek kol +
+gerçek kamera ile: "Durdur"a basıldıktan **sonucun gelmesine** kadar.
+
+| Ne | Süre |
+|---|---|
+| Kapı yalnız hareket döngüsünde yoklanırken | **1.204 s** |
+| Kare döngüsünde de yoklanınca (beş farklı an) | **0.052 · 0.219 · 0.333 · 0.465 · 0.498 s** |
+| Durdurmadan sonraki ilk önizleme | **0.683 s** (`kurulus_s` 0.09 — aynı süreç) |
+
+İlk satır bir kusurun ölçüsü: `yetenek/bekleme.py` yalnız HAREKET
+beklemelerinin içinde yokluyor ve kare almak hareket değil. Poz başına dört
+kare ~2.4 saniye sürüyor, yani durdurma ancak bir sonraki poz geçişinde
+yakalanıyordu. Yoklama kare döngüsüne de konunca gecikme **20 kat** düştü.
+
+Kalan gecikme bir kusur değil sınır: `getCameraImage` çağrısının ORTASINDA
+kapı yoklanamıyor ve 640×480 bir kare 565 ms sürüyor (§8). Dağılım tam bunu
+gösteriyor — gecikme, basıldığı andaki karenin KALANI. Üst sınır bir kare.
+
+**Yumuşak durdurmanın asıl kazancı gecikme değil, bağlantının yaşaması.**
+Eskiden tek çıkış `terminate()` idi: kol bağlantısı ölüyor, bir sonraki istek
+kurulumu yeniden ödüyordu. Şimdi durdurmadan sonraki önizleme 0.683 s ve
+`kurulus_s` değişmiyor — yani aynı çocuk süreç. Operatörün gerçek kalıbı
+zaten bu: durdur, beyanı düzelt, yeniden dene.
+
 #### §2 madde 8'in uçtan uca ölçüm protokolü (2026-09-09 itibarıyla AÇIK)
 
 Tabloda duran 7.3 s **sistemin payıdır**: kol üç tarama pozuna gidip 12 kare
@@ -2510,10 +2536,20 @@ Faz 18 (demo ve teslim) açılmadan önce, yönergeyle birlikte bir yol haritas�
       da bit düzeyinde kıpırdamadı**: `app/olcum.py` dökümü 243 satır,
       `app/ogretme.py` dökümü 6 delik + 12 plaka pozu, ikisinde de `diff`
       boş. Testler 448 → 478.
-- [ ] **PR 5 — arayüz: yanlış seçimi önleme ve kurtarma.** Plaka boyu
-      çapraz kontrolü (girdisi PR 4'ün ürettiği `en_buyuk_aday_kenarlari_m`),
-      üzerine yazma uyarısı, toplu tip ataması, simetri uyarısının çizimde
-      görünmesi, ölçüm sırasında durdurma.
+- [x] **PR 5 — arayüz: yanlış seçimi önleme ve kurtarma** (2026-09-24).
+      Altı iş: ölçüm sırasında **gerçek durdurma** · deliksiz reddin boş
+      tabloya değil KAREYE düşmesi · plaka boyu çapraz kontrolü (girdisi
+      PR 4'ün ürettiği `en_buyuk_aday_kenarlari_m`) · sessiz üzerine
+      yazmanın bitmesi ve yedek · simetri uyarısının ÇİZİMDE görünmesi ·
+      toplu tip ataması.
+
+      Durdurma yeni altyapı istemedi: `yetenek/kapi.py` Faz 11'den beri
+      duruyordu ve öğretme hücresi kapısız kuruluyordu. Sayılar §3'te
+      ("Durdurma gecikmesi"), kararlar §14'te (2026-09-24). Çekirdeğe
+      dokunuldu ve **§3 rakamları iki yolda da bit düzeyinde kıpırdamadı**:
+      `app/olcum.py` dökümü 243 satır, `app/ogretme.py` dökümü 27 satır,
+      ikisinde de `diff` boş; dayanıklılık kopma noktaları 7/7 aynı.
+      Testler 478 → 548.
 - [ ] **PR 6 — altyapı ve kayıt.** Sessiz düşen delik tespiti, zaman aşımı
       semantiği (`arayuz/isci.py`'de yorumla işaretli), iki ayrı kol
       bağlantısı, ölçeğin tek skaler olması, dosya yolu güvenliği, log
@@ -2719,6 +2755,9 @@ Toplantının tek kişideki karşılığı. Haftada bir, 30 dakika, sabit gün �
 | Donanım fazlarının süresi ölçülmedi | Tahmin olarak işaretlendi; ilk gerçek sayıda §10 tablosu güncellenir | Faz 12-14 |
 | ~~Operatör müdahale edemiyor~~ **2026-09-06'da kapatıldı, 2026-09-21'de YENİDEN AÇILDI ve kapatıldı** | `app/panel.py`: durdur/devam hareketin ortasında, müdahale sınıfı hatada operatöre soruluyor, seans başı kalibrasyon kontrolü koşuyor. Kapının maliyeti ölçüldü (koşunun %0.0004'ü); tuş ile kolun durması arasındaki gecikme `yoklama_araligi_s` kadar. **Donanımsal acil stop'un yerine geçmez** — o hâlâ Faz 13'te. **DÜZELTME 2026-09-21:** bu satır 2026-09-06'dan beri "kapandı" diyordu ve YANLIŞTI — duraklatma fiilen çalışmıyordu (`devam_bekle` tuş beklemeden ~30 ms sonra DEVAM ile çıkıyordu, ayrıntısı §4'te). Açık, panel testlerinin gerçek kapı yerine sahte kapı kullanması yüzünden 15 gün görünmeden durdu. Artık gerçek `cv2.waitKey` davranışını (-1) taklit eden testlerle korunuyor | ☑ Faz 11, düzeltme Faz 18 |
 | ~~Operatör ölçümün neden düştüğünü göremiyor~~ **KAPANDI 2026-09-23** | Öğretme arayüzü ölçüm düştüğünde yalnız bir sebep kodu (`plaka_yok`) yazıp forma dönüyordu: kadraj mı, ışık mı, beyan mı yanlış söylenmiyordu ve öğrenmenin tek yolu 7.2 saniyelik ölçümü yeniden koşmaktı. Risk `arayuz/form.py:17-19`'da yazılıydı ama §13'e hiç geçmemişti. Faz 18 PR 4: ölçümden ÖNCE tek kare önizleme, başarısızlıkta SON KARE, ve tanı satırı (yüzey parlaklığı · doygunluk · mm/piksel). Uçtan uca doğrulandı — yanlış beyanda ekran bulduğu konturun gerçek ölçüsünü söylüyor | ☑ Faz 18 |
+| ~~Öğretme ölçümü durdurulamıyor~~ **KAPANDI 2026-09-24** | Öğretme hücresi `kapi` verilmeden kuruluyordu → `OtomatikKapi` → 3 poz / 12 kare / ~7 s boyunca operatörün tuşu yoktu. Tek çıkış `surec.terminate()` idi: PyBullet çağrısının ortasında SIGTERM ve **ölen kol bağlantısı**. Panelde (Faz 11) çalışan durdurma, öğretme yolunda hiç bağlanmamıştı. Faz 18 PR 5: `BayrakKapisi` ile yumuşak durdurma — kol hareket/kare döngüsünde duruyor, **bağlantı yaşıyor**, sonuç `operator_durdurdu` dönüyor; cevapsız kalırsa `terminate()`'e yükseliyor. Gecikme ölçüldü: 0.052-0.498 s, üst sınır bir kare render'ı. **Donanımsal acil stop'un yerine geçmez** | ☑ Faz 18 |
+| ~~Öğretilen tarif var olanın üstüne sessizce yazılıyor~~ **KAPANDI 2026-09-24** | `yetenek/ogretme.yaz()` onay istemeden üzerine yazıyordu. Somut hasar: ad olarak `plaka` yazan bir operatör `config/parts/plaka.yaml`'i siliyordu — senaryonun referansı ve içinde öğretmenin **üretmediği** bir `simulasyon` bölümü olan dosya; `app/senaryo.py` bir daha koşmazdı ve sebebi görünmezdi. Faz 18 PR 5: koruma **çekirdekte** (sunumda değil — yazan üç taraf var), varsayılan katı, üzerine yazmadan önce `<ad>.yaml.yedek`. Arayüz adı YAZARKEN uyarıyor, Kaydet ilk tıklamada yazmıyor; komut satırı `--uzerine-yaz` istiyor ve kontrolü **ölçümden önce** yapıyor | ☑ Faz 18 |
+| ~~Plaka boyu beyanı hiç çapraz kontrol edilmiyor~~ **KAPANDI 2026-09-24** | Çap için çapraz kontrol vardı (`azami_cap_farki_mm`), plaka boyu için yoktu. Risk `arayuz/form.py:16-19`'da 2026-09-09'dan beri yazılıydı: 0.12 yerine 12 yazılırsa *"sebebi operatöre hiç anlatılmaz."* Faz 18 PR 5: `boyut_capraz_kontrol` beyanı karede bulunan en büyük konturla karşılaştırıyor ve ondalık kaymasını ADIYLA söylüyor. Üçüncü dal en az onun kadar değerli — ölçü uyuşuyorsa beyanı **eliyor** ve operatörü kadraja/ışığa yolluyor | ☑ Faz 18 |
 | **Yabancı cisim, kayan plaka, motor stall** | **Çarpışma koruması (Faz 10) BUNLARI ÖNLEMEZ** ve önlediğini iddia etmez: hareket öncesi kontrol yalnız modellediği dünyayı bilir. Sigortası akım/kuvvet ölçümüdür (§5 elektronik şartnamesi) ve MCU'daki servo döngüsüdür | Faz 13-14 |
 | **Uç plakaya bastırıyor ve sebebi J2'nin torku** | Yeniden ölçüldü (2026-09-06): bugünkü 2.0 Nm'de en derin aşma 3.571 mm — 3.0 mm'lik bütçenin tamamı. Tork tavanı yükseldikçe tek yönlü düşüyor ve **diz yok**, yani yazılımla kapatılacak bir şey değil. Bağlayıcı karar Faz 12/13'te motor ve redüksiyon seçimidir (§5) | Faz 12-13 |
 | Sapmanın en kötü durumu ortalamadan 17 kat büyük | 2026-09-06'da ölçüldü ve **sebebi bulunmadı**: cıvatalı temas düzeltilince ortalama 0.359 → 0.032 mm indi, en kötü 0.598 → 0.555 mm'de kaldı. Kuyruğu yapan şey ayrı bir mekanizmadır (§3) | Açık soru |
@@ -2859,6 +2898,12 @@ Verilen kararlar ve gerekçeleri. Bir karar değişirse eskisi silinmez, üstü 
 | 2026-09-23 | Öğretme penceresine **kamera görüntüsü girdi** — 2026-09-09'un "yeri burası değil, ayrı bir karardır" notu böyle kapandı | O not doğruydu ve karar şimdi verildi: görüntü AYRI SAYFADA duruyor, onay sayfası hâlâ fotoğrafı değil ÖLÇÜLEN GEOMETRİYİ çiziyor. İki sayfa iki farklı soruya bakıyor — önizleme "kamera ne görüyor", onay "tarife ne yazılacak". Kapattığı boşluk `arayuz/form.py:17-19`'da yazılıydı ve uçtan uca DOĞRULANDI: plaka boyu 120 yerine 12 mm beyan edildiğinde ekran 0.88 saniyede *"Plaka BULUNAMADI — bulduğum en büyük kontur 120x80 mm"* diyor. Eskiden bu, 7.2 saniyelik bir ölçümün sonunda sebepsiz bir "plaka_yok" idi | CANLI AKIŞ yine REDDEDİLDİ ve §8'in 2026-09-07 ölçümü hâlâ geçerli: 640x480 bir kare 565 ms. Akış, iş kamerasının çözünürlüğünü düşürmeyi gerektirirdi ve o da dedektörün girdisini değiştirip §3'ün bütün tablolarını yeniden koşturmak demekti. İstek üzerine TEK KARE yeterli: operatör kadraja sürekli değil, ölçümden önce bakıyor |
 | 2026-09-22 | Arama bölgesi ile parlaklık referansı **ayrıldı** | Alan ilk denemede arama maskesinden hesaplandı ve bozulmamış sahnede 13 yanlış tespit çıktı: arama maskesi plakanın dışına bilerek taşıyor, kenar bloklarının persentili masa ile plaka arasına düşüyor ve eskiden tek parça olup alan süzgecine takılan masa halkası parçalanıp delik boyutuna iniyordu. İkisi farklı sorular — biri "nereye bakayım", diğeri "yüzey ne kadar parlak" | Halkayı ayrı bir süzgeçle elemek düşünüldü ve reddedildi: bu, yanlış maskeden doğan bir belirtiyi ikinci bir kuralla bastırmak olurdu. Sebep maskenin kendisiydi |
 | 2026-09-22 | Gradyan testi **sentetik karede yazılamadı** ve sahte bir kare uydurulmadı | Önce `tests/test_dedektor_sentetik.py`'de denendi: elle çizilen plakada eski kod da yeni kod da aynı sapmayı veriyor (0.2548 mm, gradyan 0.0-0.8 arasında değişmiyor). Sebep sentetik karenin doğası — plaka 174, delik 17 DÜZ boyanıyor, geçiş tek piksel; eşiğin nereye düştüğü bir şeyi kıpırdatmıyor. Test render'lı dosyaya taşındı ve eski dedektörde **2.317 mm** ile düşüyor | Kareyi düşecek biçimde çizmek mümkündü ve yapılmadı: o, testin hatayı yakalaması değil, hatayı taklit eden bir kare uydurulması olurdu. Geçen bir test zırh değil süstür; ölçüt, testin ESKİ kodda düşmesidir |
+| 2026-09-24 | Öğretme ölçümü **var olan kapıya takıldı**; yeni durdurma altyapısı YAZILMADI | `yetenek/kapi.py` ve `yetenek/bekleme.py` Faz 11'den beri duruyor ve `yokla()` her hareket yoklama döngüsünün İÇİNDE çağrılıyor; öğretme hücresi ise `kapi` verilmeden kuruluyordu. Gereken tek şey `BayrakKapisi` — çağrılabilir alan, `multiprocessing` bilmeyen bir kapı. **PR 4'ün bu konudaki gerekçesi YANLIŞTI** ve düzeltildi: `arayuz/isci.py` *"işbirlikçi iptal ancak poz sınırlarında (~2.5 s) tutardı ve `yetenek/` katmanına iptal kontrolleri serpiştirmeyi gerektirirdi"* diyordu; kontroller zaten serpiştirilmişti ve gecikme ölçüldüğünde **0.052-0.498 s** çıktı | Kuyruktan iptal bayrağı geçirmek reddedildi: çocuk bir isteği işlerken kuyruğu okuyamaz. `multiprocessing.Event`'i doğrudan `Hucre`'ye vermek de reddedildi — yetenek katmanına taşıma teknolojisi sokardı; çağrılabilir olunca aynı kapı `threading.Event`, ağ yoklaması ya da testte `lambda: True` ile çalışıyor |
+| 2026-09-24 | Durdurma **iki kademeli**, operatörün gördüğü düğme BİR | Yumuşak durdurma kolu durduruyor ve **bağlantıyı yaşatıyor** (sonraki önizleme 0.683 s, `kurulus_s` değişmiyor); cevapsız kalırsa `terminate()` devreye giriyor. Kademeyi sistem seçiyor | İki düğme ("Durdur" + "İptal") reddedildi: operatöre kendi bilemeyeceği bir soru sorardı — kol o anda kamera render'ının mı hareketin mi ortasında. Yalnız yumuşak durdurma da reddedildi: `getCameraImage` ortasında kapı yoklanamıyor ve takılmış bir sürücüde hiçbir çıkış kalmazdı |
+| 2026-09-24 | Kapı **kare döngüsünde de** yoklanıyor — `yetenek/bekleme.py` yetmiyor | Ölçüldü: yalnız hareket beklemelerinde yoklanırken durdurma gecikmesi **1.204 s**, kare döngüsüne de konunca **0.052-0.498 s**. Sebep basit — kare almak hareket değil ve poz başına dört kare ~2.4 saniye sürüyor, yani durdurma ancak bir sonraki poz geçişinde yakalanıyordu | Gecikmeyi kabul etmek mümkündü ("2.4 saniye de bir cevaptır") ve reddedildi: operatör düğmeye bastıktan sonra kolun kare almaya devam etmesini izliyor ve düğmenin çalışmadığını sanıyor. Kapısız hücrede satır atıl — `OtomatikKapi` daima DEVAM döndürüyor, §3 rakamları bit düzeyinde kıpırdamadı |
+| 2026-09-24 | Üzerine yazma koruması **çekirdeğe** kondu, sunuma değil; ve **yedek alınıyor** | `yaz()` sessizce üzerine yazıyordu; ad olarak `plaka` yazan bir operatör senaryonun referans tarifini siliyordu. Koruma sunuma konsaydı YALNIZ o yolu korurdu — yazan üç taraf var (komut satırı, arayüz, yarınki üçüncüsü). Varsayılan katı: `uzerine_yaz=False` → `UzerineYazmaHatasi`. Öğretilmiş/elle yazılmış ayrımı yalnız UYARININ AĞIRLIĞINI değiştiriyor, davranışı değil | Elle yazılmış dosyayı tamamen reddetmek reddedildi: meşru bir yeniden öğretmeyi de bloklardı. İki ayrı davranış (birinde yedek, diğerinde değil) da reddedildi — ikisinden birinin sınanmadan kalması demekti. `QMessageBox` kullanılmadı: depoda hiç modal diyalog yok ve sayfa durumu olarak kurmak pencere açmadan sınanabiliyor |
+| 2026-09-24 | Simetri uyarısı **çiziliyor**, ve gölge KARARIN kullandığı sayılardan | Uyarı 2026-09-09'dan beri yalnız metindi; metin belirsizliği anlatıyor, GÖSTERMİYOR. `simetrik_mi` içindeki yansıma hesabı `yansima_noktalari` olarak çıkarıldı ve hem karar hem çizim onu çağırıyor. Gölge **hale** olarak, delik çemberinden büyük çiziliyor — aynı yarıçapla çizilmişti ve GÖRÜNMÜYORDU: örüntü simetrikse yansımalar deliklerin tam üstüne düşüyor ve düz çember kesikliyi örtüyordu, yani gösterilmek istenen şey tam da onu görünmez kılıyordu (üretilen ekran görüntüsüne bakılarak bulundu) | Yansımayı çizim tarafında yeniden hesaplamak reddedildi: ayrışırlarsa uyarı "simetrik" derken çizim örtüşmeyen iki küme gösterir ve operatör hangisine inanacağını bilemezdi |
+| 2026-09-24 | `arayuz/yerlesim.py` çıkarıldı — **üçüncü tüketici gelince**, öncesinde değil | Metre↔piksel dönüşümü `paintEvent` içinde gömülüydü ve tek tüketicisi vardı; PR 4'te `vision/cizim.py` için verilen "bugün ikinci tüketici yok, spekülatif genelleme olur" kararının ölçütü buydu. PR 5 iki tüketici daha ekledi (simetri gölgesi, tıklama isabet testi) ve ölçüt karşılandı. Üç kopya, ikisinin sessizce ayrışması demekti: ölçek kayması ekranda "delik orada değil" diye görünür, sebebi çizimde mi tıklamada mı belli olmazdı | Dönüşümü üç yerde tekrarlamak kısa vadede daha az dosya demekti. Modülün Qt'siz olması testlerin pencere açmadan koşmasını sağlıyor — `arayuz/form.py`'nin baştan beri uyguladığı ayrımın geometrik yarısı |
 
 ### Fikir defteri
 

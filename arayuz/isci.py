@@ -28,6 +28,7 @@ import logging
 import multiprocessing
 import queue
 import threading
+import time
 from typing import Any, Mapping, Optional
 
 from PySide6.QtCore import QThread, Signal
@@ -46,6 +47,11 @@ _kayitci = logging.getLogger("arayuz.isci")
 _YOKLAMA_S = 0.1
 
 IPTAL_MESAJI = "olcum iptal edildi"
+# Yumuşak durdurma cevapsız kaldı ve süreç zorla sonlandırıldı. İPTALDEN AYRI
+# bir metin: operatör "Durdur"a bastı ve kol durdu sanıyor olabilir — zorlama
+# bağlantıyı da öldürdüğü için bir sonraki istek kurulumu yeniden öder ve
+# bunun ekranda görünmesi gerekir.
+ZORLA_DURDURULDU_MESAJI = "olcum zorla sonlandirildi (durdurma cevapsiz kaldi)"
 
 # Hangi isteğin cevabı bekleniyor. Zaman aşımı bütçesi buna göre seçilir:
 # ölçüm üç poz gezip 12 kare alıyor, önizleme tek poz tek kare. 60 saniyelik
@@ -62,12 +68,26 @@ class OlcumIscisi(QThread):
     çağrılar verilir. Sınır burasıdır — çekirdeğe Qt sızsaydı aynı ölçüm
     komut satırından koşamaz hâle gelirdi.
 
-    BİR İŞÇİ = BİR SÜREÇ ÖMRÜ. İptal süreci öldürür ve işçi biter; pencere
-    bir sonraki istek için YENİ bir işçi kurar. İptalin bağlantıyı da
-    öldürmesi bilinçli: çocuk 565 ms'lik `getCameraImage` ya da saniyelerce
-    süren `git()` içindeyken hiçbir bayrağı yoklayamaz, işbirlikçi iptal
-    ancak poz sınırlarında (~2.5 s gecikmeyle) tutardı ve `yetenek/`
-    katmanına iptal kontrolleri serpiştirmeyi gerektirirdi.
+    DURDURMA İKİ KADEMELİ (Faz 18 PR 5):
+
+      `durdur()`   YUMUŞAK. Bir olay kurulur, çocuk onu `BayrakKapisi` ile
+                   hareket döngüsünün içinden görür ve kolu orada durdurur
+                   (yetenek/bekleme.py). **Bağlantı yaşar**, süreç yaşar,
+                   ölçüm `operator_durdurdu` sonucuyla döner ve bir sonraki
+                   istek kurulum bedelini YENİDEN ÖDEMEZ.
+      `iptal_et()` ZORLAMA. Süreci `terminate()` eder; bağlantı da ölür ve
+                   pencere bir sonraki istekte yeni bir işçi kurar. Yalnız
+                   yumuşak durdurma cevap vermezse devreye girer — kamera
+                   render'ının (565 ms) ortası ya da takılmış bir sürücü.
+
+    OPERATÖRÜN GÖRDÜĞÜ DÜĞME BİRDİR. Kademeyi sistem seçer; iki düğme,
+    operatöre kendi bilemeyeceği bir soruyu sormak olurdu.
+
+    BU, PR 4'TE BURADA YAZILAN BİR GEREKÇEYİ DÜZELTİYOR. Orada *"işbirlikçi
+    iptal ancak poz sınırlarında (~2.5 s gecikmeyle) tutardı ve `yetenek/`
+    katmanına iptal kontrolleri serpiştirmeyi gerektirirdi"* yazıyordu.
+    İkisi de gerçek değildi: `yetenek/bekleme.py` Faz 11'de tam bunun için
+    yazılmış ve `yokla()` her yoklama döngüsünün İÇİNDE çağrılıyor.
     """
 
     hazir = Signal(float)
@@ -93,6 +113,9 @@ class OlcumIscisi(QThread):
         self._azami_onizleme_s = float(
             ayarlar.al(vision_cfg, "ogretme.azami_onizleme_suresi_s")
         )
+        self._azami_durdurma_s = float(
+            ayarlar.al(vision_cfg, "ogretme.azami_durdurma_suresi_s")
+        )
         self._surec: Optional[Any] = None
         self._iptal = False
         # `_bekleyen` iki iş parçacığından görülüyor: istek Qt ana iş
@@ -102,6 +125,10 @@ class OlcumIscisi(QThread):
         self._bekleyen: Optional[str] = BEKLEYEN_YOK
         baglam = multiprocessing.get_context("spawn")
         self._istek_kuyrugu = baglam.Queue()
+        # Durdurma KUYRUKTAN GEÇMEZ: çocuk bir isteği işlerken kuyruğu
+        # okuyamaz. Olay, hareket döngüsünün içinden yoklanabilen tek kanal.
+        self._dur_olayi = baglam.Event()
+        self._durdurma_baslangici_s: Optional[float] = None
         self._baglam = baglam
 
     # --- istekler ---------------------------------------------------------
@@ -113,6 +140,11 @@ class OlcumIscisi(QThread):
         self._istek_gonder(olcum_sureci.ISTEK_OLC, beyan, BEKLEYEN_OLCUM)
 
     def _istek_gonder(self, tur: str, beyan: "cekirdek.Beyan", bekleyen: str) -> None:
+        # BAYAT DURDURMA SONRAKİ İSTEĞİ ZEHİRLEMEZ. Olay kurulu kalsaydı yeni
+        # ölçüm ilk hareket yoklamasında anında durur ve operatör "Ölç"e
+        # basmasına rağmen hiçbir şey olmadığını görürdü.
+        self._dur_olayi.clear()
+        self._durdurma_baslangici_s = None
         with self._kilit:
             self._bekleyen = bekleyen
         self._istek_kuyrugu.put((tur, beyan))
@@ -130,15 +162,37 @@ class OlcumIscisi(QThread):
             # Kuyruk zaten kapanmış; kapatılacak bir şey de kalmamış.
             pass
 
+    def durdur(self) -> None:
+        """Operatörün "Durdur"u — KADEMENİN BİRİNCİ BASAMAĞI.
+
+        Olayı kurar ve döner; bloklamaz. Çocuk onu hareket yoklama
+        döngüsünün içinde görür, kolu orada durdurur ve ölçümü
+        `operator_durdurdu` sonucuyla bitirir — **bağlantı yaşar**.
+
+        Cevap `azami_durdurma_suresi_s` içinde gelmezse pompa `iptal_et()`'e
+        yükselir. Yükselme sistemin işidir, operatörün değil.
+        """
+        loglama.olay(_kayitci, "olcum_durduruluyor", bekleyen=str(self._bekleyen))
+        # SON TARİH MONOTONİK SAATTEN, mesaj başına sayaçtan DEĞİL.
+        # Aşağıdaki `gecen_s` tik sayacı mesajlar arası boşluğu ölçüyor
+        # (bilinen kusur, PR 6b); durdurma bütçesi düğmeye basıldığı
+        # andan itibaren GERÇEK süredir ve ilerleme mesajları onu
+        # uzatamaz — uzatsaydı ilerleme üreten takılmış bir ölçüm
+        # zorlamaya hiç yükselmezdi.
+        self._durdurma_baslangici_s = time.monotonic()
+        self._dur_olayi.set()
+
     def iptal_et(self) -> None:
-        """Ölçümü durdurur. Süreç olduğu için bu GERÇEKTEN mümkün.
+        """Süreci ZORLA sonlandırır — kademenin ikinci basamağı.
 
         Koşan bir iş parçacığını güvenle öldürmenin yolu yoktur; PyBullet
         çağrısının ortasında kesilmiş bir iş parçacığı süreci bozar. Ayrı
         süreç sonlandırılabilir ve kolun bağlantısı onunla birlikte kapanır.
 
         BEDELİ AÇIK: bağlantı da ölür, yani bir sonraki istek kurulum
-        bedelini yeniden öder. Pencere yeni bir işçi kurar.
+        bedelini yeniden öder. Pencere yeni bir işçi kurar. Bu yüzden ÖNCE
+        `durdur()` denenir; burası yalnız o cevapsız kalırsa çağrılır
+        (ve pencere kapanırken, `kapat()` zamanında çıkmazsa).
         """
         self._iptal = True
         surec = self._surec
@@ -155,6 +209,7 @@ class OlcumIscisi(QThread):
             args=(
                 self._istek_kuyrugu,
                 kuyruk,
+                self._dur_olayi,
                 dict(self._robot_cfg),
                 dict(self._hucre_cfg),
                 dict(self._vision_cfg),
@@ -200,6 +255,17 @@ class OlcumIscisi(QThread):
                         f"(cikis {self._surec.exitcode})",
                         None,
                     )
+                    return
+
+                if self._durdurmayi_zorlamali():
+                    loglama.uyari(
+                        _kayitci,
+                        "ogretme_durdurma_zorlandi",
+                        bekleyen=str(self._bekleyen),
+                        azami_durdurma_s=self._azami_durdurma_s,
+                    )
+                    self.iptal_et()
+                    self.basarisiz.emit(ZORLA_DURDURULDU_MESAJI, None)
                     return
 
                 # SAYAÇ YALNIZ BEKLEYEN VARKEN İŞLER. Süreç boşta
@@ -276,6 +342,17 @@ class OlcumIscisi(QThread):
         loglama.uyari(_kayitci, "bilinmeyen_olcum_mesaji", tur=str(tur))
         return False
 
+    def _durdurmayi_zorlamali(self) -> bool:
+        """Yumuşak durdurma bütçesini aştı mı."""
+        baslangic_s = self._durdurma_baslangici_s
+        if baslangic_s is None:
+            return False
+        return time.monotonic() - baslangic_s > self._azami_durdurma_s
+
     def _bekleyeni_temizle(self) -> None:
+        # Durdurma son tarihi de burada kalkar: çocuktan NİHAİ bir cevap
+        # geldi (sonuç, önizleme ya da hata) demek, durdurmanın yerine
+        # oturduğu ya da işin zaten bittiği demektir.
+        self._durdurma_baslangici_s = None
         with self._kilit:
             self._bekleyen = BEKLEYEN_YOK
