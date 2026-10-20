@@ -12,16 +12,20 @@ uzaklığı) sim/sahne.py'den gelir ve gerçek hücrede yoktur.
 from __future__ import annotations
 
 import ast
+import math
 import pathlib
+import re
 
 import numpy as np
 import pytest
 
+from app import ekran as ekran_modulu
 from common import ayarlar
 from driver.base import Poz
 from vision import cizim
 from vision.detector import DURUM_BOS, TIP_DELIK, Tespit
 from vision.eslestirici import EslesenDelik, Oturtma
+from yetenek import koruma as koruma_modulu
 from yetenek import ozet as ozet_modulu
 from yetenek.cevrim import DolasmaKaydi, TurSonucu
 from yetenek.hedefler import SEBEP_DOLU, SEBEP_TIP_HEDEF_DEGIL, Atlanan, Hedef
@@ -514,3 +518,123 @@ def test_onizleme_siniflarinin_rengi_ayarda(cizim_cfg) -> None:
         renk = cizim._renk(cizim_cfg, sinif)
         assert len(renk) == 3
         assert all(0 <= bilesen <= 255 for bilesen in renk)
+
+
+# --- çarpışma koruması: operatör onu GÖRÜYOR mu --------------------------
+#
+# 2026-10-20'ye kadar operatör ekranında "koruma" kelimesi HİÇ geçmiyordu:
+# `app/panel.py`, `app/ekran.py`, `yetenek/ozet.py`, `app/seans.py`
+# dördünde sıfır eşleşme. `carpisma:` bloğu silinmiş ya da adı yanlış
+# yazılmış bir hücrede her hareket korumasız koşuyor ve panel BİREBİR aynı
+# görünüyordu. Boşluk sunumda değil VERİ katmanındaydı: `OperatorOzeti`'nde
+# koruma alanı yoktu.
+
+
+class _SahteKoruma:
+    """`Koruma` yerine geçen en küçük nesne — `ozet()` yalnız dört sayacı okur.
+
+    Gerçek `Koruma` kurmak URDF, çarpışma modeli ve mobilya ister; ölçülen
+    şey ise sayaçların özete DOĞRU taşınması.
+    """
+
+    def __init__(
+        self,
+        denetlenen: int = 40,
+        reddedilen: int = 0,
+        en_dar_m: float = 0.0085,
+        cift: str = "uc_vs_plaka",
+    ) -> None:
+        self.denetlenen_hareket = denetlenen
+        self.reddedilen_hareket = reddedilen
+        self.gozlenen_en_dar_m = en_dar_m
+        self.gozlenen_en_dar_cift = cift
+
+
+def _ozet_koruma(**degisiklikler) -> ozet_modulu.OperatorOzeti:
+    return ozet_modulu.ozetle(_tur(), koruma_modulu.ozet(_SahteKoruma(**degisiklikler)))
+
+
+def _etiketler(satirlar) -> list[str]:
+    return [etiket for etiket, _ in satirlar]
+
+
+def test_koruma_kurulu_degilse_UYARI_satiri_cikiyor() -> None:
+    """Korumasız hücre ekranda SESSİZ kalamaz.
+
+    tests/test_koruma.py:226 kuralı yazıyor: "korumanın sessizce devre dışı
+    kalması, olmamasından kötüdür." O kural bugüne kadar yalnız LOG için
+    tutuluyordu; ekran hiçbir şey söylemiyordu.
+    """
+    ozet = ozet_modulu.ozetle(_tur(), koruma_modulu.ozet(None))
+    satirlar = ekran_modulu.panel_satirlari(ozet, _tarama(), 1, 5)
+    assert ("!carpisma korumasi", "KURULU DEGIL") in satirlar
+
+
+def test_koruma_bildirilmediyse_hic_satir_cikmiyor() -> None:
+    """`koruma=None` "bilmiyorum"dur, "kapalı" DEĞİL.
+
+    Eski çağrı biçimi (`ozetle(tur)`) korumayı hiç bildirmiyor. Onu
+    "KURULU DEGIL" diye basmak, ölçüm araçlarının ekranına yanlış alarm
+    koymak olurdu.
+    """
+    ozet = ozet_modulu.ozetle(_tur())
+    assert ozet.koruma is None
+    etiketler = _etiketler(ekran_modulu.panel_satirlari(ozet, _tarama(), 1, 5))
+    assert not [ad for ad in etiketler if "koruma" in ad]
+
+
+def test_koruma_kuruluysa_seans_sayaci_ve_en_dar_bosluk() -> None:
+    """Kurulu korumada denetlenen hareket ve en dar boşluk görünür.
+
+    Etiket "seans" diyor çünkü sayaçlar tur başına SIFIRLANMIYOR
+    (yetenek/koruma.py:126-129): pay seçilecek sayı seans boyunca görülen
+    en dar boşluktur.
+    """
+    satirlar = ekran_modulu.panel_satirlari(_ozet_koruma(), _tarama(), 1, 5)
+    assert ("koruma (seans)", "40 denetlendi") in satirlar
+    assert ("  en dar bosluk", "8.5 mm · uc_vs_plaka") in satirlar
+
+
+def test_koruma_reddettiyse_uyari_satiri() -> None:
+    """Reddedilen hareket sıfırdan büyükse UYARI (başında '!')."""
+    satirlar = ekran_modulu.panel_satirlari(_ozet_koruma(reddedilen=3), _tarama(), 1, 5)
+    assert ("!koruma reddetti", "3") in satirlar
+
+
+def test_koruma_reddetmediyse_satir_yok() -> None:
+    """Sıfır redde satır ayırmak paneli gürültüye boğar."""
+    etiketler = _etiketler(ekran_modulu.panel_satirlari(_ozet_koruma(), _tarama(), 1, 5))
+    assert "!koruma reddetti" not in etiketler
+
+
+def test_hic_olcum_yoksa_en_dar_bosluk_None() -> None:
+    """Hiç hareket denetlenmediyse `math.inf` ekrana ÇIKMAZ.
+
+    inf'i milimetreye çevirip basmak "sonsuz boşluk var" demek olurdu.
+    """
+    rapor = koruma_modulu.ozet(_SahteKoruma(denetlenen=0, en_dar_m=math.inf, cift=""))
+    assert rapor.gozlenen_en_dar_mm is None
+    etiketler = _etiketler(
+        ekran_modulu.panel_satirlari(
+            ozet_modulu.ozetle(_tur(), rapor), _tarama(), 1, 5
+        )
+    )
+    assert "  en dar bosluk" not in etiketler
+
+
+def test_koruma_ozeti_alanlari_log_satiriyla_AYNI() -> None:
+    """`KorumaOzeti` ile `bosluk_raporu`nun logladığı alanlar aynı olmalı.
+
+    Aynı sayı hem ekrana hem loga gidiyor. Ayrışırlarsa "dün gece neden
+    reddetti" sorusunun iki ayrı cevabı olur ve hangisinin doğru olduğu
+    bilinmez. `kurulu` hariç: o yalnız ekranın sorusu, log zaten
+    `koruma is None` iken hiç satır basmıyor.
+    """
+    kaynak = (_DEPO_KOKU / "yetenek" / "koruma.py").read_text(encoding="utf-8")
+    govde = kaynak.split("def bosluk_raporu")[1]
+    log_alanlari = set(re.findall(r"(\w+)=rapor\.", govde))
+    ozet_alanlari = set(koruma_modulu.KorumaOzeti.__dataclass_fields__) - {"kurulu"}
+    assert log_alanlari == ozet_alanlari, (
+        f"ekran ile log ayrismis: yalniz logda={sorted(log_alanlari - ozet_alanlari)} "
+        f"yalniz ozette={sorted(ozet_alanlari - log_alanlari)}"
+    )

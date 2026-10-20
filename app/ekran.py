@@ -161,7 +161,34 @@ def panel_satirlari(
         satirlar.append(("atlananlar", ""))
         satirlar.extend((f"  {ad}", sebep) for ad, sebep in ozet.atlananlar)
 
+    # Çarpışma koruması — 2026-10-20'ye kadar operatör ekranında "koruma"
+    # kelimesi HİÇ geçmiyordu. `carpisma:` bloğu silinmiş ya da adı yanlış
+    # yazılmış bir hücrede her hareket korumasız koşuyor ve panel BİREBİR
+    # aynı görünüyordu (yetenek/hucre.py:41-44). Sayılar `yetenek/koruma.py`
+    # `bosluk_raporu`nun logladıklarının aynısı: tek kaynak.
+    if ozet.koruma is not None and ozet.koruma.kurulu:
+        satirlar.append(("", ""))
+        # "seans" ETİKETTE: sayaçlar tur başına sıfırlanmıyor, pay seçilecek
+        # sayı seans boyunca görülen en dar boşluktur.
+        satirlar.append(
+            ("koruma (seans)", f"{ozet.koruma.denetlenen_hareket} denetlendi")
+        )
+        if ozet.koruma.gozlenen_en_dar_mm is not None:
+            satirlar.append(
+                (
+                    "  en dar bosluk",
+                    f"{ozet.koruma.gozlenen_en_dar_mm:.1f} mm · "
+                    f"{ozet.koruma.gozlenen_en_dar_cift}",
+                )
+            )
+
     uyarilar: list[tuple[str, str]] = []
+    # Korumanın SESSİZCE kapalı olması, olmamasından kötüdür
+    # (tests/test_koruma.py:226). Bu yüzden uyarı bloğunun BAŞINDA.
+    if ozet.koruma is not None and not ozet.koruma.kurulu:
+        uyarilar.append(("!carpisma korumasi", "KURULU DEGIL"))
+    if ozet.koruma is not None and ozet.koruma.reddedilen_hareket:
+        uyarilar.append(("!koruma reddetti", str(ozet.koruma.reddedilen_hareket)))
     if ozet.kimlik_belirsiz:
         # Sapma ölçüsünde HİÇ görünmeyen ama üretimde parçayı bozan hata.
         uyarilar.append(("!kimlik belirsiz", "rakip cozum var"))

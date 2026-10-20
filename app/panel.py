@@ -43,6 +43,7 @@ from driver.base import SurucuHatasi  # noqa: E402
 from vision import cizim  # noqa: E402
 from yetenek import cevrim  # noqa: E402
 from yetenek import kapi as kapi_modulu  # noqa: E402
+from yetenek import koruma as koruma_modulu  # noqa: E402
 from yetenek import ozet as ozet_modulu
 from yetenek.hucre import Hucre  # noqa: E402
 from yetenek.kapi import Cevap, Karar, OperatorKapisi, Soru  # noqa: E402
@@ -440,7 +441,13 @@ class Panel:
 
             self._seans.gec(SeansDurumu.CALISIYOR)
             tur = cevrim.bir_tur_kos(self._hucre, self._senaryo_cfg)
-            ozet = ozet_modulu.ozetle(tur)
+            # Koruma durumu HER TUR bildiriliyor: sayaçlar seans boyu
+            # birikiyor, yani son turun özeti seansın tamamını anlatır.
+            # `Hucre.koruma` None olabilir ve o zaman ekran bunu UYARI
+            # satırı olarak basar (yetenek/hucre.py:41-44).
+            ozet = ozet_modulu.ozetle(
+                tur, koruma_modulu.ozet(self._hucre.koruma)
+            )
 
             # ÖLÜMCÜL HATA — §4: "dur ve kilitlen". 2026-09-21'e kadar bu
             # kontrol yoktu: ölümcül sebep yalnız hedef döngüsünü kırıyordu,

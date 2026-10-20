@@ -32,6 +32,7 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 from yetenek.cevrim import TurSonucu
+from yetenek.koruma import KorumaOzeti
 from yetenek.sonuclar import SEBEP_TAMAM
 
 
@@ -77,16 +78,30 @@ class OperatorOzeti:
     tamamlandi: bool = False
     sebep: str = SEBEP_TAMAM
 
+    # Çarpışma koruması. None = çağıran hiç bildirmedi (eski çağrı biçimi);
+    # `KorumaOzeti(kurulu=False)` = bildirdi ve koruma YOK. İkisi ayrı
+    # şeylerdir ve ekran yalnız ikincisini uyarı olarak basar — bilinmeyen
+    # bir şeyi "kapalı" diye göstermek yanlış alarm olurdu.
+    koruma: Optional[KorumaOzeti] = None
+
     def atlanan_sayisi(self) -> int:
         return len(self.atlananlar)
 
 
-def ozetle(tur: TurSonucu) -> OperatorOzeti:
+def ozetle(
+    tur: TurSonucu, koruma_ozeti: Optional[KorumaOzeti] = None
+) -> OperatorOzeti:
     """Bir turun ham sonucunu operatör ekranının sayılarına çevirir.
 
     Tarama başarısız olduğunda bile özet üretilir — boş bir ekran "sistem
     dondu mu" sorusunu doğurur, oysa masada parça olmaması olağan bir
     durumdur ve sebebi söylenmelidir.
+
+    `koruma_ozeti` AYRI PARAMETRE, `TurSonucu`nun alanı DEĞİL. İki sebep:
+    `TurSonucu` ham ve yorumlanmamış sonuçtur (yetenek/cevrim.py:59-61),
+    koruma sayaçları ise SEANS boyu birikir — bir turun ham sonucu değil.
+    Varsayılanı None olması da bilinçli: bütün eski `ozetle(tur)`
+    çağrıları çalışmaya devam ediyor ve §3 ölçüm araçları kıpırdamıyor.
     """
     if tur.basarisiz_tarama is not None:
         tarama = tur.basarisiz_tarama
@@ -102,11 +117,16 @@ def ozetle(tur: TurSonucu) -> OperatorOzeti:
             kimlik_belirsiz=_belirsiz(tarama),
             tamamlandi=False,
             sebep=tarama.sebep,
+            koruma=koruma_ozeti,
         )
 
     kayit = tur.son_kayit()
     if kayit is None:
-        return OperatorOzeti(tur_suresi_s=tur.tur_suresi_s, tamamlandi=tur.tamamlandi)
+        return OperatorOzeti(
+            tur_suresi_s=tur.tur_suresi_s,
+            tamamlandi=tur.tamamlandi,
+            koruma=koruma_ozeti,
+        )
 
     tarama, dolasma = kayit.tarama, kayit.dolasma
 
@@ -139,6 +159,7 @@ def ozetle(tur: TurSonucu) -> OperatorOzeti:
         kimlik_belirsiz=_belirsiz(tarama),
         tamamlandi=tur.tamamlandi,
         sebep=tur.sebep if not tur.tamamlandi else SEBEP_TAMAM,
+        koruma=koruma_ozeti,
     )
 
 
