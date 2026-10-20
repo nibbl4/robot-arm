@@ -689,3 +689,106 @@ def test_dusen_adayin_kenarlari_bildiriliyor(
     uzun_m, kisa_m = tani.en_buyuk_aday_kenarlari_m
     assert uzun_m == pytest.approx(float(gercek_boyut_m[0]), abs=0.004)
     assert kisa_m == pytest.approx(float(gercek_boyut_m[1]), abs=0.004)
+
+
+# --- eleme sayaçları (Faz 18 PR 6a) --------------------------------------
+#
+# Sayaçlar TEŞHİSTİR: hiçbiri bir eşiğe geri beslenmez. Testlerin sınadığı
+# şey de bu -- sayı doğru mu, ve tespitler sayaç eklendikten sonra AYNI mı.
+
+
+def test_eleme_sayaclari_bozulmamis_sahnede_toplami_tutturuyor(
+    vision_cfg, parca_cfg, hucre_cfg, duzlem_z
+) -> None:
+    """Dört kapı + kabul edilenler, ham kontur sayısına EŞİT olmalı.
+
+    Toplam tutmazsa bir eleme yolu sayılmıyor demektir ve 6a'nın çözdüğü
+    sorun (sessizce düşen aday) geri gelmiş demektir.
+    """
+    ic = _ic_parametreler()
+    poz = _kamera_pozu(duzlem_z)
+    kare, merkezler = _kare_ciz(ic, poz, duzlem_z, parca_cfg, (0.0, 0.0))
+
+    dedektor = fabrika.dedektor_yap(vision_cfg, parca_cfg, hucre_cfg)
+    _tespitler, tani = dedektor.bul_ve_tani(kare, ic, poz)
+
+    eleme = tani.delik_elemesi
+    assert eleme is not None
+    toplam = (
+        eleme.alan_disi
+        + eleme.kirpilan
+        + eleme.merkez_yok
+        + eleme.projeksiyon_hatasi
+        + eleme.kabul
+    )
+    assert toplam == eleme.kontur, f"eleme toplami tutmuyor: {eleme}"
+    assert eleme.kabul == len(merkezler)
+
+
+def test_plaka_bulunamazsa_eleme_None_kaliyor(
+    vision_cfg, parca_cfg, hucre_cfg, duzlem_z
+) -> None:
+    """"Hiç aranmadı" ile "arandı, hepsi elendi" ayrı şeyler.
+
+    Sıfır göstermek ikincisini söylerdi ve operatör deliklerin arandığını
+    ama bulunamadığını sanırdı; oysa plaka yoksa delik hiç aranmıyor.
+    """
+    cfg = copy.deepcopy(vision_cfg)
+    cfg["dedektor"]["plaka"]["bulunamazsa_tum_goruntu"] = False
+    ic = _ic_parametreler()
+    poz = _kamera_pozu(duzlem_z)
+    kare, _ = _plakasiz_kare(ic, poz, duzlem_z, parca_cfg)
+
+    dedektor = fabrika.dedektor_yap(cfg, parca_cfg, hucre_cfg)
+    _tespitler, tani = dedektor.bul_ve_tani(kare, ic, poz)
+
+    assert tani.plaka_bulundu is False
+    assert tani.delik_elemesi is None
+
+
+def test_beyan_edilen_cap_yanlissa_eleme_ALAN_kapisini_gosteriyor(
+    vision_cfg, parca_cfg, hucre_cfg, duzlem_z
+) -> None:
+    """Sayaçların işe yaradığı asıl an: operatör çapı yanlış beyan etti.
+
+    Gerçek hücrede görünen şey "delik bulunamadı" olurdu ve sebebi
+    söylenemezdi. Çap dört katına çıkarıldığında beklenen alan 16 kat
+    büyür, gerçek delikler alan süzgecine takılır ve sayaç bunu ADIYLA
+    söyler.
+    """
+    ic = _ic_parametreler()
+    poz = _kamera_pozu(duzlem_z)
+    kare, _ = _kare_ciz(ic, poz, duzlem_z, parca_cfg, (0.0, 0.0))
+
+    yanlis_parca = copy.deepcopy(parca_cfg)
+    gercek_cap = float(ayarlar.al(parca_cfg, "parca.delikler.cap_m"))
+    yanlis_parca["parca"]["delikler"]["cap_m"] = gercek_cap * 4.0
+
+    dedektor = fabrika.dedektor_yap(vision_cfg, yanlis_parca, hucre_cfg)
+    _tespitler, tani = dedektor.bul_ve_tani(kare, ic, poz)
+
+    eleme = tani.delik_elemesi
+    assert eleme is not None
+    assert eleme.kabul == 0, "yanlis capla delik kabul edilmemeliydi"
+    assert eleme.alan_disi > 0, f"eleme ALAN kapisinda gorunmuyor: {eleme}"
+
+
+def test_eleme_ozeti_kare_basina_TEK_satir_yaziliyor(
+    vision_cfg, parca_cfg, hucre_cfg, duzlem_z, caplog
+) -> None:
+    """Aday başına satır günlüğü kullanılamaz hâle getirirdi.
+
+    Bozulmamış sahnede bile kare başına onlarca leke eleniyor; sınanan şey
+    özetin TEK satır olduğu.
+    """
+    ic = _ic_parametreler()
+    poz = _kamera_pozu(duzlem_z)
+    kare, _ = _kare_ciz(ic, poz, duzlem_z, parca_cfg, (0.0, 0.0))
+    dedektor = fabrika.dedektor_yap(vision_cfg, parca_cfg, hucre_cfg)
+
+    with caplog.at_level("INFO", logger="vision.plaka_dedektoru"):
+        dedektor.bul_ve_tani(kare, ic, poz)
+
+    satirlar = [k for k in caplog.records if "delik_elemesi" in k.message]
+    assert len(satirlar) == 1, f"kare basina tek satir bekleniyordu: {satirlar}"
+    assert "kabul=" in satirlar[0].message and "projeksiyon_hatasi=" in satirlar[0].message

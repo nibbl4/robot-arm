@@ -28,6 +28,39 @@ from vision.detector import Tespit
 
 
 @dataclass(frozen=True)
+class DelikElemesi:
+    """Bir karede kaç delik adayının HANGİ KAPIDA elendiği.
+
+    Faz 18 PR 6a. Dedektör bir delik adayını dört ayrı yerde düşürebiliyor
+    ve bunların üçü hiçbir iz bırakmıyordu; dördüncüsü (kırpılma) sayılıyor
+    ama DEBUG seviyesinde yazıldığı için INFO ayarında hiç basılmıyordu.
+    Gerçek hücrede "delik neden bulunamadı" sorusunun cevabı tam olarak
+    burada kayboluyordu.
+
+    Sayılar TEŞHİSTİR, karar değil: hiçbiri bir eşiğe geri beslenmez
+    (bu modülün başlığındaki kural). Hangi kapının saydığını bilmek,
+    eşiği mi yoksa sahneyi mi düzelteceğini söyler:
+
+    kontur: leke maskesinden çıkan ham kontur sayısı — elemeden ÖNCE.
+    alan_disi: beklenen delik alanının alt/üst sınırına uymayanlar.
+        Baskınsa beyan edilen çap ile sahnedeki delik uyuşmuyordur.
+    kirpilan: arama bölgesinin kenarına değen, yani eksik görülen leke.
+        Baskınsa plaka kadraja sığmıyordur.
+    merkez_yok: ağırlık merkezi hesaplanamayan dejenere kontur.
+    projeksiyon_hatasi: ışın delik düzlemiyle kesişmedi. Baskınsa kamera
+        pozu ya da kalibrasyon şüphelidir — sahne değil.
+    kabul: Tespit olarak dışarı çıkan delik sayısı.
+    """
+
+    kontur: int
+    alan_disi: int
+    kirpilan: int
+    merkez_yok: int
+    projeksiyon_hatasi: int
+    kabul: int
+
+
+@dataclass(frozen=True)
 class Tani:
     """Tek bir karenin teşhis sayıları. Hepsi dünya/fiziksel birimde.
 
@@ -50,6 +83,9 @@ class Tani:
         sayılır; bu alan "plaka neden bulunamadı" sorusunun yanındaki
         ikinci kanıttır (0 ise hiçbir kontur ölçüye uymamış).
 
+    delik_elemesi: delik adaylarının hangi kapıda elendiği (DelikElemesi).
+        Plaka bulunamadıysa delik hiç aranmaz ve None kalır.
+
     en_buyuk_aday_kenarlari_m: plaka BULUNAMADIĞINDA, alan süzgecine
         takılan en büyük konturun dünya ölçüsündeki kenarları. Beyan
         hatasının tek teşhisi budur: operatör 0.12 yerine 12 yazdığında
@@ -63,6 +99,10 @@ class Tani:
     plaka_bulundu: bool
     plaka_adayi_sayisi: int
     en_buyuk_aday_kenarlari_m: Optional[Tuple[float, float]] = None
+    # Delik hiç aranmadıysa (plaka bulunamadı) None kalır: "hiç aranmadı"
+    # ile "arandı, hepsi elendi" ayrı şeylerdir ve sıfır göstermek ikincisini
+    # söylerdi.
+    delik_elemesi: Optional[DelikElemesi] = None
 
 
 @runtime_checkable

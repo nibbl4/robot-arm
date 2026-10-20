@@ -1,6 +1,6 @@
 # Regresyon testleri — PROJE.md §8 adım 7.
 #
-# "Her değişiklikte otomatik koşuyor." 195 test elle koşulduğu sürece
+# "Her değişiklikte otomatik koşuyor." 577 test elle koşulduğu sürece
 # ekip büyüdükçe ilk kaybedilen şey budur.
 #
 # main'e push ve PR'larda koşar; §12 "her iş kendi dalında, PR ile birleşir"
@@ -65,6 +65,13 @@ jobs:
       # ayarlardaki montaj hatasıydı ve düzeltildi (cell.yaml, kamera ofseti
       # artık flanşın 0.10 m yanında). Yığın izi yolu yine de duruyor: donma
       # sessizce geri gelirse nerede olduğunu söylemesi gerekir.
+      # LINT TESTLERDEN ÖNCE: saniyeler sürüyor ve tanımsız ad / kullanılmayan
+      # import gibi şeyleri 65 saniyelik takımı beklemeden söylüyor.
+      # Kural seti ve line-length gerekçesi pyproject.toml'da.
+      - name: Lint (ruff)
+        timeout-minutes: 5
+        run: ruff check .
+
       - name: Testler
         timeout-minutes: 25
         env:

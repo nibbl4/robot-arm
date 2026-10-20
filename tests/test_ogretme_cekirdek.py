@@ -155,7 +155,11 @@ def test_gecici_tarifte_delik_listesi_bos(beyan) -> None:
 
 
 def test_plaka_bulunamazsa_olcum_reddedilir(monkeypatch, vision_cfg, beyan) -> None:
-    monkeypatch.setattr(cekirdek, "turlari_topla", lambda hucre, ilerleme=None, gozlemci=None: ([], [], cekirdek.SEBEP_TAMAM))
+    monkeypatch.setattr(
+        cekirdek,
+        "turlari_topla",
+        lambda hucre, ilerleme=None, gozlemci=None: ([], [], cekirdek.SEBEP_TAMAM),
+    )
     sonuc = cekirdek.olc(SahteHucre(vision_cfg), beyan)
 
     assert not sonuc.kabul
@@ -170,7 +174,11 @@ def test_sacilma_esigi_asilinca_tarif_yazilamaz(monkeypatch, vision_cfg, beyan) 
     asiri_m = (sinir_mm + 1.0) / 1000.0
 
     monkeypatch.setattr(
-        cekirdek, "turlari_topla", lambda hucre, ilerleme=None, gozlemci=None: ([()], [None], cekirdek.SEBEP_TAMAM)
+        cekirdek,
+        "turlari_topla",
+        lambda hucre, ilerleme=None, gozlemci=None: (
+            [()], [None], cekirdek.SEBEP_TAMAM
+        ),
     )
     monkeypatch.setattr(ogretme_mantigi, "yaw_kabul", lambda poz, aralik: True)
     monkeypatch.setattr(
@@ -188,7 +196,11 @@ def test_sacilma_esigi_asilinca_tarif_yazilamaz(monkeypatch, vision_cfg, beyan) 
 
 def test_asgari_delik_altinda_reddedilir(monkeypatch, vision_cfg, beyan) -> None:
     monkeypatch.setattr(
-        cekirdek, "turlari_topla", lambda hucre, ilerleme=None, gozlemci=None: ([()], [None], cekirdek.SEBEP_TAMAM)
+        cekirdek,
+        "turlari_topla",
+        lambda hucre, ilerleme=None, gozlemci=None: (
+            [()], [None], cekirdek.SEBEP_TAMAM
+        ),
     )
     monkeypatch.setattr(ogretme_mantigi, "yaw_kabul", lambda poz, aralik: True)
     monkeypatch.setattr(
@@ -202,7 +214,11 @@ def test_asgari_delik_altinda_reddedilir(monkeypatch, vision_cfg, beyan) -> None
 
 def test_yaw_araligi_disinda_plaka_reddedilir(monkeypatch, vision_cfg, beyan) -> None:
     monkeypatch.setattr(
-        cekirdek, "turlari_topla", lambda hucre, ilerleme=None, gozlemci=None: ([()], [None], cekirdek.SEBEP_TAMAM)
+        cekirdek,
+        "turlari_topla",
+        lambda hucre, ilerleme=None, gozlemci=None: (
+            [()], [None], cekirdek.SEBEP_TAMAM
+        ),
     )
     monkeypatch.setattr(ogretme_mantigi, "yaw_kabul", lambda poz, aralik: False)
 
@@ -221,7 +237,11 @@ def test_cap_uyarisi_kabulu_dusurmez(monkeypatch, vision_cfg, beyan) -> None:
     sapkin_cap_m = beyan.cap_m + (sinir_mm + 1.0) / 1000.0
 
     monkeypatch.setattr(
-        cekirdek, "turlari_topla", lambda hucre, ilerleme=None, gozlemci=None: ([()], [None], cekirdek.SEBEP_TAMAM)
+        cekirdek,
+        "turlari_topla",
+        lambda hucre, ilerleme=None, gozlemci=None: (
+            [()], [None], cekirdek.SEBEP_TAMAM
+        ),
     )
     monkeypatch.setattr(ogretme_mantigi, "yaw_kabul", lambda poz, aralik: True)
     monkeypatch.setattr(
@@ -246,7 +266,11 @@ def test_olcum_dosya_yazmaz(monkeypatch, vision_cfg, beyan, tmp_path) -> None:
     referans hâline gelirdi.
     """
     monkeypatch.setattr(
-        cekirdek, "turlari_topla", lambda hucre, ilerleme=None, gozlemci=None: ([()], [None], cekirdek.SEBEP_TAMAM)
+        cekirdek,
+        "turlari_topla",
+        lambda hucre, ilerleme=None, gozlemci=None: (
+            [()], [None], cekirdek.SEBEP_TAMAM
+        ),
     )
     monkeypatch.setattr(ogretme_mantigi, "yaw_kabul", lambda poz, aralik: True)
     monkeypatch.setattr(
@@ -564,8 +588,8 @@ def test_kapisiz_ogretme_hucresi_bugunku_davranista(vision_cfg) -> None:
     §3'ün bütün rakamları bu yoldan koşuyor: komut satırı, senaryo ve
     testler kapı geçmiyor. Kapı eklenirken bu yolun kıpırdamaması şart.
     """
-    from yetenek.kapi import OtomatikKapi
     from yetenek.hucre import Hucre
+    from yetenek.kapi import OtomatikKapi
 
     hucre = Hucre(
         kol=None,
@@ -804,3 +828,48 @@ def test_kapisiz_hucrede_kare_dongusu_YOKLAMAYI_atlamiyor(monkeypatch, vision_cf
 
     assert sebep == SEBEP_TAMAM
     assert len(gorulenler) == 2 * 3, "kapisiz hucrede kare sayisi degisti"
+
+
+# --- ad doğrulaması: dosya yolu tek geçitten (Faz 18 PR 6e) --------------
+
+
+@pytest.mark.parametrize(
+    "ad",
+    [
+        "../cell",          # config/parts/../cell.yaml = config/cell.yaml
+        "../../etc/passwd",
+        "/mutlak/yol",
+        "plaka/alt",
+        "plaka.yaml",       # nokta: uzantıyı çekirdek koyar
+        "plaka v2",         # boşluk
+        "",
+    ],
+)
+def test_cikti_yolu_tehlikeli_adi_REDDEDIYOR(ad) -> None:
+    """Ad dosya yoluna doğrudan giriyor; kapı `cikti_yolu`'nda.
+
+    `--ad ../cell` komut satırında doğrulanmıyordu ve
+    `config/parts/../cell.yaml`, yani hücre ayarının ta kendisini hedef
+    gösteriyordu. PR 5'in üzerine yazma koruması bu deliği daralttı ama
+    kapatmadı: `--uzerine-yaz` ile birlikte dosya gerçekten eziliyordu.
+    """
+    with pytest.raises(cekirdek.GecersizAdHatasi):
+        cekirdek.cikti_yolu(ad)
+
+
+def test_cikti_yolu_gecerli_adi_config_parts_altina_koyuyor() -> None:
+    yol = cekirdek.cikti_yolu("plaka-v2_kucuk")
+
+    assert yol.parent == cekirdek.ayarlar.CONFIG_KOKU / "parts"
+    assert yol.name == "plaka-v2_kucuk.yaml"
+
+
+def test_ad_kalibi_TEK_YERDE_duruyor() -> None:
+    """Form ile çekirdek aynı kalıbı kullanmalı.
+
+    İki kopya ayrışsaydı bir ad formda geçerli, komut satırında geçersiz
+    olurdu — ya da tersi, ki tehlikeli olan o.
+    """
+    from arayuz import form
+
+    assert form._AD_KALIBI is cekirdek.AD_KALIBI

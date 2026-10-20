@@ -41,7 +41,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from app import kalibrasyon_ic  # noqa: E402
 from common import ayarlar, fabrika, kalibrasyon  # noqa: E402
 from common import log as loglama  # noqa: E402
-from driver.base import Poz, RobotDriver, SurucuHatasi  # noqa: E402
+from driver.base import Poz, RobotDriver  # noqa: E402
 from driver.camera import Camera, IcParametreler  # noqa: E402
 from kinematics import cerceveler, el_goz  # noqa: E402
 

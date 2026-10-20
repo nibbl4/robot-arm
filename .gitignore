@@ -12,3 +12,7 @@ config/calib/*.yaml
 # (yetenek/ogretme.yedek_yolu). Yedek operatörün geri dönüş yolu, depoya
 # girecek bir ürün değil.
 config/parts/*.yedek
+
+# Kalici log (common/log.py, Faz 18 PR 6f). Saha kaydidir, depoya girecek
+# bir urun degil; saklama suresi config/cell.yaml -> log.dosya.saklama_gun.
+logs/

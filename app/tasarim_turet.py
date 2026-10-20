@@ -204,7 +204,9 @@ def yerlesimi_coz(
 # --- uzuvlara bölme ve eklem aralıkları -----------------------------------
 
 
-def uzuvlara_bol(iki_uzuv_m: float, omuz_yuksekligi_m: float, tasarim: dict[str, Any]) -> KolGeometrisi:
+def uzuvlara_bol(
+    iki_uzuv_m: float, omuz_yuksekligi_m: float, tasarim: dict[str, Any]
+) -> KolGeometrisi:
     bilek = float(ayarlar.al(tasarim, "uzuvlar.bilek_m"))
     oran = float(ayarlar.al(tasarim, "uzuvlar.ust_on_kol_orani"))
     adim = float(ayarlar.al(tasarim, "uzuvlar.yuvarlama_m"))
@@ -351,7 +353,10 @@ def yazdir(sonuc: dict[str, Any]) -> None:
     print(f"  omuz yuksekligi         : {y['omuz_yuksekligi_m']:.3f} m (calisma yuzeyinin ustunde)")
     print(f"  omuz -> bilek, en yakin : {y['en_yakin_m']:.3f} m")
     print(f"  omuz -> bilek, en uzak  : {y['en_uzak_m']:.3f} m")
-    print(f"  iki uzuv bandi kullanimi: {y['en_yakin_m']/y['iki_uzuv_m']:.3f} .. {y['en_uzak_m']/y['iki_uzuv_m']:.3f}")
+    print(
+        f"  iki uzuv bandi kullanimi: {y['en_yakin_m']/y['iki_uzuv_m']:.3f}"
+        f" .. {y['en_uzak_m']/y['iki_uzuv_m']:.3f}"
+    )
     print("--- kol (turetildi) ---")
     print(f"  ERISIM                  : {g.erisim_m:.3f} m")
     print(f"  kaide  (taban -> J2)    : {g.kaide_m:.3f} m")
@@ -360,7 +365,10 @@ def yazdir(sonuc: dict[str, Any]) -> None:
     print(f"  bilek   (J4 -> tool0)   : {g.bilek_m:.3f} m")
     print("--- eklem araliklari (olculdu + pay, surucu payi geri alinmis) ---")
     for ad, (alt, ust) in zip(EKLEM_ADLARI, sonuc["limitler_rad"]):
-        print(f"  {ad}: [{alt:+.4f}, {ust:+.4f}] rad  =  [{math.degrees(alt):+7.1f}, {math.degrees(ust):+7.1f}] derece")
+        print(
+            f"  {ad}: [{alt:+.4f}, {ust:+.4f}] rad  = "
+            f" [{math.degrees(alt):+7.1f}, {math.degrees(ust):+7.1f}] derece"
+        )
 
 
 def main() -> int:

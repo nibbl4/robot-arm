@@ -41,8 +41,9 @@ from common import ayarlar, fabrika, parca_modeli  # noqa: E402
 from common import log as loglama  # noqa: E402
 from driver.base import SurucuHatasi  # noqa: E402
 from vision import cizim  # noqa: E402
-from yetenek import cevrim, ozet as ozet_modulu  # noqa: E402
+from yetenek import cevrim  # noqa: E402
 from yetenek import kapi as kapi_modulu  # noqa: E402
+from yetenek import ozet as ozet_modulu
 from yetenek.hucre import Hucre  # noqa: E402
 from yetenek.kapi import Cevap, Karar, OperatorKapisi, Soru  # noqa: E402
 

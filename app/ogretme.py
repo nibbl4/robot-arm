@@ -77,7 +77,18 @@ def main(argv: Optional[list[str]] = None) -> int:
     # "dosya zaten var" demek, operatörün zamanını harcamanın yanında
     # hatayı ölçüme bağlı sanmasına yol açar. Arayüz aynı kuralı beyan
     # doğrulamasında uyguluyor (arayuz/ogretme_penceresi._beyani_oku).
-    cikti_yolu = _cikti_yolu(secenekler)
+    try:
+        cikti_yolu = _cikti_yolu(secenekler)
+    except cekirdek.GecersizAdHatasi as hatasi:
+        # `--ad ../cell` config/parts/../cell.yaml, yani config/cell.yaml
+        # demekti. PR 5'in üzerine yazma koruması bunu daralttı ama
+        # kapatmadı: `--uzerine-yaz` ile birlikte hücre ayarı gerçekten
+        # eziliyordu. Kapı artık çekirdekte (Faz 18 PR 6e); burada yalnız
+        # yığın izi yerine anlaşılır bir ret yazılıyor.
+        loglama.hata(
+            _kayitci, "ogretme_baslamadi", sebep="gecersiz_ad", mesaj=str(hatasi)
+        )
+        return 1
     durum = cekirdek.tarif_durumu(cikti_yolu)
     if durum != cekirdek.TARIF_YOK and not secenekler.uzerine_yaz:
         loglama.hata(

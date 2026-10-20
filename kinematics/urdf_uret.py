@@ -229,7 +229,7 @@ def _kutu_uzvu(ad: str, olculer: Sequence[float], boy: float, kutle: float,
         + _atalet_blogu(kutle, merkez_z, atalet)
         + _sekil_blogu("visual", sekil, boy / 2.0, renk)
         + _sekil_blogu("collision", sekil, boy / 2.0)
-        + f'  </link>\n'
+        + '  </link>\n'
     )
 
 
@@ -241,7 +241,7 @@ def _silindir_uzvu(ad: str, yaricap: float, boy: float, kutle: float,
         + _atalet_blogu(kutle, merkez_z, atalet)
         + _sekil_blogu("visual", sekil, boy / 2.0, renk)
         + _sekil_blogu("collision", sekil, boy / 2.0)
-        + f'  </link>\n'
+        + '  </link>\n'
     )
 
 
@@ -311,7 +311,7 @@ def _kamera_braketi(braket_cfg: dict[str, Any]) -> str:
         f'  <link name="kamera_braketi">\n'
         + _atalet_blogu(kutle, 0.0, _kutu_ataleti(kutle, boyut))
         + _sekil_blogu("collision", sekil, 0.0)
-        + f'  </link>\n'
+        + '  </link>\n'
     )
 
 
@@ -467,7 +467,10 @@ def uret(tasarim_cfg: dict[str, Any]) -> str:
     satirlar.append("  <!-- FLANS YUZU. URDF BURADA BITER: alet geometrisi robotun tarifinde")
     satirlar.append("       bulunmaz, config/tools/*.yaml'da durur. Kamera braketi de tool0'a")
     satirlar.append("       baglanir, TCP'ye degil - alet degisince kamera kipirdamamali.")
-    satirlar.append("       rpy'deki pi keyfi degil: kinematics/analitik.py aciklamasina bakiniz. -->")
+    satirlar.append(
+        "       rpy'deki pi keyfi degil: kinematics/analitik.py"
+        " aciklamasina bakiniz. -->"
+    )
     satirlar.append(
         f'  <joint name="flans_eklemi" type="fixed">\n'
         f'    <parent link="{son_uzuv}"/>\n'

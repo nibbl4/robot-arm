@@ -23,6 +23,12 @@ from driver.base import Poz, RobotDriver
 from vision import projeksiyon
 from vision.projeksiyon import ProjeksiyonHatasi
 
+# BU DOSYA AĞIR: PyBullet bağlantısı kuruyor ve/veya kare render ediyor
+# (Faz 18 PR 6g). `pytest -m "not agir"` ile dışarıda bırakılabilir.
+pytestmark = pytest.mark.agir
+
+
+
 # Projeksiyon zincirinin kendi içindeki tutarlılığı için eşik. Gerçek ölçüm
 # hedefi (§3) milimetre mertebesinde; buradaki çevrim onun yanında ihmal
 # edilebilir kalmalıdır.
@@ -40,15 +46,13 @@ def robot_cfg() -> dict:
 
 
 @pytest.fixture(scope="module")
-def hucre_cfg() -> dict:
+def hucre_cfg(hucre_ayari) -> dict:
     """Sabit kamera modunda, penceresiz hücre ayarı.
 
     Sabit kamera seçilir çünkü projeksiyon modelinin doğruluğu kolun nerede
     durduğundan bağımsız olmalıdır; uçtaki kamera aynı matematiği kullanır.
     """
-    cfg = copy.deepcopy(ayarlar.yukle("cell.yaml"))
-    cfg["simulasyon"]["gui"] = False
-    cfg["simulasyon"]["gercek_zamanli"] = False
+    cfg = hucre_ayari()
     cfg["kamera"]["mod"] = "sabit"
     return cfg
 

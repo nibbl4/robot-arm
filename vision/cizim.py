@@ -204,7 +204,10 @@ def _seritli_yaz(
         return
 
     saydamlik = float(ayarlar.al(cizim_cfg, "isaret.etiket_serit_saydamligi"))
-    serit = np.full_like(tuval[y1:y2, x1:x2], np.array(_renk(cizim_cfg, "arka_plan"), dtype=np.uint8))
+    serit = np.full_like(
+        tuval[y1:y2, x1:x2],
+        np.array(_renk(cizim_cfg, "arka_plan"), dtype=np.uint8),
+    )
     tuval[y1:y2, x1:x2] = cv2.addWeighted(
         tuval[y1:y2, x1:x2], 1.0 - saydamlik, serit, saydamlik, 0.0
     )

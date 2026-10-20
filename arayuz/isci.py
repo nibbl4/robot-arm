@@ -33,11 +33,10 @@ from typing import Any, Mapping, Optional
 
 from PySide6.QtCore import QThread, Signal
 
+from arayuz import olcum_sureci
 from common import ayarlar
 from common import log as loglama
 from yetenek import ogretme as cekirdek
-
-from arayuz import olcum_sureci
 
 _kayitci = logging.getLogger("arayuz.isci")
 
@@ -123,6 +122,10 @@ class OlcumIscisi(QThread):
         # zaman aşımı sayacı yanlış anda işleyebilirdi.
         self._kilit = threading.Lock()
         self._bekleyen: Optional[str] = BEKLEYEN_YOK
+        # İsteğin TOPLAM son tarihi, monotonik saatten (Faz 18 PR 6b).
+        # `_bekleyen` ile aynı kilit altında tutuluyor: ikisi birlikte
+        # yazılıyor ve birlikte siliniyor.
+        self._son_tarih_s: Optional[float] = None
         baglam = multiprocessing.get_context("spawn")
         self._istek_kuyrugu = baglam.Queue()
         # Durdurma KUYRUKTAN GEÇMEZ: çocuk bir isteği işlerken kuyruğu
@@ -147,6 +150,10 @@ class OlcumIscisi(QThread):
         self._durdurma_baslangici_s = None
         with self._kilit:
             self._bekleyen = bekleyen
+            # SON TARİH BURADA BAŞLAR, ilk cevapta değil: ayar "ölçüm bu
+            # sürede bitmezse" diyor ve ölçüm operatör düğmeye bastığında
+            # başlıyor. Kurulum bedeli de bu bütçenin içindedir.
+            self._son_tarih_s = time.monotonic() + self._azami_s(bekleyen)
         self._istek_kuyrugu.put((tur, beyan))
 
     def kapat(self) -> None:
@@ -173,12 +180,15 @@ class OlcumIscisi(QThread):
         yükselir. Yükselme sistemin işidir, operatörün değil.
         """
         loglama.olay(_kayitci, "olcum_durduruluyor", bekleyen=str(self._bekleyen))
-        # SON TARİH MONOTONİK SAATTEN, mesaj başına sayaçtan DEĞİL.
-        # Aşağıdaki `gecen_s` tik sayacı mesajlar arası boşluğu ölçüyor
-        # (bilinen kusur, PR 6b); durdurma bütçesi düğmeye basıldığı
-        # andan itibaren GERÇEK süredir ve ilerleme mesajları onu
-        # uzatamaz — uzatsaydı ilerleme üreten takılmış bir ölçüm
-        # zorlamaya hiç yükselmezdi.
+        # SON TARİH MONOTONİK SAATTEN. Durdurma bütçesi düğmeye basıldığı
+        # andan itibaren GERÇEK süredir ve ilerleme mesajları onu uzatamaz
+        # — uzatsaydı ilerleme üreten takılmış bir ölçüm zorlamaya hiç
+        # yükselmezdi.
+        #
+        # PR 6b'YE KADAR BU DOSYADA İKİ AYRI ZAMAN SEMANTİĞİ VARDI: burada
+        # gerçek süre, ölçüm zaman aşımında ise mesaj başına sıfırlanan bir
+        # tik sayacı. İkincisi düzeltildi (`_suresi_doldu`), artık ikisi de
+        # aynı şeyi ölçüyor.
         self._durdurma_baslangici_s = time.monotonic()
         self._dur_olayi.set()
 
@@ -230,15 +240,13 @@ class OlcumIscisi(QThread):
             self._istek_kuyrugu.close()
             self._istek_kuyrugu.join_thread()
 
-    def _azami_s(self) -> Optional[float]:
-        if self._bekleyen == BEKLEYEN_ONIZLEME:
+    def _azami_s(self, bekleyen: Optional[str]) -> float:
+        """Bu istek türünün zaman bütçesi."""
+        if bekleyen == BEKLEYEN_ONIZLEME:
             return self._azami_onizleme_s
-        if self._bekleyen == BEKLEYEN_OLCUM:
-            return self._azami_olcum_s
-        return None
+        return self._azami_olcum_s
 
     def _kuyrugu_bosalt(self, kuyruk) -> None:
-        gecen_s = 0.0
         while True:
             try:
                 mesaj = kuyruk.get(timeout=_YOKLAMA_S)
@@ -268,28 +276,18 @@ class OlcumIscisi(QThread):
                     self.basarisiz.emit(ZORLA_DURDURULDU_MESAJI, None)
                     return
 
-                # SAYAÇ YALNIZ BEKLEYEN VARKEN İŞLER. Süreç boşta
-                # beklerken saymak, hiç istek gelmeyen bir pencereyi
-                # 60 saniye sonra "ölçüm bitmedi" diye hata verdirirdi.
-                azami_s = self._azami_s()
-                if azami_s is None:
-                    continue
-                gecen_s += _YOKLAMA_S
-                if gecen_s > azami_s:
-                    self.iptal_et()
-                    self.basarisiz.emit(
-                        f"{self._bekleyen} {azami_s:.0f} saniyede bitmedi", None
-                    )
+                if self._suresi_doldu():
                     return
                 continue
 
-            # NOT (PR 6b): sayaç mesaj başına sıfırlanıyor, yani sınır
-            # TOPLAM süre değil MESAJLAR ARASI boşluk. Semantik eskisiyle
-            # birebir aynı bırakıldı; düzeltmesi ayrı bir işin konusu ve
-            # bir arayüz PR'ına karıştırmak "rakamlar kıpırdamadı"
-            # savunmasını bulanıklaştırırdı.
-            gecen_s = 0.0
             if self._dagit(mesaj):
+                return
+
+            # SON TARİH MESAJ GELDİĞİNDE DE YOKLANIR. Yalnız boş kuyruk
+            # dalında bakılsaydı, ilerleme mesajı üreten ama bitmeyen bir
+            # ölçüm sınıra HİÇ ÇARPMAZDI: mesajlar `_YOKLAMA_S`'ten sık
+            # gelirse o dala girilmez. 6b'nin asıl kapanışı budur.
+            if self._suresi_doldu():
                 return
 
     def _dagit(self, mesaj) -> bool:
@@ -342,6 +340,37 @@ class OlcumIscisi(QThread):
         loglama.uyari(_kayitci, "bilinmeyen_olcum_mesaji", tur=str(tur))
         return False
 
+    def _suresi_doldu(self) -> bool:
+        """Bekleyen isteğin TOPLAM süresi doldu mu — dolduysa vazgeç.
+
+        SINIR TOPLAM SÜREDİR, mesajlar arası boşluk DEĞİL (Faz 18 PR 6b).
+        2026-09-25'e kadar sayaç her mesajda sıfırlanıyordu; ayar dosyası
+        "ölçüm bu sürede bitmezse" diyordu ama kod "iki mesaj arasında bu
+        kadar sessizlik olursa" yapıyordu. 12 ilerleme mesajıyla gerçek
+        tavan ~720 saniyeydi. Belgelenen sözleşme ile davranış ayrıştığında
+        güvenilen şey belgedir; düzeltilen taraf kod oldu.
+
+        Kalıp yeni değil: durdurma bütçesi (`_durdurmayi_zorlamali`) PR
+        5'ten beri aynı şekilde monotonik saatten ölçülüyor.
+        """
+        with self._kilit:
+            son_tarih_s = self._son_tarih_s
+            bekleyen = self._bekleyen
+        # Bekleyen yokken saymak, hiç istek gelmeyen bir pencereyi 60
+        # saniye sonra "ölçüm bitmedi" diye hata verdirirdi.
+        if son_tarih_s is None or time.monotonic() <= son_tarih_s:
+            return False
+
+        azami_s = self._azami_s(bekleyen)
+        loglama.uyari(
+            _kayitci, "olcum_suresi_doldu", bekleyen=str(bekleyen), azami_s=azami_s
+        )
+        self.iptal_et()
+        self.basarisiz.emit(
+            f"{bekleyen} toplam {azami_s:.0f} saniyede bitmedi", None
+        )
+        return True
+
     def _durdurmayi_zorlamali(self) -> bool:
         """Yumuşak durdurma bütçesini aştı mı."""
         baslangic_s = self._durdurma_baslangici_s
@@ -356,3 +385,4 @@ class OlcumIscisi(QThread):
         self._durdurma_baslangici_s = None
         with self._kilit:
             self._bekleyen = BEKLEYEN_YOK
+            self._son_tarih_s = None

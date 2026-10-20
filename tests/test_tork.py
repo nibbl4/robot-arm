@@ -25,7 +25,6 @@ from app.tork_dinamik_olcum import (
 from common import ayarlar
 from driver.base import Poz, SurucuHatasi
 
-
 # --- iniş düzleminin türetilmesi ----------------------------------------
 
 

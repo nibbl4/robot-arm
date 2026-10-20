@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Mapping, Optional, Sequence
@@ -39,10 +40,9 @@ from common import ayarlar
 from common import log as loglama
 from driver.base import Poz, SurucuHatasi
 from vision import ogretme as ogretme_mantigi
-from yetenek import tarama as tarama_yetenegi
-from yetenek.hareket import git
-from yetenek.hucre import Hucre
 from vision.tani import TaniVerebilen
+from yetenek import tarama as tarama_yetenegi
+from yetenek.hucre import Hucre
 from yetenek.kapi import Karar, OperatorKapisi
 from yetenek.sonuclar import SEBEP_OPERATOR_DURDURDU, SEBEP_TAMAM
 
@@ -697,6 +697,23 @@ class UzerineYazmaHatasi(Exception):
     """Var olan bir tarifin üstüne AÇIK izin olmadan yazılmak istendi."""
 
 
+class GecersizAdHatasi(Exception):
+    """Parça adı dosya yoluna güvenle konamaz."""
+
+
+# Parça adı doğrudan dosya yoluna giriyor (`cikti_yolu`). Nokta ve eğik
+# çizgi dışarıda: `--ad ../cell` `config/parts/../cell.yaml` üretir, yani
+# config/cell.yaml'ın ta kendisi.
+#
+# KALIP BURADA, SUNUMDA DEĞİL (Faz 18 PR 6e). Formda bir kopyası vardı ve
+# yalnız formu koruyordu; komut satırı (`app/ogretme.py --ad`) korumasızdı.
+# `yaz()`'ın üzerine yazma koruması bu deliği daralttı ama kapatmadı:
+# `--uzerine-yaz` ile birlikte hedef dosya gerçekten eziliyordu. Yazan üç
+# taraf var (komut satırı, arayüz ve yarın yazılacak üçüncüsü) ve kapı
+# hepsinin geçtiği yerde durmalı.
+AD_KALIBI = re.compile(r"^[A-Za-z0-9_-]+$")
+
+
 def tarif_durumu(yol: Path) -> str:
     """Bu yolda ne var: hiçbir şey, öğretilmiş bir tarif, ya da elle yazılmış.
 
@@ -817,7 +834,16 @@ def yaz(
 
 
 def cikti_yolu(ad: str) -> Path:
-    """Tarifin varsayılan yeri: config/parts/<ad>.yaml."""
+    """Tarifin varsayılan yeri: config/parts/<ad>.yaml.
+
+    ADI BURADA DOĞRULUYOR — geçit tek olsun diye. Ad dosya yoluna doğrudan
+    giriyor ve doğrulanmadığında `../` ile config/ altındaki herhangi bir
+    dosyayı hedef gösterebiliyordu.
+    """
+    if not AD_KALIBI.match(str(ad)):
+        raise GecersizAdHatasi(
+            f"parca adi harf, rakam, alt cizgi ve tire olabilir: {ad!r}"
+        )
     return ayarlar.CONFIG_KOKU / "parts" / f"{ad}.yaml"
 
 

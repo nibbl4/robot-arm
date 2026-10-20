@@ -31,15 +31,19 @@ from kinematics import carpisma
 from yetenek import koruma as koruma_modulu
 from yetenek.hareket import dokun
 from yetenek.hucre import Hucre
-from yetenek.sonuclar import SEBEP_CARPISMA_RISKI, SEBEP_TAMAM
+from yetenek.sonuclar import SEBEP_CARPISMA_RISKI
+
+# BU DOSYA AĞIR: PyBullet bağlantısı kuruyor ve/veya kare render ediyor
+# (Faz 18 PR 6g). `pytest -m "not agir"` ile dışarıda bırakılabilir.
+pytestmark = pytest.mark.agir
+
+
 
 
 @pytest.fixture(scope="module")
-def hucre():
-    robot_cfg = ayarlar.yukle("robot.yaml")
-    hucre_cfg = ayarlar.yukle("cell.yaml")
-    hucre_cfg["simulasyon"]["gui"] = False
-    hucre_cfg["simulasyon"]["gercek_zamanli"] = False
+def hucre(robot_cfg, hucre_cfg):
+    # Ayarlar tests/conftest.py'den (Faz 18 PR 6g); burada da kopyalanmadan
+    # değiştiriliyordu.
     vision_cfg = ayarlar.yukle("vision.yaml")
     parca_cfg = ayarlar.yukle(str(ayarlar.al(hucre_cfg, "hucre.parca.tanim_dosyasi")))
 

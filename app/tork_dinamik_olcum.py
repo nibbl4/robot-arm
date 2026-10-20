@@ -83,8 +83,8 @@ Faz 12/13'ün işidir (PROJE.md §14, 2026-09-06) — bu araç ölçer, seçmez.
 from __future__ import annotations
 
 import argparse
-import logging
 import itertools
+import logging
 import statistics
 import sys
 import tempfile

@@ -41,7 +41,6 @@ from yetenek import cevrim  # noqa: E402
 from yetenek import ozet as ozet_modulu  # noqa: E402
 from yetenek.hedefler import SEBEP_BULUNAMADI, delik_pozu  # noqa: E402
 
-
 # --- ekran ---------------------------------------------------------------
 
 

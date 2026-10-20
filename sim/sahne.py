@@ -26,8 +26,8 @@ from pybullet_utils import bullet_client
 
 from common import ayarlar, kalibrasyon
 from common import log as loglama
-from common.parca_modeli import DelikModeli, ParcaModeli
 from common import parca_modeli as parca_modeli_modulu
+from common.parca_modeli import DelikModeli, ParcaModeli
 from driver.base import Poz, SurucuHatasi
 from kinematics import cerceveler
 

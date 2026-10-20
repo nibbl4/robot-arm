@@ -24,9 +24,9 @@ from driver.base import Poz, SurucuHatasi
 from vision import eslestirici
 from yetenek import bekleme
 from yetenek import hedefler as hedef_secici
-from yetenek.kapi import Karar
 from yetenek.hareket import git
 from yetenek.hucre import Hucre
+from yetenek.kapi import Karar
 from yetenek.sonuclar import (
     SEBEP_HEDEF_YOK,
     SEBEP_OPERATOR_DURDURDU,

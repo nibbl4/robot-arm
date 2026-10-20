@@ -42,6 +42,11 @@ from vision.detector import (
     Tespit,
 )
 
+# BU DOSYA AĞIR: PyBullet bağlantısı kuruyor ve/veya kare render ediyor
+# (Faz 18 PR 6g). `pytest -m "not agir"` ile dışarıda bırakılabilir.
+pytestmark = pytest.mark.agir
+
+
 # Regresyon sınırları AYARDAN gelir, burada sabit durmaz (docs/CODING_RULES.md "kodda
 # sabit sayı olmaz"). Ölçüm günlüğü ve her sınırın payı config/regresyon.yaml
 # içinde; oraya bakılmadan bu sayılar değiştirilmemeli.
@@ -67,16 +72,11 @@ _RASTGELE_EN_KOTU_ESIK_MM = float(
 )
 
 
+# `robot_cfg` tests/conftest.py'den; `hucre_cfg` burada EZİLİYOR çünkü bu
+# dosya uçtaki kamerayı sınıyor (Faz 18 PR 6g).
 @pytest.fixture(scope="module")
-def robot_cfg() -> dict:
-    return ayarlar.yukle("robot.yaml")
-
-
-@pytest.fixture(scope="module")
-def hucre_cfg() -> dict:
-    cfg = copy.deepcopy(ayarlar.yukle("cell.yaml"))
-    cfg["simulasyon"]["gui"] = False
-    cfg["simulasyon"]["gercek_zamanli"] = False
+def hucre_cfg(hucre_ayari) -> dict:
+    cfg = hucre_ayari()
     cfg["kamera"]["mod"] = "ucta"
     return cfg
 
@@ -463,9 +463,9 @@ def test_oturtulmus_konum_ham_tespitten_iyi(hucre, parca_cfg: dict, vision_cfg: 
 
 def test_pim_deligi_hedef_listesine_girmiyor(hucre, parca_cfg: dict, vision_cfg: dict) -> None:
     """Uçtan uca: gerçek görüntüde pim deliği boş bulunuyor ama hedef olmuyor."""
-    from yetenek import hedefler
     from common import parca_modeli
     from vision import eslestirici
+    from yetenek import hedefler
 
     model = parca_modeli.yukle(parca_cfg)
     parca_sahnesi, tespitler = _bul(hucre)

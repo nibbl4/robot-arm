@@ -22,11 +22,11 @@ from app import kalibrasyon_ic, kalibrasyon_kontrol
 from app.seans import GecersizGecis, Seans, SeansDurumu
 from common import ayarlar, kalibrasyon
 from driver.base import DurumKodu, IKCozumsuz, Poz, RobotDurumu
-from yetenek import sonuclar
 from yetenek import hedefler as hedefler_modulu
+from yetenek import sonuclar
 from yetenek.dolasma import HATA_ATLA_DEVAM, hedefleri_dolas
-from yetenek.hatalar import SINIF_KURTARILABILIR, HataSiniflari
 from yetenek.hareket import dokun, git
+from yetenek.hatalar import SINIF_KURTARILABILIR, HataSiniflari
 from yetenek.hucre import Hucre
 from yetenek.kapi import (
     CEVAP_ATLA,

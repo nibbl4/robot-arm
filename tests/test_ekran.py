@@ -24,8 +24,7 @@ from vision.detector import DURUM_BOS, TIP_DELIK, Tespit
 from vision.eslestirici import EslesenDelik, Oturtma
 from yetenek import ozet as ozet_modulu
 from yetenek.cevrim import DolasmaKaydi, TurSonucu
-from yetenek.hedefler import SEBEP_BULUNAMADI, SEBEP_DOLU, SEBEP_TIP_HEDEF_DEGIL, Hedef
-from yetenek.hedefler import Atlanan
+from yetenek.hedefler import SEBEP_DOLU, SEBEP_TIP_HEDEF_DEGIL, Atlanan, Hedef
 from yetenek.sonuclar import (
     SEBEP_IK_COZUMSUZ,
     SEBEP_TAMAM,

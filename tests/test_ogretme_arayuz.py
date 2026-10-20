@@ -14,10 +14,10 @@ ENGELLER, seçilen tip tarife AYNEN düşer mi.
 from __future__ import annotations
 
 import ast
-import pickle
-import re
 import importlib.util
 import math
+import pickle
+import re
 from pathlib import Path
 
 import pytest
@@ -795,6 +795,110 @@ def test_cevap_gelince_durdurma_son_tarihi_kalkiyor(vision_cfg) -> None:
         isci._istek_kuyrugu.close()
 
 
+# --- işçi: zaman aşımı TOPLAM süredir (Faz 18 PR 6b) ---------------------
+#
+# 2026-09-25'e kadar sayaç her mesajda sıfırlanıyordu: ayar "ölçüm bu sürede
+# bitmezse" diyordu ama kod "iki mesaj arasında bu kadar sessizlik olursa"
+# yapıyordu. 12 ilerleme mesajıyla gerçek tavan ~720 saniyeydi.
+
+
+@qt_gerekli
+def test_istek_gonderilince_toplam_son_tarih_kuruluyor(vision_cfg) -> None:
+    """Son tarih İLK CEVAPTA değil, düğmeye basıldığında başlar.
+
+    Kurulum bedeli (kol + URDF + kamera + sahne) de bu bütçenin içindedir;
+    dışında bırakılsaydı kurulumda takılan bir ölçüm hiç zaman aşımına
+    uğramazdı.
+    """
+    import time
+
+    isci = _isci(vision_cfg)
+    try:
+        assert isci._son_tarih_s is None
+        once = time.monotonic()
+        isci.olc(beyan=None)
+
+        assert isci._son_tarih_s is not None
+        butce = isci._son_tarih_s - once
+        assert butce == pytest.approx(isci._azami_olcum_s, abs=0.5)
+    finally:
+        isci._istek_kuyrugu.close()
+
+
+@qt_gerekli
+def test_onizleme_butcesi_olcumden_AYRI(vision_cfg) -> None:
+    """Önizleme tek poz tek kare; 60 saniye beklemek takılmayı görünmez kılardı."""
+    import time
+
+    isci = _isci(vision_cfg)
+    try:
+        once = time.monotonic()
+        isci.onizle(beyan=None)
+
+        butce = isci._son_tarih_s - once
+        assert butce == pytest.approx(isci._azami_onizleme_s, abs=0.5)
+        assert isci._azami_onizleme_s < isci._azami_olcum_s
+    finally:
+        isci._istek_kuyrugu.close()
+
+
+@qt_gerekli
+def test_ILERLEME_MESAJLARI_toplam_sureyi_UZATMIYOR(vision_cfg, monkeypatch) -> None:
+    """6b'nin asıl kusuru: ilerleme üreten takılmış ölçüm hiç durmuyordu.
+
+    Kuyruk durmadan ilerleme mesajı veriyor — yani pompa BOŞ KUYRUK dalına
+    hiç girmiyor. Sınır yalnız orada yoklansaydı bu ölçüm sonsuza kadar
+    koşardı.
+    """
+    from arayuz import isci as isci_modulu
+    from arayuz import olcum_sureci
+
+    class _SonsuzIlerleme:
+        def get(self, timeout=None):
+            return (olcum_sureci.MESAJ_ILERLEME, "tarama_merkez", 1, 3)
+
+    isci = _isci(vision_cfg)
+    hatalar = []
+    isci.basarisiz.connect(lambda mesaj, _ek: hatalar.append(mesaj))
+    try:
+        isci.olc(beyan=None)
+        # Saat bütçenin ötesine alınıyor; kuyruk hâlâ ilerleme üretiyor.
+        son_tarih = isci._son_tarih_s
+        monkeypatch.setattr(
+            isci_modulu.time, "monotonic", lambda: son_tarih + 1.0
+        )
+
+        isci._kuyrugu_bosalt(_SonsuzIlerleme())
+
+        assert hatalar, "ilerleme ureten takilmis olcum hic durmadi"
+        assert "toplam" in hatalar[0]
+    finally:
+        isci._istek_kuyrugu.close()
+
+
+@qt_gerekli
+def test_bekleyen_yokken_sure_ISLEMIYOR(vision_cfg) -> None:
+    """Boşta bekleyen pencere 60 saniye sonra "ölçüm bitmedi" dememeli."""
+    isci = _isci(vision_cfg)
+    try:
+        assert isci._son_tarih_s is None
+        assert not isci._suresi_doldu()
+    finally:
+        isci._istek_kuyrugu.close()
+
+
+@qt_gerekli
+def test_cevap_gelince_toplam_son_tarih_kalkiyor(vision_cfg) -> None:
+    """Nihai cevap geldi: bekleyen bir iş yok, sayılacak bir süre de yok."""
+    isci = _isci(vision_cfg)
+    try:
+        isci.olc(beyan=None)
+        isci._bekleyeni_temizle()
+        assert isci._son_tarih_s is None
+    finally:
+        isci._istek_kuyrugu.close()
+
+
 # --- deliksiz ret: boş tabloya düşmüyor (Faz 18 PR 5) --------------------
 
 
@@ -1073,6 +1177,20 @@ def test_ad_kutusu_degisince_not_guncelleniyor(pencere) -> None:
 
     pencere._kutular[form.AD].setText("boyle_bir_parca_yok")
     assert pencere._ad_notu.text() == ""
+
+
+@qt_gerekli
+def test_gecersiz_ad_YAZILIRKEN_pencere_cokmuyor(pencere) -> None:
+    """Not operatör YAZARKEN üretiliyor, yani ad yarım olabilir.
+
+    Çekirdek Faz 18 PR 6e'den beri adı doğruluyor ve `cikti_yolu` geçersiz
+    adda istisna atıyor. Burada yakalanmasaydı "plaka/" yazan operatör
+    uyarı yerine ÇÖKEN bir pencere görürdü.
+    """
+    pencere._kutular[form.AD].setText("plaka/alt")
+
+    not_metni = pencere._ad_notu.text()
+    assert form.HATA_AD_BICIMI in not_metni
 
 
 @qt_gerekli

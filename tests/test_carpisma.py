@@ -24,6 +24,12 @@ from common import ayarlar, fabrika
 from driver.base import Poz
 from kinematics import carpisma
 
+# BU DOSYA AĞIR: PyBullet bağlantısı kuruyor ve/veya kare render ediyor
+# (Faz 18 PR 6g). `pytest -m "not agir"` ile dışarıda bırakılabilir.
+pytestmark = pytest.mark.agir
+
+
+
 # Karar bandı: PyBullet'in boşluğunun sıfıra bu kadar yakın olduğu bölge.
 # Korumanın kararı burada verilir; modelin PyBullet'in ÜSTÜNE çıkmaması
 # gereken yer de burasıdır. Derin girmelerde iki ölçü farklı büyüklüklerdir
@@ -35,11 +41,9 @@ _TOHUM = 20260904
 
 
 @pytest.fixture(scope="module")
-def kurulum():
-    robot_cfg = ayarlar.yukle("robot.yaml")
-    hucre_cfg = ayarlar.yukle("cell.yaml")
-    hucre_cfg["simulasyon"]["gui"] = False
-    hucre_cfg["simulasyon"]["gercek_zamanli"] = False
+def kurulum(robot_cfg, hucre_cfg):
+    # Ayarlar tests/conftest.py'den geliyor (Faz 18 PR 6g). Bu dosya yüklenen
+    # sözlüğü KOPYALAMADAN değiştiriyordu; fixture artık kopyalıyor.
     parca_cfg = ayarlar.yukle(str(ayarlar.al(hucre_cfg, "hucre.parca.tanim_dosyasi")))
 
     kol = fabrika.robot_surucusu_yap(robot_cfg, hucre_cfg)
@@ -145,7 +149,8 @@ def test_kapsul_kapsul_elle_hesaplanan_durumlar() -> None:
     Ayrık durumlar bilerek seçildi: paralel parçalar (payda sıfıra gider),
     sıfır boylu parça (bilek uzuvlarında olabiliyor) ve kesişen parçalar.
     """
-    birim = lambda a, b, r: carpisma.Kapsul("x", np.array(a, float), np.array(b, float), r)
+    def birim(a, b, r):
+        return carpisma.Kapsul("x", np.array(a, float), np.array(b, float), r)
 
     # Paralel, 3 m ayrık, yarıçaplar 0.5 + 0.25 -> bosluk 2.25
     assert carpisma.kapsul_kapsul_uzakligi_m(

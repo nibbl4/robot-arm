@@ -270,6 +270,12 @@ ogretme:
   # üç tarama pozu) ve sınır onun ~8 katı. Gerekçesi CI'daki timeout ile
   # aynı — takılan bir iş sessizce koşmaya devam eder, operatör pencereye
   # bakıp bekler ve neyin olduğunu hiç öğrenemez.
+  #
+  # SÜRE TOPLAMDIR: "Ölç"e basıldığı andan sonuca kadar, kurulum dahil.
+  # 2026-09-25'e kadar kod bunu YAPMIYORDU — sayaç her ilerleme mesajında
+  # sıfırlanıyordu, yani sınır mesajlar arası boşluktu ve 12 ilerleme
+  # mesajıyla gerçek tavan ~720 saniyeydi. Belge doğruydu, kod düzeltildi
+  # (Faz 18 PR 6b, arayuz/isci._suresi_doldu).
   azami_olcum_suresi_s: 60
 
   # Önizleme bu sürede gelmezse arayüz vazgeçer.
@@ -280,7 +286,8 @@ ogretme:
   # operatör pencereye bakıp bekler ve neyin olduğunu öğrenemez.
   #
   # 20 s: ölçülen önizleme süresinin (~2-4 s, kurulum hariç) birkaç katı.
-  # Bir kalite eşiği DEĞİL, takılma sınırı.
+  # Bir kalite eşiği DEĞİL, takılma sınırı. Bu da TOPLAM süredir
+  # (azami_olcum_suresi_s'in notu burada da geçerli).
   azami_onizleme_suresi_s: 20
 
   # "Durdur"a basıldıktan sonra yumuşak durdurmanın cevap vermesi için

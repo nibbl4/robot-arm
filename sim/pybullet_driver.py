@@ -171,7 +171,8 @@ class PyBulletDriver(RobotDriver):
         if len(hedef) != len(self._eklem_indeksleri):
             self._durum = DurumKodu.HATA
             raise SurucuHatasi(
-                f"eklem sayisi uyusmuyor: beklenen {len(self._eklem_indeksleri)}, gelen {len(hedef)}"
+                f"eklem sayisi uyusmuyor: beklenen"
+                f" {len(self._eklem_indeksleri)}, gelen {len(hedef)}"
             )
         self._limit_kontrolu(hedef)
 

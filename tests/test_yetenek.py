@@ -16,7 +16,6 @@ import math
 import pytest
 
 from common import ayarlar
-from common.parca_modeli import DelikModeli, ParcaModeli
 from driver.base import DurumKodu, IKCozumsuz, LimitIhlali, Poz, RobotDurumu
 from yetenek import sonuclar
 from yetenek.dolasma import HATA_ATLA_DEVAM, HATA_DURDUR, hedefleri_dolas

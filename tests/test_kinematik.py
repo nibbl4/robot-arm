@@ -15,7 +15,6 @@ hareket ettirmez, sürücü durumunu bozmaz.
 from __future__ import annotations
 
 import contextlib
-import copy
 
 import pytest
 
@@ -28,18 +27,16 @@ from app.kinematik_olcum import (
 from common import ayarlar, fabrika
 from driver.base import DurumKodu, IKCozumsuz, Poz, RobotDriver
 
+# BU DOSYA AĞIR: PyBullet bağlantısı kuruyor ve/veya kare render ediyor
+# (Faz 18 PR 6g). `pytest -m "not agir"` ile dışarıda bırakılabilir.
+pytestmark = pytest.mark.agir
+
+
+
 
 @pytest.fixture(scope="module")
 def robot_cfg() -> dict:
     return ayarlar.yukle("robot.yaml")
-
-
-@pytest.fixture(scope="module")
-def hucre_cfg() -> dict:
-    cfg = copy.deepcopy(ayarlar.yukle("cell.yaml"))
-    cfg["simulasyon"]["gui"] = False
-    cfg["simulasyon"]["gercek_zamanli"] = False
-    return cfg
 
 
 @pytest.fixture(scope="module")

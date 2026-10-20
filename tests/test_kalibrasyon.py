@@ -17,31 +17,23 @@ Eşikler bu tabanın üstüne konur.
 
 from __future__ import annotations
 
-import copy
-import math
-
 import numpy as np
 import pytest
 
-from app import kalibrasyon_elgoz, kalibrasyon_ic
+from app import kalibrasyon_elgoz, kalibrasyon_ic, kalibrasyon_kontrol
 from common import ayarlar, fabrika
-from app import kalibrasyon_kontrol
-from yetenek.kapi import Karar
-from driver.base import Poz, RobotDriver, SurucuHatasi
+from driver.base import Poz, SurucuHatasi
 from kinematics import cerceveler, el_goz
+from yetenek.kapi import Karar
+
+# BU DOSYA AĞIR: PyBullet bağlantısı kuruyor ve/veya kare render ediyor
+# (Faz 18 PR 6g). `pytest -m "not agir"` ile dışarıda bırakılabilir.
+pytestmark = pytest.mark.agir
 
 
-@pytest.fixture(scope="module")
-def robot_cfg() -> dict:
-    return ayarlar.yukle("robot.yaml")
 
 
-@pytest.fixture(scope="module")
-def hucre_cfg() -> dict:
-    cfg = copy.deepcopy(ayarlar.yukle("cell.yaml"))
-    cfg["simulasyon"]["gui"] = False
-    cfg["simulasyon"]["gercek_zamanli"] = False
-    return cfg
+# `robot_cfg` ve `hucre_cfg` tests/conftest.py'den geliyor (Faz 18 PR 6g).
 
 
 @pytest.fixture(scope="module")

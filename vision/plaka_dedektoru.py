@@ -29,6 +29,7 @@ import cv2
 import numpy as np
 
 from common import ayarlar
+from common import log as loglama
 from driver.base import Poz
 from driver.camera import IcParametreler, Kare
 from vision import projeksiyon
@@ -42,7 +43,7 @@ from vision.detector import (
     Detector,
     Tespit,
 )
-from vision.tani import Tani
+from vision.tani import DelikElemesi, Tani
 
 _kayitci = logging.getLogger(__name__)
 
@@ -62,6 +63,27 @@ class _PlakaAramasi(NamedTuple):
     kutu: Optional[np.ndarray]
     plaka_adayi_sayisi: int
     elenen_kutu: Optional[np.ndarray]
+
+
+def _bos_eleme() -> DelikElemesi:
+    """Delik aramasının hiç başlamadığı hâl — yüzey parlaklığı ölçülemedi."""
+    return DelikElemesi(
+        kontur=0, alan_disi=0, kirpilan=0, merkez_yok=0,
+        projeksiyon_hatasi=0, kabul=0,
+    )
+
+
+class _DelikAramasi(NamedTuple):
+    """Delik aramasının sonucu — bulunanlar VE elenenler.
+
+    `_PlakaAramasi`'nın ikizi ve aynı sebeple var: arama kendini
+    raporlamazsa "neden bulunamadı" sorusunun cevabı fonksiyonun içinde
+    kalır. Faz 18 PR 6a'ya kadar dört eleme kapısının üçü hiçbir iz
+    bırakmıyordu.
+    """
+
+    tespitler: list
+    eleme: DelikElemesi
 
 
 class PlakaDedektoru(Detector):
@@ -168,15 +190,30 @@ class PlakaDedektoru(Detector):
         # Argüman kimliği ve çağrı sırası korundu — arama maskesi, referans
         # maske değil (aşağıdaki iki kullanım için gerekçesi orada).
         yuzey_parlakligi = self._yuzey_parlakligi(gri, maske)
-        tespitler.extend(
-            self._delikleri_bul(
-                gri, maske, referans_maske, yuzey_parlakligi, olcek_m,
-                ic_parametreler, kamera_pozu_dunyada, ust_yuzey_z,
-            )
+        delik_aramasi = self._delikleri_bul(
+            gri, maske, referans_maske, yuzey_parlakligi, olcek_m,
+            ic_parametreler, kamera_pozu_dunyada, ust_yuzey_z,
         )
+        tespitler.extend(delik_aramasi.tespitler)
+
+        # KARE BAŞINA TEK ÖZET SATIRI (Faz 18 PR 6a). Aday başına satır
+        # yazmak günlüğü kullanılamaz hâle getirirdi: bozulmamış sahnede
+        # bile kare başına onlarca leke eleniyor. Toplamlar ise elemenin
+        # hangi KAPIDA yoğunlaştığını tek bakışta söylüyor.
+        eleme = delik_aramasi.eleme
+        loglama.olay(
+            _kayitci, "delik_elemesi",
+            kontur=eleme.kontur,
+            alan_disi=eleme.alan_disi,
+            kirpilan=eleme.kirpilan,
+            merkez_yok=eleme.merkez_yok,
+            projeksiyon_hatasi=eleme.projeksiyon_hatasi,
+            kabul=eleme.kabul,
+        )
+
         return tespitler, self._tani_uret(
             gri, referans_maske, arama, olcek_m, ic_parametreler,
-            kamera_pozu_dunyada, ust_yuzey_z, yuzey_parlakligi,
+            kamera_pozu_dunyada, ust_yuzey_z, yuzey_parlakligi, eleme,
         )
 
     # --- plaka -----------------------------------------------------------
@@ -346,11 +383,11 @@ class PlakaDedektoru(Detector):
         ic_parametreler: IcParametreler,
         kamera_pozu_dunyada: Poz,
         ust_yuzey_z: float,
-    ) -> list[Tespit]:
+    ) -> "_DelikAramasi":
         # `yuzey_parlakligi` artık çağırandan geliyor (bkz. `bul_ve_tani`);
         # hesabı ve kullanımı değişmedi.
         if yuzey_parlakligi <= 0.0:
-            return []
+            return _DelikAramasi([], _bos_eleme())
 
         # Yüzey parlaklığı TEK SAYI DEĞİL, uzamsal bir alandır. Gerekçesi ve
         # ölçümü `_yuzey_parlaklik_alani` docstring'inde.
@@ -395,10 +432,19 @@ class PlakaDedektoru(Detector):
         bos_orani = float(ayarlar.al(self._cfg, "dedektor.delik.bos_parlaklik_orani"))
 
         tespitler: list[Tespit] = []
+        # DÖRT ELEME KAPISI DA SAYILIYOR (Faz 18 PR 6a). Üçü buraya kadar
+        # hiçbir iz bırakmıyordu; kırpılma sayılıyordu ama DEBUG'a
+        # yazıldığı için INFO ayarında hiç basılmıyordu. Sayaçlar hiçbir
+        # eşiğe girmez, sıra ve koşullar da değişmedi -- eleme davranışı
+        # birebir eskisi.
+        alan_disi = 0
         kirpilan = 0
+        merkez_yok = 0
+        projeksiyon_hatasi = 0
         for kontur in konturlar:
             alan = cv2.contourArea(kontur)
             if not asgari_alan <= alan <= azami_alan:
+                alan_disi += 1
                 continue
 
             # Kırpılmış leke alan süzgecini GEÇER ve merkezi kayar; eleme
@@ -410,6 +456,7 @@ class PlakaDedektoru(Detector):
             solidity = self._solidity(kontur, alan)
             merkez_piksel = self._agirlik_merkezi(kontur)
             if merkez_piksel is None:
+                merkez_yok += 1
                 continue
 
             # Payda da YEREL: lekenin durduğu yerdeki yüzey parlaklığı. Tek
@@ -429,6 +476,10 @@ class PlakaDedektoru(Detector):
                     ic_parametreler, kamera_pozu_dunyada, merkez_piksel, duzlem_z
                 )
             except projeksiyon.ProjeksiyonHatasi:
+                # BU SATIR 6a'NIN CIKIS NOKTASIYDI: aday hiçbir iz
+                # bırakmadan düşüyordu ve gerçek hücrede "delik neden
+                # bulunamadı" sorusunun cevabı burada kayboluyordu.
+                projeksiyon_hatasi += 1
                 continue
 
             # Işın hangi düzlemle kesilirse kesilsin, BİLDİRİLEN nokta deliğin
@@ -460,9 +511,21 @@ class PlakaDedektoru(Detector):
                     },
                 )
             )
-        if kirpilan:
-            _kayitci.debug("kirpilmis leke elendi (adet %d)", kirpilan)
-        return tespitler
+        # Buradaki DEBUG satırı kalktı: aynı sayı artık kare başına tek
+        # özet satırında, INFO seviyesinde ve diğer üç kapıyla YAN YANA
+        # yazılıyor (`bul_ve_tani`). Tek kapının tek başına raporlanması,
+        # elemenin hangi kapıda yoğunlaştığını zaten söyleyemiyordu.
+        return _DelikAramasi(
+            tespitler,
+            DelikElemesi(
+                kontur=len(konturlar),
+                alan_disi=alan_disi,
+                kirpilan=kirpilan,
+                merkez_yok=merkez_yok,
+                projeksiyon_hatasi=projeksiyon_hatasi,
+                kabul=len(tespitler),
+            ),
+        )
 
     # --- kırpılma ---------------------------------------------------------
 
@@ -522,6 +585,7 @@ class PlakaDedektoru(Detector):
         kamera_pozu_dunyada: Poz,
         ust_yuzey_z: float,
         yuzey_parlakligi: Optional[float] = None,
+        delik_elemesi: Optional[DelikElemesi] = None,
     ) -> Tani:
         """Karenin teşhis sayılarını toplar. Hiçbir karara girmez.
 
@@ -547,6 +611,9 @@ class PlakaDedektoru(Detector):
             plaka_bulundu=arama.kutu is not None,
             plaka_adayi_sayisi=arama.plaka_adayi_sayisi,
             en_buyuk_aday_kenarlari_m=kenarlar_m,
+            # Delik hiç aranmadıysa None kalır: "aranmadı" ile "arandı,
+            # hepsi elendi" ayrı şeyler.
+            delik_elemesi=delik_elemesi,
         )
 
     def _doygunluk_orani(
