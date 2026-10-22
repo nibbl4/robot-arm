@@ -114,6 +114,16 @@ class TaramaSonucu:
         Karar bunlardan TÜREMEZ: hedefler ve oturtma zaten hesaplanmıştır,
         bu ikisi yalnızca beraberinde taşınır. İkisi de None olabilir —
         tarama poza hiç gidemediyse ortada kare de yoktur.
+
+    tani: o karenin teşhis sayıları (vision/tani.py `Tani`) — `kare` ile
+        aynı sınıftan bir YOLCU, karara girmez. Dedektörün tanı üretmesi
+        İSTEĞE BAĞLI bir yetenektir (`TaniVerebilen`), o yüzden None
+        olabilir ve olması olağandır.
+
+        En değerli dalı `SEBEP_TESPIT_YOK`: "delik neden bulunamadı"
+        sorusunun cevabı (yüzey parlaklığı, doygunluk, ölçek, hangi
+        kapıda kaç aday elendi) tam orada üretiliyordu ve bugüne kadar
+        yalnız loga gidiyordu.
     """
 
     basarili: bool
@@ -126,6 +136,7 @@ class TaramaSonucu:
     sure_s: float = 0.0
     kare: object = None
     kamera_pozu_dunyada: object = None
+    tani: object = None
 
 
 @dataclass(frozen=True)

@@ -735,3 +735,165 @@ def test_en_kotu_durumda_SATIR_GIZLENMIYOR(cizim_cfg, monkeypatch) -> None:
     yazilanlar.clear()
     cizim.panel_ciz(120, satirlar, cizim_cfg)
     assert [m for m in yazilanlar if "gizlendi" in m], "gizleme uyarisi hic calismiyor"
+
+
+# --- tanı: "kameranın gördüğü" çevrim ekranına geldi ---------------------
+#
+# PR 4 bu sayıları ÖĞRETME penceresine çıkarmıştı; çevrim ekranına hiç
+# gelmiyorlardı çünkü yetenek/tarama.py sade `bul()` çağırıyordu ve `Tani`
+# özete hiç ulaşmıyordu. Eleme sayaçları ise yalnız loga gidiyordu.
+
+
+class _SahteEleme:
+    def __init__(self, **sayaclar) -> None:
+        varsayilan = {
+            "kontur": 8,
+            "alan_disi": 2,
+            "kirpilan": 0,
+            "merkez_yok": 0,
+            "projeksiyon_hatasi": 0,
+            "kabul": 6,
+        }
+        varsayilan.update(sayaclar)
+        for ad, deger in varsayilan.items():
+            setattr(self, ad, deger)
+
+
+class _SahteTani:
+    """`Tani` yerine geçen en küçük nesne — özet alanları ÖRDEK TİPİYLE okuyor."""
+
+    def __init__(self, **degisiklikler) -> None:
+        varsayilan = {
+            "yuzey_parlakligi": 174.0,
+            "doygunluk_orani": 0.012,
+            "olcek_m": 0.000542,
+            "delik_elemesi": _SahteEleme(),
+        }
+        varsayilan.update(degisiklikler)
+        for ad, deger in varsayilan.items():
+            setattr(self, ad, deger)
+
+
+def test_tani_ozete_tasiniyor() -> None:
+    """Ölçek METREDEN milimetreye çevriliyor, ham hâliyle değil."""
+    ozet = ozet_modulu.ozetle(_tur(tarama=_tarama(tani=_SahteTani())))
+    assert ozet.yuzey_parlakligi == 174.0
+    assert ozet.doygunluk_orani == 0.012
+    assert ozet.olcek_mm == 0.542
+
+
+def test_tanisiz_tarama_ozeti_bozmuyor() -> None:
+    """Tanı İSTEĞE BAĞLI; yokluğu olağan ve alanlar None kalıyor."""
+    ozet = ozet_modulu.ozetle(_tur())
+    assert ozet.yuzey_parlakligi is None
+    assert ozet.olcek_mm is None
+    assert ozet.delik_elemesi == ()
+
+
+def test_tani_satirlari_ekranda() -> None:
+    satirlar = ekran_modulu.panel_satirlari(
+        ozet_modulu.ozetle(_tur(tarama=_tarama(tani=_SahteTani()))), _tarama(), 1, 5
+    )
+    assert ("kameranin gordugu", "") in satirlar
+    assert ("  yuzey parlakligi", "174") in satirlar
+    assert ("  doygunluk", "%1.2") in satirlar
+    assert ("  olcek", "0.542 mm/piksel") in satirlar
+
+
+def test_cv2_TURKCE_BASABILIYOR() -> None:
+    """Depodaki "cv2 Türkçe basamaz" gerekçesi YANLIŞ — ölçüm burada duruyor.
+
+    `arayuz/olcum_sureci.py` etiketleri "cv2.FONT_HERSHEY_* Türkçe karakter
+    basamaz" diyerek ASCII tutuyordu. `opencv-python==5.0.0.93` ile
+    (requirements.txt:8) bu DOĞRU DEĞİL: Türkçe harfler ASCII
+    karşılıklarından FARKLI ve doğru glifler olarak çiziliyor.
+
+    Eski OpenCV'lerde Hershey tabloları yalnız ASCII'ydi; gerekçe o günden
+    kalmış. Test, sürüm yükseltmesi gerekçeyi yeniden doğru yaparsa HABER
+    VERSİN diye duruyor — o gün etiket kararı yeniden düşünülmeli.
+    """
+    import cv2
+    import numpy as np
+
+    def _piksel(metin: str) -> int:
+        tuval = np.zeros((40, 200, 3), np.uint8)
+        cv2.putText(
+            tuval, metin, (5, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 1
+        )
+        return int((tuval > 0).sum())
+
+    # Noktasız ı, noktalı i'den DAHA AZ piksel: nokta gerçekten çizilmiyor.
+    assert _piksel("ı") < _piksel("i")
+    # Şapkalı/çengelli harfler ASCII karşılığından daha ÇOK piksel.
+    for turkce, ascii_karsiligi in (("ğ", "g"), ("ş", "s"), ("ö", "o"), ("ç", "c")):
+        assert _piksel(turkce) > _piksel(ascii_karsiligi), turkce
+
+
+def test_ekran_etiketleri_cv2nin_BASABILDIGI_karakterlerde() -> None:
+    """Etiketler bugün ASCII + orta nokta; ikisi de ölçülerek basılabiliyor.
+
+    Bu bir ASCII dayatması DEĞİL (yukarıdaki test cv2'nin Türkçe de
+    basabildiğini gösteriyor); amacı, ekrana farkında olmadan basılamayan
+    bir karakter girmesini engellemek. `·` ayraç olarak kasıtlı ve
+    çiziliyor (boşlukla aynı tuvali vermiyor).
+    """
+    izinli_ascii_disi = {"·"}
+    # Mümkün olan EN KALABALIK ekran: her blok açık olsun ki hiçbir etiket
+    # sınanmadan kalmasın.
+    kalabalik = ozet_modulu.ozetle(
+        _tur(
+            tamamlandi=False,
+            tarama=_tarama(
+                tani=_SahteTani(),
+                oturtma=_oturtma(eksik_model_delikleri=("vida_5",)),
+            ),
+            dokunuslar=(_dokunus(basarili=False),),
+        ),
+        koruma_modulu.ozet(_SahteKoruma(reddedilen=2)),
+    )
+    for etiket, deger in ekran_modulu.panel_satirlari(kalabalik, _tarama(), 1, 5):
+        for metin, nere in ((etiket, "etiket"), (deger, "deger")):
+            kacaklar = {k for k in metin if not k.isascii()} - izinli_ascii_disi
+            assert not kacaklar, f"beklenmedik karakter ({nere}): {sorted(kacaklar)}"
+
+
+def test_eleme_hunisi_SIRASI_sabit() -> None:
+    """Eleme bir histogram değil HUNİ: sıra kaynak sırası, sayıya göre değil.
+
+    Sayıya göre dizmek huniyi okunmaz kılardı — kontur girer, kapılardan
+    geçer, kabul çıkar.
+    """
+    ozet = ozet_modulu.ozetle(
+        _tur(tarama=_tarama(tani=_SahteTani(delik_elemesi=_SahteEleme(kirpilan=3))))
+    )
+    assert ozet.delik_elemesi == (
+        ("kontur", 8), ("alan_disi", 2), ("kirpilan", 3), ("kabul", 6),
+    )
+
+
+def test_hic_delik_aranmadiysa_eleme_satiri_yok() -> None:
+    """Plaka bulunamadıysa delik hiç aranmaz; sıfır basmak "arandı" derdi."""
+    ozet = ozet_modulu.ozetle(
+        _tur(tarama=_tarama(tani=_SahteTani(delik_elemesi=None)))
+    )
+    assert ozet.delik_elemesi == ()
+    etiketler = _etiketler(ekran_modulu.panel_satirlari(ozet, _tarama(), 1, 5))
+    assert "delik elemesi" not in etiketler
+
+
+def test_ozet_vision_katmanini_TANIMIYOR() -> None:
+    """Tanı ördek tipiyle okunuyor; `yetenek/ozet.py` vision'ı import etmemeli.
+
+    Katman yönü yetenek → vision (PROJE.md §4) ve tests/test_ekran.py'nin
+    `test_cizim_katmani_yetenek_tanimaz` testi ters yönü yasaklıyor. Tanı
+    için `isinstance` kullanmak `vision/tani.py`'yi buraya sokardı.
+    """
+    agac = ast.parse((_DEPO_KOKU / "yetenek" / "ozet.py").read_text(encoding="utf-8"))
+    for dugum in ast.walk(agac):
+        adlar = []
+        if isinstance(dugum, ast.Import):
+            adlar = [ad.name for ad in dugum.names]
+        elif isinstance(dugum, ast.ImportFrom) and dugum.module:
+            adlar = [dugum.module]
+        for ad in adlar:
+            assert ad.split(".")[0] != "vision", f"ozet.py vision'a bagimli: {ad}"

@@ -173,6 +173,37 @@ def panel_satirlari(
             (f"  {sebep}", str(sayi)) for sebep, sayi in _sebep_sirasi(ozet.sebepler)
         )
 
+    # KAMERANIN GÖRDÜĞÜ — tanı satırı. Bu sayılar PR 4'te öğretme
+    # penceresine çıkmıştı ama ÇEVRİM ekranına hiç gelmiyordu, çünkü
+    # `yetenek/tarama.py` sade `bul()` çağırıyordu ve tanı özete hiç
+    # ulaşmıyordu. Operatörün "neden bulamadı" sorusu burada cevaplanıyor.
+    #
+    # DOYGUNLUK UYARI DEĞİL: eşiği PR 3 ÖLÇECEK. "%" işaretinin yanına
+    # uydurulmuş bir sınır koymak, tam da kaçındığımız şey olurdu
+    # (config/vision.yaml:103-108: bu blok hiçbir karara girmez).
+    if ozet.yuzey_parlakligi is not None or ozet.olcek_mm is not None:
+        satirlar.append(("", ""))
+        # ASCII, çevredeki bütün etiketlerle TUTARLI olsun diye — cv2'nin
+        # sınırı olduğu için değil. "cv2 Türkçe basamaz" gerekçesi ölçülüp
+        # yanlışlandı (tests/test_ekran.py:test_cv2_TURKCE_BASABILIYOR);
+        # etiketleri Türkçeye çevirmek artık yapılabilir ama bütün
+        # `--kaydet` görüntülerini oynatır, yani ayrı bir işin konusu.
+        satirlar.append(("kameranin gordugu", ""))
+        if ozet.yuzey_parlakligi is not None:
+            satirlar.append(("  yuzey parlakligi", f"{ozet.yuzey_parlakligi:.0f}"))
+        if ozet.doygunluk_orani is not None:
+            satirlar.append(("  doygunluk", f"%{ozet.doygunluk_orani * 100.0:.1f}"))
+        if ozet.olcek_mm is not None:
+            satirlar.append(("  olcek", f"{ozet.olcek_mm:.3f} mm/piksel"))
+
+    # Eleme hunisi: kontur girer, kapılardan geçer, kabul çıkar. Dört kapı
+    # 2026-09-25'e kadar SESSİZDİ (üçü hiç loglanmıyordu, dördüncüsü DEBUG
+    # seviyesindeydi); PR 6 onları loga aldı, buraya hiç gelmemişlerdi.
+    if ozet.delik_elemesi:
+        satirlar.append(("", ""))
+        satirlar.append(("delik elemesi", ""))
+        satirlar.extend((f"  {ad}", str(sayi)) for ad, sayi in ozet.delik_elemesi)
+
     # Çarpışma koruması — 2026-10-20'ye kadar operatör ekranında "koruma"
     # kelimesi HİÇ geçmiyordu. `carpisma:` bloğu silinmiş ya da adı yanlış
     # yazılmış bir hücrede her hareket korumasız koşuyor ve panel BİREBİR

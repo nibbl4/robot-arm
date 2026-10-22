@@ -22,6 +22,7 @@ from common import ayarlar
 from common import log as loglama
 from driver.base import Poz, SurucuHatasi
 from vision import eslestirici
+from vision.tani import TaniVerebilen
 from yetenek import bekleme
 from yetenek import hedefler as hedef_secici
 from yetenek.hareket import git
@@ -104,11 +105,11 @@ def _tek_pozda_tara(
     # Poz ve kare AYNI ANDA alınır; arası açılırsa dünya koordinatları kayar.
     kamera_pozu_dunyada = hucre.kamera.poz_al_dunyada()
     kare = hucre.kamera.kare_al()
-    tespitler = hucre.dedektor.bul(kare, hucre.kamera.ic_parametreler(), kamera_pozu_dunyada)
+    tespitler, tani = _bul(hucre, kare, kamera_pozu_dunyada)
     if not tespitler:
         return TaramaSonucu(
             False, SEBEP_TESPIT_YOK, kullanilan_tarama_pozu=ad, denenen_poz_sayisi=denenen,
-            kare=kare, kamera_pozu_dunyada=kamera_pozu_dunyada,
+            kare=kare, kamera_pozu_dunyada=kamera_pozu_dunyada, tani=tani,
         )
 
     oturtma = eslestirici.oturt(tespitler, hucre.model, hucre.vision_cfg)
@@ -125,6 +126,7 @@ def _tek_pozda_tara(
             sure_s=sure_s,
             kare=kare,
             kamera_pozu_dunyada=kamera_pozu_dunyada,
+            tani=tani,
         )
 
     loglama.olay(
@@ -146,7 +148,35 @@ def _tek_pozda_tara(
         sure_s=sure_s,
         kare=kare,
         kamera_pozu_dunyada=kamera_pozu_dunyada,
+        tani=tani,
     )
+
+
+def _bul(hucre: Hucre, kare, kamera_pozu_dunyada: Poz):
+    """Tespitleri ve -- dedektör verebiliyorsa -- o karenin tanısını alır.
+
+    Tanı İSTEĞE BAĞLI bir yetenektir ve bu bilinçli: "yüzey parlaklığı" ya
+    da "doygunluk oranı" klasik eşiklemeye özgü kavramlardır, öğrenme
+    tabanlı bir dedektörde karşılıkları yoktur (vision/tani.py:111-116).
+    Zorunlu bir metot onu bu sayıları UYDURMAYA zorlardı. Çağıran soruyor,
+    yoksa tanısız çalışıyor.
+
+    `TaniVerebilen` `runtime_checkable` olduğu için `isinstance` yalnız
+    metot VARLIĞINA bakar; belgelenen kullanım da bu.
+
+    ÜRETİM DEDEKTÖRÜNDE İKİ YOL AYNI KODDUR: `PlakaDedektoru.bul`
+    (plaka_dedektoru.py:137) gövdesi `return self.bul_ve_tani(...)[0]`.
+    Yani bu değişiklik §3 rakamlarını kıpırdatamaz ve
+    tests/test_dedektor_sentetik.py:480 iki yolun float eşitliğini zaten
+    koruyor. Kıpırdarsa dedektörde bir ayrışma var demektir.
+    """
+    ic_parametreler = hucre.kamera.ic_parametreler()
+    if isinstance(hucre.dedektor, TaniVerebilen):
+        tespitler, tani = hucre.dedektor.bul_ve_tani(
+            kare, ic_parametreler, kamera_pozu_dunyada
+        )
+        return list(tespitler), tani
+    return hucre.dedektor.bul(kare, ic_parametreler, kamera_pozu_dunyada), None
 
 
 def tarama_pozuna_git(hucre: Hucre, tarama_pozu: dict) -> str:

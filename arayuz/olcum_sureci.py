@@ -146,11 +146,21 @@ def onizleme_yap(
     Ayrı durması testler içindir: çizim ve etiket kararları render
     olmadan, süreç açmadan sınanabilsin.
 
-    ETİKETLER KISA VE ASCII. Kısa, çünkü uzun etiket komşu deliği örtüyor
-    (üretilen PNG'ye BAKILARAK bulundu); operatörün önizlemeden alması
-    gereken şey "altı delik, iki sıra üç sütun, hepsi bulundu" ve bunu
-    örtülmemiş işaretler söylüyor, sayı ise panelde duruyor. ASCII, çünkü
-    `cv2.FONT_HERSHEY_*` Türkçe karakter basamaz.
+    ETİKETLER KISA. Uzun etiket komşu deliği örtüyor (üretilen PNG'ye
+    BAKILARAK bulundu); operatörün önizlemeden alması gereken şey "altı
+    delik, iki sıra üç sütun, hepsi bulundu" ve bunu örtülmemiş işaretler
+    söylüyor, sayı ise panelde duruyor.
+
+    **"ASCII, çünkü cv2 Türkçe basamaz" GEREKÇESİ YANLIŞTI — ölçüldü
+    2026-10-22.** `opencv-python==5.0.0.93` (requirements.txt:8, CI de
+    aynısını kuruyor) `cv2.FONT_HERSHEY_SIMPLEX` ile Türkçeyi DOĞRU
+    basıyor: "ölçülen sapma: gürültü dışında" ve İıĞğŞşÖöÇç tam çıkıyor.
+    Eski OpenCV'lerde Hershey tabloları yalnız ASCII'ydi ve gerekçe o
+    günden kalmış.
+
+    Etiketler yine de bugün ASCII: değiştirmek bütün `--kaydet`
+    görüntülerini ve satır testlerini oynatır, yani ayrı bir işin konusu.
+    Değişen şey YASAK değil, gerekçenin doğrusu — artık bir tercih.
     """
     operator_cfg = ayarlar.al(hucre_cfg, "operator")
 
