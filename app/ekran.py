@@ -61,20 +61,11 @@ def ekrani_ciz(
     makinesini göster" maddesi, operatörün gözünün ilk gittiği yerde
     olmadıkça karşılanmış sayılmaz.
     """
-    tarama = tur.basarisiz_tarama or (tur.son_kayit().tarama if tur.son_kayit() else None)
-    if tarama is None or tarama.kare is None or tarama.kamera_pozu_dunyada is None:
+    tarama = gosterilecek_tarama(tur)
+    gorunum = kareyi_ciz(tarama, model, ic_parametreler, operator_cfg)
+    if gorunum is None:
         return None
 
-    gorunum = cizim.isaretleri_ciz(
-        tarama.kare.renk,
-        ic_parametreler,
-        # Poz, kareyle AYNI ANDA alınmış olandır (yetenek/tarama.py'deki
-        # kural). Kameraya şimdi sorulsaydı kol çoktan başka yerde olurdu ve
-        # bütün işaretler kayardı.
-        tarama.kamera_pozu_dunyada,
-        isaretler(tarama, model),
-        operator_cfg,
-    )
     satirlar = list(ek_satirlar or [])
     if satirlar:
         satirlar.append(("", ""))
@@ -87,6 +78,41 @@ def ekrani_ciz(
         satirlar, operator_cfg, baslik=model.ad,
     )
     return cizim.yan_yana(gorunum, panel)
+
+
+def gosterilecek_tarama(tur: cevrim.TurSonucu) -> Any:
+    """Operatöre gösterilecek tarama: turu bozan, o yoksa en son başarılı olan.
+
+    Bir SATIR ama bir KARAR, ve ayrı durmasının sebebi ikinci bir tüketicisi
+    olması (`arayuz/hucre_sureci.py`): çevrim ayrı süreçte koşarken kare orada
+    çizilir, çünkü pencere o süreçte yoktur. İki yerde ayrı yazılsaydı
+    pencerenin gösterdiği kare ile çocuğun çizdiği kare sessizce ayrışabilirdi.
+    """
+    son = tur.son_kayit()
+    return tur.basarisiz_tarama or (son.tarama if son is not None else None)
+
+
+def kareyi_ciz(
+    tarama: Any, model: Any, ic_parametreler: Any, operator_cfg: dict
+):
+    """Tarama karesine tespitleri çizer. Kare yoksa None döner.
+
+    Kare yokluğu OLAĞAN bir durumdur: kol tarama pozuna hiç gidemediğinde
+    (sürücü hatası ya da operatörün o anda durdurması) tarama kare almadan
+    biter. Çağıran o zaman yalnız panel çizer.
+    """
+    if tarama is None or tarama.kare is None or tarama.kamera_pozu_dunyada is None:
+        return None
+    return cizim.isaretleri_ciz(
+        tarama.kare.renk,
+        ic_parametreler,
+        # Poz, kareyle AYNI ANDA alınmış olandır (yetenek/tarama.py'deki
+        # kural). Kameraya şimdi sorulsaydı kol çoktan başka yerde olurdu ve
+        # bütün işaretler kayardı.
+        tarama.kamera_pozu_dunyada,
+        isaretler(tarama, model),
+        operator_cfg,
+    )
 
 
 def isaretler(tarama: Any, model: Any) -> list[cizim.Isaret]:
@@ -141,6 +167,22 @@ def panel_satirlari(
     Etiketi '!' ile başlayan satır uyarı rengiyle çizilir — operatörün gözü
     ilk oraya gitsin.
     """
+    # TARAMA SATIRI `tarama` YOKKEN DE ÇİZİLİR — ölçülmüş bir çökmenin
+    # düzeltmesi (2026-10-22). `app/panel.py:_yalniz_panel` buraya bilerek
+    # `None` geçiyor (kare üretilemediğinde panel YİNE çizilsin diye, oranın
+    # yorumu bunu söylüyor) ama bu satır tarama pozunu koşulsuz okuyordu:
+    #
+    #     AttributeError: 'NoneType' object has no attribute
+    #     'kullanilan_tarama_pozu'
+    #
+    # Yani kol tarama pozuna giderken durduran operatöre panel, durdurmanın
+    # sebebini göstermek yerine traceback veriyordu — kare o turda hiç
+    # alınmamış olur. Satır KALDIRILMIYOR, yalnız poz adı düşüyor: süre
+    # `ozet`ten geliyor ve kaybolan bir satır operatörün bilgi kaybıdır.
+    tarama_satiri = f"{ozet.tarama_suresi_s:.2f} s"
+    if tarama is not None:
+        tarama_satiri += f" · {tarama.kullanilan_tarama_pozu}"
+
     satirlar: list[tuple[str, str]] = [
         ("tur", f"{tur_sirasi} / {tur_sayisi}"),
         ("bulunan delik", str(ozet.bulunan_delik)),
@@ -153,7 +195,7 @@ def panel_satirlari(
         ("", ""),
         ("cevrim suresi", f"{ozet.tur_suresi_s:.2f} s"),
         ("delik basina", _saniye(ozet.delik_basina_sure_s)),
-        ("tarama", f"{ozet.tarama_suresi_s:.2f} s · {tarama.kullanilan_tarama_pozu}"),
+        ("tarama", tarama_satiri),
     ]
 
     if ozet.atlananlar:

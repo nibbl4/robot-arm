@@ -58,7 +58,10 @@ _PENCERE_CAGRILARI = frozenset(
 #
 # Qt yasak, çünkü "spawn" hedef fonksiyonun modülünü yeniden import eder
 # (tests/test_ogretme_arayuz.py:487-495).
-_COCUK_SURECLERI = ("arayuz/olcum_sureci.py",)
+_COCUK_SURECLERI = (
+    "arayuz/olcum_sureci.py",   # öğretme ölçümü (Faz 18 PR 4)
+    "arayuz/hucre_sureci.py",   # çevrim (Faz 19 Q1a)
+)
 
 _CV2_SOKAN_VISION = frozenset(
     {"vision.cizim", "vision.projeksiyon", "vision.plaka_dedektoru"}
@@ -115,6 +118,33 @@ def _qt_tarafi() -> list[pathlib.Path]:
         for yol in sorted((_DEPO_KOKU / "arayuz").rglob("*.py"))
         if yol not in cocuklar
     ]
+
+
+def _cv2_sokan_app() -> frozenset[str]:
+    """cv2'yi yükleyen `app.*` modülleri — ELLE SAYILMIYOR, TÜRETİLİYOR.
+
+    Bu küme Faz 19 Q1a'da gerekli oldu: `arayuz/hucre_sureci.py` (çocuk)
+    `app/ekran.py`'yi içe aktarıyor, çünkü kareyi çizen ve panel satırlarını
+    üreten saf kod orada duruyor ve ikinci bir kopyası olmamalı. Çocukta cv2
+    serbesttir, ama AYNI import'u Qt tarafı yapsaydı pencere sürecine
+    PySide6'nın (318 MB) yanına bir de cv2 girerdi.
+
+    Yasak listesinin yalnız `vision.*` olması bu deliği KAÇIRIRDI: adlar
+    `app`/`app.ekran` görünür ve `_CV2_SOKAN_VISION`'da yoktur, yani test
+    yeşil kalırken cv2 fiilen yüklenirdi. Aynı sınıf hata bir kez daha
+    ölçülmüştü (modül açıklamasındaki `from X import Y` deliği) ve kuralın
+    bir SIÇRAMA daha bakması bu yüzden eklendi.
+
+    Ölçüm (2026-10-22): altı dosya — demo, ekran, kalibrasyon_elgoz,
+    kalibrasyon_ic, kalibrasyon_kontrol, panel. Liste türetildiği için yeni
+    bir tanesi eklendiğinde kendiliğinden kapsanır.
+    """
+    sokanlar: set[str] = set()
+    for yol in sorted((_DEPO_KOKU / "app").rglob("*.py")):
+        adlar = ice_aktarilanlar(yol)
+        if "cv2" in {ad.split(".")[0] for ad in adlar} or (adlar & _CV2_SOKAN_VISION):
+            sokanlar.add(f"app.{yol.stem}")
+    return frozenset(sokanlar)
 
 
 def _pencere_cagrilari(yol: pathlib.Path) -> set[str]:
@@ -184,12 +214,14 @@ def test_qt_tarafi_cv2_tanimaz() -> None:
     """
     yollar = _qt_tarafi()
     assert yollar, "arayuz/ altinda Qt tarafi dosya bulunamadi -- test bos kosuyor"
+    cv2_sokan_app = _cv2_sokan_app()
+    assert cv2_sokan_app, "app/ tarafinda cv2 sokan dosya bulunamadi -- turetme bozuk"
     for yol in yollar:
         adlar = ice_aktarilanlar(yol)
         assert "cv2" not in {ad.split(".")[0] for ad in adlar}, (
             f"{_bagil(yol)} cv2'yi dogrudan import ediyor"
         )
-        kacaklar = adlar & _CV2_SOKAN_VISION
+        kacaklar = adlar & (_CV2_SOKAN_VISION | cv2_sokan_app)
         assert not kacaklar, f"{_bagil(yol)} cv2'yi DOLAYLI sokuyor: {sorted(kacaklar)}"
 
 

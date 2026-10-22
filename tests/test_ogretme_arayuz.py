@@ -699,6 +699,26 @@ def _isci(vision_cfg):
     return OlcumIscisi({}, {}, vision_cfg)
 
 
+def _isciyi_birak(isci) -> None:
+    """İşçinin istek kuyruğunu bırakır — `close()` TEK BAŞINA YETMİYOR.
+
+    Ölçüldü (2026-10-22): bu testler kuyruğa istek YAZIYOR (`isci.olc(...)`)
+    ama süreç hiç başlamadığı için okuyan yok. `close()` tamponu atmaz,
+    arkada boşaltmaya çalışır; kuyruk çöp toplandığında besleyici iş
+    parçacığı kapanmış bir boruya yazar ve pytest çıktısına sahipsiz bir
+    `BrokenPipeError` izi basılır — üstelik o anda koşan BAŞKA bir testin
+    satırının altına. On satırlık bir yeniden üretimle doğrulandı: yazılıp
+    okunmayan ve `cancel_join_thread`siz kapatılan kuyruk bunu her seferinde
+    yapıyor, çocuk süreç hiç olmasa bile.
+
+    İz uzun süre görünmedi çünkü çöp toplamanın ZAMANI tesadüfe bağlıydı;
+    Faz 19 Q1a'nın testleri eklenince her tam koşuda görünür oldu. Tamponun
+    atılması burada doğru olan: süreç hiç başlamadı, isteğin gideceği yer yok.
+    """
+    isci._istek_kuyrugu.cancel_join_thread()
+    isci._istek_kuyrugu.close()
+
+
 @qt_gerekli
 def test_istek_gonderilince_bayat_durdurma_temizleniyor(vision_cfg) -> None:
     """Durdurulan bir ölçümden sonra "Ölç"e basılırsa yeniden ölçülmeli.
@@ -716,7 +736,7 @@ def test_istek_gonderilince_bayat_durdurma_temizleniyor(vision_cfg) -> None:
         assert not isci._dur_olayi.is_set(), "bayat durdurma yeni istege tasindi"
         assert isci._durdurma_baslangici_s is None
     finally:
-        isci._istek_kuyrugu.close()
+        _isciyi_birak(isci)
 
 
 @qt_gerekli
@@ -728,7 +748,7 @@ def test_durdurma_butcesi_dolmadan_zorlamaya_YUKSELMIYOR(vision_cfg) -> None:
         isci.durdur()
         assert not isci._durdurmayi_zorlamali()
     finally:
-        isci._istek_kuyrugu.close()
+        _isciyi_birak(isci)
 
 
 @qt_gerekli
@@ -747,7 +767,7 @@ def test_durdurma_cevapsiz_kalinca_zorlamaya_yukseliyor(vision_cfg) -> None:
         )
         assert isci._durdurmayi_zorlamali()
     finally:
-        isci._istek_kuyrugu.close()
+        _isciyi_birak(isci)
 
 
 @qt_gerekli
@@ -758,7 +778,7 @@ def test_durdurma_istenmeden_zorlama_hic_gundeme_gelmiyor(vision_cfg) -> None:
         assert isci._durdurma_baslangici_s is None
         assert not isci._durdurmayi_zorlamali()
     finally:
-        isci._istek_kuyrugu.close()
+        _isciyi_birak(isci)
 
 
 @qt_gerekli
@@ -770,7 +790,7 @@ def test_cevap_gelince_durdurma_son_tarihi_kalkiyor(vision_cfg) -> None:
         isci._bekleyeni_temizle()
         assert isci._durdurma_baslangici_s is None
     finally:
-        isci._istek_kuyrugu.close()
+        _isciyi_birak(isci)
 
 
 # --- işçi: zaman aşımı TOPLAM süredir (Faz 18 PR 6b) ---------------------
@@ -800,7 +820,7 @@ def test_istek_gonderilince_toplam_son_tarih_kuruluyor(vision_cfg) -> None:
         butce = isci._son_tarih_s - once
         assert butce == pytest.approx(isci._azami_olcum_s, abs=0.5)
     finally:
-        isci._istek_kuyrugu.close()
+        _isciyi_birak(isci)
 
 
 @qt_gerekli
@@ -817,7 +837,7 @@ def test_onizleme_butcesi_olcumden_AYRI(vision_cfg) -> None:
         assert butce == pytest.approx(isci._azami_onizleme_s, abs=0.5)
         assert isci._azami_onizleme_s < isci._azami_olcum_s
     finally:
-        isci._istek_kuyrugu.close()
+        _isciyi_birak(isci)
 
 
 @qt_gerekli
@@ -851,7 +871,7 @@ def test_ILERLEME_MESAJLARI_toplam_sureyi_UZATMIYOR(vision_cfg, monkeypatch) -> 
         assert hatalar, "ilerleme ureten takilmis olcum hic durmadi"
         assert "toplam" in hatalar[0]
     finally:
-        isci._istek_kuyrugu.close()
+        _isciyi_birak(isci)
 
 
 @qt_gerekli
@@ -862,7 +882,7 @@ def test_bekleyen_yokken_sure_ISLEMIYOR(vision_cfg) -> None:
         assert isci._son_tarih_s is None
         assert not isci._suresi_doldu()
     finally:
-        isci._istek_kuyrugu.close()
+        _isciyi_birak(isci)
 
 
 @qt_gerekli
@@ -874,7 +894,7 @@ def test_cevap_gelince_toplam_son_tarih_kalkiyor(vision_cfg) -> None:
         isci._bekleyeni_temizle()
         assert isci._son_tarih_s is None
     finally:
-        isci._istek_kuyrugu.close()
+        _isciyi_birak(isci)
 
 
 # --- deliksiz ret: boş tabloya düşmüyor (Faz 18 PR 5) --------------------
