@@ -11,11 +11,18 @@ değişken adında taşır (ör. ``hedef_poz_robot_tabaninda``).
 
 from __future__ import annotations
 
+import logging
 import math
+import os
+import weakref
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from enum import Enum
 from typing import Sequence
+
+from common import log as loglama
+
+_kayitci = logging.getLogger(__name__)
 
 
 class DurumKodu(Enum):
@@ -137,6 +144,79 @@ class RobotDurumu:
     flans_pozu_robot_tabaninda: Poz
     durum: DurumKodu
     zaman_damgasi_s: float
+
+
+# --- kol bağlantısı sahipliği --------------------------------------------
+#
+# GERÇEK HÜCREDE TEK KOL VAR. Simülasyon bunu gizliyor:
+# `sim/pybullet_driver.py` her `baglan()`da kendi `BulletClient`ini açıyor,
+# yani iki sürücü iki AYRI EVRENE bağlanıyor ve ikisi de çalışıyor. Gerçek
+# sürücüde (Faz 15) aynı seri port ya da aynı soket ya çakışır ya ikincisini
+# reddeder — ve o gün görülecek hata, sebebi bu dosyada yazmayan bir hata
+# olurdu.
+#
+# Bugün paneli öğretmeye bağlayan yolda bu fiilen oluyor: `app/panel.py`
+# kendi kolunu bırakmadan öğretme penceresini açıyor ve ölçüm süreci kendi
+# kolunu kuruyor.
+#
+# KAYIT SÜREÇ İÇİDİR ve bunu bilmek şart: çocuk sürecin bağlantısını
+# GÖREMEZ. Süreç içi tekrarı bu kayıt yakalar; süreçler arası sahiplik ayrı
+# bir mekanizmanın (bırak/tut el değiştirmesi) işi. İki mekanizma, çünkü iki
+# ayrı başarısızlık biçimi var.
+
+_acik_baglantilar: "dict[int, tuple[str, weakref.ref]]" = {}
+
+
+def _olu_kayitlari_temizle() -> None:
+    """`kes()` çağrılmadan çöpe giden sürücüleri kayıttan düşürür.
+
+    Olmazsa, yalnızca unutulmuş bir sürücü yüzünden sonraki her bağlantı
+    "ikinci bağlantı" sanılırdı — yani kayıt, kendi yanlış alarmını üretirdi.
+    """
+    for anahtar in [a for a, (_, zayif) in _acik_baglantilar.items() if zayif() is None]:
+        _acik_baglantilar.pop(anahtar, None)
+
+
+def baglanti_kaydet(surucu: object, ad: str, kati: bool = False) -> None:
+    """Açılan kol bağlantısını kaydeder; ikincisini bildirir.
+
+    `kati=False` (varsayılan) UYARIR, `kati=True` YÜKSELTİR. Varsayılanın
+    gevşek olması bilinçli ve geçici: bugün çalışan panel→öğretme yolu
+    gerçekten iki bağlantı açıyor ve onu bu turda kırmak, birazdan doğru
+    kılınacak bir değişmezi erken dayatmak olurdu. Ayar
+    `hucre.tek_kol_baglantisi` ile açılır.
+    """
+    _olu_kayitlari_temizle()
+    oncekiler = [onceki_ad for onceki_ad, _ in _acik_baglantilar.values()]
+    if oncekiler:
+        if kati:
+            raise SurucuHatasi(
+                f"kol zaten bagli ({', '.join(oncekiler)}); ikinci baglanti: {ad}"
+            )
+        loglama.uyari(
+            _kayitci,
+            "ikinci_kol_baglantisi",
+            yeni=ad,
+            mevcut=", ".join(oncekiler),
+            pid=os.getpid(),
+        )
+    _acik_baglantilar[id(surucu)] = (ad, weakref.ref(surucu))
+
+
+def baglanti_birak(surucu: object) -> None:
+    """Kapanan bağlantıyı kayıttan düşürür. Kayıtlı değilse sessiz.
+
+    Sessizliği `kes()`in sözleşmesinden geliyor: "zaten kapalıyken
+    çağrılması hata değildir."
+    """
+    _acik_baglantilar.pop(id(surucu), None)
+    _olu_kayitlari_temizle()
+
+
+def acik_baglanti_adlari() -> tuple[str, ...]:
+    """Bu SÜREÇTE açık görünen kol bağlantıları — teşhis ve test için."""
+    _olu_kayitlari_temizle()
+    return tuple(ad for ad, _ in _acik_baglantilar.values())
 
 
 class RobotDriver(ABC):
