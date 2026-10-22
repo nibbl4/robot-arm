@@ -638,3 +638,100 @@ def test_koruma_ozeti_alanlari_log_satiriyla_AYNI() -> None:
         f"ekran ile log ayrismis: yalniz logda={sorted(log_alanlari - ozet_alanlari)} "
         f"yalniz ozette={sorted(ozet_alanlari - log_alanlari)}"
     )
+
+
+# --- sebep histogramı ve bulunamayan deliklerin ADLARI -------------------
+#
+# `OperatorOzeti.sebepler` 2026-10-20'ye kadar HİÇ gösterilmiyordu (yalnız
+# app/panel.py:599'da loglanıyordu); `eksik_delikler` ise yalnız SAYI olarak
+# basılıyordu, adları düşürülüyordu. İkisinin verisi de özette hazır duruyordu.
+
+
+def _cok_sebepli_ozet() -> ozet_modulu.OperatorOzeti:
+    """Altı deliğin hepsi atlanmış/düşmüş en kötü durum."""
+    tarama = _tarama(
+        atlananlar=(
+            Atlanan("vida_0", SEBEP_DOLU),
+            Atlanan("vida_1", SEBEP_DOLU),
+            Atlanan("vida_2", SEBEP_DOLU),
+            Atlanan("pim_0", SEBEP_TIP_HEDEF_DEGIL),
+            Atlanan("pim_1", SEBEP_TIP_HEDEF_DEGIL),
+        ),
+        oturtma=_oturtma(
+            eksik_model_delikleri=("vida_4", "vida_5"),
+            eslesmeyen_tespitler=(_tespit(0.70, 0.10),),
+        ),
+    )
+    return ozet_modulu.ozetle(
+        _tur(
+            tamamlandi=False,
+            tarama=tarama,
+            dokunuslar=(_dokunus(basarili=False), _dokunus(basarili=False)),
+        ),
+        koruma_modulu.ozet(_SahteKoruma(reddedilen=2)),
+    )
+
+
+def test_sebep_histogrami_ekranda() -> None:
+    """Atlanan ve başarısız inişleri birlikte sayan tek alan ekrana çıkıyor."""
+    satirlar = ekran_modulu.panel_satirlari(_cok_sebepli_ozet(), _tarama(), 1, 5)
+    assert ("sebepler", "") in satirlar
+    assert (f"  {SEBEP_DOLU}", "3") in satirlar
+    assert (f"  {SEBEP_TIP_HEDEF_DEGIL}", "2") in satirlar
+    assert (f"  {SEBEP_IK_COZUMSUZ}", "2") in satirlar
+
+
+def test_sebep_sirasi_BELIRLENIMCI() -> None:
+    """Çok olan üstte, eşitlikte ada göre — aynı sahne aynı ekranı vermeli.
+
+    `Counter.most_common()` eşit sayıları EKLEME sırasında bırakır ve o
+    sıra tarama sonucunun geliş sırasına bağlıdır; aynı sahne iki koşuda
+    iki farklı ekran üretebilirdi ve `--kaydet` görüntüleri sebepsiz
+    oynardı.
+    """
+    from collections import Counter
+
+    sira = ekran_modulu._sebep_sirasi(Counter({"bbb": 1, "aaa": 1, "zzz": 5}))
+    assert sira == [("zzz", 5), ("aaa", 1), ("bbb", 1)]
+    # Ters eklenmiş aynı histogram AYNI sırayı vermeli.
+    assert sira == ekran_modulu._sebep_sirasi(Counter({"zzz": 5, "aaa": 1, "bbb": 1}))
+
+
+def test_bulunamayan_deliklerin_ADLARI_basiliyor() -> None:
+    """Sayı tek başına "hangi delik" sorusunu cevaplamıyordu."""
+    satirlar = ekran_modulu.panel_satirlari(_cok_sebepli_ozet(), _tarama(), 1, 5)
+    assert ("!bulunamayan delik", "2") in satirlar
+    assert ("  vida_4", "") in satirlar
+    assert ("  vida_5", "") in satirlar
+
+
+def test_en_kotu_durumda_SATIR_GIZLENMIYOR(cizim_cfg, monkeypatch) -> None:
+    """Satırlar arttı; panel `gereken_yukseklik` ile büyüdüğü sürece hiçbiri düşmemeli.
+
+    `vision/cizim.py:277-290` panel dolunca "+N satir gizlendi" yazıyor ve
+    gizlenecek İLK şey uyarılardır — onlar listenin sonunda duruyor. D2 ile
+    satır sayısı arttığı için bu yol teste bağlanıyor.
+
+    Ölçüm, çizilen metni OKUMADAN yapılıyor: `cv2.putText` çağrıları
+    kaydediliyor ve içlerinde "gizlendi" geçmemesi sınanıyor.
+    """
+    satirlar = ekran_modulu.panel_satirlari(_cok_sebepli_ozet(), _tarama(), 1, 5)
+    yazilanlar: list[str] = []
+    asil = cizim.cv2.putText
+
+    def _kaydeden(tuval, metin, *args, **kwargs):
+        yazilanlar.append(metin)
+        return asil(tuval, metin, *args, **kwargs)
+
+    monkeypatch.setattr(cizim.cv2, "putText", _kaydeden)
+    cizim.panel_ciz(
+        cizim.gereken_yukseklik(satirlar, cizim_cfg), satirlar, cizim_cfg
+    )
+    assert not [m for m in yazilanlar if "gizlendi" in m], (
+        f"panel satir gizledi: {[m for m in yazilanlar if 'gizlendi' in m]}"
+    )
+    # Negatif kontrol: panel KASITLI olarak kısılırsa uyarı ÇIKMALI --
+    # yoksa test, gizlemenin hiç olmadığı bir dünyada da yeşil kalırdı.
+    yazilanlar.clear()
+    cizim.panel_ciz(120, satirlar, cizim_cfg)
+    assert [m for m in yazilanlar if "gizlendi" in m], "gizleme uyarisi hic calismiyor"

@@ -161,6 +161,18 @@ def panel_satirlari(
         satirlar.append(("atlananlar", ""))
         satirlar.extend((f"  {ad}", sebep) for ad, sebep in ozet.atlananlar)
 
+    # Sebep histogramı. `OperatorOzeti.sebepler` 2026-10-20'ye kadar HİÇ
+    # gösterilmiyordu (yalnız app/panel.py:599'da loglanıyordu) — oysa
+    # atlanan ve başarısız inişlerin İKİSİNİ birlikte sayan tek alan bu.
+    # 6 delikte tek tek liste okunur, 20 delikte okunmaz; histogram
+    # "neyin baskın olduğu" sorusunu bir bakışta cevaplar.
+    if ozet.sebepler:
+        satirlar.append(("", ""))
+        satirlar.append(("sebepler", ""))
+        satirlar.extend(
+            (f"  {sebep}", str(sayi)) for sebep, sayi in _sebep_sirasi(ozet.sebepler)
+        )
+
     # Çarpışma koruması — 2026-10-20'ye kadar operatör ekranında "koruma"
     # kelimesi HİÇ geçmiyordu. `carpisma:` bloğu silinmiş ya da adı yanlış
     # yazılmış bir hücrede her hareket korumasız koşuyor ve panel BİREBİR
@@ -195,7 +207,12 @@ def panel_satirlari(
     if ozet.basarisiz:
         uyarilar.append(("!basarisiz inis", str(ozet.basarisiz)))
     if ozet.eksik_delikler:
+        # ADLARI da basılıyor. Sayı tek başına "hangi delik" sorusunu
+        # cevaplamıyordu ve cevabı `ozet.eksik_delikler`de hazır duruyordu;
+        # operatör masadaki parçaya bakacaksa hangi deliğe bakacağını
+        # bilmesi gerekir. Ad listesi sıralı geliyor (oturtmadan).
         uyarilar.append(("!bulunamayan delik", str(len(ozet.eksik_delikler))))
+        uyarilar.extend((f"  {ad}", "") for ad in ozet.eksik_delikler)
     if ozet.eslesmeyen_tespit:
         uyarilar.append(("!modelde olmayan leke", str(ozet.eslesmeyen_tespit)))
     if not ozet.tamamlandi:
@@ -208,6 +225,17 @@ def panel_satirlari(
 
 
 # --- küçük yardımcılar ---------------------------------------------------
+
+
+def _sebep_sirasi(sebepler: Any) -> list[tuple[str, int]]:
+    """Histogramın satır sırası: ÇOK OLAN ÜSTTE, eşitlikte ada göre.
+
+    Sıra BELİRLENİMCİ olmak zorunda. `Counter.most_common()` eşit sayıları
+    ekleme sırasında bırakır; o sıra tarama sonucunun geliş sırasına bağlı
+    olduğu için aynı sahne iki koşuda iki farklı ekran üretebilirdi ve
+    `--kaydet` görüntüleri ile satır testleri sebepsiz oynardı.
+    """
+    return sorted(sebepler.items(), key=lambda ikili: (-ikili[1], ikili[0]))
 
 
 def _mm(deger: Optional[float]) -> str:
