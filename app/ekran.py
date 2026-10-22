@@ -161,14 +161,89 @@ def panel_satirlari(
         satirlar.append(("atlananlar", ""))
         satirlar.extend((f"  {ad}", sebep) for ad, sebep in ozet.atlananlar)
 
+    # Sebep histogramı. `OperatorOzeti.sebepler` 2026-10-20'ye kadar HİÇ
+    # gösterilmiyordu (yalnız app/panel.py:599'da loglanıyordu) — oysa
+    # atlanan ve başarısız inişlerin İKİSİNİ birlikte sayan tek alan bu.
+    # 6 delikte tek tek liste okunur, 20 delikte okunmaz; histogram
+    # "neyin baskın olduğu" sorusunu bir bakışta cevaplar.
+    if ozet.sebepler:
+        satirlar.append(("", ""))
+        satirlar.append(("sebepler", ""))
+        satirlar.extend(
+            (f"  {sebep}", str(sayi)) for sebep, sayi in _sebep_sirasi(ozet.sebepler)
+        )
+
+    # KAMERANIN GÖRDÜĞÜ — tanı satırı. Bu sayılar PR 4'te öğretme
+    # penceresine çıkmıştı ama ÇEVRİM ekranına hiç gelmiyordu, çünkü
+    # `yetenek/tarama.py` sade `bul()` çağırıyordu ve tanı özete hiç
+    # ulaşmıyordu. Operatörün "neden bulamadı" sorusu burada cevaplanıyor.
+    #
+    # DOYGUNLUK UYARI DEĞİL: eşiği PR 3 ÖLÇECEK. "%" işaretinin yanına
+    # uydurulmuş bir sınır koymak, tam da kaçındığımız şey olurdu
+    # (config/vision.yaml:103-108: bu blok hiçbir karara girmez).
+    if ozet.yuzey_parlakligi is not None or ozet.olcek_mm is not None:
+        satirlar.append(("", ""))
+        # ASCII, çevredeki bütün etiketlerle TUTARLI olsun diye — cv2'nin
+        # sınırı olduğu için değil. "cv2 Türkçe basamaz" gerekçesi ölçülüp
+        # yanlışlandı (tests/test_ekran.py:test_cv2_TURKCE_BASABILIYOR);
+        # etiketleri Türkçeye çevirmek artık yapılabilir ama bütün
+        # `--kaydet` görüntülerini oynatır, yani ayrı bir işin konusu.
+        satirlar.append(("kameranin gordugu", ""))
+        if ozet.yuzey_parlakligi is not None:
+            satirlar.append(("  yuzey parlakligi", f"{ozet.yuzey_parlakligi:.0f}"))
+        if ozet.doygunluk_orani is not None:
+            satirlar.append(("  doygunluk", f"%{ozet.doygunluk_orani * 100.0:.1f}"))
+        if ozet.olcek_mm is not None:
+            satirlar.append(("  olcek", f"{ozet.olcek_mm:.3f} mm/piksel"))
+
+    # Eleme hunisi: kontur girer, kapılardan geçer, kabul çıkar. Dört kapı
+    # 2026-09-25'e kadar SESSİZDİ (üçü hiç loglanmıyordu, dördüncüsü DEBUG
+    # seviyesindeydi); PR 6 onları loga aldı, buraya hiç gelmemişlerdi.
+    if ozet.delik_elemesi:
+        satirlar.append(("", ""))
+        satirlar.append(("delik elemesi", ""))
+        satirlar.extend((f"  {ad}", str(sayi)) for ad, sayi in ozet.delik_elemesi)
+
+    # Çarpışma koruması — 2026-10-20'ye kadar operatör ekranında "koruma"
+    # kelimesi HİÇ geçmiyordu. `carpisma:` bloğu silinmiş ya da adı yanlış
+    # yazılmış bir hücrede her hareket korumasız koşuyor ve panel BİREBİR
+    # aynı görünüyordu (yetenek/hucre.py:41-44). Sayılar `yetenek/koruma.py`
+    # `bosluk_raporu`nun logladıklarının aynısı: tek kaynak.
+    if ozet.koruma is not None and ozet.koruma.kurulu:
+        satirlar.append(("", ""))
+        # "seans" ETİKETTE: sayaçlar tur başına sıfırlanmıyor, pay seçilecek
+        # sayı seans boyunca görülen en dar boşluktur.
+        satirlar.append(
+            ("koruma (seans)", f"{ozet.koruma.denetlenen_hareket} denetlendi")
+        )
+        if ozet.koruma.gozlenen_en_dar_mm is not None:
+            satirlar.append(
+                (
+                    "  en dar bosluk",
+                    f"{ozet.koruma.gozlenen_en_dar_mm:.1f} mm · "
+                    f"{ozet.koruma.gozlenen_en_dar_cift}",
+                )
+            )
+
     uyarilar: list[tuple[str, str]] = []
+    # Korumanın SESSİZCE kapalı olması, olmamasından kötüdür
+    # (tests/test_koruma.py:226). Bu yüzden uyarı bloğunun BAŞINDA.
+    if ozet.koruma is not None and not ozet.koruma.kurulu:
+        uyarilar.append(("!carpisma korumasi", "KURULU DEGIL"))
+    if ozet.koruma is not None and ozet.koruma.reddedilen_hareket:
+        uyarilar.append(("!koruma reddetti", str(ozet.koruma.reddedilen_hareket)))
     if ozet.kimlik_belirsiz:
         # Sapma ölçüsünde HİÇ görünmeyen ama üretimde parçayı bozan hata.
         uyarilar.append(("!kimlik belirsiz", "rakip cozum var"))
     if ozet.basarisiz:
         uyarilar.append(("!basarisiz inis", str(ozet.basarisiz)))
     if ozet.eksik_delikler:
+        # ADLARI da basılıyor. Sayı tek başına "hangi delik" sorusunu
+        # cevaplamıyordu ve cevabı `ozet.eksik_delikler`de hazır duruyordu;
+        # operatör masadaki parçaya bakacaksa hangi deliğe bakacağını
+        # bilmesi gerekir. Ad listesi sıralı geliyor (oturtmadan).
         uyarilar.append(("!bulunamayan delik", str(len(ozet.eksik_delikler))))
+        uyarilar.extend((f"  {ad}", "") for ad in ozet.eksik_delikler)
     if ozet.eslesmeyen_tespit:
         uyarilar.append(("!modelde olmayan leke", str(ozet.eslesmeyen_tespit)))
     if not ozet.tamamlandi:
@@ -181,6 +256,17 @@ def panel_satirlari(
 
 
 # --- küçük yardımcılar ---------------------------------------------------
+
+
+def _sebep_sirasi(sebepler: Any) -> list[tuple[str, int]]:
+    """Histogramın satır sırası: ÇOK OLAN ÜSTTE, eşitlikte ada göre.
+
+    Sıra BELİRLENİMCİ olmak zorunda. `Counter.most_common()` eşit sayıları
+    ekleme sırasında bırakır; o sıra tarama sonucunun geliş sırasına bağlı
+    olduğu için aynı sahne iki koşuda iki farklı ekran üretebilirdi ve
+    `--kaydet` görüntüleri ile satır testleri sebepsiz oynardı.
+    """
+    return sorted(sebepler.items(), key=lambda ikili: (-ikili[1], ikili[0]))
 
 
 def _mm(deger: Optional[float]) -> str:

@@ -65,10 +65,25 @@ class Tani:
     """Tek bir karenin teşhis sayıları. Hepsi dünya/fiziksel birimde.
 
     yuzey_parlakligi: plaka yüzeyinin 0..255 aralığındaki referans
-        parlaklığı — dedektörün FİİLEN kullandığı 75. persentil. Bağımsız
-        olarak yeniden hesaplanmaz: bildirilen sayı dedektörün kullandığı
-        sayı olmazsa, operatöre dedektörün davranışını AÇIKLAMAYAN bir
-        sayı gösterilmiş olur.
+        parlaklığı — maskenin TAMAMINDAN alınan tek 75. persentil.
+        Bağımsız olarak yeniden hesaplanmaz; `_yuzey_parlakligi`nin
+        döndürdüğü sayının aynısıdır.
+
+        BU SATIR 2026-10-20'YE KADAR "dedektörün FİİLEN kullandığı 75.
+        persentil" DİYORDU VE PR 2'DEN BERİ YARISI YANLIŞTI. Eşikleme ve
+        boş/dolu sınıflandırması `_yuzey_parlaklik_alani`nın ürettiği
+        (H,W) UZAMSAL ALANA geçti (plaka_dedektoru.py:407-411 dizi
+        yayılımı, :462-471 kontur merkezinde örnekleme); skalerin kalan
+        iki işi "plaka hiç görünmüyor" kapısı (:389-390) ve alanın boş
+        bloklarını doldurmak (:404, :469).
+
+        İkinci ayrışma maskede: skaler GENİŞLETİLMİŞ arama maskesinden
+        (:192), alan ve `doygunluk_orani` ise GENİŞLETİLMEMİŞ plaka
+        maskesinden (:402, :609) ölçülüyor.
+
+        Bildirilen sayı DEĞİŞTİRİLMEDİ, çünkü değiştirmek §3'ü oynatır ve
+        hangi istatistiğin operatöre doğru hizmet ettiği ölçülmedi — o
+        PR 3'ün sorusu. Burada düzeltilen şey SAYI değil BEYAN.
 
     doygunluk_orani: plaka maskesinin 0..1 aralığında ne kadarının
         doygunluk eşiğine dayandığı. Plaka bulunamadıysa tüm kareden

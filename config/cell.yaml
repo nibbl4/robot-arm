@@ -574,7 +574,13 @@ demo:
 # bileşeni — ve gerçek kolda eklem geri beslemesiyle de ölçülebilir.
 operator:
   pencere_adi: operator ekrani
-  cikis_tuslari: [q, esc]
+
+  # `cikis_tuslari` BURADAN SİLİNDİ (2026-10-20). Okuyanı yoktu — ölçüldü:
+  # depoda `operator.cikis_tuslari` okuyan tek satır bile yok, yalnız
+  # `demo.cikis_tuslari` okunuyor (app/demo.py:58). Üstelik aşağıdaki
+  # `tuslar.cik`i tekrarlıyordu, yani iki yerde iki ayrı doğru vardı.
+  # Okunmayan ayar, davranış hakkında YANLIŞ BEYANDIR: panelin çıkış
+  # tuşunu buradan değiştirmeye çalışan biri hiçbir etki görmezdi.
 
   # Panelin tuşları (app/panel.py, Faz 11). Kodda tuş sabiti YOKTUR.
   #

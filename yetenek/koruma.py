@@ -368,16 +368,67 @@ def _poz_ayardan(kayit: dict[str, Any]) -> Poz:
     return Poz.rpy_den(ayarlar.al(kayit, "konum_m"), ayarlar.al(kayit, "rpy_rad"))
 
 
-def bosluk_raporu(koruma: Optional[Koruma]) -> None:
-    """Görev yolunda gözlenen en dar boşluk — payın ölçülerek seçilmesi için."""
+@dataclass(frozen=True)
+class KorumaOzeti:
+    """Korumanın operatöre gösterilebilir hâli — ALANLARI `bosluk_raporu` ile AYNI.
+
+    İkisinin aynı alanları taşıması tesadüf değil, kural: aynı sayı hem loga
+    hem ekrana gidiyor ve ayrışırlarsa "dün gece neden reddetti" sorusunun
+    iki ayrı cevabı olur. `bosluk_raporu` bu nesneyi loglar.
+
+    `kurulu` NEDEN AYRI BİR ALAN: `Hucre.koruma` `carpisma:` bloğu yoksa ya
+    da adı yanlış yazıldıysa sessizce None kalıyor (yetenek/hucre.py:41-44)
+    ve o hücrede her hareket KORUMASIZ. Sayaçların sıfır olması ile
+    korumanın hiç kurulmamış olması EKRANDA aynı görünemez; tests/
+    test_koruma.py:226 bunu "korumanın sessizce devre dışı kalması,
+    olmamasından kötüdür" diye yazıyor.
+
+    Sayaçlar SEANS BOYU birikir, tur başına sıfırlanmaz: pay seçilecek sayı
+    bir turda değil seans boyunca görülen en dar boşluktur (Koruma:126-129).
+    """
+
+    kurulu: bool
+    denetlenen_hareket: int = 0
+    reddedilen_hareket: int = 0
+    # Hiç ölçüm olmadıysa None: math.inf'i milimetreye çevirip göstermek
+    # "sonsuz boşluk var" demek olurdu.
+    gozlenen_en_dar_mm: Optional[float] = None
+    gozlenen_en_dar_cift: str = ""
+
+
+def ozet(koruma: Optional[Koruma]) -> KorumaOzeti:
+    """Korumanın sayaçlarını sunumdan bağımsız bir özete çevirir.
+
+    `koruma is None` → `kurulu=False`. Bu yolun sessiz olmaması ekranın
+    işi; burada yalnız gerçek bildirilir.
+    """
     if koruma is None:
-        return
-    loglama.olay(
-        _kayitci,
-        "koruma_ozeti",
+        return KorumaOzeti(kurulu=False)
+    return KorumaOzeti(
+        kurulu=True,
         denetlenen_hareket=koruma.denetlenen_hareket,
         reddedilen_hareket=koruma.reddedilen_hareket,
         gozlenen_en_dar_mm=round(koruma.gozlenen_en_dar_m * 1000.0, 3)
         if koruma.gozlenen_en_dar_m < math.inf else None,
         gozlenen_en_dar_cift=koruma.gozlenen_en_dar_cift,
+    )
+
+
+def bosluk_raporu(koruma: Optional[Koruma]) -> None:
+    """Görev yolunda gözlenen en dar boşluk — payın ölçülerek seçilmesi için.
+
+    İmzası ve LOG SATIRI DEĞİŞMEDİ (app/senaryo.py:191,
+    app/carpisma_olcum.py:962 çağırıyor); sayıları artık `ozet()` üretiyor,
+    yani ekrana giden sayı ile loga giden sayı tek yerden çıkıyor.
+    """
+    if koruma is None:
+        return
+    rapor = ozet(koruma)
+    loglama.olay(
+        _kayitci,
+        "koruma_ozeti",
+        denetlenen_hareket=rapor.denetlenen_hareket,
+        reddedilen_hareket=rapor.reddedilen_hareket,
+        gozlenen_en_dar_mm=rapor.gozlenen_en_dar_mm,
+        gozlenen_en_dar_cift=rapor.gozlenen_en_dar_cift,
     )

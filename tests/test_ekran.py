@@ -12,16 +12,20 @@ uzaklığı) sim/sahne.py'den gelir ve gerçek hücrede yoktur.
 from __future__ import annotations
 
 import ast
+import math
 import pathlib
+import re
 
 import numpy as np
 import pytest
 
+from app import ekran as ekran_modulu
 from common import ayarlar
 from driver.base import Poz
 from vision import cizim
 from vision.detector import DURUM_BOS, TIP_DELIK, Tespit
 from vision.eslestirici import EslesenDelik, Oturtma
+from yetenek import koruma as koruma_modulu
 from yetenek import ozet as ozet_modulu
 from yetenek.cevrim import DolasmaKaydi, TurSonucu
 from yetenek.hedefler import SEBEP_DOLU, SEBEP_TIP_HEDEF_DEGIL, Atlanan, Hedef
@@ -514,3 +518,382 @@ def test_onizleme_siniflarinin_rengi_ayarda(cizim_cfg) -> None:
         renk = cizim._renk(cizim_cfg, sinif)
         assert len(renk) == 3
         assert all(0 <= bilesen <= 255 for bilesen in renk)
+
+
+# --- çarpışma koruması: operatör onu GÖRÜYOR mu --------------------------
+#
+# 2026-10-20'ye kadar operatör ekranında "koruma" kelimesi HİÇ geçmiyordu:
+# `app/panel.py`, `app/ekran.py`, `yetenek/ozet.py`, `app/seans.py`
+# dördünde sıfır eşleşme. `carpisma:` bloğu silinmiş ya da adı yanlış
+# yazılmış bir hücrede her hareket korumasız koşuyor ve panel BİREBİR aynı
+# görünüyordu. Boşluk sunumda değil VERİ katmanındaydı: `OperatorOzeti`'nde
+# koruma alanı yoktu.
+
+
+class _SahteKoruma:
+    """`Koruma` yerine geçen en küçük nesne — `ozet()` yalnız dört sayacı okur.
+
+    Gerçek `Koruma` kurmak URDF, çarpışma modeli ve mobilya ister; ölçülen
+    şey ise sayaçların özete DOĞRU taşınması.
+    """
+
+    def __init__(
+        self,
+        denetlenen: int = 40,
+        reddedilen: int = 0,
+        en_dar_m: float = 0.0085,
+        cift: str = "uc_vs_plaka",
+    ) -> None:
+        self.denetlenen_hareket = denetlenen
+        self.reddedilen_hareket = reddedilen
+        self.gozlenen_en_dar_m = en_dar_m
+        self.gozlenen_en_dar_cift = cift
+
+
+def _ozet_koruma(**degisiklikler) -> ozet_modulu.OperatorOzeti:
+    return ozet_modulu.ozetle(_tur(), koruma_modulu.ozet(_SahteKoruma(**degisiklikler)))
+
+
+def _etiketler(satirlar) -> list[str]:
+    return [etiket for etiket, _ in satirlar]
+
+
+def test_koruma_kurulu_degilse_UYARI_satiri_cikiyor() -> None:
+    """Korumasız hücre ekranda SESSİZ kalamaz.
+
+    tests/test_koruma.py:226 kuralı yazıyor: "korumanın sessizce devre dışı
+    kalması, olmamasından kötüdür." O kural bugüne kadar yalnız LOG için
+    tutuluyordu; ekran hiçbir şey söylemiyordu.
+    """
+    ozet = ozet_modulu.ozetle(_tur(), koruma_modulu.ozet(None))
+    satirlar = ekran_modulu.panel_satirlari(ozet, _tarama(), 1, 5)
+    assert ("!carpisma korumasi", "KURULU DEGIL") in satirlar
+
+
+def test_koruma_bildirilmediyse_hic_satir_cikmiyor() -> None:
+    """`koruma=None` "bilmiyorum"dur, "kapalı" DEĞİL.
+
+    Eski çağrı biçimi (`ozetle(tur)`) korumayı hiç bildirmiyor. Onu
+    "KURULU DEGIL" diye basmak, ölçüm araçlarının ekranına yanlış alarm
+    koymak olurdu.
+    """
+    ozet = ozet_modulu.ozetle(_tur())
+    assert ozet.koruma is None
+    etiketler = _etiketler(ekran_modulu.panel_satirlari(ozet, _tarama(), 1, 5))
+    assert not [ad for ad in etiketler if "koruma" in ad]
+
+
+def test_koruma_kuruluysa_seans_sayaci_ve_en_dar_bosluk() -> None:
+    """Kurulu korumada denetlenen hareket ve en dar boşluk görünür.
+
+    Etiket "seans" diyor çünkü sayaçlar tur başına SIFIRLANMIYOR
+    (yetenek/koruma.py:126-129): pay seçilecek sayı seans boyunca görülen
+    en dar boşluktur.
+    """
+    satirlar = ekran_modulu.panel_satirlari(_ozet_koruma(), _tarama(), 1, 5)
+    assert ("koruma (seans)", "40 denetlendi") in satirlar
+    assert ("  en dar bosluk", "8.5 mm · uc_vs_plaka") in satirlar
+
+
+def test_koruma_reddettiyse_uyari_satiri() -> None:
+    """Reddedilen hareket sıfırdan büyükse UYARI (başında '!')."""
+    satirlar = ekran_modulu.panel_satirlari(_ozet_koruma(reddedilen=3), _tarama(), 1, 5)
+    assert ("!koruma reddetti", "3") in satirlar
+
+
+def test_koruma_reddetmediyse_satir_yok() -> None:
+    """Sıfır redde satır ayırmak paneli gürültüye boğar."""
+    etiketler = _etiketler(ekran_modulu.panel_satirlari(_ozet_koruma(), _tarama(), 1, 5))
+    assert "!koruma reddetti" not in etiketler
+
+
+def test_hic_olcum_yoksa_en_dar_bosluk_None() -> None:
+    """Hiç hareket denetlenmediyse `math.inf` ekrana ÇIKMAZ.
+
+    inf'i milimetreye çevirip basmak "sonsuz boşluk var" demek olurdu.
+    """
+    rapor = koruma_modulu.ozet(_SahteKoruma(denetlenen=0, en_dar_m=math.inf, cift=""))
+    assert rapor.gozlenen_en_dar_mm is None
+    etiketler = _etiketler(
+        ekran_modulu.panel_satirlari(
+            ozet_modulu.ozetle(_tur(), rapor), _tarama(), 1, 5
+        )
+    )
+    assert "  en dar bosluk" not in etiketler
+
+
+def test_koruma_ozeti_alanlari_log_satiriyla_AYNI() -> None:
+    """`KorumaOzeti` ile `bosluk_raporu`nun logladığı alanlar aynı olmalı.
+
+    Aynı sayı hem ekrana hem loga gidiyor. Ayrışırlarsa "dün gece neden
+    reddetti" sorusunun iki ayrı cevabı olur ve hangisinin doğru olduğu
+    bilinmez. `kurulu` hariç: o yalnız ekranın sorusu, log zaten
+    `koruma is None` iken hiç satır basmıyor.
+    """
+    kaynak = (_DEPO_KOKU / "yetenek" / "koruma.py").read_text(encoding="utf-8")
+    govde = kaynak.split("def bosluk_raporu")[1]
+    log_alanlari = set(re.findall(r"(\w+)=rapor\.", govde))
+    ozet_alanlari = set(koruma_modulu.KorumaOzeti.__dataclass_fields__) - {"kurulu"}
+    assert log_alanlari == ozet_alanlari, (
+        f"ekran ile log ayrismis: yalniz logda={sorted(log_alanlari - ozet_alanlari)} "
+        f"yalniz ozette={sorted(ozet_alanlari - log_alanlari)}"
+    )
+
+
+# --- sebep histogramı ve bulunamayan deliklerin ADLARI -------------------
+#
+# `OperatorOzeti.sebepler` 2026-10-20'ye kadar HİÇ gösterilmiyordu (yalnız
+# app/panel.py:599'da loglanıyordu); `eksik_delikler` ise yalnız SAYI olarak
+# basılıyordu, adları düşürülüyordu. İkisinin verisi de özette hazır duruyordu.
+
+
+def _cok_sebepli_ozet() -> ozet_modulu.OperatorOzeti:
+    """Altı deliğin hepsi atlanmış/düşmüş en kötü durum."""
+    tarama = _tarama(
+        atlananlar=(
+            Atlanan("vida_0", SEBEP_DOLU),
+            Atlanan("vida_1", SEBEP_DOLU),
+            Atlanan("vida_2", SEBEP_DOLU),
+            Atlanan("pim_0", SEBEP_TIP_HEDEF_DEGIL),
+            Atlanan("pim_1", SEBEP_TIP_HEDEF_DEGIL),
+        ),
+        oturtma=_oturtma(
+            eksik_model_delikleri=("vida_4", "vida_5"),
+            eslesmeyen_tespitler=(_tespit(0.70, 0.10),),
+        ),
+    )
+    return ozet_modulu.ozetle(
+        _tur(
+            tamamlandi=False,
+            tarama=tarama,
+            dokunuslar=(_dokunus(basarili=False), _dokunus(basarili=False)),
+        ),
+        koruma_modulu.ozet(_SahteKoruma(reddedilen=2)),
+    )
+
+
+def test_sebep_histogrami_ekranda() -> None:
+    """Atlanan ve başarısız inişleri birlikte sayan tek alan ekrana çıkıyor."""
+    satirlar = ekran_modulu.panel_satirlari(_cok_sebepli_ozet(), _tarama(), 1, 5)
+    assert ("sebepler", "") in satirlar
+    assert (f"  {SEBEP_DOLU}", "3") in satirlar
+    assert (f"  {SEBEP_TIP_HEDEF_DEGIL}", "2") in satirlar
+    assert (f"  {SEBEP_IK_COZUMSUZ}", "2") in satirlar
+
+
+def test_sebep_sirasi_BELIRLENIMCI() -> None:
+    """Çok olan üstte, eşitlikte ada göre — aynı sahne aynı ekranı vermeli.
+
+    `Counter.most_common()` eşit sayıları EKLEME sırasında bırakır ve o
+    sıra tarama sonucunun geliş sırasına bağlıdır; aynı sahne iki koşuda
+    iki farklı ekran üretebilirdi ve `--kaydet` görüntüleri sebepsiz
+    oynardı.
+    """
+    from collections import Counter
+
+    sira = ekran_modulu._sebep_sirasi(Counter({"bbb": 1, "aaa": 1, "zzz": 5}))
+    assert sira == [("zzz", 5), ("aaa", 1), ("bbb", 1)]
+    # Ters eklenmiş aynı histogram AYNI sırayı vermeli.
+    assert sira == ekran_modulu._sebep_sirasi(Counter({"zzz": 5, "aaa": 1, "bbb": 1}))
+
+
+def test_bulunamayan_deliklerin_ADLARI_basiliyor() -> None:
+    """Sayı tek başına "hangi delik" sorusunu cevaplamıyordu."""
+    satirlar = ekran_modulu.panel_satirlari(_cok_sebepli_ozet(), _tarama(), 1, 5)
+    assert ("!bulunamayan delik", "2") in satirlar
+    assert ("  vida_4", "") in satirlar
+    assert ("  vida_5", "") in satirlar
+
+
+def test_en_kotu_durumda_SATIR_GIZLENMIYOR(cizim_cfg, monkeypatch) -> None:
+    """Satırlar arttı; panel `gereken_yukseklik` ile büyüdüğü sürece hiçbiri düşmemeli.
+
+    `vision/cizim.py:277-290` panel dolunca "+N satir gizlendi" yazıyor ve
+    gizlenecek İLK şey uyarılardır — onlar listenin sonunda duruyor. D2 ile
+    satır sayısı arttığı için bu yol teste bağlanıyor.
+
+    Ölçüm, çizilen metni OKUMADAN yapılıyor: `cv2.putText` çağrıları
+    kaydediliyor ve içlerinde "gizlendi" geçmemesi sınanıyor.
+    """
+    satirlar = ekran_modulu.panel_satirlari(_cok_sebepli_ozet(), _tarama(), 1, 5)
+    yazilanlar: list[str] = []
+    asil = cizim.cv2.putText
+
+    def _kaydeden(tuval, metin, *args, **kwargs):
+        yazilanlar.append(metin)
+        return asil(tuval, metin, *args, **kwargs)
+
+    monkeypatch.setattr(cizim.cv2, "putText", _kaydeden)
+    cizim.panel_ciz(
+        cizim.gereken_yukseklik(satirlar, cizim_cfg), satirlar, cizim_cfg
+    )
+    assert not [m for m in yazilanlar if "gizlendi" in m], (
+        f"panel satir gizledi: {[m for m in yazilanlar if 'gizlendi' in m]}"
+    )
+    # Negatif kontrol: panel KASITLI olarak kısılırsa uyarı ÇIKMALI --
+    # yoksa test, gizlemenin hiç olmadığı bir dünyada da yeşil kalırdı.
+    yazilanlar.clear()
+    cizim.panel_ciz(120, satirlar, cizim_cfg)
+    assert [m for m in yazilanlar if "gizlendi" in m], "gizleme uyarisi hic calismiyor"
+
+
+# --- tanı: "kameranın gördüğü" çevrim ekranına geldi ---------------------
+#
+# PR 4 bu sayıları ÖĞRETME penceresine çıkarmıştı; çevrim ekranına hiç
+# gelmiyorlardı çünkü yetenek/tarama.py sade `bul()` çağırıyordu ve `Tani`
+# özete hiç ulaşmıyordu. Eleme sayaçları ise yalnız loga gidiyordu.
+
+
+class _SahteEleme:
+    def __init__(self, **sayaclar) -> None:
+        varsayilan = {
+            "kontur": 8,
+            "alan_disi": 2,
+            "kirpilan": 0,
+            "merkez_yok": 0,
+            "projeksiyon_hatasi": 0,
+            "kabul": 6,
+        }
+        varsayilan.update(sayaclar)
+        for ad, deger in varsayilan.items():
+            setattr(self, ad, deger)
+
+
+class _SahteTani:
+    """`Tani` yerine geçen en küçük nesne — özet alanları ÖRDEK TİPİYLE okuyor."""
+
+    def __init__(self, **degisiklikler) -> None:
+        varsayilan = {
+            "yuzey_parlakligi": 174.0,
+            "doygunluk_orani": 0.012,
+            "olcek_m": 0.000542,
+            "delik_elemesi": _SahteEleme(),
+        }
+        varsayilan.update(degisiklikler)
+        for ad, deger in varsayilan.items():
+            setattr(self, ad, deger)
+
+
+def test_tani_ozete_tasiniyor() -> None:
+    """Ölçek METREDEN milimetreye çevriliyor, ham hâliyle değil."""
+    ozet = ozet_modulu.ozetle(_tur(tarama=_tarama(tani=_SahteTani())))
+    assert ozet.yuzey_parlakligi == 174.0
+    assert ozet.doygunluk_orani == 0.012
+    assert ozet.olcek_mm == 0.542
+
+
+def test_tanisiz_tarama_ozeti_bozmuyor() -> None:
+    """Tanı İSTEĞE BAĞLI; yokluğu olağan ve alanlar None kalıyor."""
+    ozet = ozet_modulu.ozetle(_tur())
+    assert ozet.yuzey_parlakligi is None
+    assert ozet.olcek_mm is None
+    assert ozet.delik_elemesi == ()
+
+
+def test_tani_satirlari_ekranda() -> None:
+    satirlar = ekran_modulu.panel_satirlari(
+        ozet_modulu.ozetle(_tur(tarama=_tarama(tani=_SahteTani()))), _tarama(), 1, 5
+    )
+    assert ("kameranin gordugu", "") in satirlar
+    assert ("  yuzey parlakligi", "174") in satirlar
+    assert ("  doygunluk", "%1.2") in satirlar
+    assert ("  olcek", "0.542 mm/piksel") in satirlar
+
+
+def test_cv2_TURKCE_BASABILIYOR() -> None:
+    """Depodaki "cv2 Türkçe basamaz" gerekçesi YANLIŞ — ölçüm burada duruyor.
+
+    `arayuz/olcum_sureci.py` etiketleri "cv2.FONT_HERSHEY_* Türkçe karakter
+    basamaz" diyerek ASCII tutuyordu. `opencv-python==5.0.0.93` ile
+    (requirements.txt:8) bu DOĞRU DEĞİL: Türkçe harfler ASCII
+    karşılıklarından FARKLI ve doğru glifler olarak çiziliyor.
+
+    Eski OpenCV'lerde Hershey tabloları yalnız ASCII'ydi; gerekçe o günden
+    kalmış. Test, sürüm yükseltmesi gerekçeyi yeniden doğru yaparsa HABER
+    VERSİN diye duruyor — o gün etiket kararı yeniden düşünülmeli.
+    """
+    import cv2
+    import numpy as np
+
+    def _piksel(metin: str) -> int:
+        tuval = np.zeros((40, 200, 3), np.uint8)
+        cv2.putText(
+            tuval, metin, (5, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 1
+        )
+        return int((tuval > 0).sum())
+
+    # Noktasız ı, noktalı i'den DAHA AZ piksel: nokta gerçekten çizilmiyor.
+    assert _piksel("ı") < _piksel("i")
+    # Şapkalı/çengelli harfler ASCII karşılığından daha ÇOK piksel.
+    for turkce, ascii_karsiligi in (("ğ", "g"), ("ş", "s"), ("ö", "o"), ("ç", "c")):
+        assert _piksel(turkce) > _piksel(ascii_karsiligi), turkce
+
+
+def test_ekran_etiketleri_cv2nin_BASABILDIGI_karakterlerde() -> None:
+    """Etiketler bugün ASCII + orta nokta; ikisi de ölçülerek basılabiliyor.
+
+    Bu bir ASCII dayatması DEĞİL (yukarıdaki test cv2'nin Türkçe de
+    basabildiğini gösteriyor); amacı, ekrana farkında olmadan basılamayan
+    bir karakter girmesini engellemek. `·` ayraç olarak kasıtlı ve
+    çiziliyor (boşlukla aynı tuvali vermiyor).
+    """
+    izinli_ascii_disi = {"·"}
+    # Mümkün olan EN KALABALIK ekran: her blok açık olsun ki hiçbir etiket
+    # sınanmadan kalmasın.
+    kalabalik = ozet_modulu.ozetle(
+        _tur(
+            tamamlandi=False,
+            tarama=_tarama(
+                tani=_SahteTani(),
+                oturtma=_oturtma(eksik_model_delikleri=("vida_5",)),
+            ),
+            dokunuslar=(_dokunus(basarili=False),),
+        ),
+        koruma_modulu.ozet(_SahteKoruma(reddedilen=2)),
+    )
+    for etiket, deger in ekran_modulu.panel_satirlari(kalabalik, _tarama(), 1, 5):
+        for metin, nere in ((etiket, "etiket"), (deger, "deger")):
+            kacaklar = {k for k in metin if not k.isascii()} - izinli_ascii_disi
+            assert not kacaklar, f"beklenmedik karakter ({nere}): {sorted(kacaklar)}"
+
+
+def test_eleme_hunisi_SIRASI_sabit() -> None:
+    """Eleme bir histogram değil HUNİ: sıra kaynak sırası, sayıya göre değil.
+
+    Sayıya göre dizmek huniyi okunmaz kılardı — kontur girer, kapılardan
+    geçer, kabul çıkar.
+    """
+    ozet = ozet_modulu.ozetle(
+        _tur(tarama=_tarama(tani=_SahteTani(delik_elemesi=_SahteEleme(kirpilan=3))))
+    )
+    assert ozet.delik_elemesi == (
+        ("kontur", 8), ("alan_disi", 2), ("kirpilan", 3), ("kabul", 6),
+    )
+
+
+def test_hic_delik_aranmadiysa_eleme_satiri_yok() -> None:
+    """Plaka bulunamadıysa delik hiç aranmaz; sıfır basmak "arandı" derdi."""
+    ozet = ozet_modulu.ozetle(
+        _tur(tarama=_tarama(tani=_SahteTani(delik_elemesi=None)))
+    )
+    assert ozet.delik_elemesi == ()
+    etiketler = _etiketler(ekran_modulu.panel_satirlari(ozet, _tarama(), 1, 5))
+    assert "delik elemesi" not in etiketler
+
+
+def test_ozet_vision_katmanini_TANIMIYOR() -> None:
+    """Tanı ördek tipiyle okunuyor; `yetenek/ozet.py` vision'ı import etmemeli.
+
+    Katman yönü yetenek → vision (PROJE.md §4) ve tests/test_ekran.py'nin
+    `test_cizim_katmani_yetenek_tanimaz` testi ters yönü yasaklıyor. Tanı
+    için `isinstance` kullanmak `vision/tani.py`'yi buraya sokardı.
+    """
+    agac = ast.parse((_DEPO_KOKU / "yetenek" / "ozet.py").read_text(encoding="utf-8"))
+    for dugum in ast.walk(agac):
+        adlar = []
+        if isinstance(dugum, ast.Import):
+            adlar = [ad.name for ad in dugum.names]
+        elif isinstance(dugum, ast.ImportFrom) and dugum.module:
+            adlar = [dugum.module]
+        for ad in adlar:
+            assert ad.split(".")[0] != "vision", f"ozet.py vision'a bagimli: {ad}"

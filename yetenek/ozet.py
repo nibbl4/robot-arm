@@ -32,6 +32,7 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 from yetenek.cevrim import TurSonucu
+from yetenek.koruma import KorumaOzeti
 from yetenek.sonuclar import SEBEP_TAMAM
 
 
@@ -77,16 +78,44 @@ class OperatorOzeti:
     tamamlandi: bool = False
     sebep: str = SEBEP_TAMAM
 
+    # Çarpışma koruması. None = çağıran hiç bildirmedi (eski çağrı biçimi);
+    # `KorumaOzeti(kurulu=False)` = bildirdi ve koruma YOK. İkisi ayrı
+    # şeylerdir ve ekran yalnız ikincisini uyarı olarak basar — bilinmeyen
+    # bir şeyi "kapalı" diye göstermek yanlış alarm olurdu.
+    koruma: Optional[KorumaOzeti] = None
+
+    # Karenin teşhis sayıları (vision/tani.py). Dedektörün tanı üretmesi
+    # İSTEĞE BAĞLI, o yüzden hepsi None olabilir.
+    #
+    # Dördü de modülün §11-24'teki kuralına uyuyor: GERÇEK HÜCREDE DE elde
+    # edilebilir. Yüzey parlaklığı, doygunluk ve ölçek kameranın gördüğünden
+    # ölçülüyor; eleme sayaçları dedektörün kendi kapılarından geliyor.
+    yuzey_parlakligi: Optional[float] = None
+    doygunluk_orani: Optional[float] = None
+    olcek_mm: Optional[float] = None
+    # Sözlük DEĞİL sıralı çift: sunum katmanı sıralama varsayımı yapmasın.
+    # Yalnız sıfırdan büyük kapılar taşınır — "0 eleme" satırı bilgi değil
+    # gürültüdür.
+    delik_elemesi: tuple[tuple[str, int], ...] = field(default_factory=tuple)
+
     def atlanan_sayisi(self) -> int:
         return len(self.atlananlar)
 
 
-def ozetle(tur: TurSonucu) -> OperatorOzeti:
+def ozetle(
+    tur: TurSonucu, koruma_ozeti: Optional[KorumaOzeti] = None
+) -> OperatorOzeti:
     """Bir turun ham sonucunu operatör ekranının sayılarına çevirir.
 
     Tarama başarısız olduğunda bile özet üretilir — boş bir ekran "sistem
     dondu mu" sorusunu doğurur, oysa masada parça olmaması olağan bir
     durumdur ve sebebi söylenmelidir.
+
+    `koruma_ozeti` AYRI PARAMETRE, `TurSonucu`nun alanı DEĞİL. İki sebep:
+    `TurSonucu` ham ve yorumlanmamış sonuçtur (yetenek/cevrim.py:59-61),
+    koruma sayaçları ise SEANS boyu birikir — bir turun ham sonucu değil.
+    Varsayılanı None olması da bilinçli: bütün eski `ozetle(tur)`
+    çağrıları çalışmaya devam ediyor ve §3 ölçüm araçları kıpırdamıyor.
     """
     if tur.basarisiz_tarama is not None:
         tarama = tur.basarisiz_tarama
@@ -102,11 +131,17 @@ def ozetle(tur: TurSonucu) -> OperatorOzeti:
             kimlik_belirsiz=_belirsiz(tarama),
             tamamlandi=False,
             sebep=tarama.sebep,
+            koruma=koruma_ozeti,
+            **_tani_alanlari(tarama),
         )
 
     kayit = tur.son_kayit()
     if kayit is None:
-        return OperatorOzeti(tur_suresi_s=tur.tur_suresi_s, tamamlandi=tur.tamamlandi)
+        return OperatorOzeti(
+            tur_suresi_s=tur.tur_suresi_s,
+            tamamlandi=tur.tamamlandi,
+            koruma=koruma_ozeti,
+        )
 
     tarama, dolasma = kayit.tarama, kayit.dolasma
 
@@ -139,7 +174,50 @@ def ozetle(tur: TurSonucu) -> OperatorOzeti:
         kimlik_belirsiz=_belirsiz(tarama),
         tamamlandi=tur.tamamlandi,
         sebep=tur.sebep if not tur.tamamlandi else SEBEP_TAMAM,
+        koruma=koruma_ozeti,
+        **_tani_alanlari(tarama),
     )
+
+
+def _tani_alanlari(tarama) -> dict:
+    """Tanıyı özetin alanlarına çevirir — yokluğu olağan.
+
+    `getattr` ile okunuyor, `isinstance` ile değil: bu modül `vision/`
+    katmanını TANIMAMALI (PROJE.md §4 katman yönü yetenek → vision ve
+    tests/test_ekran.py:248 ters yönü yasaklıyor). Tanı buraya yolcu
+    olarak geliyor ve alanları ördek tipiyle okunuyor.
+    """
+    tani = getattr(tarama, "tani", None)
+    if tani is None:
+        return {}
+    olcek_m = getattr(tani, "olcek_m", None)
+    return {
+        "yuzey_parlakligi": getattr(tani, "yuzey_parlakligi", None),
+        "doygunluk_orani": getattr(tani, "doygunluk_orani", None),
+        "olcek_mm": None if olcek_m is None else round(olcek_m * 1000.0, 4),
+        "delik_elemesi": _eleme_ciftleri(getattr(tani, "delik_elemesi", None)),
+    }
+
+
+def _eleme_ciftleri(eleme) -> tuple[tuple[str, int], ...]:
+    """Eleme sayaçlarını (ad, sayı) çiftlerine çevirir.
+
+    Delik hiç aranmadıysa (plaka bulunamadı) `None` gelir ve boş dönülür:
+    "hiç aranmadı" ile "arandı, hepsi elendi" ayrı şeylerdir ve sıfır
+    göstermek ikincisini söylerdi (vision/tani.py).
+
+    Sıra SABİT ve kaynak sırasıdır, sayıya göre değil: bunlar bir
+    histogram değil bir HUNİ — kontur girer, kapılardan geçer, kabul
+    çıkar. Sayıya göre dizmek huniyi okunmaz kılardı.
+    """
+    if eleme is None:
+        return ()
+    ciftler = []
+    for ad in ("kontur", "alan_disi", "kirpilan", "merkez_yok", "projeksiyon_hatasi", "kabul"):
+        deger = getattr(eleme, ad, None)
+        if deger:
+            ciftler.append((ad, int(deger)))
+    return tuple(ciftler)
 
 
 # --- oturtmadan okunanlar ------------------------------------------------
