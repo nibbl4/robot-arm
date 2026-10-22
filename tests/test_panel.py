@@ -34,7 +34,9 @@ from yetenek.kapi import (
     CEVAP_TURU_BITIR,
     CEVAP_YENIDEN_DENE,
     BayrakKapisi,
+    KanalKapisi,
     Karar,
+    OperatorKanali,
     OperatorKapisi,
     OtomatikKapi,
     Soru,
@@ -1276,3 +1278,177 @@ def test_bayrak_kapisi_muDAHALE_sorusunda_da_durduruyor() -> None:
 
 def test_bayrak_kapisi_operator_kapisi_sozlesmesini_uyguluyor() -> None:
     assert isinstance(BayrakKapisi(lambda: False), OperatorKapisi)
+
+
+# --- KanalKapisi: süreç sınırını İKİ YÖNLÜ geçen kapı (Faz 19) -----------
+#
+# `BayrakKapisi` tek yönlü ve docstring'i sınırı adıyla söylüyor: "çocuk
+# süreçte operatörden cevap alacak kanal yok", bu yüzden `devam_bekle()` ve
+# `sor()` koşulsuz DURDUR dönüyor. Qt paneli çevrimi ayrı sürece taşıyor
+# (PyBullet GIL'i bırakmıyor) ve o kanalı kurmak portun kalbi.
+#
+# BU TESTLER SÜREÇ AÇMAZ: kanal ördek tipli, yerine düz bir sahte geçiyor.
+
+
+class _SahteKanal:
+    """`OperatorKanali` yerine geçen en küçük nesne — kuyruk yok, liste var."""
+
+    def __init__(self, cevaplar=()) -> None:
+        self.gonderilenler: list[tuple] = []
+        self.bitenler: list[tuple[int, str]] = []
+        self._cevaplar = list(cevaplar)
+        self.yoklama_sayisi = 0
+
+    def bekleme_gonder(self, jeton, secenekler) -> None:
+        self.gonderilenler.append(("bekleme", jeton, secenekler))
+
+    def soru_gonder(self, jeton, sebep, model_adi, secenekler) -> None:
+        self.gonderilenler.append(("soru", jeton, sebep, model_adi, secenekler))
+
+    def cevap_al(self, zaman_asimi_s):
+        self.yoklama_sayisi += 1
+        return self._cevaplar.pop(0) if self._cevaplar else None
+
+    def bekleme_bitti(self, jeton, karar) -> None:
+        self.bitenler.append((jeton, karar))
+
+
+def _kanal_kapisi(kanal, durduruldu=False, duraklatildi=None):
+    return KanalKapisi(
+        kanal,
+        durduruldu_mu=lambda: durduruldu() if callable(durduruldu) else durduruldu,
+        yoklama_araligi_s=0.001,
+        duraklatildi_mu=duraklatildi,
+    )
+
+
+def test_kanal_kapisi_yokla_KUYRUGA_DOKUNMUYOR() -> None:
+    """`yokla()` tur başına ~1370 kez çağrılıyor; kanalı hiç yoklamamalı."""
+    kanal = _SahteKanal()
+    kapi = _kanal_kapisi(kanal)
+    for _ in range(100):
+        assert kapi.yokla() is Karar.DEVAM
+    assert kanal.yoklama_sayisi == 0
+    assert kanal.gonderilenler == []
+
+
+def test_kanal_kapisi_duraklatma_bayragi() -> None:
+    """Duraklatma ayrı bayrak: DURDUR değil DURAKLA üretir."""
+    kanal = _SahteKanal()
+    assert _kanal_kapisi(kanal, duraklatildi=lambda: True).yokla() is Karar.DURAKLA
+    assert _kanal_kapisi(kanal, duraklatildi=lambda: False).yokla() is Karar.DEVAM
+
+
+def test_kanal_kapisi_DEVAM_cevabini_aliyor() -> None:
+    """`BayrakKapisi`nin yapamadığı şey: operatör gerçekten "devam" diyebiliyor."""
+    kanal = _SahteKanal(cevaplar=[(1, "devam")])
+    assert _kanal_kapisi(kanal).devam_bekle() is Karar.DEVAM
+    assert kanal.gonderilenler[0][0] == "bekleme"
+    assert kanal.bitenler == [(1, "devam")]
+
+
+def test_kanal_kapisi_DURDUR_cevabini_aliyor() -> None:
+    kanal = _SahteKanal(cevaplar=[(1, "durdur")])
+    assert _kanal_kapisi(kanal).devam_bekle() is Karar.DURDUR
+
+
+def test_zaman_asimi_BASARISIZLIK_DEGIL_nabiz() -> None:
+    """Cevapsız turlar beklemeyi bitirmez — operatör kola bakıyor olabilir.
+
+    Toplam son tarih YOK: "N saniyede karar ver yoksa kol devam etsin"
+    demek, kimsenin ölçmediği bir sayıyla iki yönde de güvensiz bir karar
+    vermek olurdu.
+    """
+    kanal = _SahteKanal(cevaplar=[None, None, None, (1, "devam")])
+    assert _kanal_kapisi(kanal).devam_bekle() is Karar.DEVAM
+    assert kanal.yoklama_sayisi == 4
+
+
+def test_durdurma_bayragi_BEKLEMEYI_KESIYOR() -> None:
+    """Pencere kapanırsa cevap hiç gelmez; bayrak beklemeyi kesmeli.
+
+    Çıplak bloklayan bir okuma burada sonsuza kadar asılırdı.
+    """
+    kanal = _SahteKanal()  # hiç cevap yok
+    durum = {"durduruldu": False}
+
+    def _durduruldu():
+        # İlk yoklamadan sonra pencere kapanıyor.
+        if kanal.yoklama_sayisi >= 2:
+            durum["durduruldu"] = True
+        return durum["durduruldu"]
+
+    kapi = KanalKapisi(
+        kanal, durduruldu_mu=_durduruldu, yoklama_araligi_s=0.001
+    )
+    assert kapi.devam_bekle() is Karar.DURDUR
+    assert kanal.bitenler == [(1, "durdur")], "bekleme ekranda asili kalirdi"
+
+
+def test_zaten_durdurulmussa_HIC_SORULMUYOR() -> None:
+    """Kararını vermiş operatöre bir an için soru göstermek kafa karıştırır."""
+    kanal = _SahteKanal()
+    assert _kanal_kapisi(kanal, durduruldu=True).devam_bekle() is Karar.DURDUR
+    assert kanal.gonderilenler == []
+
+
+def test_BAYAT_cevap_dusuruluyor_ve_loglaniyor(caplog) -> None:
+    """Jeton eşleşmezse cevap yenmez.
+
+    Jetonsuz, 1. soru için tıklanan ama geç ulaşan bir cevabı 2. soru
+    yerdi. Yarış SESSİZCE yutulmuyor, loglanıyor.
+    """
+    kanal = _SahteKanal(cevaplar=[(99, "devam"), (1, "durdur")])
+    with caplog.at_level("WARNING"):
+        karar = _kanal_kapisi(kanal).devam_bekle()
+    assert karar is Karar.DURDUR
+    assert "bayat_operator_cevabi" in caplog.text
+
+
+def test_GECERSIZ_secim_tahmin_EDILMIYOR(caplog) -> None:
+    """Seçeneklerde olmayan cevap atılır; döngü doğru cevabı bekler.
+
+    "Herhâlde durdur demek istedi" demek, operatörün vermediği bir kararı
+    ona atfetmek olurdu.
+    """
+    kanal = _SahteKanal(cevaplar=[(1, "mavi"), (1, "devam")])
+    with caplog.at_level("WARNING"):
+        karar = _kanal_kapisi(kanal).devam_bekle()
+    assert karar is Karar.DEVAM
+    assert "gecersiz_operator_cevabi" in caplog.text
+
+
+def test_sor_MUDAHALE_secenekleriyle_soruyor() -> None:
+    """`sor()` artık gerçekten soruyor — `BayrakKapisi` koşulsuz durduruyordu."""
+    kanal = _SahteKanal(cevaplar=[(1, CEVAP_YENIDEN_DENE)])
+    cevap = _kanal_kapisi(kanal).sor(Soru(sebep="ik_cozumsuz", model_adi="vida_3"))
+    assert cevap.secim == CEVAP_YENIDEN_DENE
+    tip, _, sebep, model, secenekler = kanal.gonderilenler[0]
+    assert (tip, sebep, model) == ("soru", "ik_cozumsuz", "vida_3")
+    assert CEVAP_ATLA in secenekler
+
+
+def test_sor_durdurulursa_DURDUR_donuyor() -> None:
+    """Soru sırasında pencere kapanırsa cevap `durdur` olmalı."""
+    kanal = _SahteKanal()
+    cevap = _kanal_kapisi(kanal, durduruldu=True).sor(Soru(sebep="ik_cozumsuz"))
+    assert cevap.secim == CEVAP_DURDUR
+
+
+def test_jeton_her_beklemede_ARTIYOR() -> None:
+    """Ardışık beklemeler ayırt edilebilir olmalı; jeton bunun taşıyıcısı."""
+    kanal = _SahteKanal(cevaplar=[(1, "devam"), (2, "devam")])
+    kapi = _kanal_kapisi(kanal)
+    kapi.devam_bekle()
+    kapi.devam_bekle()
+    assert [g[1] for g in kanal.gonderilenler] == [1, 2]
+
+
+def test_kanal_kapisi_SOZLESMEYI_uyguluyor() -> None:
+    """Üç metodun üçü de var — `OperatorKapisi` soyut sınıfı zorluyor."""
+    assert isinstance(_kanal_kapisi(_SahteKanal()), OperatorKapisi)
+
+
+def test_sahte_kanal_PROTOKOLE_uyuyor() -> None:
+    """Testin sahtesi gerçek protokolü karşılamalı, yoksa test yalan söyler."""
+    assert isinstance(_SahteKanal(), OperatorKanali)

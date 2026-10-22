@@ -18,6 +18,24 @@ jobs:
   pytest:
     runs-on: ubuntu-latest
 
+    # İŞ DÜZEYİNDE SINIR — adım sınırları yetmedi, ÖLÇÜLDÜ.
+    #
+    # 2026-10-22: koşu "Sistem kütüphaneleri" (apt-get) adımında takıldı ve
+    # 4 SAAT 30 DAKİKA "in_progress" kaldı. Aynı dalın bir önceki koşusu
+    # 7m33s'de yeşil bitmişti, yani kod değil runner/apt sorunu.
+    #
+    # Aşağıdaki `timeout-minutes` yalnız lint/test/ölçüm adımlarındaydı;
+    # apt, pip ve kurulum adımları çıplaktı ve GitHub'ın VARSAYILANINA
+    # (6 saat) biniyordu. "Takılan bir iş sessizce koşmaya devam eder,
+    # kimse fark etmez ve dakikalar boşa yanar" uyarısı aşağıda yazılıydı
+    # ama yalnız bir adımı koruyordu.
+    #
+    # 45 SEÇİLDİ, UYDURULMADI: adım bütçelerinin toplamı 35 dk (5+25+5),
+    # kurulum ölçülen hâliyle ~3 dk, bugüne kadarki en uzun YEŞİL koşu
+    # 7m33s. 45 meşru bir koşuyu kesmez, takılan bir işi 6 saat yerine
+    # 45 dakikada bitirir.
+    timeout-minutes: 45
+
     steps:
       - uses: actions/checkout@v7
 

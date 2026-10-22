@@ -21,6 +21,7 @@ from pybullet_utils import bullet_client
 
 from common import ayarlar
 from common import log as loglama
+from driver import base as temel
 from driver.base import (
     DurumKodu,
     IKCozumsuz,
@@ -105,6 +106,18 @@ class PyBulletDriver(RobotDriver):
         if self._istemci is not None:
             return
 
+        # Bağlantı KAYDEDİLİYOR (driver/base.py): gerçek hücrede tek kol var
+        # ve simülasyon bunu gizliyor -- her BulletClient kendi evrenini
+        # açtığı için iki sürücü de sorunsuz çalışıyor.
+        #
+        # Kayıt, istemci açılmadan ÖNCE: katı kipte yükselteceği için, hiç
+        # açılmamış bir istemciyi kapatma sorunu doğmasın.
+        temel.baglanti_kaydet(
+            self,
+            "sim/pybullet",
+            kati=bool(ayarlar.varsa(self._hucre_cfg, "hucre.tek_kol_baglantisi", False)),
+        )
+
         gui = bool(ayarlar.al(self._hucre_cfg, "simulasyon.gui"))
         self._istemci = bullet_client.BulletClient(pb.GUI if gui else pb.DIRECT)
         self._istemci.setAdditionalSearchPath(pybullet_data.getDataPath())
@@ -133,6 +146,10 @@ class PyBulletDriver(RobotDriver):
 
     def kes(self) -> None:
         if self._istemci is None:
+            # Kayıt yine de düşürülüyor: `baglan()` katı kipte istemci
+            # açmadan yükselebilir ve o yolda kayıt hiç kurulmamış olur,
+            # ama çağıranın `kes()` demesi sözleşme gereği hatasızdır.
+            temel.baglanti_birak(self)
             return
         self._istemci.disconnect()
         self._istemci = None
@@ -143,6 +160,7 @@ class PyBulletDriver(RobotDriver):
             self._kinematik_robot = None
         self._hareket_var = False
         self._durum = DurumKodu.KAPALI
+        temel.baglanti_birak(self)
         loglama.olay(_kayitci, "surucu_kesildi", uygulama="pybullet")
 
     # --- durum -----------------------------------------------------------

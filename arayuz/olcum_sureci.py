@@ -245,6 +245,28 @@ def kos(
     Yalnız KURULUM istisnası ölümcüldür; bağlantı yoksa yapılacak iş de
     yoktur.
     """
+    # PENCERE AÇILMAZ, ve bu çocuğun KENDİ sınırında zorlanıyor.
+    #
+    # Ölçülen sızıntı (2026-10-22): `app/panel.py:270-271` `--gui`yi
+    # `_hucre_cfg["simulasyon"]`e YAZIYOR ve aynı sözlüğü öğretme
+    # penceresine geçiriyor (`:354`). Zincirin hiçbir halkası onu geri
+    # çevirmiyordu, yani `panel.py --gui` ile öğretme ölçümü de
+    # `pb.GUI` açıyordu: operatörün beklemediği İKİNCİ bir PyBullet
+    # penceresi, üstelik kolu göremediği bir süreçte.
+    #
+    # `app/ogretme_arayuz.py:38-39` bağımsız yolda zaten zorluyordu; burası
+    # HER iki yolu birden kapatıyor. Çocuk hiçbir koşulda pencere açmamalı:
+    # operatörün baktığı yüzey Qt penceresi, görüntü oradan geçiyor.
+    #
+    # LOG KURULUMUNDAN ÖNCE: pencere açmama bir GÜVENLİK kararı ve bozuk
+    # bir `log:` bölümü yüzünden atlanabilir olmamalı.
+    # `setdefault`: bölüm yoksa da kapatılmış sayılsın. `ayarlar.al` ile
+    # okuyup yazmak, eksik bir `simulasyon:` bölümünde çocuğu ÖLDÜRÜRDÜ --
+    # yani pencereyi kapatmak için eklenen satır, sürecin düşme sebebi
+    # olurdu. Savunmacı olan şey burada doğru olan.
+    hucre_cfg.setdefault("simulasyon", {})["gui"] = False
+    hucre_cfg["simulasyon"]["gercek_zamanli"] = False
+
     # LOG BU SÜREÇTE YENİDEN KURULUR. `spawn` ile doğan çocuk ana sürecin
     # logging durumunu MİRAS ALMAZ: kök logger'da hiç handler olmaz ve
     # Python'un `lastResort`'u devreye girer (seviye WARNING, biçimsiz).

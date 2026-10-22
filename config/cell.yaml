@@ -32,6 +32,26 @@ simulasyon:
     odak_m: [0.18, 0.0, 0.36]
 
 hucre:
+  # Aynı süreçte İKİNCİ bir kol bağlantısı açılırsa ne olsun.
+  #
+  # false (bugünkü): uyarı loglanır, bağlantı açılır.
+  # true:            SurucuHatasi ile reddedilir.
+  #
+  # GERÇEK HÜCREDE TEK KOL VAR ve simülasyon bunu gizliyor: her
+  # `BulletClient` kendi evrenini açtığı için iki sürücü de sorunsuz
+  # çalışıyor (sim/pybullet_driver.py:109). Gerçek sürücüde (Faz 15) aynı
+  # seri port ya çakışır ya ikincisini reddeder.
+  #
+  # VARSAYILAN NEDEN HÂLÂ false: panel→öğretme yolu bugün fiilen iki
+  # bağlantı açıyor (app/panel.py kendi kolunu bırakmadan öğretme
+  # penceresini açıyor). Bunu şimdi kırmak, birazdan doğru kılınacak bir
+  # değişmezi erken dayatmak olurdu. Qt paneli bırak/tut el değiştirmesini
+  # getirince true'ya çevrilecek.
+  #
+  # KAYIT SÜREÇ İÇİDİR: çocuk sürecin bağlantısını göremez. Süreçler arası
+  # sahiplik ayrı bir mekanizmanın işi (driver/base.py).
+  tek_kol_baglantisi: false
+
   # Parçanın üzerine konduğu yüzeyin dünyadaki yüksekliği. HÜCRENİN bilgisidir,
   # parçanın değil: aynı plaka başka yükseklikteki bir masaya konabilir. Bu
   # yüzden config/parts/*.yaml içinde DEĞİL burada durur.
