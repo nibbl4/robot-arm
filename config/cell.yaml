@@ -630,6 +630,26 @@ operator:
   # domine ederdi (ölçüldü: kapı tur başına 1370 kez yoklanıyor).
   yoklama_araligi_s: 0.05
 
+  # YUMUŞAK DURDURMA CEVAPSIZ KALIRSA SÜREÇ ZORLA SONLANDIRILIR — bu onun
+  # bütçesi (Faz 19 Q1b, `arayuz/hucre_iscisi.py`). Çevrim ayrı süreçte
+  # koşarken operatörün "Durdur"u bir olay kuruyor; çocuk onu hareket yoklama
+  # döngüsünün içinde görüp kolu orada durduruyor ve BAĞLANTI YAŞIYOR. Bu süre
+  # dolarsa yumuşak durdurma tutmamış demektir ve `terminate()` devreye girer.
+  #
+  # Bir kalite eşiği DEĞİL. Üst sınırı belirleyen şey hareket değil KAMERA:
+  # `getCameraImage` çağrısının ORTASINDA kapı yoklanamıyor.
+  #
+  # DEĞER `vision.yaml`'daki `ogretme.azami_durdurma_suresi_s` İLE AYNI VE
+  # BU BİLİNÇLİ BİR KOPYA: ölçüm de aynı fizik (bkz. o dosyadaki beş ölçüm,
+  # 0.052-0.498 s, üst sınır bir kare render'ı ~0.63 s; 5.0 onun ~8 katı), ama
+  # YOLLAR AYRI. Öğretme ölçümünün bütçesini ayarlayan biri çevrimin
+  # bütçesini sessizce değiştirmemeli — tek anahtarı paylaşmak, iki yoldan
+  # birini ayarlarken diğerini görmeden oynatmak olurdu.
+  #
+  # Çevrim yolunun kendi gecikmesi ÖLÇÜLÜYOR:
+  # `tests/test_hucre_iscisi.py::test_durdurma_gecikmesi_OLCULDU`.
+  azami_durdurma_suresi_s: 5.0
+
   # Sayı panelinin genişliği. Görüntü solda, panel sağda birleştirilir.
   panel_genisligi_px: 380
 
