@@ -710,6 +710,95 @@ operator:
   #
   # 2026-09-23'e kadar bu üç renk ogretme_penceresi.py'ye GÖMÜLÜYDÜ —
   # docs/CODING_RULES.md'nin "kodda sabit sayı olmaz" kuralının ihlali.
+  # Qt PANELİ (Faz 19). cv2 panelinin ayarları yukarıda duruyor ve
+  # SİLİNMİYOR: `--kaydet` yolu onlarla çalışıyor ve Q7'ye kadar da öyle
+  # kalacak. Burası pencereye ait olan, cv2'de karşılığı OLMAYAN kısım.
+  #
+  # `pencere_adi` BURAYA TEKRARLANMADI — `operator.pencere_adi` zaten var ve
+  # Qt penceresi onu okuyor. Tekrarlamak, ayar dosyasına bakan birine iki
+  # ayrı doğru göstermek olurdu; depo bu kalıbı `cikis_tuslari`nı silerken
+  # bir kez reddetti (yukarıdaki yorum).
+  #
+  # `cevap_yoklama_s` DA EKLENMEDİ: operatörün cevabını bekleyen döngü
+  # `operator.yoklama_araligi_s`i kullanıyor (yetenek/kapi.py:270-286) ve
+  # ikinci bir yoklama anahtarının bugün TÜKETİCİSİ YOK. Okunmayan ayar,
+  # davranış hakkında yanlış beyandır.
+  qt:
+    # DOKUNMA HEDEFİ. 44 px Apple HIG, 48 dp Android; aralığın ÜSTÜ alınıyor
+    # çünkü eldivenli parmak ÖLÇÜLMEDİ ve büyükten küçüğe inmek tersinden
+    # ucuz: küçük hedef, operatörün ıskaladığı dokunuş demek ve bunun bedeli
+    # hareket eden bir kolun yanında ödenir. Hedef cihaz (tablet mi, dokunmatik
+    # panel mi) belirlendiğinde ÖLÇÜLEREK düşürülür.
+    dokunma_hedefi_px: 48
+
+    # Aşağıdaki üçü ÖĞRETME PENCERESİNDEN ÇIKARILDI, seçilmedi: bugün
+    # `arayuz/ogretme_penceresi.py`'nin gömülü stylesheet'inde bu değerler
+    # koşuyor (yazı 14px, düğme dolgusu 11px 26px, giriş dolgusu 7px).
+    # Buraya taşınmaları bir tercih değil, aynı sayının ayara çıkması.
+    yazi_boyutu_px: 14
+    baslik_boyutu_px: 24
+    dugme_dolgusu_px: [11, 26]
+    giris_dolgusu_px: 7
+    kenar_yaricapi_px: 4
+
+    # CANLI VİDEO YOK ve bu ölçülmüş bir karar: cv2 paneli de hareket
+    # sırasında yalnız durum şeridini yeniliyordu, çünkü bir kare render'ı
+    # 565 ms sürüyor (PROJE.md §8) ve panel çizimi 0.66 ms. Saniyede 25 kare
+    # istemek, çevrimi kameraya kilitlemek olurdu. Ayarda duruyor ki karar
+    # gömülü değil GÖZDEN GEÇİRİLEBİLİR olsun.
+    canli_kare: false
+
+    # `sistem`, `koyu` ya da `acik`. `sistem` işletim sisteminin tercihini
+    # sorar; sorulamadığında `koyu`ya düşer ve gerekçesi `arayuz/bicim.py`'de
+    # yazılı (hücre aydınlatması kontrollü, parlak ekran kamerayı etkiler).
+    tema: sistem
+
+    renkler:
+      # KOYU PALET ÇIKARILDI, SEÇİLMEDİ: bu on iki değer bugün öğretme
+      # penceresinde koşuyor (`ogretme_penceresi.py`, gömülü `_BICIM`).
+      # Q3'ün işi onları ayara çıkarmak; renk seçmek değil.
+      koyu:
+        zemin: "#14181d"          # pencere zemini
+        yuzey: "#1b2027"          # giriş alanı / tablo zemini
+        yuzey_yukseltilmis: "#232a33"  # düğme, tablo başlığı
+        yuzey_vurgulu: "#2b333d"  # düğme üzerine gelince
+        cerceve: "#2b323b"        # kenarlar ve ayırıcılar
+        yazi: "#e6e9ee"
+        yazi_ikincil: "#9aa4b2"   # açıklama ve grup başlıkları
+        yazi_soluk: "#6b7280"     # devre dışı düğme
+        birincil: "#1f6feb"       # "istenen yol" — bu ekranda mavi bu demek
+        odak: "#4ea1ff"           # odaklanmış girişin çerçevesi
+        uyari: "#ffcc66"
+        hata: "#ff8a7a"
+
+      # AÇIK PALET TÜRETİLDİ ve ölçütü SAYIYLA sabitlendi: her metin/zemin
+      # çifti için WCAG 2.1 kontrast oranı hesaplanıyor ve AA sınırının
+      # (4.5:1) üstünde olmak zorunda — `tests/test_bicim.py`. "Göze hoş
+      # geldi" bir ölçüt değil; hücrede ekrana tepeden ışık düşüyor.
+      #
+      # Hücre aydınlatması kontrollü olduğu için VARSAYILAN KOYU kalıyor;
+      # açık tema, panelin aydınlık bir atölyede ya da projeksiyonda
+      # okunması gereken durum için var.
+      acik:
+        zemin: "#f5f7fa"
+        yuzey: "#ffffff"
+        yuzey_yukseltilmis: "#e8ecf1"
+        yuzey_vurgulu: "#dde3ea"
+        # ÇERÇEVE AÇIK TEMADA KOYU: giriş alanının beyaz dolgusu sayfa
+        # zemininden yalnız 1.07:1 ayrılıyor (ölçüldü), yani alanın NEREDE
+        # olduğunu söyleyen tek şey çerçeve. WCAG 2.1 (1.4.11) bileşen
+        # sınırı için 3:1 istiyor; bu renk zemine 3.27:1, beyaza 3.51:1
+        # veriyor. İlk denenen "#c2cad4" 1.54:1'de kalıyordu ve test onu
+        # reddetti (tests/test_bicim.py).
+        cerceve: "#7d8a9c"
+        yazi: "#16191d"
+        yazi_ikincil: "#4a5563"
+        yazi_soluk: "#6b7280"
+        birincil: "#0a53c4"
+        odak: "#0a53c4"
+        uyari: "#8a5a00"
+        hata: "#b3261e"
+
   ogretme:
     renkler:
       # Çizim ve görüntü alanının zemini. Pencerenin koyu temasıyla aynı.
