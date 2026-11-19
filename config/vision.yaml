@@ -424,3 +424,45 @@ ogretme:
     # Bu sayının altında delik bulunduysa öğretme reddedilir. Tek delikten
     # yönelim çözülemez; eşleştirici çalışamaz (common/parca_modeli.py).
     asgari_delik: 2
+
+kalite:
+  # Kalite hükmü (yetenek/kalite.py): parçanın GEÇTİ / KALDI / TEKRAR BAK
+  # kararı. Dedektör ölçer, eşleştirici kimlik verir, hüküm buradaki
+  # toleranslardan çıkar. Hiçbiri piksel değildir; hepsi milimetredir.
+  #
+  # ÖLÇÜLDÜ (simülasyon, app/kalite_olcum.py, 2026-11-19, sağlam parça,
+  # 20 tur x 6 delik): konum kayması (deliği dışarıda bırakan ölçüm)
+  # ort 0.054 / en kötü 0.174 mm; ölçülen
+  # çap 13.17-13.63 mm (ort 13.32). Eşikler bu gürültünün üstünde seçildi.
+  # GERÇEK KAMERA bu gürültüyü büyütecek; telefon bağlanınca aynı araç
+  # yeniden koşulup eşikler yeniden seçilecek. Şimdiki değerler
+  # simülasyonda geçerlidir, gerçekte DEĞİL.
+  #
+  # Bir deliğin tarifteki yerinden azami kayması. Eşleştirici zaten 3 mm
+  # ötesini "eşleşmedi" sayar (eslestirici.azami_artik_m); bu sayı onun
+  # ALTINDA olmalıdır, yoksa kaymış delik hiç kayma değil "yok" görünür.
+  # Bu bir ÜRÜN kararıdır (hangi kayma kabul edilir), ölçüm değil; gürültünün
+  # (0.174 mm) yaklaşık 1.7 katı seçildi.
+  azami_kayma_m: 0.0003
+
+  # Dedektörün ölçtüğü çap, gerçek çaptan SİSTEMATİK büyük çıkıyor: leke
+  # eşiği deliğin kenarındaki gölgeyi de içine alıyor (13.32 / 12 = 1.11).
+  # Çap bu katsayıyla düzeltilip beyan edilenle karşılaştırılır; yoksa %11'lik
+  # sabit sapma, toleransın büyük kısmını yer ve sağlam delik kusura yaklaşır.
+  cap_olcum_katsayisi: 1.11
+
+  # Düzeltilmiş çapın beyan edilenden azami göreli sapması (0.05 = %5).
+  # Sağlam parçada ölçülen yayılım -1.1% .. +2.3% idi.
+  azami_cap_sapmasi_orani: 0.05
+
+  # Tipe göre deliğin İÇİNİN beklenen durumu. bos: karanlık, içi boş.
+  # dolu: parlak, içinde pim ya da vida başı var. Pim deliğinde pim
+  # TAKILI olmalı; vida deliği vidalanmayı bekliyor, boş olmalı.
+  beklenen_durum:
+    vida: bos
+    pim: dolu
+    gecis: bos
+
+  # Kayıp bir model deliğinin yakınında eşleşmemiş bir leke varsa delik
+  # "açılmamış" değil "kaymış" sayılır; bu, aramanın yarıçapıdır.
+  kayip_arama_yaricapi_m: 0.006

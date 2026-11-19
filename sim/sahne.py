@@ -18,7 +18,7 @@ from __future__ import annotations
 import logging
 import random
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any, Optional, Sequence
 
 import numpy as np
 import pybullet as pb
@@ -63,6 +63,25 @@ class Delik:
     durum: str
 
 
+KUSUR_ACILMAMIS = "acilmamis"
+KUSUR_KAYMIS = "kaymis"  # değer: parça x ekseninde metre cinsinden kayma
+KUSUR_BUYUK = "buyuk"  # değer: yarıçap çarpanı
+
+
+def _kusurlari_oku(
+    kayitlar: Sequence[dict[str, Any]],
+) -> dict[tuple[int, int], tuple[str, float]]:
+    """[{satir_sutun: [r, c], tur: ..., deger: ...}] -> {(r, c): (tur, deger)}."""
+    sonuc: dict[tuple[int, int], tuple[str, float]] = {}
+    for kayit in kayitlar:
+        tur = str(kayit["tur"])
+        if tur not in (KUSUR_ACILMAMIS, KUSUR_KAYMIS, KUSUR_BUYUK):
+            raise ValueError(f"bilinmeyen kusur turu: {tur}")
+        satir, sutun = kayit["satir_sutun"]
+        sonuc[(int(satir), int(sutun))] = (tur, float(kayit.get("deger", 0.0)))
+    return sonuc
+
+
 class ParcaSahnesi:
     """Simülasyona parça koyar ve gerçek konumlarını bildirir."""
 
@@ -89,6 +108,12 @@ class ParcaSahnesi:
                 parca_cfg, "simulasyon.delikler.dolu_olanlar", []
             )
         }
+        # Kasıtlı kusurlar: kalite kontrolün yakalaması gereken test verisi.
+        # `dolu_olanlar` gibi yalnız simülasyona aittir; gerçek hücrede
+        # kusuru parça getirir, biz çizmeyiz.
+        self._kusurlar = _kusurlari_oku(
+            ayarlar.varsa(parca_cfg, "simulasyon.kusurlar", []) or []
+        )
         self._govde_kimligi: Optional[int] = None
         self._parca_pozu_dunyada: Optional[Poz] = None
         self._delikler: list[Delik] = []
@@ -127,6 +152,20 @@ class ParcaSahnesi:
         return ayarlar.al(
             self._hucre_cfg, f"hucre.parca.simulasyon_varsayilanlari.{yol}"
         )
+
+    def kusur_ayarla(
+        self,
+        dolu_olanlar: Sequence[tuple[int, int]],
+        kusurlar: Sequence[dict[str, Any]] = (),
+    ) -> None:
+        """Bir sonraki `yerlestir()` için hangi deliklerin dolu/kusurlu çizileceği.
+
+        Ölçüm araçları içindir: kusurlu parçayı tarif dosyasını düzenlemeden
+        kurar. Gerçek konumlar (`delikler()`) tarifteki yerinde kalır; kusur
+        yalnız ÇİZİMİ değiştirir, yani sahne kusuru dedektöre hiç söylemez.
+        """
+        self._dolu_kume = {(int(r), int(c)) for r, c in dolu_olanlar}
+        self._kusurlar = _kusurlari_oku(kusurlar)
 
     # --- kurulum ----------------------------------------------------------
 
@@ -268,18 +307,42 @@ class ParcaSahnesi:
         for tarif in self._model.delikler:
             dolu = self._durum(tarif) == DURUM_DOLU
             yukseklik = cikinti if dolu else derinlik
+            kusur = self._kusurlar.get((tarif.satir, tarif.sutun))
+            yaricap = tarif.cap_m / 2.0
+            renk = dolu_renk if dolu else bos_renk
+            kayma_x = 0.0
+            if kusur is not None:
+                tur, deger = kusur
+                if tur == KUSUR_ACILMAMIS:
+                    # Delik hiç açılmamış. Gövde renginde tam boy silindir
+                    # denendi: gölgeleme yüzeyde koyu bir halka bırakıyor ve
+                    # dedektör yarım bir delik görüyordu (ölçüldü, 8.3 mm,
+                    # 'hatali'). Çocuk şekil listesi hizalı kalmak zorunda
+                    # olduğu için şekil duruyor ama binde bir yarıçapta.
+                    renk = self._sim_ayari("govde.renk_rgba")
+                    dolu = False
+                    yukseklik = derinlik
+                    yaricap *= 0.001
+                elif tur == KUSUR_BUYUK:
+                    yaricap *= deger
+                elif tur == KUSUR_KAYMIS:
+                    kayma_x = deger
             gorseller.append(
                 self._istemci.createVisualShape(
                     pb.GEOM_CYLINDER,
-                    radius=tarif.cap_m / 2.0,
+                    radius=yaricap,
                     length=yukseklik,
-                    rgbaColor=dolu_renk if dolu else bos_renk,
+                    rgbaColor=renk,
                 )
             )
             # Boş delik yüzeyin altına gömülür, dolu delik üstüne çıkar.
             merkez_z = ust_yuzey_z + (yukseklik / 2.0 if dolu else -yukseklik / 2.0)
             konumlar.append(
-                (tarif.merkez_xy_parcada_m[0], tarif.merkez_xy_parcada_m[1], merkez_z)
+                (
+                    tarif.merkez_xy_parcada_m[0] + kayma_x,
+                    tarif.merkez_xy_parcada_m[1],
+                    merkez_z,
+                )
             )
         return gorseller, konumlar
 
