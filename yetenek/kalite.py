@@ -20,6 +20,7 @@ beklenen gibi mi.
 from __future__ import annotations
 
 import math
+import statistics
 from dataclasses import dataclass
 from typing import Any, Optional
 
@@ -44,6 +45,8 @@ _KUSURLAR = (BULGU_ACILMAMIS, BULGU_KAYMIS, BULGU_CAP_HATALI, BULGU_ICI_YANLIS)
 
 SEBEP_OTURTMA_GECERSIZ = "oturtma_gecersiz"
 SEBEP_KIMLIK_BELIRSIZ = "kimlik_belirsiz"
+SEBEP_DOYGUNLUK = "doygunluk"
+SEBEP_GENEL_SAPMA = "genel_sapma"
 SEBEP_TAMAM = "tamam"
 
 
@@ -83,9 +86,22 @@ class KaliteHukmu:
 
 
 def degerlendir(
-    oturtma: Oturtma, model: ParcaModeli, vision_cfg: dict[str, Any]
+    oturtma: Oturtma,
+    model: ParcaModeli,
+    vision_cfg: dict[str, Any],
+    doygunluk_orani: Optional[float] = None,
 ) -> KaliteHukmu:
-    """Oturtmayı tarifle karşılaştırıp parçanın hükmünü verir."""
+    """Oturtmayı tarifle karşılaştırıp parçanın hükmünü verir.
+
+    doygunluk_orani: dedektörün tanısından (`Tani.doygunluk_orani`), plakanın
+        ne kadarının beyaza dayandığı. Verilirse ve eşiği aşarsa hüküm
+        TEKRAR_BAK olur: parlayan yüzeyde boş bir delik pimli görünebilir
+        (simülasyonda pimi eksik parçaların %20'sine "geçti" denmişti).
+    """
+    if doygunluk_orani is not None and doygunluk_orani > float(
+        ayarlar.al(vision_cfg, "kalite.azami_doygunluk_orani")
+    ):
+        return KaliteHukmu(HUKUM_TEKRAR_BAK, (), SEBEP_DOYGUNLUK)
     if not oturtma.gecerli:
         # Parça bu model değil ya da yeterince görünmüyor. Bu bir DELİK
         # kusuru değil, o yüzden tek tek bulgu üretilmez.
@@ -94,6 +110,9 @@ def degerlendir(
     azami_kayma_m = float(ayarlar.al(vision_cfg, "kalite.azami_kayma_m"))
     azami_cap_orani = float(ayarlar.al(vision_cfg, "kalite.azami_cap_sapmasi_orani"))
     cap_katsayisi = float(ayarlar.al(vision_cfg, "kalite.cap_olcum_katsayisi"))
+    mutlak_cap_orani = float(ayarlar.al(vision_cfg, "kalite.azami_mutlak_cap_sapmasi_orani"))
+    asgari_es_sayisi = int(ayarlar.al(vision_cfg, "kalite.cap_es_asgari_sayisi"))
+    es_capi_mm = _es_capi_mm(oturtma, asgari_es_sayisi)
     beklenen_durum = ayarlar.al(vision_cfg, "kalite.beklenen_durum")
     arama_m = float(ayarlar.al(vision_cfg, "kalite.kayip_arama_yaricapi_m"))
     asgari_guven = float(ayarlar.al(vision_cfg, "dedektor.delik.asgari_guven"))
@@ -130,8 +149,24 @@ def degerlendir(
             )
             continue
 
-        cap_orani = abs(cap_mm / (delik.cap_m * 1000.0 * cap_katsayisi) - 1.0)
-        if cap_orani > azami_cap_orani:
+        # Çap İKİ yoldan sınanır. (1) Aynı çaptaki komşu deliklerin ortancasına
+        # göre: bulanıklık gibi her deliği aynı oranda şişiren bozulma sağlam
+        # parçayı kusurlu göstermesin (sabit katsayıyla sınanınca bulanıklıkta
+        # 5/5 sağlam parça reddedildi). (2) Katsayılı mutlak çapa göre, GEVŞEK:
+        # bütün delikler birden yanlış delinmişse komşu karşılaştırması bunu
+        # göremez.
+        mutlak_sapma = abs(cap_mm / (delik.cap_m * 1000.0 * cap_katsayisi) - 1.0)
+        es_anahtari = (delik.cap_m, tespit.durum())
+        if es_anahtari in es_capi_mm:
+            cap_orani = abs(cap_mm / es_capi_mm[es_anahtari] - 1.0)
+            cap_kusurlu = cap_orani > azami_cap_orani or mutlak_sapma > mutlak_cap_orani
+        else:
+            # Tek başına kalan delik (ör. grubunda yalnız o pimli): karşılaştıracak
+            # komşu yok, yalnız gevşek mutlak sınır. Sıkı sınır bulanıklıkta
+            # sağlam pimli deliği reddediyordu (13.6 mm, +%5.4).
+            cap_orani = mutlak_sapma
+            cap_kusurlu = cap_orani > mutlak_cap_orani
+        if cap_kusurlu:
             bulgular.append(
                 DelikBulgusu(delik.ad, delik.tip, BULGU_CAP_HATALI, sapma_mm, cap_mm,
                              f"cap sapmasi {cap_orani:.0%}")
@@ -147,7 +182,10 @@ def degerlendir(
 
         bulgular.append(DelikBulgusu(delik.ad, delik.tip, BULGU_TAMAM, sapma_mm, cap_mm))
 
-    return _hukme_bagla(tuple(bulgular), oturtma)
+    return _hukme_bagla(
+        tuple(bulgular), oturtma,
+        float(ayarlar.al(vision_cfg, "kalite.genel_sapma_orani")),
+    )
 
 
 def _kayip_delik(
@@ -177,7 +215,47 @@ def _kayip_delik(
                         "tarifteki yerde delik yok")
 
 
-def _hukme_bagla(bulgular: tuple[DelikBulgusu, ...], oturtma: Oturtma) -> KaliteHukmu:
+def _es_capi_mm(oturtma: Oturtma, asgari_sayi: int) -> dict[tuple[float, str], float]:
+    """(beyan çapı, içi durumu) çiftine göre deliklerin ölçülen çap ortancası (mm).
+
+    DURUMA GÖRE de ayrılır: dolu (pimli) delik parlak bir leke, boş delik
+    koyu bir leke olarak ölçülüyor ve bulanıklık ikisini farklı şişiriyor
+    (bulanıklık 1.5'te pimli delik 13.6 mm, boşlar ~12.9 mm çıktı). Karışık
+    grupta sağlam pimli delik "çapı yanlış" görünüyordu.
+
+    Ortanca ortalamadan seçildi: tek büyük delinmiş delik ortalamayı çeker,
+    ortancayı çekmez. Grupta `asgari_sayi`dan az delik varsa gruba karşılaştırma
+    yapılmaz (iki delikte ortanca bir kusurlu deliği kendine referans alırdı).
+    """
+    gruplar: dict[tuple[float, str], list[float]] = {}
+    for eslesen in oturtma.eslesenler:
+        cap = float(eslesen.tespit.nitelikler.get("cap_m", 0.0)) * 1000.0
+        if cap > 0.0:
+            anahtar = (eslesen.model.cap_m, eslesen.tespit.durum())
+            gruplar.setdefault(anahtar, []).append(cap)
+    return {
+        beyan: statistics.median(olculenler)
+        for beyan, olculenler in gruplar.items()
+        if len(olculenler) >= asgari_sayi
+    }
+
+
+def _hukme_bagla(
+    bulgular: tuple[DelikBulgusu, ...], oturtma: Oturtma, genel_sapma_orani: float
+) -> KaliteHukmu:
+    # Deliklerin çoğu BİRDEN kayma/çap kusuru gösteriyorsa sebep büyük ihtimalle
+    # parça değil ölçümdür (kalibrasyonsuz mercek, kamera oynamış). Altı delik
+    # birden kayıp diye parçayı çöpe atmak yerine "tekrar bak" denir.
+    # Açılmamış delik delik BAŞINA gerçek kusurdur; sayıma girmez.
+    # İçi yanlış da buraya girer: bulanıklık 3 pikselde dedektör BÜTÜN boş
+    # delikleri dolu okudu (ölçüldü) ve 5 vida deliği birden "ici_yanlis" çıktı.
+    # Delik başına 1-2 yanlış içerik gerçek kusurdur, yarısı birden ölçümdür.
+    olcum_kusuru = sum(
+        1 for b in bulgular
+        if b.bulgu in (BULGU_KAYMIS, BULGU_CAP_HATALI, BULGU_ICI_YANLIS)
+    )
+    if bulgular and olcum_kusuru / len(bulgular) >= genel_sapma_orani:
+        return KaliteHukmu(HUKUM_TEKRAR_BAK, bulgular, SEBEP_GENEL_SAPMA)
     # Kesin kusur, belirsizlikten ağırdır: bir deliği açılmamış gören hüküm
     # diğerinin belirsizliği yüzünden "tekrar bak"a dönmemeli.
     if any(b.bulgu in _KUSURLAR for b in bulgular):

@@ -157,3 +157,59 @@ def test_sahne_kusur_kayitlari_okunur_ve_bilinmeyen_tur_reddedilir():
     assert okunan == {(1, 1): ("kaymis", 0.002)}
     with pytest.raises(ValueError):
         _kusurlari_oku([{"satir_sutun": [0, 0], "tur": "yanlis_tur"}])
+
+
+# --- Faz 20 Aşama 2: bozulma altında "emin değilim" -----------------------
+
+
+def test_doygunluk_yuksekse_tekrar_bak(vision_cfg):
+    """Parlayan yüzeyde boş delik pimli görünür; hüküm vermek yerine tekrar bak."""
+    model = _model(hedef_disi="delik_0_0")
+    oturtma = eslestirici.oturt(_saglam(model, vision_cfg), model, vision_cfg)
+    esik = float(ayarlar.al(vision_cfg, "kalite.azami_doygunluk_orani"))
+    h = kalite.degerlendir(oturtma, model, vision_cfg, doygunluk_orani=esik * 2)
+    assert h.hukum == kalite.HUKUM_TEKRAR_BAK
+    assert h.sebep == kalite.SEBEP_DOYGUNLUK
+    # Eşiğin altında ve hiç verilmediğinde hüküm değişmez.
+    assert kalite.degerlendir(oturtma, model, vision_cfg, doygunluk_orani=0.0).hukum == kalite.HUKUM_GECTI
+    assert kalite.degerlendir(oturtma, model, vision_cfg).hukum == kalite.HUKUM_GECTI
+
+
+def test_deliklerin_yarisi_birden_yanlissa_olcum_suphelidir(vision_cfg):
+    """Altı delikten üçü birden kusurlu = parça değil ölçüm (kalibrasyonsuz mercek,
+    bulanıklık). Parçayı çöpe atmak yerine tekrar bak."""
+    model = _model(hedef_disi="delik_0_0")
+    t = _saglam(model, vision_cfg)
+    for sira in (1, 2, 3):
+        t[sira] = _degistir(t[sira], durum="dolu")  # vida deliği "dolu" okundu
+    h = _hukum(vision_cfg, model, t)
+    assert h.hukum == kalite.HUKUM_TEKRAR_BAK
+    assert h.sebep == kalite.SEBEP_GENEL_SAPMA
+
+
+def test_iki_dolu_vida_deligi_hala_gercek_kusurdur(vision_cfg):
+    model = _model(hedef_disi="delik_0_0")
+    t = _saglam(model, vision_cfg)
+    for sira in (1, 2):
+        t[sira] = _degistir(t[sira], durum="dolu")
+    assert _hukum(vision_cfg, model, t).hukum == kalite.HUKUM_KALDI
+
+
+def test_butun_deliklerde_ayni_oranda_sisme_sagliami_reddetmez(vision_cfg):
+    """Bulanıklık her deliği aynı oranda büyük ölçtürür; komşu ortancası bunu
+    sıfırlar. Mutlak sınır (%25) altında kaldıkça parça geçer."""
+    model = _model(hedef_disi="delik_0_0")
+    t = _saglam(model, vision_cfg)
+    carpan = 1.12
+    for sira, delik in enumerate(model.delikler):
+        t[sira] = _degistir(t[sira], cap_m=_olculen_cap_m(vision_cfg) * carpan)
+    assert _hukum(vision_cfg, model, t).hukum == kalite.HUKUM_GECTI
+
+
+def test_tek_delik_komsulara_gore_buyukse_yakalanir(vision_cfg):
+    model = _model(hedef_disi="delik_0_0")
+    t = _saglam(model, vision_cfg)
+    t[4] = _degistir(t[4], cap_m=_olculen_cap_m(vision_cfg) * 1.10)
+    h = _hukum(vision_cfg, model, t)
+    assert h.hukum == kalite.HUKUM_KALDI
+    assert [b.bulgu for b in h.kusurlar()] == [kalite.BULGU_CAP_HATALI]

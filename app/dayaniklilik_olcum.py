@@ -20,6 +20,7 @@ kaybetmektir.
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import logging
 import statistics
 import sys
@@ -95,7 +96,7 @@ def kopma_mu(
     return ""
 
 
-def _bozuk_kare(kare: Kare, ad: str, siddet: float) -> Kare:
+def _bozuk_kare(kare: Kare, ad: str, siddet: float, ic_parametreler=None) -> Kare:
     """Kareyi bozar. Kadraj kayması burada UYGULANMAZ — parça dünyada kayar."""
     if siddet == 0.0 and ad not in (
         bozunum_modulu.GAMA_KARARTMA,
@@ -103,7 +104,7 @@ def _bozuk_kare(kare: Kare, ad: str, siddet: float) -> Kare:
     ):
         return kare
     return Kare(
-        renk=bozunum_modulu.uygula(kare.renk, ad, siddet),
+        renk=bozunum_modulu.uygula(kare.renk, ad, siddet, ic_parametreler),
         derinlik_m=kare.derinlik_m,
         zaman_damgasi_s=kare.zaman_damgasi_s,
     )
@@ -119,10 +120,17 @@ def _turu_olc(
 ) -> None:
     kamera_pozu_dunyada = kamera.poz_al_dunyada()
     kare = kamera.kare_al()
+    ic_parametreler = kamera.ic_parametreler()
     if ad in bozunum_modulu.GORUNTU_BOZUNUMLARI:
-        kare = _bozuk_kare(kare, ad, seviye.siddet)
+        kare = _bozuk_kare(kare, ad, seviye.siddet, ic_parametreler)
+    if ad == bozunum_modulu.MERCEK_BUKULMESI_KALIBRELI:
+        # Kalibrasyon bükülmeyi BİLİYOR: dedektöre aynı k1 verilir. Bilmeyen
+        # durum (`mercek_bukulmesi`) iç parametrelere dokunmaz.
+        ic_parametreler = dataclasses.replace(
+            ic_parametreler, distorsiyon=(-seviye.siddet, 0.0, 0.0, 0.0, 0.0)
+        )
 
-    tespitler = dedektor.bul(kare, kamera.ic_parametreler(), kamera_pozu_dunyada)
+    tespitler = dedektor.bul(kare, ic_parametreler, kamera_pozu_dunyada)
     delik_tespitleri = [t for t in tespitler if t.tip == TIP_DELIK]
 
     gercek_delikler = list(parca_sahnesi.delikler())

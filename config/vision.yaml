@@ -259,6 +259,22 @@ dayaniklilik:
     # kameranın göreceği şeyin ta kendisidir.
     kadraj_kaymasi: [0.0, 0.02, 0.04, 0.06, 0.08, 0.10]
 
+    # Gerçek kameranın üç kusuru (Faz 20). Simülasyon bunların hiçbirini
+    # üretmediği için bugüne kadar HİÇ ölçülmediler.
+    #
+    # Gauss çekirdeğinin sigması (piksel). 0 = yok.
+    bulaniklik: [0.0, 0.5, 1.0, 1.5, 2.0, 3.0]
+
+    # JPEG kalite kaybı: kalite = 100 - değer. 0 = yok.
+    jpeg_sikistirma: [0, 20, 40, 60, 80, 90]
+
+    # Fıçı bükülmesi, -k1. Telefon kameralarında tipik 0.05-0.3.
+    # İKİ AYRI SORU: `mercek_bukulmesi` dedektör bükülmeyi BİLMİYOR (kalibrasyon
+    # yok); `mercek_bukulmesi_kalibreli` biliyor. İkisi arasındaki fark,
+    # iç kalibrasyonun (app/kalibrasyon_ic.py) neye değdiğidir.
+    mercek_bukulmesi: [0.0, 0.05, 0.1, 0.2, 0.3]
+    mercek_bukulmesi_kalibreli: [0.0, 0.05, 0.1, 0.2, 0.3]
+
 ogretme:
   # Öğretme modu (app/ogretme.py, PROJE.md §2 madde 8): operatör kumpasla
   # ölçtüğünü beyan eder, sistem delik KONUMLARINI ölçer.
@@ -455,6 +471,32 @@ kalite:
   # Sağlam parçada ölçülen yayılım -1.1% .. +2.3% idi.
   azami_cap_sapmasi_orani: 0.05
 
+  # Aynı çaptaki deliklerin ortancası referans alınır; bulanıklık gibi her
+  # deliği aynı oranda şişiren bozulma sağlam parçayı reddettirmesin. Grupta
+  # en az bu kadar delik yoksa ortanca güvenilmez, mutlak çapa düşülür.
+  cap_es_asgari_sayisi: 3
+
+  # Katsayılı mutlak çapa göre GEVŞEK sınır. İki işe yarar: bütün delikler
+  # birden yanlış delinmişse komşu karşılaştırması bunu göremez, bu sınır
+  # görür; grubunda komşusu olmayan tek delik için (ör. tek pimli delik) tek
+  # sınırdır. Yukarıdaki 0.05 yalnız komşu ortancasına karşı geçerlidir.
+  # Geniş tutuldu çünkü bulanıklık her deliği şişirir.
+  azami_mutlak_cap_sapmasi_orani: 0.25
+
+  # Plakanın bu orandan fazlası beyaza dayanmışsa hüküm TEKRAR BAK olur.
+  # ÖLÇÜLDÜ (simülasyon, 8 kare/koşul): doygunluk sağlam görüntüde, gürültü,
+  # bulanıklık, gama ve gradyan altında TAM SIFIR; yalnız parlamada çıkıyor
+  # (parlama 60: 0, parlama 80: %1.3-5.4, parlama 120: %20-37). Parlama 80'de
+  # boş pim deliği pimli göründü ve parçanın %20'sine yanlışlıkla GEÇTİ
+  # denmişti. Eşik sıfırın hemen üstünde.
+  azami_doygunluk_orani: 0.005
+
+  # Delik kusurlarının (kayma / çap / yanlış içerik) bu oranı ya da fazlası
+  # BİRDEN görülürse sebep parça değil ölçümdür: hüküm TEKRAR BAK olur.
+  # 0.5 = altı delikten üçü. Bulanıklık 3 pikselde bütün boş delikler dolu
+  # okundu; kalibrasyonsuz mercekte yarısı kaymış göründü (ölçüldü).
+  genel_sapma_orani: 0.5
+
   # Tipe göre deliğin İÇİNİN beklenen durumu. bos: karanlık, içi boş.
   # dolu: parlak, içinde pim ya da vida başı var. Pim deliğinde pim
   # TAKILI olmalı; vida deliği vidalanmayı bekliyor, boş olmalı.
@@ -466,3 +508,21 @@ kalite:
   # Kayıp bir model deliğinin yakınında eşleşmemiş bir leke varsa delik
   # "açılmamış" değil "kaymış" sayılır; bu, aramanın yarıçapıdır.
   kayip_arama_yaricapi_m: 0.006
+
+  # `app/kalite_olcum.py --tarama` bu koşulları sırayla koşar: bozulmuş
+  # görüntüde kalite hükmü hâlâ doğru mu? Her koşul tek satır özet verir.
+  # Şiddetler dayaniklilik.bozunumlar ile aynı birimdedir.
+  bozunum_taramasi:
+    - {ad: gauss_gurultusu, siddet: 10}
+    - {ad: gauss_gurultusu, siddet: 20}
+    - {ad: gauss_gurultusu, siddet: 30}
+    - {ad: bulaniklik, siddet: 1.5}
+    - {ad: bulaniklik, siddet: 3.0}
+    - {ad: jpeg_sikistirma, siddet: 60}
+    - {ad: jpeg_sikistirma, siddet: 90}
+    - {ad: mercek_bukulmesi, siddet: 0.1}
+    - {ad: mercek_bukulmesi_kalibreli, siddet: 0.1}
+    - {ad: mercek_bukulmesi_kalibreli, siddet: 0.3}
+    - {ad: gama_aydinlatma, siddet: 0.8}
+    - {ad: parlaklik_gradyani, siddet: 0.4}
+    - {ad: parlama, siddet: 80}

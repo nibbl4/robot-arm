@@ -17,6 +17,7 @@ bir karardır; ölçmeden düzeltmek, simülasyonda kazanıp gerçekte kaybetmek
 
 from __future__ import annotations
 
+import cv2
 import numpy as np
 
 # Bozunum adları — ayar dosyası, ölçüm çıktısı ve testler aynı sabiti kullanır.
@@ -30,6 +31,16 @@ PARLAMA = "parlama"
 GAUSS_GURULTUSU = "gauss_gurultusu"
 ORTUSME = "ortusme"
 KADRAJ_KAYMASI = "kadraj_kaymasi"
+# Gerçek kameranın üç tipik kusuru (Faz 20). İlk üçü simülasyonda hiç yoktu:
+# PyBullet keskin, sıkıştırmasız ve bükülmesiz görüntü verir.
+BULANIKLIK = "bulaniklik"
+JPEG_SIKISTIRMA = "jpeg_sikistirma"
+# Mercek bükülmesi İKİ AYRI soru: (1) bükülme var ve dedektör bilmiyor =
+# kalibrasyon yapılmamış ya da bozulmuş; (2) bükülme var ve kalibrasyon onu
+# biliyor = olağan çalışma. Görüntü ikisinde de aynı, fark dedektöre verilen
+# iç parametrelerde (app/dayaniklilik_olcum.py).
+MERCEK_BUKULMESI = "mercek_bukulmesi"
+MERCEK_BUKULMESI_KALIBRELI = "mercek_bukulmesi_kalibreli"
 
 # Görüntü alanında uygulananlar. Kadraj kayması BURADA YOKTUR ve olmamalı:
 # o, parçanın dünyadaki yerini değiştirir, pikselleri değil (aşağıdaki nota
@@ -41,11 +52,20 @@ GORUNTU_BOZUNUMLARI = (
     PARLAMA,
     GAUSS_GURULTUSU,
     ORTUSME,
+    BULANIKLIK,
+    JPEG_SIKISTIRMA,
+    MERCEK_BUKULMESI,
+    MERCEK_BUKULMESI_KALIBRELI,
 )
 
 
-def uygula(goruntu: np.ndarray, ad: str, siddet: float) -> np.ndarray:
+def uygula(
+    goruntu: np.ndarray, ad: str, siddet: float, ic_parametreler=None
+) -> np.ndarray:
     """Kareye bir bozunum uygular ve YENİ dizi döndürür.
+
+    ic_parametreler yalnız mercek bükülmesi için kullanılır: bükülme, kameranın
+    odak uzaklığına göre tanımlıdır.
 
     Girdiyi yerinde değiştirmemek kasıtlı: aynı kare birden çok şiddette
     denenecek ve bozunum birikirse süpürme anlamını yitirir.
@@ -60,6 +80,12 @@ def uygula(goruntu: np.ndarray, ad: str, siddet: float) -> np.ndarray:
         return gauss_gurultusu(goruntu, siddet)
     if ad == ORTUSME:
         return ortusme(goruntu, siddet)
+    if ad == BULANIKLIK:
+        return bulaniklik(goruntu, siddet)
+    if ad == JPEG_SIKISTIRMA:
+        return jpeg_sikistirma(goruntu, siddet)
+    if ad in (MERCEK_BUKULMESI, MERCEK_BUKULMESI_KALIBRELI):
+        return mercek_bukulmesi(goruntu, siddet, ic_parametreler)
     raise ValueError(f"bilinmeyen bozunum: {ad}")
 
 
@@ -160,3 +186,62 @@ def ortusme(goruntu: np.ndarray, siddet: float) -> np.ndarray:
     bozuk = goruntu.copy()
     bozuk[ust : ust + kenar, sol : sol + kenar] = 0
     return bozuk
+
+
+def bulaniklik(goruntu: np.ndarray, siddet: float) -> np.ndarray:
+    """Odak kayması / hareket yumuşaması. siddet = Gauss çekirdeğinin sigması (piksel).
+
+    0 = değişiklik yok. Delik kenarlarını yumuşatır; leke eşiği kenar
+    pikselleri üzerinde kurulu olduğu için ölçülen çap ve merkez oynayabilir.
+    """
+    if siddet <= 0.0:
+        return goruntu.copy()
+    return cv2.GaussianBlur(goruntu, (0, 0), float(siddet))
+
+
+def jpeg_sikistirma(goruntu: np.ndarray, siddet: float) -> np.ndarray:
+    """Telefonun JPEG sıkıştırması. siddet = kalite kaybı (0-95); kalite = 100 - siddet.
+
+    0 = değişiklik yok (JPEG'e hiç girmez). Yüksek kayıpta 8x8 blok izleri ve
+    kenar çevresinde halka kalıntısı çıkar.
+    """
+    if siddet <= 0.0:
+        return goruntu.copy()
+    kalite = int(round(100.0 - min(siddet, 95.0)))
+    tamam, kodlu = cv2.imencode(".jpg", goruntu, [cv2.IMWRITE_JPEG_QUALITY, kalite])
+    if not tamam:
+        raise ValueError("jpeg kodlanamadi")
+    return cv2.imdecode(kodlu, cv2.IMREAD_UNCHANGED)
+
+
+def mercek_bukulmesi(goruntu: np.ndarray, siddet: float, ic_parametreler=None) -> np.ndarray:
+    """Fıçı (barrel) tipi radyal bükülme. siddet = -k1 (OpenCV modelinde k1 negatif).
+
+    0 = değişiklik yok. Telefon kameralarında tipik değerler 0.05-0.3
+    arasındadır. Çıktının her pikseli için bükülmüş koordinattan İDEAL görüntüye
+    bakılır (cv2.undistortPoints), yani sonuç OpenCV'nin projeksiyon modeliyle
+    BİREBİR tutarlıdır: aynı k1 dedektöre verilirse bükülme tam geri alınır.
+    """
+    if siddet == 0.0:
+        return goruntu.copy()
+    yukseklik, genislik = goruntu.shape[:2]
+    if ic_parametreler is not None:
+        matris = ic_parametreler.matris()
+    else:
+        odak = float(genislik)
+        matris = np.array(
+            [[odak, 0.0, genislik / 2.0], [0.0, odak, yukseklik / 2.0], [0.0, 0.0, 1.0]]
+        )
+    katsayilar = np.array([-float(siddet), 0.0, 0.0, 0.0, 0.0])
+    xs, ys = np.meshgrid(np.arange(genislik), np.arange(yukseklik))
+    bozuk = np.stack([xs, ys], axis=-1).reshape(-1, 1, 2).astype(np.float64)
+    ideal = cv2.undistortPoints(bozuk, matris, katsayilar, P=matris)
+    harita = ideal.reshape(yukseklik, genislik, 2).astype(np.float32)
+    return cv2.remap(
+        goruntu, harita[..., 0], harita[..., 1], cv2.INTER_LINEAR,
+        # Fıçı bükülmesinde köşeler kareden DIŞARIDAKİ içeriğe bakar. Siyah
+        # doldurmak (ilk deneme) köşede koyu bir leke üretiyor ve dedektör onu
+        # delik sanıyordu — gerçek bir kamerada o köşe zaten sensörün
+        # gördüğü içeriktir, siyah değil. Kenar pikselini uzatmak daha dürüst.
+        borderMode=cv2.BORDER_REPLICATE,
+    )

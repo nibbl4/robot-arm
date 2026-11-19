@@ -197,3 +197,54 @@ def test_bozunum_uretim_yolunda_KOSMUYOR() -> None:
                 ):
                     kacaklar.append(bagil)
     assert not kacaklar, f"bozunum uretim koduna sizmis: {sorted(set(kacaklar))}"
+
+
+# --- Faz 20: gerçek kamera kusurları (bulanıklık, JPEG, mercek bükülmesi) ---
+
+
+def test_bulaniklik_siddet_sifirken_kareyi_degistirmez() -> None:
+    # Düz renkli kare bulanıklıktan etkilenmez; dokulu kare gerekir.
+    temel = np.random.default_rng(2).integers(0, 255, size=(48, 48, 3), dtype=np.uint8)
+    assert np.array_equal(bozunum.bulaniklik(temel, 0.0), temel)
+    assert not np.array_equal(bozunum.bulaniklik(temel, 2.0), temel)
+
+
+def test_jpeg_sikistirma_siddet_sifirken_degismez_ve_kaybi_artar() -> None:
+    temel = np.random.default_rng(1).integers(0, 255, size=(64, 64, 3), dtype=np.uint8)
+    assert np.array_equal(bozunum.jpeg_sikistirma(temel, 0.0), temel)
+    hafif = np.abs(bozunum.jpeg_sikistirma(temel, 20.0).astype(int) - temel).mean()
+    agir = np.abs(bozunum.jpeg_sikistirma(temel, 90.0).astype(int) - temel).mean()
+    assert 0.0 < hafif < agir
+
+
+def test_mercek_bukulmesi_ayni_k1_ile_geri_alinabilir() -> None:
+    """Bükülmüş görüntüdeki bir nokta, OpenCV'nin ileri modeliyle tam
+    hesaplanan yere düşmeli: bozunum ile dedektörün projeksiyon modeli
+    aynı matematiği kullanıyor."""
+    import cv2
+
+    from driver.camera import IcParametreler
+
+    ic = IcParametreler(fx=300.0, fy=300.0, cx=160.0, cy=120.0,
+                        genislik=320, yukseklik=240, distorsiyon=(0.0,) * 5)
+    ideal = np.zeros((240, 320, 3), dtype=np.uint8)
+    ideal[40:44, 280:284] = 255  # sağ üst köşeye yakın küçük parlak nokta
+    siddet = 0.2
+    bozuk = bozunum.mercek_bukulmesi(ideal, siddet, ic)
+
+    # Beklenen yer: idealdeki noktanın OpenCV ileri modeliyle bükülmüş hâli.
+    nokta = np.array([[[282.0, 42.0]]], dtype=np.float64)
+    normal = cv2.undistortPoints(nokta, ic.matris(), None)
+    x, y = normal[0, 0]
+    r2 = x * x + y * y
+    k1 = -siddet
+    beklenen_u = ic.fx * x * (1 + k1 * r2) + ic.cx
+    beklenen_v = ic.fy * y * (1 + k1 * r2) + ic.cy
+    ys, xs = np.nonzero(bozuk[..., 0] > 128)
+    assert abs(xs.mean() - beklenen_u) < 1.0
+    assert abs(ys.mean() - beklenen_v) < 1.0
+
+
+def test_mercek_bukulmesi_siddet_sifirken_degismez() -> None:
+    temel = _kare()
+    assert np.array_equal(bozunum.mercek_bukulmesi(temel, 0.0), temel)
