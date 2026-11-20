@@ -33,6 +33,7 @@ from common import ayarlar, fabrika  # noqa: E402
 from common import log as loglama  # noqa: E402
 from common import parca_modeli  # noqa: E402
 from driver.base import SurucuHatasi  # noqa: E402
+from sim import kusur_senaryolari  # noqa: E402
 from vision import bozunum as bozunum_modulu  # noqa: E402
 from vision import eslestirici  # noqa: E402
 from vision.detector import TIP_DELIK  # noqa: E402
@@ -40,30 +41,7 @@ from yetenek import kalite  # noqa: E402
 
 _kayitci = logging.getLogger("app.kalite_olcum")
 
-# (ad, dolu_olanlar, kusurlar, beklenen bulgu | None = sağlam)
-_PIM = [0, 0]
-_VIDA = [1, 1]
-SENARYOLAR: list[tuple[str, list, list, Optional[str]]] = [
-    ("saglam", [_PIM], [], None),
-    ("acilmamis_vida", [_PIM], [{"satir_sutun": _VIDA, "tur": "acilmamis"}],
-     kalite.BULGU_ACILMAMIS),
-    ("kayma_0.5mm", [_PIM], [{"satir_sutun": _VIDA, "tur": "kaymis", "deger": 0.0005}],
-     kalite.BULGU_KAYMIS),
-    ("kayma_1mm", [_PIM], [{"satir_sutun": _VIDA, "tur": "kaymis", "deger": 0.001}],
-     kalite.BULGU_KAYMIS),
-    ("kayma_2mm", [_PIM], [{"satir_sutun": _VIDA, "tur": "kaymis", "deger": 0.002}],
-     kalite.BULGU_KAYMIS),
-    ("kayma_4mm", [_PIM], [{"satir_sutun": _VIDA, "tur": "kaymis", "deger": 0.004}],
-     kalite.BULGU_KAYMIS),
-    ("cap_x1.10", [_PIM], [{"satir_sutun": _VIDA, "tur": "buyuk", "deger": 1.10}],
-     kalite.BULGU_CAP_HATALI),
-    ("cap_x1.25", [_PIM], [{"satir_sutun": _VIDA, "tur": "buyuk", "deger": 1.25}],
-     kalite.BULGU_CAP_HATALI),
-    ("cap_x1.50", [_PIM], [{"satir_sutun": _VIDA, "tur": "buyuk", "deger": 1.50}],
-     kalite.BULGU_CAP_HATALI),
-    ("pim_eksik", [], [], kalite.BULGU_ICI_YANLIS),
-    ("vida_dolu", [_PIM, _VIDA], [], kalite.BULGU_ICI_YANLIS),
-]
+SENARYOLAR = kusur_senaryolari.SENARYOLAR
 
 
 @dataclasses.dataclass

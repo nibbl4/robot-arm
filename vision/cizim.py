@@ -36,6 +36,13 @@ SINIF_HEDEF = "hedef"
 SINIF_ATLANAN = "atlanan"
 SINIF_EKSIK = "eksik"
 SINIF_ESLESMEYEN = "eslesmeyen"
+# Kalite denetimi sınıfları (Faz 20). Üç renk üç cevaptır: sağlam, kusurlu,
+# emin değilim. "Yok" (açılmamış delik) çarpıyla çizilir: oraya baktık ve
+# delik GÖRMEDİK.
+SINIF_KALITE_TAMAM = "kalite_tamam"
+SINIF_KALITE_KUSUR = "kalite_kusur"
+SINIF_KALITE_BELIRSIZ = "kalite_belirsiz"
+SINIF_KALITE_YOK = "kalite_yok"
 # Önizleme sınıfları (Faz 18 PR 4): operatör ölçümden ÖNCE kameranın ne
 # gördüğüne bakar. Çevrim ekranındaki sınıflar orada anlamsızdır — daha
 # ortada bir model, bir hedef ya da bir atlama sebebi yoktur.
@@ -122,7 +129,7 @@ def isaretleri_ciz(
         merkez = (int(round(piksel[0])), int(round(piksel[1])))
         renk = _renk(cizim_cfg, isaret.sinif)
 
-        if isaret.sinif == SINIF_EKSIK:
+        if isaret.sinif in (SINIF_EKSIK, SINIF_KALITE_YOK):
             # Modelde var, görüntüde yok: dolu daire yanıltıcı olurdu —
             # oraya bakıp bir şey GÖRMEDİĞİMİZİ göstermek gerekiyor.
             _carpi_ciz(tuval, merkez, yaricap, renk, kalinlik)

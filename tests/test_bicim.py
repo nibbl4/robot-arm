@@ -77,6 +77,9 @@ _METIN_CIFTLERI = (
     ("yazi_ikincil", "zemin"),
     ("uyari", "zemin"),
     ("hata", "zemin"),
+    ("basari", "zemin"),
+    ("basari", "yuzey"),
+    ("birincil_yazi", "birincil"),
 )
 # Bileşen ve DURUM göstergeleri: odak halkası ile birincil eylemin düğmesi.
 # `cerceve` BU LİSTEDE DEĞİL ve sebebi aşağıda iki ayrı testte yazılı —
@@ -182,8 +185,18 @@ def test_koyu_palet_OGRETME_PENCERESINDEN_cikarildi(qt_cfg) -> None:
         / "ogretme_penceresi.py"
     ).read_text(encoding="utf-8")
 
+    # Öğretme penceresinden ÇIKARILMAYAN, sonradan eklenen renkler. Her biri
+    # burada adıyla yazılır: sessizce muaf kalan bir renk, bu testin
+    # yakalamak istediği ayrışmanın tam kendisi olurdu.
+    #   basari: kalite denetimi GEÇTİ rengi (Faz 20); öğretme penceresi
+    #           "geçti" göstermez.
+    #   birincil_yazi: birincil düğmenin yazı rengi (Faz 20); öğretme
+    #           penceresinde düğme yazısı ayrı bir renk olarak tanımlı değil.
+    sonradan_eklenen = {"basari", "birincil_yazi"}
     palet = bicim.palet(qt_cfg, bicim.TEMA_KOYU)
     for ad, renk in palet.items():
+        if ad in sonradan_eklenen:
+            continue
         assert renk in kaynak, (
             f"koyu paletin '{ad}' rengi ({renk}) ogretme penceresinde YOK -- "
             "palet ya elle degistirildi ya da _BICIM oynadi"

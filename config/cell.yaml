@@ -595,6 +595,18 @@ demo:
 operator:
   pencere_adi: operator ekrani
 
+  # Kalite denetimi penceresi (Faz 20, arayuz/denetim_penceresi.py).
+  denetim:
+    pencere_adi: Kalite denetimi
+    # Pencerenin açılış boyutu (genişlik, yükseklik) piksel. Operatörün
+    # tableti ÖLÇÜLMEDİ; kaydedilmiş boyut gelince o kullanılır.
+    acilis_boyutu_px: [1100, 680]
+    # Sağ panelin genişliği. Kare soldaki esneyen alanı alır.
+    panel_genisligi_px: 380
+    # Hüküm yazısının (GEÇTİ / KALDI / TEKRAR BAK) boyutu. Ekranın en önemli
+    # tek şeyi bu; operatör parçaya bakarken kol uzunluğunda okuyabilmeli.
+    hukum_yazi_px: 48
+
   # `cikis_tuslari` BURADAN SİLİNDİ (2026-10-20). Okuyanı yoktu — ölçüldü:
   # depoda `operator.cikis_tuslari` okuyan tek satır bile yok, yalnız
   # `demo.cikis_tuslari` okunuyor (app/demo.py:58). Üstelik aşağıdaki
@@ -687,6 +699,15 @@ operator:
     eslesmeyen: [80, 80, 240]
     uyari: [80, 80, 240]
 
+    # --- kalite denetimi (Faz 20) --- BGR
+    # Yeşil sağlam, kırmızı kusurlu, sarı emin değilim. Kırmızı ile yeşil
+    # renk körlüğünde ayrışmaz; bu yüzden kusurlu delik ayrıca ETİKETİNDE
+    # sebebini taşır ve "yok" çarpıyla çizilir (renge güvenilmiyor).
+    kalite_tamam: [90, 200, 90]
+    kalite_kusur: [60, 60, 235]
+    kalite_belirsiz: [60, 200, 255]
+    kalite_yok: [60, 60, 235]
+
     # --- önizleme (Faz 18 PR 4) ---
     # Bu iki sınıf YALNIZ öğretme önizlemesinde çizilir. Çevrimin ekranında
     # anlamları yoktur: orada model bellidir, hedef seçilmiştir, delik
@@ -767,9 +788,13 @@ operator:
         yazi_ikincil: "#9aa4b2"   # açıklama ve grup başlıkları
         yazi_soluk: "#6b7280"     # devre dışı düğme
         birincil: "#1f6feb"       # "istenen yol" — bu ekranda mavi bu demek
+        # Birincil düğmenin yazısı (Faz 20). `yazi` (#e6e9ee) mavi zeminde
+        # 4.2:1'de kalıyordu; beyaz 4.63:1 verir ve AA sınırını geçer.
+        birincil_yazi: "#ffffff"
         odak: "#4ea1ff"           # odaklanmış girişin çerçevesi
         uyari: "#ffcc66"
         hata: "#ff8a7a"
+        basari: "#6fd08c"         # kalite denetimi: GEÇTİ (Faz 20)
 
       # AÇIK PALET TÜRETİLDİ ve ölçütü SAYIYLA sabitlendi: her metin/zemin
       # çifti için WCAG 2.1 kontrast oranı hesaplanıyor ve AA sınırının
@@ -795,9 +820,13 @@ operator:
         yazi_ikincil: "#4a5563"
         yazi_soluk: "#6b7280"
         birincil: "#0a53c4"
+        # BİRİNCİL DÜĞMENİN YAZISI AÇIK TEMADA BEYAZ: koyu `yazi` (#16191d)
+        # mavi zeminde okunmuyordu (görüntüden görüldü; Faz 20).
+        birincil_yazi: "#ffffff"
         odak: "#0a53c4"
         uyari: "#8a5a00"
         hata: "#b3261e"
+        basari: "#146c2e"         # kalite denetimi: GEÇTİ (Faz 20)
 
   ogretme:
     renkler:

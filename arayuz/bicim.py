@@ -105,6 +105,7 @@ def qss(qt_cfg: Mapping[str, Any], tema: str) -> str:
             f"QLabel#aciklama {{ color: {r['yazi_ikincil']}; }}",
             f"QLabel#uyari {{ color: {r['uyari']}; }}",
             f"QLabel#hata {{ color: {r['hata']}; }}",
+            f"QLabel#basari {{ color: {r['basari']}; }}",
             f"QGroupBox {{ border: 1px solid {r['cerceve']};"
             f" border-radius: {yaricap_px + 2}px; margin-top: 12px; padding: 12px; }}",
             f"QGroupBox::title {{ subcontrol-origin: margin; left: 10px;"
@@ -118,7 +119,8 @@ def qss(qt_cfg: Mapping[str, Any], tema: str) -> str:
             f" padding: {dolgu[0]}px {dolgu[1]}px; min-height: {hedef_px}px; }}",
             f"QPushButton:hover {{ background: {r['yuzey_vurgulu']}; }}",
             f"QPushButton#birincil {{ background: {r['birincil']};"
-            f" border-color: {r['birincil']}; font-weight: 600; }}",
+            f" border-color: {r['birincil']}; color: {r['birincil_yazi']};"
+            f" font-weight: 600; }}",
             f"QPushButton#birincil:disabled {{ background: {r['cerceve']};"
             f" color: {r['yazi_soluk']}; border-color: {r['cerceve']}; }}",
             f"QPushButton#uyari {{ border-color: {r['uyari']}; color: {r['uyari']}; }}",

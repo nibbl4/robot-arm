@@ -213,3 +213,13 @@ def test_tek_delik_komsulara_gore_buyukse_yakalanir(vision_cfg):
     h = _hukum(vision_cfg, model, t)
     assert h.hukum == kalite.HUKUM_KALDI
     assert [b.bulgu for b in h.kusurlar()] == [kalite.BULGU_CAP_HATALI]
+
+
+def test_simulasyon_senaryolarindaki_bulgu_adlari_kalite_sabitleriyle_ayni():
+    """sim katmanı yetenek katmanını import etmez; düz metin ayrışmasın."""
+    from sim import kusur_senaryolari
+
+    gecerli = {kalite.BULGU_ACILMAMIS, kalite.BULGU_KAYMIS, kalite.BULGU_CAP_HATALI,
+               kalite.BULGU_ICI_YANLIS}
+    for ad, _, _, beklenen in kusur_senaryolari.SENARYOLAR:
+        assert beklenen is None or beklenen in gecerli, ad

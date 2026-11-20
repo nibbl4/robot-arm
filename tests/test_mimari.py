@@ -61,6 +61,7 @@ _PENCERE_CAGRILARI = frozenset(
 _COCUK_SURECLERI = (
     "arayuz/olcum_sureci.py",   # öğretme ölçümü (Faz 18 PR 4)
     "arayuz/hucre_sureci.py",   # çevrim (Faz 19 Q1a)
+    "arayuz/denetim_sureci.py",  # kalite denetimi (Faz 20)
 )
 
 _CV2_SOKAN_VISION = frozenset(
@@ -249,11 +250,11 @@ def test_qt_yalniz_arayuz_altinda() -> None:
     """PySide6 yalnız `arayuz/` paketinde ve onu açan giriş noktasında.
 
     `arayuz/__init__.py:1`'in kuralı. `app/` tarafında tek meşru yer
-    `app/ogretme_arayuz.py`; `app/panel.py` Qt'yi TEMBEL import ediyor
+    `app/ogretme_arayuz.py` ve `app/denetim_arayuz.py` (Faz 20); `app/panel.py` Qt'yi TEMBEL import ediyor
     (`app/panel.py:350`, 318 MB gerekçesi orada) ve o da `arayuz.`
     üzerinden, doğrudan PySide6 değil.
     """
-    izinli = {"app/ogretme_arayuz.py"}
+    izinli = {"app/ogretme_arayuz.py", "app/denetim_arayuz.py"}
     kacaklar = {
         _bagil(yol)
         for yol in _uretim_dosyalari()
