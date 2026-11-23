@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Optional
 
 from yetenek import kalite
@@ -200,7 +201,7 @@ def makine_durumu(
     """Pencerenin aşaması -> bantta gösterilecek durum.
 
     Aşamalar: "baglaniyor", "hazir", "denetleniyor", "sonuc" (paket gerekir),
-    "hata". Kelimeler büyük harf; ekranın geri kalanı değil — durum alanı
+    "hata", "ogretme" (Parça tanıt sekmesi açık), "ogretme_olcuyor". Kelimeler büyük harf; ekranın geri kalanı değil — durum alanı
     operatörün uzaktan okuduğu tek yer.
     """
     if asama == "baglaniyor":
@@ -211,6 +212,10 @@ def makine_durumu(
         return MakineDurumu("DENETLENİYOR", "Kamera parçaya bakıyor", "calisiyor")
     if asama == "hata":
         return MakineDurumu("HATA", "Denetim tamamlanamadı", "kotu")
+    if asama == "ogretme":
+        return MakineDurumu("PARÇA TANITMA", "Kol sabit, beyan bekleniyor", "bosta")
+    if asama == "ogretme_olcuyor":
+        return MakineDurumu("ÖLÇÜYOR", "Kol hareket ediyor", "calisiyor")
     if asama == "sonuc" and paket is not None:
         # Süre burada YOK: kalite panelinin başlığında duruyor; aynı bilgiyi
         # iki yerde yazmak ekranı kalabalıklaştırıyordu.
@@ -321,6 +326,23 @@ def olay_satiri(paket: DenetimPaketi) -> OlaySatiri:
     else:
         metin = f"{g.baslik} · {g.aciklama}"
     return OlaySatiri("Hüküm", TON[g.renk], metin)
+
+
+def tarif_olayi(ad: str, delik_adedi: int) -> OlaySatiri:
+    return OlaySatiri("Bilgi", "bosta", f"Denetim tarifi: {ad} ({delik_adedi} delik).")
+
+
+def kaydedildi_olayi(ad: str) -> OlaySatiri:
+    return OlaySatiri("Bilgi", "iyi", f"Yeni parça kaydedildi: {ad}.")
+
+
+def tarif_listesi(dizin: Path) -> list[tuple[str, str]]:
+    """Seçilebilir parça tarifleri: [(ad, config köküne göre yol)], ada göre sıralı.
+
+    Yalnız `<dizin>/*.yaml`; öğretmenin bıraktığı `.yaml.yedek` dosyaları
+    listeye girmez. Yol `ayarlar.yukle`nin beklediği biçimde ("parts/x.yaml").
+    """
+    return [(y.stem, f"{dizin.name}/{y.name}") for y in sorted(dizin.glob("*.yaml"))]
 
 
 def hata_olayi(mesaj: str) -> OlaySatiri:

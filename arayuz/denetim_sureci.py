@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import dataclasses
 import time
-from typing import Any, Mapping
+from typing import Any, Mapping, Optional
 
 import numpy as np
 
@@ -35,10 +35,14 @@ from yetenek.kapi import BayrakKapisi
 
 ISTEK_DENETLE = "denetle"
 ISTEK_KAPAN = "kapan"
+# Bağlantıyı koparmadan denetlenen parça tarifini değiştirir (istek[1]: tarif
+# yolu, config/ köküne göre, ör. "parts/plaka_kucuk.yaml").
+ISTEK_TARIF = "tarif"
 
 MESAJ_HAZIR = "hazir"
 MESAJ_SONUC = "sonuc"
 MESAJ_HATA = "hata"
+MESAJ_TARIF = "tarif"  # (ad, delik adedi)
 
 _SINIF = {
     kalite.BULGU_TAMAM: cizim.SINIF_KALITE_TAMAM,
@@ -77,8 +81,14 @@ def kos(
     robot_cfg: Mapping[str, Any],
     hucre_cfg: Mapping[str, Any],
     vision_cfg: Mapping[str, Any],
+    tarif_yolu: Optional[str] = None,
 ) -> None:
-    """Çocuk süreç: bir kez bağlanır, istekleri sırayla karşılar."""
+    """Çocuk süreç: bir kez bağlanır, istekleri sırayla karşılar.
+
+    `tarif_yolu` None ise denetlenen tarif ayardaki `hucre.parca.tanim_dosyasi`dır.
+    Sahnedeki (masadaki) plaka HER ZAMAN o ayardan gelir: simülasyonda "fiziksel
+    parça" ile "denetlenecek tarif" iki ayrı şeydir.
+    """
     # Pencere AÇILMAZ (olcum_sureci.kos'taki gerekçe): operatörün baktığı
     # tek yüzey Qt penceresi.
     hucre_cfg.setdefault("simulasyon", {})["gui"] = False
@@ -93,12 +103,8 @@ def kos(
             parca_sahnesi,
         ):
             _tarama_pozuna_git(hucre)
-            parca_cfg = ayarlar.yukle(ayarlar.al(hucre_cfg, "hucre.parca.tanim_dosyasi"))
-            from common import fabrika
-
-            dedektor = fabrika.dedektor_yap(vision_cfg, parca_cfg, hucre_cfg)
-            model = parca_modeli_modulu.yukle(parca_cfg)
-            denetci = Denetci(hucre.kamera, dedektor, model, vision_cfg, hucre_cfg)
+            yol = tarif_yolu or ayarlar.al(hucre_cfg, "hucre.parca.tanim_dosyasi")
+            denetci, _ad, _adet = _denetci_kur(hucre.kamera, yol, vision_cfg, hucre_cfg)
 
             senaryolar: list[str] = []
             if parca_sahnesi is not None:
@@ -109,7 +115,8 @@ def kos(
                 (MESAJ_HAZIR, round(time.monotonic() - baslangic, 3), senaryolar)
             )
             _istekleri_karsila(
-                istek_kuyrugu, cevap_kuyrugu, denetci, parca_sahnesi, hucre_cfg
+                istek_kuyrugu, cevap_kuyrugu, denetci, parca_sahnesi, hucre_cfg,
+                hucre.kamera, vision_cfg,
             )
     except BaseException as hata:  # noqa: BLE001 — gerekçe olcum_sureci.kos
         cevap_kuyrugu.put((MESAJ_HATA, f"{type(hata).__name__}: {hata}"))
@@ -122,12 +129,35 @@ def _tarama_pozuna_git(hucre) -> None:
         raise RuntimeError(f"tarama pozuna gidilemedi: {sebep}")
 
 
-def _istekleri_karsila(istek_kuyrugu, cevap_kuyrugu, denetci, parca_sahnesi, hucre_cfg):
+def _denetci_kur(kamera, tarif_yolu, vision_cfg, hucre_cfg):
+    """Tariften dedektör, model ve denetçiyi kurar. (denetçi, ad, delik adedi)."""
+    from common import fabrika
+
+    parca_cfg = ayarlar.yukle(str(tarif_yolu))
+    dedektor = fabrika.dedektor_yap(vision_cfg, parca_cfg, hucre_cfg)
+    model = parca_modeli_modulu.yukle(parca_cfg)
+    return (
+        Denetci(kamera, dedektor, model, vision_cfg, hucre_cfg),
+        model.ad,
+        len(model.delikler),
+    )
+
+
+def _istekleri_karsila(
+    istek_kuyrugu, cevap_kuyrugu, denetci, parca_sahnesi, hucre_cfg, kamera, vision_cfg
+):
     while True:
         istek = istek_kuyrugu.get()
         if istek[0] == ISTEK_KAPAN:
             return
         try:
+            if istek[0] == ISTEK_TARIF:
+                # Önce yenisini kur, tutarsa değiştir: bozuk tarif eskisini
+                # bozmaz (istisna aşağıda MESAJ_HATA olur, denetçi yerinde kalır).
+                yeni, ad, adet = _denetci_kur(kamera, istek[1], vision_cfg, hucre_cfg)
+                denetci = yeni
+                cevap_kuyrugu.put((MESAJ_TARIF, ad, adet))
+                continue
             if istek[0] != ISTEK_DENETLE:
                 cevap_kuyrugu.put((MESAJ_HATA, f"bilinmeyen istek: {istek[0]}"))
                 continue

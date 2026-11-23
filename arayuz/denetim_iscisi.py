@@ -32,6 +32,7 @@ class DenetimIscisi(QThread):
     hazir = Signal(float, object)  # kurulus_s, senaryo adları (liste)
     sonuc = Signal(object)  # DenetimPaketi
     basarisiz = Signal(str)
+    tarif_degisti = Signal(str, int)  # tarif adı, delik adedi
 
     def __init__(
         self,
@@ -39,9 +40,11 @@ class DenetimIscisi(QThread):
         hucre_cfg: Mapping[str, Any],
         vision_cfg: Mapping[str, Any],
         parent: Optional[Any] = None,
+        tarif_yolu: Optional[str] = None,
     ) -> None:
         super().__init__(parent)
         self._cfgler = (robot_cfg, hucre_cfg, vision_cfg)
+        self._tarif_yolu = tarif_yolu
         baglam = multiprocessing.get_context("spawn")
         self._baglam = baglam
         self._istek_kuyrugu = baglam.Queue()
@@ -52,6 +55,10 @@ class DenetimIscisi(QThread):
 
     def denetle(self, senaryo: Optional[str] = None) -> None:
         self._istek_kuyrugu.put((denetim_sureci.ISTEK_DENETLE, senaryo))
+
+    def tarif_degistir(self, tarif_yolu: str) -> None:
+        """Bağlantıyı koparmadan denetlenecek tarifi değiştirir."""
+        self._istek_kuyrugu.put((denetim_sureci.ISTEK_TARIF, tarif_yolu))
 
     def kapat(self) -> None:
         """Düzgün kapanış: çocuğa kapan der, bitmesini bekler."""
@@ -66,7 +73,7 @@ class DenetimIscisi(QThread):
             target=denetim_sureci.kos,
             args=(
                 self._istek_kuyrugu, self._cevap_kuyrugu, self._dur_olayi,
-                dict(robot_cfg), dict(hucre_cfg), dict(vision_cfg),
+                dict(robot_cfg), dict(hucre_cfg), dict(vision_cfg), self._tarif_yolu,
             ),
             daemon=True,
         )
@@ -85,6 +92,8 @@ class DenetimIscisi(QThread):
                     self.hazir.emit(float(mesaj[1]), list(mesaj[2]))
                 elif mesaj[0] == denetim_sureci.MESAJ_SONUC:
                     self.sonuc.emit(mesaj[1])
+                elif mesaj[0] == denetim_sureci.MESAJ_TARIF:
+                    self.tarif_degisti.emit(str(mesaj[1]), int(mesaj[2]))
                 elif mesaj[0] == denetim_sureci.MESAJ_HATA:
                     self.basarisiz.emit(str(mesaj[1]))
                     if not self._surec.is_alive():
