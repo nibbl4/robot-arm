@@ -357,7 +357,17 @@ class PlakaCizimi(QWidget):
 
 
 class OgretmePenceresi(QWidget):
-    """Beyan -> ölçüm -> onay -> kayıt. Üç sayfa, tek pencere."""
+    """Beyan -> ölçüm -> onay -> kayıt. Üç sayfa, tek pencere.
+
+    Tek başına pencere olarak da, operatör ekranına sayfa olarak da çalışır
+    (`arayuz/ogretme_sayfasi.py`). Gömülünce dışarıya iki şey söyler:
+    kol/kamera ile iş yapıyorum mu (`mesgul_degisti`) ve yeni bir tarif
+    yazdım (`kaydedildi`). Kapanış temizliği `kapat()`tadır; pencere kapanınca
+    da gömülü sayfa kapanınca da aynı yol koşar.
+    """
+
+    mesgul_degisti = Signal(bool)
+    kaydedildi = Signal(object)  # yazılan tarifin yolu (Path)
 
     def __init__(
         self,
@@ -385,6 +395,7 @@ class OgretmePenceresi(QWidget):
         self._beyan: Optional[cekirdek.Beyan] = None
         self._sonuc: Optional[cekirdek.OlcumSonucu] = None
         self._isci: Optional[OlcumIscisi] = None
+        self._mesgul = False
         self.yazilan_yol: Optional[Path] = None
         # §2 madde 8'in kapanış ölçümü için: pencerenin açıldığı an.
         # Ölçülen şey operatörün EKRANDA geçirdiği süredir; kumpasla
@@ -802,6 +813,15 @@ class OgretmePenceresi(QWidget):
         self._hatalari_goster(hatalar)
         return beyan
 
+    def mesgul_mu(self) -> bool:
+        """Önizleme ya da ölçüm sürüyor: kol hareket ediyor, bağlantı bende."""
+        return self._mesgul
+
+    def _mesgul_ayarla(self, deger: bool) -> None:
+        if deger != self._mesgul:
+            self._mesgul = deger
+            self.mesgul_degisti.emit(deger)
+
     def _isciyi_al(self) -> OlcumIscisi:
         """Koşan işçiyi verir, yoksa yenisini kurar.
 
@@ -837,6 +857,7 @@ class OgretmePenceresi(QWidget):
         self._onizleme_durumu.setText("Kare alınıyor — kol tarama pozuna gidiyor…")
         self._tani_etiketi.setText("")
         self._sayfalar.setCurrentIndex(SAYFA_ONIZLEME)
+        self._mesgul_ayarla(True)
         self._isciyi_al().onizle(beyan)
         return True
 
@@ -853,6 +874,7 @@ class OgretmePenceresi(QWidget):
         self.durdur_dugmesi.setEnabled(True)
         self._ilerleme_etiketi.setText("Kol tarama pozuna gidiyor…")
         self._sayfalar.setCurrentIndex(SAYFA_OLCUM)
+        self._mesgul_ayarla(True)
         self._isciyi_al().olc(beyan)
         return True
 
@@ -879,6 +901,7 @@ class OgretmePenceresi(QWidget):
 
     def onizlemeyi_goster(self, onizleme: Any) -> None:
         """Gelen kareyi ve tanı satırını sayfaya yazar."""
+        self._mesgul_ayarla(False)
         self._son_onizleme = onizleme
         self._kare_gorunumu.goster(onizleme.kare_cizilmis_bgr)
         self._onizleme_durumu.setText(self._onizleme_metni(onizleme))
@@ -1001,6 +1024,7 @@ class OgretmePenceresi(QWidget):
         ortada gösterilecek bir görüntü yok ve boş bir kare alanı
         "kamera bir şey görmüyor" diye okunurdu.
         """
+        self._mesgul_ayarla(False)
         self._form_hatasi.setText(baslik)
         if onizleme is None:
             self._sayfalar.setCurrentIndex(SAYFA_BEYAN)
@@ -1029,6 +1053,7 @@ class OgretmePenceresi(QWidget):
         Delikleri OLAN bir ret (ör. `sacilma_buyuk`) onay sayfasında kalır:
         orada gerçekten bakılacak sayılar var.
         """
+        self._mesgul_ayarla(False)
         if not sonuc.kabul and not sonuc.delikler:
             self._sonuc = None
             self._basarisizligi_goster(
@@ -1207,6 +1232,7 @@ class OgretmePenceresi(QWidget):
         )
         self.kaydet_dugmesi.setEnabled(False)
         self.uzerine_yaz_dugmesi.setVisible(False)
+        self.kaydedildi.emit(yol)
         return yol
 
     def bastan_basla(self) -> None:
@@ -1219,7 +1245,14 @@ class OgretmePenceresi(QWidget):
         return self._sayfalar.currentIndex()
 
     def closeEvent(self, olay) -> None:  # noqa: N802 — Qt adı
-        """Pencere ölçüm sürerken kapatılırsa süreç arkada KALMAZ.
+        self.kapat()
+        super().closeEvent(olay)
+
+    def kapat(self) -> None:
+        """Ölçüm sürecini düzgün kapatır; pencere kapanırken ya da gömülü
+        sayfa denetime yol verirken çağrılır.
+
+        Pencere ölçüm sürerken kapatılırsa süreç arkada KALMAZ.
 
         Ölçüm süreci `daemon` olduğu için ana süreçle birlikte ölür, ama
         kolun bağlantısı düzgün kapansın diye açıkça kapatılır ve beklenir.
@@ -1239,7 +1272,8 @@ class OgretmePenceresi(QWidget):
             if not self._isci.wait(3000):
                 self._isci.iptal_et()
                 self._isci.wait(1000)
-        super().closeEvent(olay)
+        self._isci = None
+        self._mesgul_ayarla(False)
 
 
 _BICIM = """
