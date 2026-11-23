@@ -158,6 +158,24 @@ def el_goz_oku(yol: Optional[Path] = None) -> Optional[Poz]:
     )
 
 
+# --- sabit (tripoddaki) kameranın dünyadaki pozu ---------------------------
+
+
+def sabit_kamera_pozu_oku(yol: Path) -> Optional[Poz]:
+    """Tripoda sabitlenmiş kameranın DÜNYA çerçevesindeki pozunu okur; dosya yoksa None.
+
+    Dosyayı `app/kalibrasyon_tripod.py` yazar (tahtanın köşesi dünya başlangıcı).
+    Yol çağırandan gelir: hangi kameranın dosyası olduğunu bu katman bilmez.
+    """
+    bolum = _oku(yol, "kamera_poz")
+    if bolum is None:
+        return None
+    return Poz(
+        konum_m=tuple(float(deger) for deger in bolum["konum_m"]),
+        yonelim_quat=tuple(float(deger) for deger in bolum["yonelim_quat"]),
+    )
+
+
 # --- ortak ----------------------------------------------------------------
 
 

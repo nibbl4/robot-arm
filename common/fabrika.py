@@ -21,6 +21,7 @@ if TYPE_CHECKING:  # yalnız tip denetimi için; çalışırken pybullet yüklen
     from sim.sahne import ParcaSahnesi, SatrancTahtasi
 
 _TIP_SIM = "sim"
+_TIP_TELEFON = "telefon"
 _TIP_PLAKA_OPENCV = "plaka_opencv"
 
 
@@ -148,6 +149,11 @@ def kamera_yap(
                 "sanal kamera ayni simulasyonu paylasan bir sim surucusu ister"
             )
         return PyBulletCamera(hucre_cfg, kol.istemci(), kol)
+    if tip == _TIP_TELEFON:
+        # Tripoda sabit, kola bagli degil: kol gerekmez.
+        from driver.telefon_kamera import TelefonKamera
+
+        return TelefonKamera(hucre_cfg)
     raise SurucuHatasi(f"bilinmeyen kamera tipi: {tip}")
 
 

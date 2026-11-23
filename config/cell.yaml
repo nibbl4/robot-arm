@@ -6,7 +6,36 @@
 surucu:
   tip: sim
 kamera_surucusu:
+  # sim    -> sanal kamera (varsayilan; testler ve simulasyon bunu kullanir)
+  # telefon -> USB ile baglanan Android telefon, IP Webcam akisi (driver/telefon_kamera.py)
   tip: sim
+
+  # Yalniz tip: telefon iken okunur. Akis USB kablosundan gecer:
+  #   adb forward tcp:8080 tcp:8080   (telefonda IP Webcam "Start server")
+  # Mac Wi-Fi'ye bagli olmak zorunda degil; adres hep localhost.
+  telefon:
+    akis_url: http://localhost:8080/video
+
+    # Akisin ilk kareyi vermesi icin beklenen azami sure.
+    acilis_zaman_asimi_s: 5.0
+    # kare_al() cagrildiginda son kare bundan eskiyse akis durmus sayilir ve
+    # hata verilir. 30 fps'te kareler 0.033 s arayla gelir; 2 s = ~60 kare kaybi,
+    # yani bu bir takilma degil kopmadir. Eski kareyi "taze" diye vermektense hata.
+    kare_zaman_asimi_s: 2.0
+    # Akis koparsa arka plan okuyucu bu araliklarla yeniden dener.
+    yeniden_baglanma_araligi_s: 1.0
+
+    # Goruntunun saat yonunde donme acisi: 0, 90, 180 ya da 270. Telefon
+    # yan tutuluyorsa (ya da uygulama dikey yayin veriyorsa) burada duzeltilir;
+    # ust katmanlar hep dik goruntu gorur. Ic kalibrasyon DONDURULMUS goruntu
+    # uzerinde yapilir, yani bu deger degisirse kalibrasyon yenilenir.
+    dondurme_derece: 0
+
+    # Kalibrasyon dosyalari (config/calib/). Dosya yoksa ic_parametreler() /
+    # poz_al_dunyada() "kalibrasyon yok" hatasi verir; sanal kamera
+    # parametreleri ASLA yerine kullanilmaz.
+    ic_dosyasi: telefon_ic.yaml
+    poz_dosyasi: telefon_poz.yaml
 
 # Flanşa takılı olan alet. HÜCRENİN bilgisidir, robotun değil: aynı kola
 # yarın vantuz ya da tutkal memesi takılacak ve robot.yaml değişmeyecek.

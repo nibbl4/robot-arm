@@ -42,6 +42,7 @@ _URETIM_PAKETLERI = ("app", "arayuz", "yetenek", "vision", "sim", "driver", "com
 _CV2_PENCERESI = {
     "app/panel.py",  # operatör paneli (Faz 11)
     "app/demo.py",   # simülasyon iskeleti gösterimi (§8 adım 1)
+    "app/telefon_onizleme.py",  # tripod hizalama önizlemesi (Faz 21)
 }
 
 _PENCERE_CAGRILARI = frozenset(
