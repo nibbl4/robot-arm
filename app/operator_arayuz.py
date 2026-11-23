@@ -1,10 +1,14 @@
-"""Kalite denetimi ekranının giriş noktası — operatörün çalıştırdığı tek komut.
+"""Operatör ekranının giriş noktası — operatörün çalıştırdığı tek komut.
 
-    .venv/bin/python app/denetim_arayuz.py
+    .venv/bin/python app/operator_arayuz.py
 
-Hiçbir bayrak almaz (app/ogretme_arayuz.py'nin kuralı). Kol bu ekranda
-hareket ettirilmez; kamera parçaya bakar ve hüküm gösterilir. Pencerenin
-kendisi `arayuz/denetim_penceresi.py`'de.
+Tek pencere, alt çubukta sekmeler: Denetim (parçaya bak, hüküm göster),
+Parça tanıt (yeni plaka tipini ölç ve kaydet), Olaylar. Kol ve kamerayı aynı
+anda tek sekme tutar. Hiçbir bayrak almaz (app/ogretme_arayuz.py'nin kuralı).
+Denetim sekmesinde kol hareket etmez; Parça tanıt'ta ölçüm sırasında eder.
+Pencerenin kendisi `arayuz/denetim_penceresi.py`'de.
+
+`app/ogretme_arayuz.py` mühendis için yalın öğretme penceresi olarak kalır.
 """
 
 from __future__ import annotations
@@ -18,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from common import ayarlar  # noqa: E402
 from common import log as loglama  # noqa: E402
 
-_kayitci = logging.getLogger("app.denetim_arayuz")
+_kayitci = logging.getLogger("app.operator_arayuz")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -38,7 +42,7 @@ def main(argv: list[str] | None = None) -> int:
     uygulama = QApplication(list(argv) if argv is not None else sys.argv)
     pencere = DenetimPenceresi(robot_cfg, hucre_cfg, vision_cfg)
     pencere.show()
-    loglama.olay(_kayitci, "denetim_arayuzu_acildi")
+    loglama.olay(_kayitci, "operator_arayuzu_acildi")
     return int(uygulama.exec())
 
 

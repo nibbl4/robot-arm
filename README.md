@@ -80,6 +80,7 @@ Bu depodaki komutlar **daima `.venv/bin/` üzerinden** koşulur; çıplak
 .venv/bin/python app/senaryo.py --tur 20 # uçtan uca: tara, git, dokun, ölç
 .venv/bin/python app/panel.py --tur 5    # operatör paneli (§2 madde 7)
                                          # --gui simülasyon penceresini de açar
+.venv/bin/python app/operator_arayuz.py  # operatör ekranı: Denetim · Parça tanıt · Olaylar
 .venv/bin/python app/ogretme_arayuz.py   # yeni parça tanıt (§2 madde 8)
                                          # panelden de açılır: durdur (d), sonra (t)
 .venv/bin/python app/demo.py             # pencerede canlı izle
@@ -101,6 +102,20 @@ Bu depodaki komutlar **daima `.venv/bin/` üzerinden** koşulur; çıplak
 | `app/kalibrasyon_elgoz.py` | Uç ↔ kamera dönüşümü (§9) |
 | `app/ogretme.py` | Yeni parça tipini tanıtır — delik konumlarını ölçer (§2 madde 8) |
 | `app/kalibrasyon_kontrol.py` | Seans başı kalibrasyon kontrolü — işaretin kayması (§9) |
+
+## Operatör ekranı (Qt, tek pencere)
+
+```bash
+.venv/bin/python app/operator_arayuz.py
+```
+
+Tek pencere, altta üç sekme: **Denetim** (parçaya bak, GEÇTİ / KALDI / TEKRAR
+BAK), **Parça tanıt** (yeni plaka tipini beyan et, ölç, kaydet) ve **Olaylar**.
+Kol ve kamerayı aynı anda yalnız bir sekme tutar: sekme değişince eskisi
+bağlantıyı bırakır, yenisi kurar. Denetim ya da ölçüm sürerken öteki sekme
+kilitlidir. Denetim sekmesinin alt şeridindeki "Parça tarifi" seçicisi
+`config/parts/` altındaki tarifleri listeler; yeni kaydedilen tarif seçili
+gelir. Görünüm geçicidir, tasarım ayrıca yenilenecek.
 
 ## Bir seans: tek komut
 
