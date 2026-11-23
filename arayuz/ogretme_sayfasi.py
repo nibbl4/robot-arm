@@ -17,8 +17,8 @@ from __future__ import annotations
 
 from typing import Any, Callable, Mapping, Optional
 
-from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QVBoxLayout
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import QFrame, QScrollArea, QVBoxLayout
 
 from arayuz.hmi_kabuk import Sayfa
 from arayuz.ogretme_penceresi import OgretmePenceresi
@@ -51,7 +51,18 @@ class OgretmeSayfasi(Sayfa):
         self._ic = self._yapici()
         self._ic.mesgul_degisti.connect(self.mesgul_degisti)
         self._ic.kaydedildi.connect(self.kaydedildi)
-        self._dikey.addWidget(self._ic)
+        # Bağımsız pencere kendi asgari boyutunu (880x620) açıkça koyuyor ve
+        # bu, yerleşimin gerçek asgarisini ezip satırları eziyordu (ölçüldü:
+        # sayfa alanı 1280x800 pencerede 672 px, form daha yüksek). Asgariyi
+        # sıfırlayıp sayfayı kaydırılabilir alana alıyoruz: sığmazsa kayar,
+        # ezilmez.
+        self._ic.setMinimumSize(0, 0)
+        kaydirma = QScrollArea()
+        kaydirma.setWidgetResizable(True)
+        kaydirma.setFrameShape(QFrame.NoFrame)
+        kaydirma.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        kaydirma.setWidget(self._ic)
+        self._dikey.addWidget(kaydirma)
 
     def mesgul_mu(self) -> bool:
         return self._ic is not None and self._ic.mesgul_mu()

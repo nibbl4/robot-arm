@@ -604,7 +604,7 @@ operator:
     # (yetenek/denetim.py); operatör bunu ekranda görmeli.
     mod_adi: Denetim · kol sabit
     # Parça tanıt sekmesi açıkken aynı alanda yazan metin: orada kol ölçüm için hareket eder.
-    ogretme_mod_adi: Parça tanıtma · kol ölçerken hareket eder
+    ogretme_mod_adi: Tanıtma · kol hareketli
     # Açılış boyutu: 10" endüstriyel dokunmatik panellerin yaygın
     # çözünürlüğü 1280x800. Operatörün gerçek ekranı ÖLÇÜLMEDİ; pencere
     # yeniden boyutlanabilir ve kamera alanı esner.
