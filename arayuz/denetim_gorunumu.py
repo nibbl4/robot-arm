@@ -201,8 +201,9 @@ def makine_durumu(
     """Pencerenin aşaması -> bantta gösterilecek durum.
 
     Aşamalar: "baglaniyor", "hazir", "denetleniyor", "sonuc" (paket gerekir),
-    "hata", "ogretme" (Parça tanıt sekmesi açık), "ogretme_olcuyor". Kelimeler büyük harf; ekranın geri kalanı değil — durum alanı
-    operatörün uzaktan okuduğu tek yer.
+    "hata"; Parça tanıt sekmesi için "ogretme" ve "ogretme_olcuyor".
+    Kelimeler büyük harf; ekranın geri kalanı değil — durum alanı operatörün
+    uzaktan okuduğu tek yer.
     """
     if asama == "baglaniyor":
         return MakineDurumu("BAĞLANIYOR", "Kamera ve kol hazırlanıyor", "bosta")

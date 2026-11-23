@@ -26,7 +26,8 @@ sessizce düşmez.
 from __future__ import annotations
 
 import time
-from typing import Any, Mapping, Optional
+from pathlib import Path
+from typing import Any, Callable, Mapping, Optional
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QBrush, QColor, QGuiApplication, QKeySequence, QShortcut
@@ -57,6 +58,7 @@ from arayuz.hmi_kabuk import (  # noqa: F401 — Gosterge eski adıyla da erişi
     panel_yap,
 )
 from arayuz.hmi_kabuk import ton_ver as _ton_ver
+from arayuz.ogretme_sayfasi import OgretmeSayfasi
 from arayuz.olay_sayfasi import OlaySayfasi
 from arayuz.ogretme_penceresi import KareGorunumu
 from common import ayarlar
@@ -154,6 +156,7 @@ class DenetimPenceresi(QWidget):
         vision_cfg: Mapping[str, Any],
         isci: Optional[DenetimIscisi] = None,
         parent: Optional[QWidget] = None,
+        isci_yapici: Optional[Callable[[Optional[str]], Any]] = None,
     ) -> None:
         super().__init__(parent)
         denetim_cfg = ayarlar.al(hucre_cfg, "operator.denetim")
@@ -231,6 +234,29 @@ class DenetimPenceresi(QWidget):
         self._senaryo.hide()
         self._senaryo_etiketi.hide()
 
+        # Denetlenecek parça tarifi (config/parts). Simülasyonda masadaki plaka
+        # bundan BAĞIMSIZDIR (`hucre.parca`): tarif "neye bakıyoruz", plaka
+        # "önümüzde ne var".
+        self._tarif_etiketi = QLabel("Parça tarifi")
+        self._tarif_etiketi.setObjectName("simEtiket")
+        self._tarif_secici = QComboBox()
+        self._tarif_secici.setObjectName("simSecici")
+        self._tarif_secici.setAccessibleName("Denetlenecek parça tarifi")
+        self._tarif_secici.setToolTip("Denetimde kullanılacak parça tarifi (config/parts)")
+        self._tarif_secici.setFixedHeight(self._dokunma_px)
+        self._tarif_secici.setMinimumWidth(190)
+        self._tarif_yolu = str(ayarlar.al(hucre_cfg, "hucre.parca.tanim_dosyasi"))
+        self._etkin_tarif = self._tarif_yolu
+        self._istenen_tarif = self._tarif_yolu
+        self._tarif_bekliyor = False
+        self._tarif_doldur()
+        self._tarif_secici.activated.connect(self._tarif_secildi)
+
+        self._mod_denetim = str(ayarlar.al(denetim_cfg, "mod_adi"))
+        self._mod_ogretme = str(ayarlar.al(denetim_cfg, "ogretme_mod_adi"))
+        self._sahip = "denetim"  # kol ve kamerayı şu an hangi sayfa tutuyor
+        self._ogretme: Optional[OgretmeSayfasi] = None
+
         self._denetle = QPushButton("Denetle")
         self._denetle.setObjectName("tusBirincil")
         self._denetle.setAccessibleName("Parçayı denetle")
@@ -257,6 +283,7 @@ class DenetimPenceresi(QWidget):
             raise ValueError("operator.hmi.sayfalar 'denetim' icermiyor: bu pencerenin asil sayfasi")
         yapicilar = {
             "denetim": lambda: self._denetim_sayfasi_kur(denetim_cfg),
+            "ogretme": lambda: self._ogretme_yap(robot_cfg, hucre_cfg, vision_cfg),
             "olaylar": lambda: OlaySayfasi(
                 hmi_cfg, self._r, int(ayarlar.al(denetim_cfg, "olay_azami_adet"))
             ),
@@ -274,7 +301,7 @@ class DenetimPenceresi(QWidget):
         self._olaylar: Optional[OlaySayfasi] = (
             self._yigin.sayfa("olaylar") if "olaylar" in sayfa_adlari else None  # type: ignore[assignment]
         )
-        self._gezinti.secildi.connect(self._sayfa_ac)
+        self._gezinti.secildi.connect(self._sayfa_istendi)
         if self._olaylar is not None:
             self._bant.alarm_istendi.connect(lambda: self._sayfa_ac("olaylar"))
         for sayac, renk in (
@@ -306,13 +333,53 @@ class DenetimPenceresi(QWidget):
         self._sayfa_ac("denetim")
         self._baglaniyor()
 
-        self._isci = isci or DenetimIscisi(robot_cfg, hucre_cfg, vision_cfg, self)
-        self._isci.hazir.connect(self._hazir_oldu)
-        self._isci.sonuc.connect(self._sonuc_geldi)
-        self._isci.basarisiz.connect(self._hata_geldi)
-        self._isci.start()
+        self._isci_yapici = isci_yapici or (
+            lambda yol: DenetimIscisi(robot_cfg, hucre_cfg, vision_cfg, self, tarif_yolu=yol)
+        )
+        self._isci: Optional[Any] = None
+        self._isci_kur(self._tarif_yolu, isci)
+        self._kilit_guncelle()
 
     # --- kurulum ----------------------------------------------------------
+
+    def _ogretme_yap(self, robot_cfg, hucre_cfg, vision_cfg) -> OgretmeSayfasi:
+        sayfa = OgretmeSayfasi(robot_cfg, hucre_cfg, vision_cfg)
+        sayfa.mesgul_degisti.connect(self._ogretme_mesgul)
+        sayfa.kaydedildi.connect(self._ogretme_kaydetti)
+        self._ogretme = sayfa
+        return sayfa
+
+    def _isci_kur(self, tarif_yolu: str, hazir_isci: Optional[Any] = None) -> None:
+        """Denetim işçisini (kol + kamera bağlantısı) kurar ve başlatır."""
+        isci = hazir_isci or self._isci_yapici(tarif_yolu)
+        isci.hazir.connect(self._hazir_oldu)
+        isci.sonuc.connect(self._sonuc_geldi)
+        isci.basarisiz.connect(self._hata_geldi)
+        isci.tarif_degisti.connect(self._tarif_degisti_geldi)
+        self._isci = isci
+        self._etkin_tarif = tarif_yolu
+        isci.start()
+
+    def _denetimi_birak(self) -> None:
+        """Kol ve kamera bağlantısını bırakır (işçi düzgün kapanır)."""
+        isci = self._isci
+        if isci is None:
+            return
+        self._isci = None
+        for sinyal, yuva in (
+            (isci.hazir, self._hazir_oldu),
+            (isci.sonuc, self._sonuc_geldi),
+            (isci.basarisiz, self._hata_geldi),
+            (isci.tarif_degisti, self._tarif_degisti_geldi),
+        ):
+            try:
+                sinyal.disconnect(yuva)
+            except (RuntimeError, TypeError):
+                pass
+        isci.kapat()
+        self._hazir = False
+        self._mesgul = False
+        self._tarif_bekliyor = False
 
     def _etiket(self, metin: str = "", nesne: str = "", mono: bool = False) -> QLabel:
         e = QLabel(metin)
@@ -325,6 +392,104 @@ class DenetimPenceresi(QWidget):
     def _sayfa_ac(self, anahtar: str) -> None:
         self._yigin.sec(anahtar)
         self._gezinti.sec(anahtar)
+
+    # --- sekmeler ve bağlantı sahipliği ------------------------------------
+    #
+    # Kol ve kamera TEK sayfanındır: Denetim ya da Parça tanıt. Sahip
+    # değişince eskisi bağlantıyı bırakır (gerçek hücrede tek kamera, tek kol
+    # var), yenisi kurar. Olaylar sekmesi bağlantı kullanmaz, hep açılabilir.
+    # Sahip iş yaparken (denetim ya da ölçüm sürerken) öteki sekme kilitli.
+
+    def _sayfa_istendi(self, anahtar: str) -> None:
+        if anahtar in ("denetim", "ogretme") and anahtar != self._sahip:
+            if self._mesgul_mu() or (anahtar == "ogretme" and self._ogretme is None):
+                return
+            self._sahip_degistir(anahtar)
+        self._sayfa_ac(anahtar)
+
+    def _mesgul_mu(self) -> bool:
+        return self._mesgul or (self._ogretme is not None and self._ogretme.mesgul_mu())
+
+    def _kilit_guncelle(self) -> None:
+        mesgul = self._mesgul_mu()
+        anahtarlar = self._gezinti.anahtarlar()
+        for anahtar in ("denetim", "ogretme"):
+            if anahtar in anahtarlar:
+                self._gezinti.tus(anahtar).setEnabled(not (mesgul and anahtar != self._sahip))
+
+    def _sahip_degistir(self, hedef: str) -> None:
+        if hedef == "ogretme":
+            self._denetimi_birak()
+            self._sahip = "ogretme"
+            self._ogretme.ac()
+            self._bant.mod_etiketi.setText(self._mod_ogretme)
+            self._makine_goster(denetim_gorunumu.makine_durumu("ogretme"))
+            self._mesaj_goster(
+                "Parça tanıtma: kol ve kamera bu sekmede kullanılıyor. "
+                "Denetime dönünce bağlantı yeniden kurulur."
+            )
+            self._kamera_lambasi.renk_ver(self._r["lamba_kapali"])
+            self._guncelle_dugme()
+        else:
+            self._ogretme.kapat()
+            self._sahip = "denetim"
+            self._bant.mod_etiketi.setText(self._mod_denetim)
+            self._baglaniyor()
+            # Önceki parçanın sonucu yeni bağlantıda yanlış okunmasın.
+            self._tabloyu_doldur([])
+            self._kusurlar.doldur([])
+            self._kalite_meta.setText("")
+            self._yerlesimi_yenile()
+            self._isci_kur(self._tarif_yolu)
+        self._kilit_guncelle()
+
+    def _ogretme_mesgul(self, mesgul: bool) -> None:
+        self._makine_goster(
+            denetim_gorunumu.makine_durumu("ogretme_olcuyor" if mesgul else "ogretme")
+        )
+        self._kilit_guncelle()
+
+    def _ogretme_kaydetti(self, yol) -> None:
+        """Yeni tarif yazıldı: listeye gir ve denetimde seçili gelsin."""
+        yol = Path(yol)
+        self._tarif_yolu = f"{yol.parent.name}/{yol.name}"
+        self._tarif_doldur()
+        self._olay_yaz(denetim_gorunumu.kaydedildi_olayi(yol.stem))
+
+    # --- tarif seçimi -------------------------------------------------------
+
+    def _tarif_doldur(self) -> None:
+        secenekler = denetim_gorunumu.tarif_listesi(ayarlar.CONFIG_KOKU / "parts")
+        if self._tarif_yolu not in [y for _, y in secenekler]:
+            secenekler.append((Path(self._tarif_yolu).stem, self._tarif_yolu))
+        self._tarif_secici.blockSignals(True)
+        self._tarif_secici.clear()
+        for ad, yol in secenekler:
+            self._tarif_secici.addItem(ad, yol)
+        self._tarif_secici.setCurrentIndex(self._tarif_secici.findData(self._tarif_yolu))
+        self._tarif_secici.blockSignals(False)
+
+    def _tarif_secildi(self, sira: int) -> None:
+        yol = self._tarif_secici.itemData(sira)
+        if self._isci is None or not self._hazir or self._mesgul or yol == self._etkin_tarif:
+            self._tarif_secici.setCurrentIndex(self._tarif_secici.findData(self._etkin_tarif))
+            return
+        self._istenen_tarif = yol
+        self._tarif_bekliyor = True
+        self._mesgul = True
+        self._mesaj_goster("Parça tarifi değiştiriliyor…")
+        self._guncelle_dugme()
+        self._isci.tarif_degistir(yol)
+
+    def _tarif_degisti_geldi(self, ad: str, delik_adedi: int) -> None:
+        self._mesgul = False
+        self._tarif_bekliyor = False
+        self._etkin_tarif = self._tarif_yolu = self._istenen_tarif
+        self._mesaj_goster(
+            f"Denetim tarifi: {ad} ({delik_adedi} delik). Parçayı koyup Denetle'ye basın."
+        )
+        self._olay_yaz(denetim_gorunumu.tarif_olayi(ad, delik_adedi))
+        self._guncelle_dugme()
 
     def _denetim_sayfasi_kur(self, denetim_cfg) -> Sayfa:
         sayfa = Sayfa("denetim", "Denetim", "denetim", (self._sifirla, self._denetle))
@@ -427,7 +592,8 @@ class DenetimPenceresi(QWidget):
         self._serit = serit
         self._serit_dar_px = 40
         self._serit_genis_px = self._dokunma_px + 10
-        serit.setFixedHeight(self._serit_dar_px)
+        # Tarif seçici her zaman görünür: şerit hep seçici yüksekliğinde.
+        serit.setFixedHeight(self._serit_genis_px)
         sh = QHBoxLayout(serit)
         sh.setContentsMargins(16, 0, 12, 0)
         sh.setSpacing(0)
@@ -451,6 +617,10 @@ class DenetimPenceresi(QWidget):
                 sh.addSpacing(18)
             self._sayac_degerleri.append((e, d))
         sh.addStretch(1)
+        sh.addWidget(self._tarif_etiketi)
+        sh.addSpacing(10)
+        sh.addWidget(self._tarif_secici)
+        sh.addSpacing(18)
 
         self._sim_rayi = QWidget()
         sr = QHBoxLayout(self._sim_rayi)
@@ -559,6 +729,9 @@ class DenetimPenceresi(QWidget):
 
     def _hata_geldi(self, mesaj: str) -> None:
         self._mesgul = False
+        if self._tarif_bekliyor:  # bozuk tarif: eskisi yerinde, seçici geri döner
+            self._tarif_bekliyor = False
+            self._tarif_secici.setCurrentIndex(self._tarif_secici.findData(self._etkin_tarif))
         self._makine_goster(denetim_gorunumu.makine_durumu("hata"))
         self._mesaj_goster(f"Hata: {mesaj}", "kotu")
         self._kamera_lambasi.renk_ver(self._r["kotu"])
@@ -671,6 +844,8 @@ class DenetimPenceresi(QWidget):
 
     def _guncelle_dugme(self) -> None:
         self._denetle.setEnabled(self._hazir and not self._mesgul)
+        self._tarif_secici.setEnabled(self._hazir and not self._mesgul)
+        self._kilit_guncelle()
 
     def _saati_yenile(self) -> None:
         self._saat.setText(time.strftime("%H:%M:%S"))
@@ -679,6 +854,8 @@ class DenetimPenceresi(QWidget):
     def closeEvent(self, olay) -> None:  # noqa: N802 — Qt adı
         """Kapanışta çocuk süreç düzgün kapatılır (kol/kamera bağlantısı açık kalmaz)."""
         self._saat_timer.stop()
+        if self._ogretme is not None:
+            self._ogretme.kapat()
         if self._isci is not None and self._isci.isRunning():
             self._isci.kapat()
             self._isci.wait(3000)

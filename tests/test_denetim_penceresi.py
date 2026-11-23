@@ -36,10 +36,12 @@ def _sahte_isci():
         hazir = Signal(float, object)
         sonuc = Signal(object)
         basarisiz = Signal(str)
+        tarif_degisti = Signal(str, int)
 
         def __init__(self):
             super().__init__()
             self.istekler = []
+            self.tarif_istekleri = []
             self.kapatildi = False
 
         def start(self):
@@ -56,6 +58,9 @@ def _sahte_isci():
 
         def denetle(self, senaryo=None):
             self.istekler.append(senaryo)
+
+        def tarif_degistir(self, yol):
+            self.tarif_istekleri.append(yol)
 
     return Sahte()
 
@@ -353,7 +358,7 @@ def test_sayfalar_ayardan_geliyor_ve_gezintide_dugmeleri_var(qapp):
     pencere, _ = _pencere(qapp)
     ayardaki = [str(a) for a in ayarlar.al(ayarlar.yukle("cell.yaml"), "operator.hmi.sayfalar")]
     assert pencere._gezinti.anahtarlar() == ayardaki
-    assert ayardaki == ["denetim", "olaylar"]
+    assert ayardaki == ["denetim", "ogretme", "olaylar"]
     assert pencere._yigin.acik() == "denetim"
     pencere.close()
 
@@ -479,3 +484,199 @@ def test_ikon_rengi_gercekten_uygulaniyor(qapp):
         and img.pixelColor(x, y).green() < 60
     )
     assert kirmizi > 20, kirmizi
+
+
+# --- tek pencere: sekmeler, bağlantı sahipliği, tarif seçimi ---------------
+
+
+def _sahte_ogretme_ic():
+    from PySide6.QtCore import Signal
+    from PySide6.QtWidgets import QWidget
+
+    class SahteIc(QWidget):
+        mesgul_degisti = Signal(bool)
+        kaydedildi = Signal(object)
+
+        def __init__(self):
+            super().__init__()
+            self.mesgul = False
+            self.kapatildi = 0
+
+        def mesgul_mu(self):
+            return self.mesgul
+
+        def kapat(self):
+            self.kapatildi += 1
+
+    return SahteIc()
+
+
+def _tek_pencere(qapp):
+    """(pencere, doğan denetim işçileri, sahte öğretme içi)."""
+    from arayuz.denetim_penceresi import DenetimPenceresi
+
+    hucre_cfg = ayarlar.yukle("cell.yaml")
+    iscilar = []
+    yollar = []
+
+    def yapici(yol):
+        yollar.append(yol)
+        isci = _sahte_isci()
+        iscilar.append(isci)
+        return isci
+
+    pencere = DenetimPenceresi({}, hucre_cfg, {}, isci_yapici=yapici)
+    ic = _sahte_ogretme_ic()
+    pencere._ogretme._yapici = lambda: ic
+    pencere._yollar = yollar
+    return pencere, iscilar, ic
+
+
+def _hazir(pencere, isci):
+    isci.hazir.emit(0.5, [])
+
+
+@qt_gerekli
+def test_sekme_sirasi_denetim_ogretme_olaylar(qapp):
+    pencere, _, _ = _tek_pencere(qapp)
+    assert pencere._gezinti.anahtarlar() == ["denetim", "ogretme", "olaylar"]
+    assert pencere._yigin.acik() == "denetim"
+
+
+@qt_gerekli
+def test_ogretmeye_gecince_denetim_baglantisi_kapaniyor_donunce_yenisi_doguyor(qapp):
+    pencere, iscilar, ic = _tek_pencere(qapp)
+    _hazir(pencere, iscilar[0])
+
+    pencere._sayfa_istendi("ogretme")
+    assert iscilar[0].kapatildi
+    assert pencere._yigin.acik() == "ogretme"
+    assert pencere._isci is None  # hiçbir an iki bağlantı yok
+
+    pencere._sayfa_istendi("denetim")
+    assert ic.kapatildi == 1
+    assert len(iscilar) == 2 and pencere._isci is iscilar[1]
+    assert pencere._yigin.acik() == "denetim"
+    assert not pencere._denetle.isEnabled()  # yeni bağlantı kurulana kadar
+
+
+@qt_gerekli
+def test_eski_isciden_gec_gelen_sinyal_yeni_oturumu_bozmaz(qapp):
+    pencere, iscilar, _ = _tek_pencere(qapp)
+    _hazir(pencere, iscilar[0])
+    pencere._sayfa_istendi("ogretme")
+    iscilar[0].hazir.emit(0.1, [])  # kopuk işçi: dinlenmemeli
+    assert not pencere._hazir
+
+
+@qt_gerekli
+def test_denetim_surerken_ogretme_sekmesi_kilitli(qapp):
+    pencere, iscilar, _ = _tek_pencere(qapp)
+    _hazir(pencere, iscilar[0])
+    pencere._denetle_istendi()
+    assert not pencere._gezinti.tus("ogretme").isEnabled()
+    assert pencere._gezinti.tus("olaylar").isEnabled()  # olaylar hep açık
+    pencere._sayfa_istendi("ogretme")  # tıklama gelse bile geçmez
+    assert pencere._yigin.acik() == "denetim" and not iscilar[0].kapatildi
+    iscilar[0].sonuc.emit(_paket(kalite.HUKUM_GECTI))
+    assert pencere._gezinti.tus("ogretme").isEnabled()
+
+
+@qt_gerekli
+def test_olcum_surerken_denetim_sekmesi_kilitli_ve_bant_olcuyor_der(qapp):
+    pencere, iscilar, ic = _tek_pencere(qapp)
+    _hazir(pencere, iscilar[0])
+    pencere._sayfa_istendi("ogretme")
+    assert pencere._makine_kelime.text() == "PARÇA TANITMA"
+    ic.mesgul = True
+    ic.mesgul_degisti.emit(True)
+    assert pencere._makine_kelime.text() == "ÖLÇÜYOR"
+    assert not pencere._gezinti.tus("denetim").isEnabled()
+    pencere._sayfa_istendi("denetim")
+    assert pencere._yigin.acik() == "ogretme"
+    ic.mesgul = False
+    ic.mesgul_degisti.emit(False)
+    assert pencere._gezinti.tus("denetim").isEnabled()
+    assert pencere._makine_kelime.text() == "PARÇA TANITMA"
+
+
+@qt_gerekli
+def test_enter_ogretme_sekmesinde_denetim_baslatmaz(qapp):
+    pencere, iscilar, _ = _tek_pencere(qapp)
+    _hazir(pencere, iscilar[0])
+    pencere._sayfa_istendi("ogretme")
+    pencere._denetle_istendi()
+    assert iscilar[0].istekler == []
+
+
+@qt_gerekli
+def test_olaylar_sekmesi_sahibi_degistirmez(qapp):
+    pencere, iscilar, _ = _tek_pencere(qapp)
+    _hazir(pencere, iscilar[0])
+    pencere._sayfa_istendi("olaylar")
+    pencere._sayfa_istendi("denetim")
+    assert len(iscilar) == 1 and not iscilar[0].kapatildi
+
+
+@qt_gerekli
+def test_kapanista_iki_taraf_da_kapaniyor(qapp):
+    pencere, iscilar, ic = _tek_pencere(qapp)
+    pencere._sayfa_istendi("ogretme")
+    pencere._sayfa_istendi("denetim")
+    pencere.close()
+    assert ic.kapatildi >= 2 and iscilar[-1].kapatildi
+
+
+@qt_gerekli
+def test_kaydedilen_tarif_secicide_secili_gelir_ve_yeni_isci_onunla_kurulur(qapp, tmp_path):
+    pencere, iscilar, ic = _tek_pencere(qapp)
+    _hazir(pencere, iscilar[0])
+    pencere._sayfa_istendi("ogretme")
+    yol = tmp_path / "parts" / "yeni_plaka.yaml"
+    ic.kaydedildi.emit(yol)
+    assert pencere._tarif_secici.currentData() == "parts/yeni_plaka.yaml"
+    assert pencere._tarif_secici.currentText() == "yeni_plaka"
+    pencere._sayfa_istendi("denetim")
+    assert pencere._yollar[-1] == "parts/yeni_plaka.yaml"
+    assert any("Yeni parça kaydedildi: yeni_plaka." in o.metin for o in pencere._olaylar._satirlar)
+
+
+@qt_gerekli
+def test_tarif_secimi_isciye_gider_ve_cevap_gelene_kadar_denetle_kilitli(qapp):
+    pencere, iscilar, _ = _tek_pencere(qapp)
+    _hazir(pencere, iscilar[0])
+    secici = pencere._tarif_secici
+    sira = next(i for i in range(secici.count()) if secici.itemData(i) != pencere._etkin_tarif)
+    yeni = secici.itemData(sira)
+    secici.setCurrentIndex(sira)
+    pencere._tarif_secildi(sira)
+    assert iscilar[0].tarif_istekleri == [yeni]
+    assert not pencere._denetle.isEnabled()
+    iscilar[0].tarif_degisti.emit("x", 6)
+    assert pencere._denetle.isEnabled()
+    assert pencere._etkin_tarif == yeni
+
+
+@qt_gerekli
+def test_bozuk_tarif_secimi_eskisine_geri_doner(qapp):
+    pencere, iscilar, _ = _tek_pencere(qapp)
+    _hazir(pencere, iscilar[0])
+    eski = pencere._etkin_tarif
+    secici = pencere._tarif_secici
+    sira = next(i for i in range(secici.count()) if secici.itemData(i) != eski)
+    secici.setCurrentIndex(sira)
+    pencere._tarif_secildi(sira)
+    iscilar[0].basarisiz.emit("AyarHatasi: bozuk")
+    assert secici.currentData() == eski
+    assert pencere._etkin_tarif == eski
+
+
+@qt_gerekli
+def test_tarif_listesi_yedekleri_eler_ve_siralar(tmp_path):
+    from arayuz import denetim_gorunumu
+
+    d = tmp_path / "parts"
+    d.mkdir()
+    for ad in ("b.yaml", "a.yaml", "a.yaml.yedek"):
+        (d / ad).write_text("x: 1\n")
+    assert denetim_gorunumu.tarif_listesi(d) == [("a", "parts/a.yaml"), ("b", "parts/b.yaml")]

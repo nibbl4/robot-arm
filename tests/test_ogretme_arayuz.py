@@ -1356,3 +1356,76 @@ def test_simetrik_oruntude_yansimalar_deliklere_OTURUYOR(pencere) -> None:
             for delik in sonuc.delikler
         )
         assert en_yakin < 0.003, "yansima hicbir delige oturmuyor"
+
+
+# --- operatör ekranına gömülme: meşgul bilgisi, kapat(), kaydedildi --------
+
+
+@qt_gerekli
+def test_mesgul_degisti_olcum_baslayinca_acik_sonuc_gelince_kapali(pencere) -> None:
+    olaylar: list[bool] = []
+    pencere.mesgul_degisti.connect(olaylar.append)
+
+    class _Isci:
+        def isRunning(self) -> bool:  # noqa: N802 — Qt adı
+            return True
+
+        def olc(self, beyan) -> None:
+            pass
+
+    pencere._isci = _Isci()
+    pencere._beyani_oku = lambda: _beyan()  # form doğrulaması bu testin işi değil
+    assert pencere.olcumu_baslat()
+    assert pencere.mesgul_mu() and olaylar == [True]
+
+    pencere.sonucu_goster(_olcum_sonucu())
+    assert not pencere.mesgul_mu() and olaylar == [True, False]
+
+
+@qt_gerekli
+def test_mesgul_degisti_hata_ve_durdurmada_da_kapaniyor(pencere) -> None:
+    olaylar: list[bool] = []
+    pencere._mesgul_ayarla(True)
+    pencere.mesgul_degisti.connect(olaylar.append)
+    pencere._hatayi_goster("kamera yok")
+    assert olaylar == [False]
+    # Aynı değer tekrar yayılmaz.
+    pencere._hatayi_goster("kamera yok")
+    assert olaylar == [False]
+
+
+@qt_gerekli
+def test_kapat_islciyi_kapatir_ve_mesgul_bilgisini_temizler(pencere) -> None:
+    class _Isci:
+        def __init__(self) -> None:
+            self.kapatildi = False
+
+        def isRunning(self) -> bool:  # noqa: N802 — Qt adı
+            return True
+
+        def kapat(self) -> None:
+            self.kapatildi = True
+
+        def wait(self, ms: int = 0) -> bool:
+            return True
+
+    isci = _Isci()
+    pencere._isci = isci
+    pencere._mesgul_ayarla(True)
+    pencere.kapat()
+    assert isci.kapatildi
+    assert pencere._isci is None
+    assert not pencere.mesgul_mu()
+
+
+@qt_gerekli
+def test_kaydedildi_sinyali_yazilan_yolu_tasiyor(pencere, monkeypatch, tmp_path) -> None:
+    yol = tmp_path / "yeni.yaml"
+    monkeypatch.setattr(cekirdek, "cikti_yolu", lambda ad: yol)
+    gelen: list = []
+    pencere.kaydedildi.connect(gelen.append)
+
+    pencere._beyan = _beyan()
+    pencere.sonucu_goster(_olcum_sonucu())
+    assert pencere.kaydet() == yol
+    assert gelen == [yol]

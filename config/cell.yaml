@@ -597,12 +597,14 @@ operator:
 
   # Kalite denetimi penceresi (Faz 20, arayuz/denetim_penceresi.py).
   denetim:
-    pencere_adi: Kalite denetimi
+    pencere_adi: Operatör ekranı
     # Bantta pencere adının üstünde duran hücre adı.
     hucre_adi: Vidalama hücresi 1
     # Bantta "Mod" alanının değeri. Bu pencerede kol HAREKET ETMEZ
     # (yetenek/denetim.py); operatör bunu ekranda görmeli.
     mod_adi: Denetim · kol sabit
+    # Parça tanıt sekmesi açıkken aynı alanda yazan metin: orada kol ölçüm için hareket eder.
+    ogretme_mod_adi: Parça tanıtma · kol ölçerken hareket eder
     # Açılış boyutu: 10" endüstriyel dokunmatik panellerin yaygın
     # çözünürlüğü 1280x800. Operatörün gerçek ekranı ÖLÇÜLMEDİ; pencere
     # yeniden boyutlanabilir ve kamera alanı esner.
@@ -626,7 +628,7 @@ operator:
     # Alt gezintide görünen sayfalar, bu sırayla. Yeni sayfa = bir sınıf
     # (arayuz/hmi_kabuk.py: Sayfa) + `arayuz/denetim_penceresi.py: _SAYFALAR`a
     # bir satır + buraya bir ad. Çalışmayan sayfa için düğme KONMAZ.
-    sayfalar: [denetim, olaylar]
+    sayfalar: [denetim, ogretme, olaylar]
     yazi:
       # Dosyalar depoda (OFL lisansı yanında); bilgisayara kurulum gerekmez.
       # Yol DEPO KÖKÜNE göredir ve kod onu MUTLAK yola çevirir: Qt göreli
