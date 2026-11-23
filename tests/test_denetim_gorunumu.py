@@ -77,3 +77,23 @@ def test_delik_satirlari_ve_kusur_satirlari_ayni_numarayi_veriyor():
 def test_banttaki_durum_suresi_tekrar_etmiyor():
     paket = _paket(kalite.HUKUM_KALDI, [_b("v", kalite.BULGU_ACILMAMIS)])
     assert "s" not in g.makine_durumu("sonuc", paket).alt.split()  # süre kalite panelinde
+
+
+def test_olculer_pakete_gore_ve_paket_yoksa_cizgi() -> None:
+    assert g.olculer(None) == [("En büyük sapma", "—", "mm"), ("Kusurlu delik", "—", "adet")]
+    kayik = BulguSatiri("v1", "vida", kalite.BULGU_KAYMIS, -1.97, 13.2, "")
+    iyi = BulguSatiri("v2", "vida", kalite.BULGU_TAMAM, 0.03, 13.3, "")
+    p = DenetimPaketi(None, kalite.HUKUM_KALDI, "tamam", "", (iyi, kayik), 0.0, 0.5)
+    # Sapmanın İŞARETİ değil büyüklüğü: -1,97 > 0,03.
+    assert g.olculer(p) == [("En büyük sapma", "1,97", "mm"), ("Kusurlu delik", "1", "adet")]
+
+
+def test_olay_satirlari_ve_sayaclari() -> None:
+    gecti = DenetimPaketi(None, kalite.HUKUM_GECTI, "tamam", "", (), 0.0, 0.5)
+    s = g.olay_satiri(gecti)
+    assert (s.tur, s.ton) == ("Hüküm", "iyi") and "GEÇTİ" in s.metin
+    tekrar = DenetimPaketi(None, kalite.HUKUM_TEKRAR_BAK, kalite.SEBEP_DOYGUNLUK, "", (), 0.0, 0.5)
+    assert g.olay_satiri(tekrar).ton == "dikkat"
+    satirlar = [s, g.olay_satiri(tekrar), g.hata_olayi("x"), g.baglanti_olayi(1.2)]
+    assert g.olay_sayilari(satirlar) == (1, 1, 2)
+    assert "1,2 s" in g.baglanti_olayi(1.2).metin

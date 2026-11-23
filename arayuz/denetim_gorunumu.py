@@ -283,3 +283,62 @@ class Sayac:
             f"Tekrar bakılacak: {self.tekrar}",
             f"En sık kusur: {en_cok if en_cok else '—'}",
         ]
+
+
+def olculer(paket: Optional[DenetimPaketi]) -> list[tuple[str, str, str]]:
+    """Kalite panelindeki büyük ölçü değerleri: (etiket, değer, birim).
+
+    Paket yoksa (henüz denetim yapılmadı) değerler uzun çizgidir. "En büyük
+    sapma" yalnız ölçülebilen delikler arasındadır; hiçbirinde sapma yoksa
+    uzun çizgi. "Kusurlu delik" kusur sayılan bulguların adedidir.
+    """
+    if paket is None:
+        return [("En büyük sapma", "—", "mm"), ("Kusurlu delik", "—", "adet")]
+    sapmalar = [abs(b.sapma_mm) for b in paket.bulgular if b.sapma_mm is not None]
+    kusurlu = sum(1 for b in paket.bulgular if b.bulgu in _KUSURLAR)
+    return [
+        ("En büyük sapma", sayi(max(sapmalar), 2) if sapmalar else "—", "mm"),
+        ("Kusurlu delik", str(kusurlu), "adet"),
+    ]
+
+
+@dataclass(frozen=True)
+class OlaySatiri:
+    """Olay kaydının bir satırı. `tur`: "Hüküm", "Hata" ya da "Bilgi"."""
+
+    tur: str
+    ton: str
+    metin: str
+
+
+def olay_satiri(paket: DenetimPaketi) -> OlaySatiri:
+    """Bir denetimin olay kaydındaki tek satırı."""
+    g = hukum_gorunumu(paket)
+    if paket.hukum == kalite.HUKUM_GECTI:
+        metin = f"{g.baslik} · {len(paket.bulgular)} delik de uygun"
+    elif paket.hukum == kalite.HUKUM_KALDI:
+        metin = f"{g.baslik} · " + " ".join(kusur_cumleleri(paket))
+    else:
+        metin = f"{g.baslik} · {g.aciklama}"
+    return OlaySatiri("Hüküm", TON[g.renk], metin)
+
+
+def hata_olayi(mesaj: str) -> OlaySatiri:
+    return OlaySatiri("Hata", "kotu", mesaj)
+
+
+def baglanti_olayi(kurulus_s: float) -> OlaySatiri:
+    return OlaySatiri(
+        "Bilgi", "bosta", f"Kamera ve kol hazır, bağlantı {sayi(kurulus_s, 1)} s sürdü."
+    )
+
+
+def olay_sayilari(satirlar: list[OlaySatiri]) -> tuple[int, int, int]:
+    """Üst banttaki alarm sayaçları: (kusur/hata, tekrar bakılacak, bilgi).
+
+    Kırmızı = `kotu` tonlu satırlar (KALDI ve hata), sarı = `dikkat` (TEKRAR
+    BAK), mavi = geri kalanı (GEÇTİ, bağlantı bilgisi).
+    """
+    kotu = sum(1 for s in satirlar if s.ton == "kotu")
+    dikkat = sum(1 for s in satirlar if s.ton == "dikkat")
+    return kotu, dikkat, len(satirlar) - kotu - dikkat

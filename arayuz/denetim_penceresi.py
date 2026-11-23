@@ -1,15 +1,17 @@
 """Kalite denetimi penceresi — operatörün parçaya bakıp hüküm gördüğü ekran.
 
 Görsel dil: endüstriyel makine paneli (`operator.hmi`, `arayuz/bicim.py:
-hmi_qss`). Üstte koyu bir bant: hücre adı, makine DURUMU (büyük kelime, renkli
-alan), çalışma modu, kamera göstergesi, saat. Altında tek satırlık mesaj
-şeridi. Ortada solda kamera (koyu görüntüleme alanı), sağda kalite sonucu,
-delik tablosu ve kusur cümleleri. En altta üretim sayaçları ve kontrol
-tuşları. Renk YALNIZ durum anlatır; panel ayrımı yüzey tonu ve ince çizgiyle.
+hmi_qss`). Pencere bir KABUK (`arayuz/hmi_kabuk.py`): üstte bant (makine
+durumu karosu, hücre kimliği, mesaj alanı, kamera lambası, alarm sayaçları,
+saat), ortada sayfa alanı, altta ikonlu gezinme çubuğu ve sağında eylem
+bölgesi. Sayfalar ayardan gelir (`operator.hmi.sayfalar`): bugün Denetim ve
+Olaylar. Denetim sayfasında solda kamera (koyu görüntüleme alanı), sağda
+kalite sonucu ve delik tablosu, altta üretim sayaçları. Renk YALNIZ durum
+anlatır; panel ayrımı yüzey tonu ve mavi üst çizgiyle.
 
-Pencere KARAR VERMEZ: cümleler, tablo satırları, makine durumu ve sayaçlar
-`arayuz/denetim_gorunumu.py`'de, hüküm `yetenek/kalite.py`'de. Burada yalnız
-gösterilir. cv2 görmez; kare çocuk süreçte çizilmiş gelir
+Pencere KARAR VERMEZ: cümleler, tablo satırları, makine durumu, sayaçlar ve
+olay satırları `arayuz/denetim_gorunumu.py`'de, hüküm `yetenek/kalite.py`'de.
+Burada yalnız gösterilir. cv2 görmez; kare çocuk süreçte çizilmiş gelir
 (`arayuz/denetim_sureci.py`).
 
 Kol denetim sırasında hareket etmez; denetim sürerken düğme kilitlenir (bir
@@ -26,8 +28,8 @@ from __future__ import annotations
 import time
 from typing import Any, Mapping, Optional
 
-from PySide6.QtCore import QSize, Qt, QTimer
-from PySide6.QtGui import QBrush, QColor, QGuiApplication, QKeySequence, QPainter, QShortcut
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QBrush, QColor, QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -46,8 +48,19 @@ from PySide6.QtWidgets import (
 
 from arayuz import bicim, denetim_gorunumu, yazi
 from arayuz.denetim_iscisi import DenetimIscisi
+from arayuz.hmi_kabuk import (  # noqa: F401 — Gosterge eski adıyla da erişilir
+    AltGezinti,
+    Gosterge,
+    Sayfa,
+    SayfaYigini,
+    UstBant,
+    panel_yap,
+)
+from arayuz.hmi_kabuk import ton_ver as _ton_ver
+from arayuz.olay_sayfasi import OlaySayfasi
 from arayuz.ogretme_penceresi import KareGorunumu
 from common import ayarlar
+
 
 _SENARYO_ETIKETLERI = {
     "saglam": "Sağlam parça",
@@ -67,6 +80,7 @@ _SUTUNLAR = ("No", "Delik", "Tip", "Sapma mm", "Çap mm", "Sonuç")
 _SAYI_SUTUNLARI = (3, 4)  # sağa dayalı: rakamlar alt alta hizalı kalsın
 
 
+
 class _ZeminliCizici(QStyledItemDelegate):
     """Hücrenin `BackgroundRole` zeminini GERÇEKTEN boyar.
 
@@ -82,37 +96,6 @@ class _ZeminliCizici(QStyledItemDelegate):
             boya.fillRect(secenek.rect, zemin)
         super().paint(boya, secenek, indeks)
 
-
-def _ton_ver(parca: QWidget, ton: str) -> None:
-    """`ton` özelliğini değiştirir ve stil dosyasının yeniden uygulanmasını ister.
-
-    ÇOCUKLAR DA YENİLENİR: `QFrame#durumAlani[ton="dikkat"] QLabel` gibi
-    kurallar çocuk etiketin yazı rengini belirler, ama Qt yalnız özelliği
-    değişen parçayı yeniden boyar. Yalnız çerçeve yenilenince kırmızı kutuda
-    yazı eski (gri) renkte kalıyordu — gerçek ekran görüntüsünden görüldü.
-    """
-    parca.setProperty("ton", ton)
-    for w in (parca, *parca.findChildren(QWidget)):
-        w.style().unpolish(w)
-        w.style().polish(w)
-
-
-class Gosterge(QWidget):
-    """Kenarı sabit kare durum lambası: yanık (renkli) ya da sönük."""
-
-    def __init__(self, kenar_px: int, parent: Optional[QWidget] = None) -> None:
-        super().__init__(parent)
-        self._kenar = int(kenar_px)
-        self._renk = QColor("#000000")
-        self.setFixedSize(QSize(self._kenar, self._kenar))
-
-    def renk_ver(self, renk: str) -> None:
-        self._renk = QColor(renk)
-        self.update()
-
-    def paintEvent(self, olay) -> None:  # noqa: N802 — Qt adı
-        boya = QPainter(self)
-        boya.fillRect(self.rect(), self._renk)
 
 
 class KusurListesi(QWidget):
@@ -162,6 +145,7 @@ class KusurListesi(QWidget):
         return self._cumleler[sira]
 
 
+
 class DenetimPenceresi(QWidget):
     def __init__(
         self,
@@ -198,6 +182,22 @@ class DenetimPenceresi(QWidget):
         self._aralik = olcu("aralik_px")
         self._satir_px = olcu("tablo_satir_px")
         self._mono_font = yazi.font(hmi_cfg, "teknik", "baslik", 500)
+        self._dokunma_px = int(ayarlar.al(qt_cfg, "dokunma_hedefi_px"))
+
+        # --- üst bant ---------------------------------------------------
+        self._bant = UstBant(
+            hmi_cfg,
+            str(ayarlar.al(denetim_cfg, "hucre_adi")),
+            str(ayarlar.al(denetim_cfg, "mod_adi")),
+        )
+        self._durum_alani = self._bant.durum_alani
+        self._makine_kelime = self._bant.makine_kelime
+        self._makine_alt = self._bant.makine_alt
+        self._mesaj_kutusu = self._bant.mesaj_kutusu
+        self._durum = self._bant.mesaj_metin  # mesaj alanının metni
+        self._kamera_lambasi = self._bant.kamera_lambasi
+        self._saat = self._bant.saat
+        self._tarih = self._bant.tarih
 
         # --- parçalar ---------------------------------------------------
         self._kare = KareGorunumu(ayarlar.al(hucre_cfg, "operator.ogretme.renkler"))
@@ -218,16 +218,14 @@ class DenetimPenceresi(QWidget):
         self._tablo = self._tablo_kur()
         self._kusurlar = KusurListesi()
         self._kusurlar.setAccessibleName("Kusurlu delikler")
-
-        self._durum = QLabel()  # mesaj şeridinin metni
-        self._durum.setObjectName("mesajMetin")
-        self._durum.setAccessibleName("Durum mesajı")
+        self._olcu_degerleri: list[QLabel] = []
+        self._olcu_etiketleri: list[QLabel] = []
 
         self._senaryo = QComboBox()
         self._senaryo.setObjectName("simSecici")
         self._senaryo.setAccessibleName("Simülasyon parçası")
         self._senaryo.setToolTip("Yalnız simülasyonda: kameranın önüne hangi parçanın geleceği")
-        self._senaryo.setFixedHeight(olcu("dugme_px"))
+        self._senaryo.setFixedHeight(self._dokunma_px)
         self._senaryo_etiketi = QLabel("Simülasyondaki parça")
         self._senaryo_etiketi.setObjectName("simEtiket")
         self._senaryo.hide()
@@ -253,18 +251,50 @@ class DenetimPenceresi(QWidget):
         self._sayac_etiketi.hide()
         self._sayac_etiketi.setAccessibleName("Oturum sayaçları")
 
+        # --- sayfalar ve gezinti ---------------------------------------
+        sayfa_adlari = [str(a) for a in ayarlar.al(hmi_cfg, "sayfalar")]
+        if "denetim" not in sayfa_adlari:
+            raise ValueError("operator.hmi.sayfalar 'denetim' icermiyor: bu pencerenin asil sayfasi")
+        yapicilar = {
+            "denetim": lambda: self._denetim_sayfasi_kur(denetim_cfg),
+            "olaylar": lambda: OlaySayfasi(
+                hmi_cfg, self._r, int(ayarlar.al(denetim_cfg, "olay_azami_adet"))
+            ),
+        }
+        bilinmeyen = [a for a in sayfa_adlari if a not in yapicilar]
+        if bilinmeyen:
+            raise ValueError(f"tanimsiz sayfa(lar): {bilinmeyen}; bilinenler: {sorted(yapicilar)}")
+
+        self._yigin = SayfaYigini()
+        self._gezinti = AltGezinti(hmi_cfg)
+        for ad in sayfa_adlari:
+            sayfa = yapicilar[ad]()
+            self._yigin.ekle(sayfa)
+            self._gezinti.sayfa_ekle(sayfa, self._r["yazi_ikincil"], self._r["secili_yazi"], 24)
+        self._olaylar: Optional[OlaySayfasi] = (
+            self._yigin.sayfa("olaylar") if "olaylar" in sayfa_adlari else None  # type: ignore[assignment]
+        )
+        self._gezinti.secildi.connect(self._sayfa_ac)
+        if self._olaylar is not None:
+            self._bant.alarm_istendi.connect(lambda: self._sayfa_ac("olaylar"))
+        for sayac, renk in (
+            (self._bant.alarm_kotu, self._r["kotu_metin"]),
+            (self._bant.alarm_dikkat, self._r["dikkat_metin"]),
+            (self._bant.alarm_bilgi, self._r["vurgu_metin"]),
+        ):
+            sayac.ikon_boya(renk, 18)
+
         # --- yerleşim ---------------------------------------------------
         kok = QVBoxLayout(self)
         kok.setContentsMargins(0, 0, 0, 0)
         kok.setSpacing(0)
-        kok.addWidget(self._bant_kur(denetim_cfg, olcu))
-        kok.addWidget(self._mesaj_kur(olcu))
-        kok.addWidget(self._icerik_kur(denetim_cfg, olcu), 1)
-        kok.addWidget(self._deste_kur(olcu))
+        kok.addWidget(self._bant)
+        kok.addWidget(self._yigin, 1)
+        kok.addWidget(self._gezinti)
 
-        # Sıra: Denetle → Sıfırla (Tab); kusur listesi ve tablo odak almaz.
-        self.setTabOrder(self._senaryo, self._denetle)
-        self.setTabOrder(self._denetle, self._sifirla)
+        # Sıra: Sıfırla → Denetle (Tab); kusur listesi ve tablo odak almaz.
+        self.setTabOrder(self._senaryo, self._sifirla)
+        self.setTabOrder(self._sifirla, self._denetle)
         for tus in ("Return", "Enter"):
             QShortcut(QKeySequence(tus), self, activated=self._denetle_istendi)
 
@@ -273,6 +303,7 @@ class DenetimPenceresi(QWidget):
         self._saat_timer.start(1000)
         self._saati_yenile()
 
+        self._sayfa_ac("denetim")
         self._baglaniyor()
 
         self._isci = isci or DenetimIscisi(robot_cfg, hucre_cfg, vision_cfg, self)
@@ -291,98 +322,42 @@ class DenetimPenceresi(QWidget):
             e.setProperty("mono", True)
         return e
 
-    def _bant_kur(self, denetim_cfg, olcu) -> QFrame:
-        bant = QFrame()
-        bant.setObjectName("bant")
-        bant.setFixedHeight(olcu("bant_px"))
-        h = QHBoxLayout(bant)
-        h.setContentsMargins(16, 0, 0, 0)
-        h.setSpacing(0)
+    def _sayfa_ac(self, anahtar: str) -> None:
+        self._yigin.sec(anahtar)
+        self._gezinti.sec(anahtar)
 
-        kimlik = QVBoxLayout()
-        kimlik.setSpacing(1)
-        kimlik.addStretch(1)
-        kimlik.addWidget(self._etiket(str(ayarlar.al(denetim_cfg, "hucre_adi")), "bantBaslik"))
-        kimlik.addWidget(self._etiket(str(ayarlar.al(denetim_cfg, "pencere_adi")), "bantIkincil"))
-        kimlik.addStretch(1)
-        kimlik_kutu = QWidget()
-        kimlik_kutu.setLayout(kimlik)
-        kimlik_kutu.setFixedWidth(210)
-        h.addWidget(kimlik_kutu)
-
-        self._durum_alani = QFrame()
-        self._durum_alani.setObjectName("durumAlani")
-        self._durum_alani.setFixedWidth(olcu("durum_alani_px"))
-        d = QVBoxLayout(self._durum_alani)
-        d.setContentsMargins(16, 0, 12, 0)
-        d.setSpacing(1)
-        d.addStretch(1)
-        self._makine_kelime = self._etiket("", "durumKelime")
-        self._makine_kelime.setAccessibleName("Makine durumu")
-        self._makine_alt = self._etiket("", "durumAlt")
-        d.addWidget(self._makine_kelime)
-        d.addWidget(self._makine_alt)
-        d.addStretch(1)
-        h.addWidget(self._durum_alani)
-
-        mod = QVBoxLayout()
-        mod.setSpacing(1)
-        mod.addStretch(1)
-        mod.addWidget(self._etiket("MOD", "bantIkincil"))
-        mod.addWidget(self._etiket(str(ayarlar.al(denetim_cfg, "mod_adi")), "bantDeger"))
-        mod.addStretch(1)
-        mod_kutu = QWidget()
-        mod_kutu.setLayout(mod)
-        h.addSpacing(18)
-        h.addWidget(mod_kutu)
-        h.addStretch(1)
-
-        self._kamera_lambasi = Gosterge(olcu("lamba_px"))
-        h.addWidget(self._kamera_lambasi)
-        h.addSpacing(8)
-        h.addWidget(self._etiket("Kamera", "bantDeger"))
-        h.addSpacing(20)
-        ayirici = QFrame()
-        ayirici.setObjectName("bantAyirici")
-        ayirici.setFixedWidth(1)
-        ayirici.setFixedHeight(olcu("bant_px") - 24)
-        h.addWidget(ayirici)
-        self._saat = self._etiket("", "bantDeger", mono=True)
-        self._saat.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        self._saat.setContentsMargins(20, 0, 16, 0)
-        h.addWidget(self._saat)
-        return bant
-
-    def _mesaj_kur(self, olcu) -> QFrame:
-        mesaj = QFrame()
-        mesaj.setObjectName("mesaj")
-        mesaj.setFixedHeight(olcu("mesaj_px"))
-        h = QHBoxLayout(mesaj)
-        h.setContentsMargins(16, 0, 16, 0)
-        h.addWidget(self._durum, 1)
-        self._mesaj_kutusu = mesaj
-        return mesaj
+    def _denetim_sayfasi_kur(self, denetim_cfg) -> Sayfa:
+        sayfa = Sayfa("denetim", "Denetim", "denetim", (self._sifirla, self._denetle))
+        dikey = QVBoxLayout(sayfa)
+        dikey.setContentsMargins(0, 0, 0, 0)
+        dikey.setSpacing(0)
+        dikey.addWidget(self._icerik_kur(denetim_cfg), 1)
+        dikey.addWidget(self._serit_kur())
+        return sayfa
 
     def _panel(self, baslik: str, kamera: bool = False):
         """(çerçeve, gövde yerleşimi, meta etiketi): başlık çubuklu bir bölme."""
-        cerceve = QFrame()
-        cerceve.setObjectName("kameraPanel" if kamera else "panel")
-        dikey = QVBoxLayout(cerceve)
-        dikey.setContentsMargins(0, 0, 0, 0)
-        dikey.setSpacing(0)
-        baslik_kutusu = QFrame()
-        baslik_kutusu.setObjectName("kameraBaslik" if kamera else "panelBaslik")
-        baslik_kutusu.setFixedHeight(int(ayarlar.al(self._hmi_cfg, "olcu.panel_baslik_px")))
-        bh = QHBoxLayout(baslik_kutusu)
-        bh.setContentsMargins(12, 0, 12, 0)
-        bh.addWidget(QLabel(baslik.upper()))
-        bh.addStretch(1)
-        meta = self._etiket("", "panelMeta", mono=True)
-        bh.addWidget(meta)
-        dikey.addWidget(baslik_kutusu)
-        return cerceve, dikey, meta
+        return panel_yap(self._hmi_cfg, baslik, kamera)
 
-    def _icerik_kur(self, denetim_cfg, olcu) -> QWidget:
+    def _olcu_blogu(self, etiket: str, birim: str) -> QVBoxLayout:
+        """Etiket üstte, altında büyük mavi mono değer ve küçük birim."""
+        e = self._etiket(etiket, "olcuEtiket")
+        d = self._etiket("—", "buyukDeger", mono=True)
+        b = self._etiket(birim, "birim")
+        satir = QHBoxLayout()
+        satir.setSpacing(6)
+        satir.addWidget(d, 0, Qt.AlignBottom)
+        satir.addWidget(b, 0, Qt.AlignBottom)
+        satir.addStretch(1)
+        kutu = QVBoxLayout()
+        kutu.setSpacing(0)
+        kutu.addWidget(e)
+        kutu.addLayout(satir)
+        self._olcu_etiketleri.append(e)
+        self._olcu_degerleri.append(d)
+        return kutu
+
+    def _icerik_kur(self, denetim_cfg) -> QWidget:
         kutu = QWidget()
         h = QHBoxLayout(kutu)
         h.setContentsMargins(self._aralik, self._aralik, self._aralik, self._aralik)
@@ -396,15 +371,23 @@ class DenetimPenceresi(QWidget):
         sag = QVBoxLayout()
         sag.setSpacing(self._aralik)
 
-        # KALİTE SONUCU: küçük rozet + tek cümle; kusur varsa altında numaralı
-        # satırlar. Büyük durum kelimesi bantta zaten var, burada tekrarlanmaz.
+        # KALİTE SONUCU: küçük rozet + tek cümle, altında iki büyük ölçü değeri;
+        # kusur varsa en altta numaralı satırlar. Büyük durum kelimesi bantta
+        # zaten var, burada tekrarlanmaz.
         kalite, kalite_v, self._kalite_meta = self._panel("Kalite sonucu")
         ust = QHBoxLayout()
-        ust.setContentsMargins(12, 10, 12, 10)
+        ust.setContentsMargins(12, 10, 12, 6)
         ust.setSpacing(12)
         ust.addWidget(self._hukum, 0, Qt.AlignTop)
         ust.addWidget(self._aciklama, 1, Qt.AlignTop)
         kalite_v.addLayout(ust)
+        olculer = QHBoxLayout()
+        olculer.setContentsMargins(12, 2, 12, 10)
+        olculer.setSpacing(28)
+        olculer.addLayout(self._olcu_blogu("En büyük sapma", "mm"))
+        olculer.addLayout(self._olcu_blogu("Kusurlu delik", "adet"))
+        olculer.addStretch(1)
+        kalite_v.addLayout(olculer)
         kalite_v.addWidget(self._kusurlar)
         # İÇERİĞİNDEN BÜYÜMEZ: kusur listesi gizlenince boşalan yükseklik
         # tablo paneline gitmeli. Bu satır olmadan panel kusurlu parçadaki
@@ -434,6 +417,51 @@ class DenetimPenceresi(QWidget):
         h.addWidget(sag_kutu)
         return kutu
 
+
+    def _serit_kur(self) -> QFrame:
+        """Sayfanın altındaki şerit: üretim sayaçları (ince çizgiyle ayrılmış
+        hücreler) ve, yalnız simülasyonda, parça seçici. Tuşlar burada DEĞİL,
+        alt gezintinin eylem bölgesinde."""
+        serit = QFrame()
+        serit.setObjectName("sayacSeridi")
+        self._serit = serit
+        self._serit_dar_px = 40
+        self._serit_genis_px = self._dokunma_px + 10
+        serit.setFixedHeight(self._serit_dar_px)
+        sh = QHBoxLayout(serit)
+        sh.setContentsMargins(16, 0, 12, 0)
+        sh.setSpacing(0)
+        alanlar = self._sayac.alanlar()
+        for sira, (etiket, _, _) in enumerate(alanlar):
+            hucre = QHBoxLayout()
+            hucre.setSpacing(8)
+            e = self._etiket(etiket, "sayacEtiket")
+            # Yalnız SAYILAR mono (rakamlar alt alta hizalı kalsın); "en sık
+            # kusur" bir sözcük, mono yazılırsa aralıklı ve teknik görünür.
+            d = self._etiket("", "sayacDeger", mono=sira < 4)
+            hucre.addWidget(e)
+            hucre.addWidget(d)
+            sh.addLayout(hucre)
+            if sira < len(alanlar) - 1:
+                sh.addSpacing(18)
+                ayirici = QFrame()
+                ayirici.setObjectName("ayirici")
+                ayirici.setFixedSize(1, 16)
+                sh.addWidget(ayirici)
+                sh.addSpacing(18)
+            self._sayac_degerleri.append((e, d))
+        sh.addStretch(1)
+
+        self._sim_rayi = QWidget()
+        sr = QHBoxLayout(self._sim_rayi)
+        sr.setContentsMargins(0, 0, 0, 0)
+        sr.setSpacing(10)
+        sr.addWidget(self._senaryo_etiketi)
+        sr.addWidget(self._senaryo)
+        self._sim_rayi.hide()
+        sh.addWidget(self._sim_rayi)
+        return serit
+
     def _tablo_kur(self) -> QTableWidget:
         t = QTableWidget(0, len(_SUTUNLAR))
         t.setObjectName("delikTablosu")
@@ -455,77 +483,11 @@ class DenetimPenceresi(QWidget):
         baslik.setHighlightSections(False)
         baslik.setSectionsClickable(False)
         baslik.setSectionResizeMode(QHeaderView.Fixed)
-        for i, g in enumerate((42, 96, 58, 90, 80)):
+        for i, g in enumerate((38, 92, 50, 86, 72)):
             t.setColumnWidth(i, g)
         baslik.setSectionResizeMode(len(_SUTUNLAR) - 1, QHeaderView.Stretch)
         t.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         return t
-
-    def _deste_kur(self, olcu) -> QFrame:
-        """Alt güverte: üretim sayaçları (ince çizgiyle ayrılmış hücreler) ve
-        tuş rayı. Tuşlar panelden bir kademe içerideki bir rayın içinde durur;
-        simülasyon seçicisi AYRI bir rayda (gerçek hücrede hiç görünmez)."""
-        deste = QFrame()
-        deste.setObjectName("deste")
-        dikey = QVBoxLayout(deste)
-        dikey.setContentsMargins(0, 0, 0, 0)
-        dikey.setSpacing(0)
-
-        serit = QFrame()
-        serit.setObjectName("sayacSeridi")
-        serit.setFixedHeight(36)
-        sh = QHBoxLayout(serit)
-        sh.setContentsMargins(16, 0, 16, 0)
-        sh.setSpacing(0)
-        alanlar = self._sayac.alanlar()
-        for sira, (etiket, _, _) in enumerate(alanlar):
-            hucre = QHBoxLayout()
-            hucre.setSpacing(8)
-            e = self._etiket(etiket.upper(), "sayacEtiket")
-            # Yalnız SAYILAR mono (rakamlar alt alta hizalı kalsın); "en sık
-            # kusur" bir sözcük, mono yazılırsa aralıklı ve teknik görünür.
-            d = self._etiket("", "sayacDeger", mono=sira < 4)
-            hucre.addWidget(e)
-            hucre.addWidget(d)
-            sh.addLayout(hucre)
-            if sira < len(alanlar) - 1:
-                sh.addSpacing(18)
-                ayirici = QFrame()
-                ayirici.setObjectName("ayirici")
-                ayirici.setFixedSize(1, 16)
-                sh.addWidget(ayirici)
-                sh.addSpacing(18)
-            self._sayac_degerleri.append((e, d))
-        sh.addStretch(1)
-        dikey.addWidget(serit)
-
-        tuslar = QHBoxLayout()
-        tuslar.setContentsMargins(10, 8, 10, 8)
-        tuslar.setSpacing(10)
-
-        ray = QFrame()
-        ray.setObjectName("tusRayi")
-        rh = QHBoxLayout(ray)
-        rh.setContentsMargins(4, 4, 4, 4)
-        rh.setSpacing(4)
-        rh.addWidget(self._denetle)
-        rh.addWidget(self._sifirla)
-        tuslar.addWidget(ray)
-        tuslar.addStretch(1)
-
-        self._sim_rayi = QFrame()
-        self._sim_rayi.setObjectName("tusRayi")
-        sr = QHBoxLayout(self._sim_rayi)
-        sr.setContentsMargins(14, 4, 4, 4)
-        sr.setSpacing(10)
-        sr.addWidget(self._senaryo_etiketi)
-        sr.addWidget(self._senaryo)
-        self._sim_rayi.hide()
-        tuslar.addWidget(self._sim_rayi)
-        dikey.addLayout(tuslar)
-        # Yükseklik: sayaç şeridi + (tuş yüksekliği + ray dolgusu) + güverte dolgusu.
-        deste.setFixedHeight(36 + olcu("dugme_px") + 8 + 16)
-        return deste
 
     # --- aşamalar ---------------------------------------------------------
 
@@ -538,12 +500,20 @@ class DenetimPenceresi(QWidget):
         self._durum.setText(metin)
         _ton_ver(self._mesaj_kutusu, ton)
 
+    def _olay_yaz(self, satir: denetim_gorunumu.OlaySatiri) -> None:
+        if self._olaylar is None:
+            return
+        self._olaylar.ekle(satir)
+        self._bant.alarm_goster(*self._olaylar.sayilar())
+
     def _baglaniyor(self) -> None:
         self._makine_goster(denetim_gorunumu.makine_durumu("baglaniyor"))
         self._mesaj_goster("Kamera ve kol bağlanıyor…")
         self._kamera_lambasi.renk_ver(self._r["lamba_kapali"])
         self._hukumu_goster(denetim_gorunumu.bekleyen())
+        self._olculeri_goster(None)
         self._sayaclari_goster()
+        self._bant.alarm_goster(0, 0, 0)
 
     # --- işçiden gelenler -------------------------------------------------
 
@@ -555,12 +525,14 @@ class DenetimPenceresi(QWidget):
             "Parçayı kameranın önüne koyup Denetle'ye basın."
         )
         self._kamera_lambasi.renk_ver(self._r["iyi"])
+        self._olay_yaz(denetim_gorunumu.baglanti_olayi(kurulus_s))
         if senaryolar:
             for ad in senaryolar:
                 self._senaryo.addItem(_SENARYO_ETIKETLERI.get(ad, ad), ad)
             self._sim_rayi.show()
             self._senaryo.show()
             self._senaryo_etiketi.show()
+            self._serit.setFixedHeight(self._serit_genis_px)
         self._guncelle_dugme()
 
     def _sonuc_geldi(self, paket) -> None:
@@ -569,11 +541,13 @@ class DenetimPenceresi(QWidget):
         self._kare.goster(paket.kare_cizilmis_bgr)
         self._makine_goster(denetim_gorunumu.makine_durumu("sonuc", paket))
         self._hukumu_goster(denetim_gorunumu.hukum_gorunumu(paket))
+        self._olculeri_goster(paket)
         self._tabloyu_doldur(denetim_gorunumu.delik_satirlari(paket))
         self._kusurlar.doldur(denetim_gorunumu.kusur_satirlari(paket))
         self._kalite_meta.setText(f"denetim {denetim_gorunumu.sayi(paket.sure_s, 1)} s")
         self._sayaclari_goster()
         self._mesaj_goster("Sonuç hazır. Sıradaki parçayı koyup Denetle'ye basın.")
+        self._olay_yaz(denetim_gorunumu.olay_satiri(paket))
         # Kusur listesi göründü/gizlendi ve tablo doldu: yerleşimi ŞİMDİ
         # yeniden hesapla, sonra satırları yeni yüksekliğe göre ayarla.
         # Bunsuz kalite paneli kusurlu parçadaki boyunda donuyordu (ölçüldü:
@@ -588,11 +562,15 @@ class DenetimPenceresi(QWidget):
         self._makine_goster(denetim_gorunumu.makine_durumu("hata"))
         self._mesaj_goster(f"Hata: {mesaj}", "kotu")
         self._kamera_lambasi.renk_ver(self._r["kotu"])
+        self._olay_yaz(denetim_gorunumu.hata_olayi(mesaj))
         self._guncelle_dugme()
 
     # --- operatörden gelenler ---------------------------------------------
 
     def _denetle_istendi(self) -> None:
+        # Enter kısayolu pencere geneli: başka sayfa açıkken denetim BAŞLAMAZ.
+        if self._yigin.acik() != "denetim":
+            return
         if not self._hazir or self._mesgul:
             return
         self._mesgul = True
@@ -611,6 +589,13 @@ class DenetimPenceresi(QWidget):
         self._hukum.setText(gorunum.baslik)
         self._aciklama.setText(gorunum.aciklama)
         _ton_ver(self._hukum, denetim_gorunumu.TON[gorunum.renk])
+
+    def _olculeri_goster(self, paket) -> None:
+        for (etiket, deger, _), e, d in zip(
+            denetim_gorunumu.olculer(paket), self._olcu_etiketleri, self._olcu_degerleri
+        ):
+            e.setText(etiket)
+            d.setText(deger)
 
     def _sayaclari_goster(self) -> None:
         for (_, deger), (_, metin, ton) in zip(self._sayac_degerleri, self._sayac.alanlar()):
@@ -688,7 +673,8 @@ class DenetimPenceresi(QWidget):
         self._denetle.setEnabled(self._hazir and not self._mesgul)
 
     def _saati_yenile(self) -> None:
-        self._saat.setText(time.strftime("%H:%M:%S  %d.%m.%Y"))
+        self._saat.setText(time.strftime("%H:%M:%S"))
+        self._tarih.setText(time.strftime("%d.%m.%Y"))
 
     def closeEvent(self, olay) -> None:  # noqa: N802 — Qt adı
         """Kapanışta çocuk süreç düzgün kapatılır (kol/kamera bağlantısı açık kalmaz)."""

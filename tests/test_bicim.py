@@ -345,6 +345,10 @@ _HMI_METIN_CIFTLERI = [
     ("bant_yazi", "bant"), ("bant_ikincil", "bant"),
     ("vurgu_yazi", "vurgu"), ("vurgu_yazi", "vurgu_koyu"),
     ("kamera_yazi", "kamera_baslik"), ("kamera_yazi", "kamera"),
+    # Alt gezinti ve üst banttaki alarm sayaçları / büyük ölçü değerleri
+    ("vurgu_metin", "panel"), ("vurgu_metin", "bant"), ("secili_yazi", "secili_zemin"),
+    ("kotu_metin", "bant"), ("dikkat_metin", "bant"), ("yazi_ikincil", "bant"),
+    ("yazi", "yukseltilmis"),
 ]
 
 

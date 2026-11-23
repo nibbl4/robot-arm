@@ -610,6 +610,9 @@ operator:
     # Sağ sütunun (kalite sonucu, delik tablosu, kusurlar) genişliği.
     # Kamera soldaki esneyen alanı alır.
     sag_sutun_px: 470
+    # Olaylar sayfasında tutulan en çok satır; aşılınca en eskisi silinir
+    # (kayıt bellekte durur, sınırsız büyürse uzun vardiyada şişerdi).
+    olay_azami_adet: 500
 
   # ENDÜSTRİYEL PANEL TASARIM SİSTEMİ (Faz 20, 2026-11-23). Denetim penceresi
   # bunu kullanır (`arayuz/bicim.py: hmi_qss`). Öğretme penceresi eski
@@ -620,6 +623,10 @@ operator:
   # Gölge, gradient, saydamlık yok; paneller yüzey tonu ve ince çizgiyle
   # ayrılır. Tema seçimi `qt.tema`dan gelir (aynı çözücü, `bicim.tema_sec`).
   hmi:
+    # Alt gezintide görünen sayfalar, bu sırayla. Yeni sayfa = bir sınıf
+    # (arayuz/hmi_kabuk.py: Sayfa) + `arayuz/denetim_penceresi.py: _SAYFALAR`a
+    # bir satır + buraya bir ad. Çalışmayan sayfa için düğme KONMAZ.
+    sayfalar: [denetim, olaylar]
     yazi:
       # Dosyalar depoda (OFL lisansı yanında); bilgisayara kurulum gerekmez.
       # Yol DEPO KÖKÜNE göredir ve kod onu MUTLAK yola çevirir: Qt göreli
@@ -647,14 +654,19 @@ operator:
         kucuk: 12
         baslik: 13
         deger: 15
+        # Kalite panelindeki büyük ölçü değerleri (mono, mavi).
+        buyuk: 26
         dugme: 15
         durum: 20
         hukum: 24
     olcu:
       aralik_px: 6
       kose_px: 2
-      bant_px: 56
-      mesaj_px: 40
+      bant_px: 64
+      # Alt gezinti çubuğu: ikon + etiket düğmeleri ve sağda eylem bölgesi.
+      gezinti_px: 64
+      # Panellerin üstündeki mavi çizgi.
+      panel_cizgi_px: 3
       panel_baslik_px: 32
       tablo_satir_px: 32
       # Satırlar kalan yüksekliği doldurur ama bu değeri geçmez: 46 px'ten
@@ -668,7 +680,7 @@ operator:
       # Tuş ve durum lambasının kenarı. Lamba, düğmenin o an ne anlama
       # geldiğini renkten ayrı bir işaretle de söyler (yanık / sönük).
       lamba_px: 10
-      durum_alani_px: 300
+      durum_alani_px: 232
     # İki palet AYNI anahtarları taşır ve her metin/zemin çifti WCAG AA'yı
     # (4.5:1) geçmek zorundadır (`tests/test_bicim.py`).
     renkler:
@@ -677,7 +689,6 @@ operator:
         panel: "#f5f6f8"
         panel_baslik: "#eceff2"
         yukseltilmis: "#ffffff"   # tuş yüzü
-        kayik: "#e6eaee"          # tuş grubu rayı: panelden bir kademe içeride
         cizgi: "#b9c1ca"
         cizgi_ince: "#d9dee3"
         # TUŞ VE SEÇİCİ ÇERÇEVESİ ayrı renk: panel çizgileri bilerek soluk
@@ -687,18 +698,21 @@ operator:
         yazi: "#121820"
         yazi_ikincil: "#48525e"
         yazi_soluk: "#7a848f"     # devre dışı; okunması beklenmeyen
-        vurgu: "#1d5fa3"          # birincil eylem ve seçim
-        vurgu_koyu: "#164a80"
+        vurgu: "#1f56a3"          # birincil eylem ve seçim
+        vurgu_koyu: "#17427f"
+        vurgu_metin: "#1f56a3"    # büyük ölçü değerleri, seçili gezinti
+        secili_zemin: "#dbe6f5"   # seçili gezinti düğmesinin zemini
+        secili_yazi: "#1a4a8c"
         vurgu_yazi: "#ffffff"
-        bant: "#19212a"           # üst bant: tema değişse de koyu
-        bant_ayirici: "#2a3440"
-        bant_yazi: "#e9edf1"
-        bant_ikincil: "#9aa7b4"
+        bant: "#f3f4f6"           # üst bant ve alt gezinti
+        bant_ayirici: "#d3d8de"
+        bant_yazi: "#121820"
+        bant_ikincil: "#48525e"
         kamera: "#0d1115"
         kamera_baslik: "#151b21"
         kamera_yazi: "#b4bfca"
         bosta: "#4b5764"          # makine durumu: hazır, bağlanıyor
-        calisiyor: "#1d5fa3"
+        calisiyor: "#1f56a3"
         iyi: "#17784b"
         kotu: "#c22a1d"
         dikkat: "#e6a700"
@@ -720,7 +734,6 @@ operator:
         panel: "#212b37"
         panel_baslik: "#2a3644"
         yukseltilmis: "#324050"   # tuş yüzü
-        kayik: "#151c25"          # tuş grubu rayı: panelden bir kademe içeride
         cizgi: "#47566a"
         cizgi_ince: "#323f4e"
         kontrol_cizgi: "#7f8fa3"
@@ -729,11 +742,14 @@ operator:
         yazi_soluk: "#74828f"
         vurgu: "#2d72ba"
         vurgu_koyu: "#245c9a"
+        vurgu_metin: "#86b9f0"
+        secili_zemin: "#243a56"
+        secili_yazi: "#b4d4f7"
         vurgu_yazi: "#ffffff"
-        bant: "#121920"
-        bant_ayirici: "#222d38"
+        bant: "#1a232d"
+        bant_ayirici: "#2c3948"
         bant_yazi: "#e9eef3"
-        bant_ikincil: "#8fa0b1"
+        bant_ikincil: "#a3b1bf"
         kamera: "#0c1015"
         kamera_baslik: "#161d24"
         kamera_yazi: "#b4c0cc"

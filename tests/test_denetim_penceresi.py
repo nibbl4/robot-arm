@@ -339,3 +339,143 @@ def test_kalite_paneli_kusur_listesi_gizlenince_kuculuyor(qapp):
     assert saglam < kusurlu - 20, (saglam, kusurlu)
     # Sağlam parçada panelin boyu, ilk sağlam sonuçtakiyle aynı olmalı.
     pencere.close()
+
+
+# --- kabuk: sayfalar, gezinti, alarm sayaçları, olay kaydı -----------------
+
+
+def _kusurlu():
+    return BulguSatiri("vida_1_1", "vida", kalite.BULGU_ACILMAMIS, None, None, "")
+
+
+@qt_gerekli
+def test_sayfalar_ayardan_geliyor_ve_gezintide_dugmeleri_var(qapp):
+    pencere, _ = _pencere(qapp)
+    ayardaki = [str(a) for a in ayarlar.al(ayarlar.yukle("cell.yaml"), "operator.hmi.sayfalar")]
+    assert pencere._gezinti.anahtarlar() == ayardaki
+    assert ayardaki == ["denetim", "olaylar"]
+    assert pencere._yigin.acik() == "denetim"
+    pencere.close()
+
+
+@qt_gerekli
+def test_gezinti_dugmesi_sayfayi_degistiriyor_ve_eylem_bolgesi_ona_uyuyor(qapp):
+    pencere, _ = _pencere(qapp)
+    # Offscreen pencere gösterilmemiş: `isVisible` yerine açıkça gizlenmedi mi.
+    pencere._gezinti.tus("olaylar").click()
+    assert pencere._yigin.acik() == "olaylar"
+    assert pencere._gezinti.tus("olaylar").isChecked()
+    assert pencere._denetle.isHidden() and pencere._sifirla.isHidden()
+    assert pencere._gezinti.eylem_bolgesi.isHidden()
+    pencere._gezinti.tus("denetim").click()
+    assert pencere._yigin.acik() == "denetim"
+    assert not pencere._denetle.isHidden() and not pencere._sifirla.isHidden()
+    pencere.close()
+
+
+@qt_gerekli
+def test_enter_baska_sayfadayken_denetim_baslatmiyor(qapp):
+    pencere, isci = _pencere(qapp)
+    isci.hazir.emit(0.1, [])
+    pencere._gezinti.tus("olaylar").click()
+    pencere._denetle_istendi()  # Enter kısayolunun çağırdığı yer
+    assert isci.istekler == []
+    pencere._gezinti.tus("denetim").click()
+    pencere._denetle_istendi()
+    assert isci.istekler == [None]
+    pencere.close()
+
+
+@qt_gerekli
+def test_olay_kaydi_ve_alarm_sayaclari_ayni_sayiyi_gosteriyor(qapp):
+    pencere, isci = _pencere(qapp)
+    isci.hazir.emit(0.1, [])
+    isci.sonuc.emit(_paket(kalite.HUKUM_GECTI))
+    isci.sonuc.emit(_paket(kalite.HUKUM_KALDI, [_kusurlu()]))
+    isci.sonuc.emit(_paket(kalite.HUKUM_TEKRAR_BAK, sebep=kalite.SEBEP_DOYGUNLUK))
+    isci.basarisiz.emit("kamera kesildi")
+
+    olaylar = pencere._olaylar
+    assert [s.tur for s in olaylar.satirlar()] == ["Bilgi", "Hüküm", "Hüküm", "Hüküm", "Hata"]
+    # kırmızı: KALDI + hata, sarı: TEKRAR BAK, mavi: bağlantı bilgisi + GEÇTİ
+    assert olaylar.sayilar() == (2, 1, 2)
+    b = pencere._bant
+    assert (b.alarm_kotu.text(), b.alarm_dikkat.text(), b.alarm_bilgi.text()) == ("2", "1", "2")
+    # En yeni en üstte.
+    assert "kamera kesildi" in olaylar._tablo.item(0, 2).text()
+    pencere.close()
+
+
+@qt_gerekli
+def test_alarm_sayacina_tiklamak_olaylari_aciyor(qapp):
+    pencere, _ = _pencere(qapp)
+    pencere._bant.alarm_kotu.click()
+    assert pencere._yigin.acik() == "olaylar"
+    pencere.close()
+
+
+@qt_gerekli
+def test_olay_kaydi_azami_adedi_asmiyor(qapp):
+    from arayuz import denetim_gorunumu as g
+    from arayuz.olay_sayfasi import OlaySayfasi
+    from arayuz import bicim
+
+    hmi = ayarlar.al(ayarlar.yukle("cell.yaml"), "operator.hmi")
+    from arayuz import yazi
+
+    yazi.yukle(hmi)
+    sayfa = OlaySayfasi(hmi, bicim.hmi_palet(hmi, "acik"), 3)
+    for i in range(5):
+        sayfa.ekle(g.hata_olayi(f"olay {i}"))
+    assert len(sayfa.satirlar()) == 3 == sayfa._tablo.rowCount()
+    assert sayfa._tablo.item(0, 2).text() == "olay 4"  # en yeni üstte
+    assert sayfa.satirlar()[0].metin == "olay 2"  # en eskiler silindi
+
+
+@qt_gerekli
+def test_buyuk_olcu_degerleri_pakete_gore_doluyor(qapp):
+    pencere, isci = _pencere(qapp)
+    isci.hazir.emit(0.1, [])
+    assert [d.text() for d in pencere._olcu_degerleri] == ["—", "—"]
+    kayik = BulguSatiri("vida_1_1", "vida", kalite.BULGU_KAYMIS, 1.97, 13.2, "")
+    iyi = BulguSatiri("vida_0_1", "vida", kalite.BULGU_TAMAM, 0.03, 13.3, "")
+    isci.sonuc.emit(_paket(kalite.HUKUM_KALDI, [iyi, kayik]))
+    assert [d.text() for d in pencere._olcu_degerleri] == ["1,97", "1"]
+    pencere.close()
+
+
+@qt_gerekli
+def test_bilinmeyen_ya_da_eksik_sayfa_ayari_pencereyi_acmiyor(qapp):
+    from arayuz.denetim_penceresi import DenetimPenceresi
+
+    for liste, parca in ((["denetim", "yok_boyle_sayfa"], "tanimsiz"), (["olaylar"], "denetim")):
+        cfg = ayarlar.yukle("cell.yaml")
+        cfg["operator"]["hmi"]["sayfalar"] = liste
+        with pytest.raises(ValueError, match=parca):
+            DenetimPenceresi({}, cfg, {}, isci=_sahte_isci())
+
+
+@qt_gerekli
+def test_ikon_dosyalari_var_ve_yukleniyor(qapp):
+    from arayuz import hmi_kabuk
+
+    for ad in ("denetim", "olaylar", "kamera", "hata", "uyari", "bilgi"):
+        pm = hmi_kabuk.ikon_pixmap(ad, "#1f56a3", 24)
+        assert not pm.isNull()
+    with pytest.raises(FileNotFoundError):
+        hmi_kabuk.ikon_pixmap("yok_boyle_ikon", "#000000", 24)
+
+
+@qt_gerekli
+def test_ikon_rengi_gercekten_uygulaniyor(qapp):
+    """`currentColor` yerine verilen renk yazılmalı; yoksa ikon siyah çıkar ve
+    koyu temada görünmez olurdu."""
+    from arayuz import hmi_kabuk
+
+    img = hmi_kabuk.ikon_pixmap("hata", "#ff0000", 24).toImage()
+    kirmizi = sum(
+        1 for x in range(img.width()) for y in range(img.height())
+        if img.pixelColor(x, y).alpha() > 200 and img.pixelColor(x, y).red() > 200
+        and img.pixelColor(x, y).green() < 60
+    )
+    assert kirmizi > 20, kirmizi

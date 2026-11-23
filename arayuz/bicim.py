@@ -178,13 +178,14 @@ def hmi_qss(hmi_cfg: Mapping[str, Any], tema: str) -> str:
 
     kose = int(ayarlar.al(hmi_cfg, "olcu.kose_px"))
     tablo_baslik = int(ayarlar.al(hmi_cfg, "olcu.panel_baslik_px")) - 4
+    cizgi_px = int(ayarlar.al(hmi_cfg, "olcu.panel_cizgi_px"))
 
     kurallar = [
         f'* {{ font-family: "{ana}"; font-size: {bp("govde")}px; color: {r["yazi"]}; }}',
         f'*[mono="true"] {{ font-family: "{teknik}"; }}',
         f"QWidget#hmi {{ background: {r['zemin']}; }}",
-        # --- üst bant: tema değişse de koyu ---
-        f"QFrame#bant {{ background: {r['bant']}; }}",
+        # --- üst bant: açık temada açık gri, koyu temada koyu; mesaj alanı bandın içinde ---
+        f"QFrame#bant {{ background: {r['bant']}; border-bottom: 1px solid {r['bant_ayirici']}; }}",
         f"QFrame#bant QLabel {{ color: {r['bant_yazi']}; }}",
         f"QFrame#bant QLabel#bantBaslik {{ font-size: {bp('govde')}px; font-weight: 600; }}",
         f"QFrame#bant QLabel#bantIkincil {{ color: {r['bant_ikincil']}; font-size: {bp('kucuk')}px; }}",
@@ -199,19 +200,26 @@ def hmi_qss(hmi_cfg: Mapping[str, Any], tema: str) -> str:
     kurallar += [
         f"QFrame#durumAlani QLabel#durumKelime {{ font-size: {bp('durum')}px; font-weight: 600; }}",
         f"QFrame#durumAlani QLabel#durumAlt {{ font-size: {bp('kucuk')}px; }}",
-        # --- mesaj satırı ---
-        f"QFrame#mesaj {{ background: {r['panel']}; border-bottom: 1px solid {r['cizgi_ince']}; }}",
-        f'QFrame#mesaj[ton="kotu"] {{ background: {r["kotu_zemin"]}; }}',
-        f'QFrame#mesaj[ton="dikkat"] {{ background: {r["dikkat_zemin"]}; }}',
-        f"QFrame#mesaj QLabel#mesajMetin {{ color: {r['yazi_ikincil']}; }}",
+        # --- mesaj alanı: bandın ortasında, ayrı şerit değil ---
+        f"QFrame#mesaj {{ background: {r['yukseltilmis']}; border: 1px solid {r['cizgi']}; border-radius: {kose}px; }}",
+        f'QFrame#mesaj[ton="kotu"] {{ background: {r["kotu_zemin"]}; border-color: {r["kotu"]}; }}',
+        f'QFrame#mesaj[ton="dikkat"] {{ background: {r["dikkat_zemin"]}; border-color: {r["dikkat"]}; }}',
+        f"QFrame#mesaj QLabel#mesajMetin {{ color: {r['yazi']}; font-size: {bp('baslik')}px; }}",
         f'QFrame#mesaj[ton="kotu"] QLabel#mesajMetin {{ color: {r["kotu_metin"]}; font-weight: 500; }}',
         f'QFrame#mesaj[ton="dikkat"] QLabel#mesajMetin {{ color: {r["dikkat_metin"]}; font-weight: 500; }}',
+        # --- alarm sayaçları (üst bant) ---
+        f"QPushButton#alarmSayac {{ background: transparent; border: 0; padding: 0 6px; min-width: 46px;"
+        f" font-size: {bp('deger')}px; font-weight: 500; color: {r['vurgu_metin']}; }}",
+        f'QPushButton#alarmSayac[ton="kotu"] {{ color: {r["kotu_metin"]}; }}',
+        f'QPushButton#alarmSayac[ton="dikkat"] {{ color: {r["dikkat_metin"]}; }}',
+        f'QPushButton#alarmSayac[bos="true"] {{ color: {r["bant_ikincil"]}; }}',
+        f"QPushButton#alarmSayac:hover {{ background: {r['panel_baslik']}; }}",
         # --- paneller: yüzey tonu + ince çizgi, köşe neredeyse keskin ---
-        f"QFrame#panel {{ background: {r['panel']}; border: 1px solid {r['cizgi_ince']}; border-radius: {kose}px; }}",
-        f"QFrame#panelBaslik {{ background: {r['panel_baslik']}; border: 0; border-bottom: 1px solid {r['cizgi_ince']}; }}",
-        f"QFrame#panelBaslik QLabel {{ color: {r['yazi_ikincil']}; font-size: {bp('baslik')}px; font-weight: 600; }}",
+        f"QFrame#panel {{ background: {r['panel']}; border: 1px solid {r['cizgi_ince']}; border-top: {cizgi_px}px solid {r['vurgu']}; border-radius: {kose}px; }}",
+        f"QFrame#panelBaslik {{ background: transparent; border: 0; border-bottom: 1px solid {r['cizgi_ince']}; }}",
+        f"QFrame#panelBaslik QLabel {{ color: {r['yazi']}; font-size: {bp('govde')}px; font-weight: 600; }}",
         f"QFrame#panelBaslik QLabel#panelMeta {{ font-size: {bp('kucuk')}px; font-weight: 400; }}",
-        f"QFrame#kameraPanel {{ background: {r['kamera']}; border: 1px solid {r['kamera_baslik']}; border-radius: {kose}px; }}",
+        f"QFrame#kameraPanel {{ background: {r['kamera']}; border: 1px solid {r['kamera_baslik']}; border-top: {cizgi_px}px solid {r['vurgu']}; border-radius: {kose}px; }}",
         f"QFrame#kameraBaslik {{ background: {r['kamera_baslik']}; border: 0; }}",
         f"QFrame#kameraBaslik QLabel {{ color: {r['kamera_yazi']}; font-size: {bp('baslik')}px; font-weight: 600; }}",
         f"QFrame#kameraBaslik QLabel#panelMeta {{ font-size: {bp('kucuk')}px; font-weight: 400; }}",
@@ -223,28 +231,35 @@ def hmi_qss(hmi_cfg: Mapping[str, Any], tema: str) -> str:
         f'QLabel#hukumRozet[ton="kotu"] {{ background: {r["kotu"]}; color: {r["durum_yazi"]}; }}',
         f'QLabel#hukumRozet[ton="dikkat"] {{ background: {r["dikkat"]}; color: {r["dikkat_ust_yazi"]}; }}',
         f"QLabel#aciklama {{ color: {r['yazi_ikincil']}; }}",
+        # --- büyük ölçü değerleri: mono, mavi, yanında küçük birim ---
+        f"QLabel#olcuEtiket {{ color: {r['yazi_ikincil']}; font-size: {bp('kucuk')}px; font-weight: 500; }}",
+        f"QLabel#buyukDeger {{ color: {r['vurgu_metin']}; font-size: {bp('buyuk')}px; font-weight: 500; }}",
+        f"QLabel#birim {{ color: {r['yazi_ikincil']}; font-size: {bp('kucuk')}px; }}",
         # --- kusur satırları: numara rozeti kadrajdaki rozetle aynı sayı ---
         f"QFrame#kusurSatiri {{ border: 0; border-top: 1px solid {r['cizgi_ince']}; background: transparent; }}",
         f"QLabel#noRozet {{ background: {r['kotu']}; color: {r['durum_yazi']}; border-radius: {kose}px;"
         f" font-size: {bp('kucuk')}px; font-weight: 500; }}",
         # --- delik tablosu: dikey çizgi yok, satır ayırıcı ince ---
-        f"QTableWidget#delikTablosu {{ background: {r['panel']}; border: 0; font-size: {bp('baslik')}px; }}",
-        f"QTableWidget#delikTablosu::item {{ border: 0; border-bottom: 1px solid {r['cizgi_ince']}; padding: 0 8px; }}",
+        f"QTableWidget#delikTablosu, QTableWidget#olayTablosu {{ background: {r['panel']}; border: 0; font-size: {bp('baslik')}px; }}",
+        f"QTableWidget#delikTablosu::item, QTableWidget#olayTablosu::item {{ border: 0; border-bottom: 1px solid {r['cizgi_ince']}; padding: 0 8px; }}",
         f"QHeaderView::section {{ background: {r['panel']}; color: {r['yazi_ikincil']}; border: 0;"
         f" border-bottom: 1px solid {r['cizgi']}; padding: 0 8px; height: {tablo_baslik}px;"
         f" font-size: {bp('kucuk')}px; font-weight: 600; }}",
-        # --- kontrol güvertesi ---
-        f"QFrame#deste {{ background: {r['panel']}; border: 0; border-top: 1px solid {r['cizgi']}; }}",
-        f"QFrame#sayacSeridi {{ border: 0; border-bottom: 1px solid {r['cizgi_ince']}; }}",
+        # --- sayfanın altındaki sayaç şeridi ---
+        f"QFrame#sayacSeridi {{ background: {r['panel']}; border: 0; border-top: 1px solid {r['cizgi']}; }}",
         f"QLabel#sayacEtiket {{ color: {r['yazi_ikincil']}; font-size: {bp('kucuk')}px; font-weight: 500; }}",
         f"QLabel#sayacDeger {{ font-size: {bp('deger')}px; font-weight: 500; }}",
         f'QLabel#sayacDeger[ton="iyi"] {{ color: {r["iyi_metin"]}; }}',
         f'QLabel#sayacDeger[ton="kotu"] {{ color: {r["kotu_metin"]}; }}',
         f'QLabel#sayacDeger[ton="dikkat"] {{ color: {r["dikkat_metin"]}; }}',
         f"QFrame#ayirici {{ background: {r['cizgi_ince']}; }}",
-        # Tuş rayı: panelden bir kademe İÇERİDE, tuşlar onun içinde.
-        f"QFrame#tusRayi {{ background: {r['kayik']}; border-radius: {kose + 2}px; }}",
-        f"QLabel#raySerit {{ color: {r['yazi_ikincil']}; font-size: {bp('kucuk')}px; font-weight: 600; }}",
+        # --- alt gezinti: ikon + etiket; seçili olan açık mavi zeminli, mavi alt çizgili ---
+        f"QFrame#gezinti {{ background: {r['bant']}; border: 0; border-top: 1px solid {r['bant_ayirici']}; }}",
+        f"QToolButton#gezintiTus {{ background: transparent; border: 0; border-bottom: 3px solid transparent;"
+        f" color: {r['yazi_ikincil']}; font-size: {bp('kucuk')}px; font-weight: 500; padding: 6px 12px 4px 12px; }}",
+        f"QToolButton#gezintiTus:hover {{ background: {r['panel_baslik']}; }}",
+        f"QToolButton#gezintiTus:checked {{ background: {r['secili_zemin']}; color: {r['secili_yazi']};"
+        f" border-bottom: 3px solid {r['vurgu']}; font-weight: 600; }}",
         # --- tuşlar: düz yüz, alt kenar biraz kalın (basılı tuş hissi), gradient yok.
         # Çerçeve `kontrol_cizgi`: parmakla basılan yerin sınırı WCAG 1.4.11'in
         # 3:1'ini geçmeli (panel çizgileri bilerek soluk, tuş değil). ---
