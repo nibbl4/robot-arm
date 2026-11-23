@@ -598,14 +598,159 @@ operator:
   # Kalite denetimi penceresi (Faz 20, arayuz/denetim_penceresi.py).
   denetim:
     pencere_adi: Kalite denetimi
-    # Pencerenin açılış boyutu (genişlik, yükseklik) piksel. Operatörün
-    # tableti ÖLÇÜLMEDİ; kaydedilmiş boyut gelince o kullanılır.
-    acilis_boyutu_px: [1100, 680]
-    # Sağ panelin genişliği. Kare soldaki esneyen alanı alır.
-    panel_genisligi_px: 380
-    # Hüküm yazısının (GEÇTİ / KALDI / TEKRAR BAK) boyutu. Ekranın en önemli
-    # tek şeyi bu; operatör parçaya bakarken kol uzunluğunda okuyabilmeli.
-    hukum_yazi_px: 48
+    # Bantta pencere adının üstünde duran hücre adı.
+    hucre_adi: Vidalama hücresi 1
+    # Bantta "Mod" alanının değeri. Bu pencerede kol HAREKET ETMEZ
+    # (yetenek/denetim.py); operatör bunu ekranda görmeli.
+    mod_adi: Denetim · kol sabit
+    # Açılış boyutu: 10" endüstriyel dokunmatik panellerin yaygın
+    # çözünürlüğü 1280x800. Operatörün gerçek ekranı ÖLÇÜLMEDİ; pencere
+    # yeniden boyutlanabilir ve kamera alanı esner.
+    acilis_boyutu_px: [1280, 800]
+    # Sağ sütunun (kalite sonucu, delik tablosu, kusurlar) genişliği.
+    # Kamera soldaki esneyen alanı alır.
+    sag_sutun_px: 470
+
+  # ENDÜSTRİYEL PANEL TASARIM SİSTEMİ (Faz 20, 2026-11-23). Denetim penceresi
+  # bunu kullanır (`arayuz/bicim.py: hmi_qss`). Öğretme penceresi eski
+  # `qt.renkler` paletinde kalıyor; taşınması Q8'in işi.
+  #
+  # İLKE: renk DURUM anlatır, süs değildir. Normal çalışma nötr tonlarla
+  # çizilir; kırmızı ve sarı yalnız operatörün dikkatini istediğimiz yerde.
+  # Gölge, gradient, saydamlık yok; paneller yüzey tonu ve ince çizgiyle
+  # ayrılır. Tema seçimi `qt.tema`dan gelir (aynı çözücü, `bicim.tema_sec`).
+  hmi:
+    yazi:
+      # Dosyalar depoda (OFL lisansı yanında); bilgisayara kurulum gerekmez.
+      # Yol DEPO KÖKÜNE göredir ve kod onu MUTLAK yola çevirir: Qt göreli
+      # yolu SESSİZCE reddediyor (ölçüldü, 2026-11-23: addApplicationFont -1
+      # döndü ve Qt uyarmadan sistem yazısına geçti).
+      dizin: assets/fonts
+      dosyalar:
+        - IBMPlexSans-Regular.ttf
+        - IBMPlexSans-Medium.ttf
+        - IBMPlexSans-SemiBold.ttf
+        - IBMPlexMono-Regular.ttf
+        - IBMPlexMono-Medium.ttf
+      ana: IBM Plex Sans
+      teknik: IBM Plex Mono
+      # Ekranda kullanılan ağırlıklar. Açılışta HER BİRİ gerçek bir yüze
+      # eşleşmek zorunda, yoksa pencere açılmaz (`arayuz/yazi.py`).
+      # Mono'nun 600'ü YOK: istenseydi Qt sessizce 500'e düşerdi (ölçüldü).
+      agirliklar:
+        ana: [400, 500, 600]
+        teknik: [400, 500]
+      # Yazı boyutları, piksel. Hiyerarşi boyuttan çok ağırlık ve renkle
+      # kurulur; en büyük yazı (kalite sonucu) 24 px.
+      boyut_px:
+        govde: 14
+        kucuk: 12
+        baslik: 13
+        deger: 15
+        dugme: 15
+        durum: 20
+        hukum: 24
+    olcu:
+      aralik_px: 6
+      kose_px: 2
+      bant_px: 56
+      mesaj_px: 40
+      panel_baslik_px: 32
+      tablo_satir_px: 32
+      # Satırlar kalan yüksekliği doldurur ama bu değeri geçmez: 46 px'ten
+      # yüksek satırda 13 px'lik sayı ile satır sınırı arasındaki boşluk
+      # "gevşek" görünüyor (gerçek ekran görüntüsünden).
+      tablo_satir_azami_px: 46
+      # Kontrol tuşlarının yüksekliği. `qt.dokunma_hedefi_px` (48) bir
+      # TABANDIR; ana tuşlar onun üstünde, çünkü operatör onlara parçayı
+      # tutarken, bakmadan basar.
+      dugme_px: 56
+      # Tuş ve durum lambasının kenarı. Lamba, düğmenin o an ne anlama
+      # geldiğini renkten ayrı bir işaretle de söyler (yanık / sönük).
+      lamba_px: 10
+      durum_alani_px: 300
+    # İki palet AYNI anahtarları taşır ve her metin/zemin çifti WCAG AA'yı
+    # (4.5:1) geçmek zorundadır (`tests/test_bicim.py`).
+    renkler:
+      acik:
+        zemin: "#dfe3e7"          # pencere zemini, panellerin arası
+        panel: "#f5f6f8"
+        panel_baslik: "#eceff2"
+        yukseltilmis: "#ffffff"   # tuş yüzü
+        kayik: "#e6eaee"          # tuş grubu rayı: panelden bir kademe içeride
+        cizgi: "#b9c1ca"
+        cizgi_ince: "#d9dee3"
+        # TUŞ VE SEÇİCİ ÇERÇEVESİ ayrı renk: panel çizgileri bilerek soluk
+        # (1.68:1) ama parmakla basılan yerin sınırı WCAG 1.4.11'in 3:1'ini
+        # geçmeli. Her yüzeyde (beyaz tuş yüzü, panel, pencere zemini) ölçüldü.
+        kontrol_cizgi: "#6f7c8b"
+        yazi: "#121820"
+        yazi_ikincil: "#48525e"
+        yazi_soluk: "#7a848f"     # devre dışı; okunması beklenmeyen
+        vurgu: "#1d5fa3"          # birincil eylem ve seçim
+        vurgu_koyu: "#164a80"
+        vurgu_yazi: "#ffffff"
+        bant: "#19212a"           # üst bant: tema değişse de koyu
+        bant_ayirici: "#2a3440"
+        bant_yazi: "#e9edf1"
+        bant_ikincil: "#9aa7b4"
+        kamera: "#0d1115"
+        kamera_baslik: "#151b21"
+        kamera_yazi: "#b4bfca"
+        bosta: "#4b5764"          # makine durumu: hazır, bağlanıyor
+        calisiyor: "#1d5fa3"
+        iyi: "#17784b"
+        kotu: "#c22a1d"
+        dikkat: "#e6a700"
+        durum_yazi: "#ffffff"     # bosta/calisiyor/iyi/kotu üstünde
+        dikkat_ust_yazi: "#171100"  # sarı üstünde koyu yazı
+        iyi_metin: "#136a41"
+        kotu_metin: "#a3200f"
+        dikkat_metin: "#6a4c00"
+        iyi_zemin: "#e0f0e6"
+        kotu_zemin: "#f8e0dc"
+        dikkat_zemin: "#fbefc8"
+        lamba_kapali: "#a8b0b9"
+      # KOYU TEMA ARDUVAZ TONLU, siyah değil (2026-11-23): zemin ile paneller
+      # arasında gözle ayırt edilir ama sert olmayan bir basamak var; en koyu
+      # yer kamera görüntüsü, tıpkı gerçek endüstriyel panellerde olduğu gibi
+      # (görüntü çevresini sönük gösterip parçaya odaklatır).
+      koyu:
+        zemin: "#141b24"          # panellerin arası
+        panel: "#212b37"
+        panel_baslik: "#2a3644"
+        yukseltilmis: "#324050"   # tuş yüzü
+        kayik: "#151c25"          # tuş grubu rayı: panelden bir kademe içeride
+        cizgi: "#47566a"
+        cizgi_ince: "#323f4e"
+        kontrol_cizgi: "#7f8fa3"
+        yazi: "#e9eef3"
+        yazi_ikincil: "#adbac8"
+        yazi_soluk: "#74828f"
+        vurgu: "#2d72ba"
+        vurgu_koyu: "#245c9a"
+        vurgu_yazi: "#ffffff"
+        bant: "#121920"
+        bant_ayirici: "#222d38"
+        bant_yazi: "#e9eef3"
+        bant_ikincil: "#8fa0b1"
+        kamera: "#0c1015"
+        kamera_baslik: "#161d24"
+        kamera_yazi: "#b4c0cc"
+        bosta: "#5b6b7b"
+        calisiyor: "#2d72ba"
+        iyi: "#1b7d4f"
+        kotu: "#c93126"
+        dikkat: "#e6a700"
+        durum_yazi: "#ffffff"
+        dikkat_ust_yazi: "#171100"
+        iyi_metin: "#63d69c"
+        kotu_metin: "#ff9a8e"
+        dikkat_metin: "#f6cc5a"
+        iyi_zemin: "#1b3d2f"
+        kotu_zemin: "#442421"
+        dikkat_zemin: "#443612"
+        lamba_kapali: "#56626f"
 
   # `cikis_tuslari` BURADAN SİLİNDİ (2026-10-20). Okuyanı yoktu — ölçüldü:
   # depoda `operator.cikis_tuslari` okuyan tek satır bile yok, yalnız
@@ -682,6 +827,14 @@ operator:
     # okunmuyor). 1.0 tamamen kapatır, 0.0 hiç çizmez.
     etiket_dolgusu_px: 3
     etiket_serit_saydamligi: 0.65
+    # NUMARALI ROZET (kalite denetimi, `Isaret.no`): yazılı etiket yerine
+    # halkanın sağ üstünde küçük dolu daire ve içinde delik numarası. Çap 20
+    # px: iki komşu deliğin rozeti, delik aralığından (~96 px) küçük olduğu
+    # için birbirine binemez (yazılı etiket 80 px idi ve biniyordu).
+    numara_yaricap_px: 10
+    numara_kaymasi_px: [15, -15]   # halka merkezine göre [x, y]
+    numara_yazi_olcegi: 0.5
+    numara_yazi_kalinligi: 1
 
   # BGR sırası (OpenCV düzeni), RGB değil.
   renkler:
@@ -707,6 +860,11 @@ operator:
     kalite_kusur: [60, 60, 235]
     kalite_belirsiz: [60, 200, 255]
     kalite_yok: [60, 60, 235]
+    # Numara rozetinin çerçevesi ve rakam renkleri (koyu/açık rakam, zemin
+    # parlaklığına göre seçilir: vision/cizim.py `_numara_ciz`).
+    numara_cerceve: [20, 20, 22]
+    numara_koyu: [20, 20, 22]
+    numara_acik: [255, 255, 255]
 
     # --- önizleme (Faz 18 PR 4) ---
     # Bu iki sınıf YALNIZ öğretme önizlemesinde çizilir. Çevrimin ekranında

@@ -41,8 +41,8 @@ def test_bilinmeyen_tekrar_sebebi_yine_de_cumle_verir():
 
 def test_kusur_cumleleri_deligi_adiyla_ve_sayiyla_anlatir():
     assert "açılmamış" in g.kusur_cumlesi(_b("vida_1_1", kalite.BULGU_ACILMAMIS))
-    assert "0.80 mm" in g.kusur_cumlesi(_b("vida_1_1", kalite.BULGU_KAYMIS, sapma=0.8))
-    assert "14.9 mm" in g.kusur_cumlesi(_b("vida_0_1", kalite.BULGU_CAP_HATALI, cap=14.9))
+    assert "0,80 mm" in g.kusur_cumlesi(_b("vida_1_1", kalite.BULGU_KAYMIS, sapma=0.8))
+    assert "14,9 mm" in g.kusur_cumlesi(_b("vida_0_1", kalite.BULGU_CAP_HATALI, cap=14.9))
     assert "pim takılı görünmüyor" in g.kusur_cumlesi(_b("pim_0_0", kalite.BULGU_ICI_YANLIS, tip="pim"))
     assert "içi boş olmalıydı" in g.kusur_cumlesi(_b("vida_1_2", kalite.BULGU_ICI_YANLIS))
     assert g.kusur_cumlesi(_b("vida_0_2", kalite.BULGU_TAMAM)) is None
@@ -60,3 +60,20 @@ def test_sayac_sayar_ve_en_sik_kusuru_bulur():
     s.sifirla()
     assert s.toplam == 0 and s.en_cok_kusur() is None
     assert s.satirlar()[-1].endswith("—")
+
+
+def test_delik_satirlari_ve_kusur_satirlari_ayni_numarayi_veriyor():
+    """Kadrajdaki rozet, tablodaki No ve kusur satırının numarası AYNI sayı:
+    hepsi `paket.bulgular` sırasından 1'den başlıyor."""
+    paket = _paket(
+        kalite.HUKUM_KALDI,
+        [_b("pim_0", kalite.BULGU_TAMAM), _b("vida_1", kalite.BULGU_KAYMIS, sapma=2.0),
+         _b("vida_2", kalite.BULGU_TAMAM), _b("vida_3", kalite.BULGU_ACILMAMIS)],
+    )
+    assert [s.no for s in g.delik_satirlari(paket)] == [1, 2, 3, 4]
+    assert [no for no, _ in g.kusur_satirlari(paket)] == [2, 4]
+
+
+def test_banttaki_durum_suresi_tekrar_etmiyor():
+    paket = _paket(kalite.HUKUM_KALDI, [_b("v", kalite.BULGU_ACILMAMIS)])
+    assert "s" not in g.makine_durumu("sonuc", paket).alt.split()  # süre kalite panelinde

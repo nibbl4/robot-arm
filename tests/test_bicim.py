@@ -316,3 +316,94 @@ def test_sifir_boyutlu_kayit_gecersiz() -> None:
 def test_ekran_yokken_gecersiz() -> None:
     """Ekran listesi boş gelirse (başsız ortam) kayıt kullanılmaz."""
     assert not bicim.gecerli_yerlesim((100, 100, 800, 600), [])
+
+
+# --- endüstriyel panel tasarım sistemi (operator.hmi, Faz 20) --------------
+#
+# Tasarımın "renk durum anlatır" ilkesi burada SAYIYA bağlanıyor: iki tema
+# aynı anahtarları taşıyor, her metin/zemin çifti AA'yı geçiyor, tuşun
+# çerçevesi 3:1'i geçiyor ve stil dosyası yalnız ayardaki yazı ağırlıklarını
+# istiyor (Qt olmayan bir ağırlık istenirse sessizce en yakınına düşer).
+
+
+@pytest.fixture(scope="module")
+def hmi_cfg() -> dict:
+    return ayarlar.al(ayarlar.yukle("cell.yaml"), "operator.hmi")
+
+
+_HMI_METIN_CIFTLERI = [
+    ("yazi", "panel"), ("yazi", "panel_baslik"), ("yazi", "yukseltilmis"),
+    ("yazi_ikincil", "panel"), ("yazi_ikincil", "panel_baslik"),
+    ("yazi_ikincil", "yukseltilmis"), ("yazi_ikincil", "zemin"),
+    ("durum_yazi", "bosta"), ("durum_yazi", "calisiyor"),
+    ("durum_yazi", "iyi"), ("durum_yazi", "kotu"),
+    ("dikkat_ust_yazi", "dikkat"),
+    ("iyi_metin", "iyi_zemin"), ("kotu_metin", "kotu_zemin"),
+    ("dikkat_metin", "dikkat_zemin"),
+    ("iyi_metin", "panel"), ("kotu_metin", "panel"), ("dikkat_metin", "panel"),
+    ("iyi_metin", "panel_baslik"), ("kotu_metin", "panel_baslik"),
+    ("bant_yazi", "bant"), ("bant_ikincil", "bant"),
+    ("vurgu_yazi", "vurgu"), ("vurgu_yazi", "vurgu_koyu"),
+    ("kamera_yazi", "kamera_baslik"), ("kamera_yazi", "kamera"),
+]
+
+
+def test_hmi_iki_tema_AYNI_renk_adlarini_tasiyor(hmi_cfg) -> None:
+    acik = set(bicim.hmi_palet(hmi_cfg, bicim.TEMA_ACIK))
+    koyu = set(bicim.hmi_palet(hmi_cfg, bicim.TEMA_KOYU))
+    assert acik == koyu, f"temalar ayrisiyor: {sorted(acik ^ koyu)}"
+
+
+@pytest.mark.parametrize("tema", [bicim.TEMA_ACIK, bicim.TEMA_KOYU])
+@pytest.mark.parametrize("yazi,zemin", _HMI_METIN_CIFTLERI)
+def test_hmi_metin_kontrasti_AA_siniri_ustunde(hmi_cfg, tema, yazi, zemin) -> None:
+    palet = bicim.hmi_palet(hmi_cfg, tema)
+    oran = kontrast(palet[yazi], palet[zemin])
+    assert oran >= _AA_SINIRI, f"{tema} {yazi}/{zemin}: {oran:.2f}:1"
+
+
+@pytest.mark.parametrize("tema", [bicim.TEMA_ACIK, bicim.TEMA_KOYU])
+@pytest.mark.parametrize("zemin", ["yukseltilmis", "panel", "zemin"])
+def test_hmi_tus_cercevesi_grafik_sinirinin_ustunde(hmi_cfg, tema, zemin) -> None:
+    """Parmakla basılan yerin sınırı: WCAG 1.4.11 (3:1). Panel çizgileri
+    BİLEREK soluk (`cizgi`, `cizgi_ince`) — o ayrım dekoratif, tuş değil;
+    ölçüldü: 1.68:1 ve test onları istemiyor."""
+    palet = bicim.hmi_palet(hmi_cfg, tema)
+    assert kontrast(palet["kontrol_cizgi"], palet[zemin]) >= _GRAFIK_SINIRI
+
+
+def test_hmi_qss_yalniz_ayardaki_yazi_agirliklarini_istiyor(hmi_cfg) -> None:
+    """Qt olmayan bir ağırlık istenirse SESSİZCE en yakınına düşer (ölçüldü:
+    IBM Plex Mono 600 yok, Qt 500 verdi). `arayuz/yazi.py` açılışta ayardaki
+    ağırlıkları doğrular; bu test stil dosyasının onların dışına çıkmadığını
+    doğrular, yani ikisi birlikte boşluksuz."""
+    import re
+
+    yazi_cfg = ayarlar.al(hmi_cfg, "yazi")
+    izinli = {
+        int(a) for liste in ayarlar.al(yazi_cfg, "agirliklar").values() for a in liste
+    }
+    metin = bicim.hmi_qss(hmi_cfg, bicim.TEMA_KOYU)
+    istenen = {int(a) for a in re.findall(r"font-weight:\s*(\d+)", metin)}
+    assert istenen, "stil dosyasi hic agirlik istemiyor"
+    assert istenen <= izinli, f"ayarda olmayan agirlik: {sorted(istenen - izinli)}"
+    # Yalnız ayardaki iki aile adı kullanılıyor.
+    aileler = set(re.findall(r'font-family:\s*"([^"]+)"', metin))
+    assert aileler == {str(ayarlar.al(yazi_cfg, "ana")), str(ayarlar.al(yazi_cfg, "teknik"))}
+
+
+def test_hmi_qss_iki_temada_uretiliyor_ve_renk_ayardan_geliyor(hmi_cfg) -> None:
+    for tema in (bicim.TEMA_ACIK, bicim.TEMA_KOYU):
+        palet = bicim.hmi_palet(hmi_cfg, tema)
+        metin = bicim.hmi_qss(hmi_cfg, tema)
+        assert palet["panel"] in metin and palet["kotu"] in metin
+    # Açık temanın paneli koyu stil dosyasında görünmemeli.
+    assert bicim.hmi_palet(hmi_cfg, bicim.TEMA_ACIK)["panel"] not in bicim.hmi_qss(
+        hmi_cfg, bicim.TEMA_KOYU
+    )
+
+
+def test_hmi_dugmeleri_dokunma_hedefinin_ustunde(hmi_cfg, qt_cfg) -> None:
+    assert int(ayarlar.al(hmi_cfg, "olcu.dugme_px")) >= int(
+        ayarlar.al(qt_cfg, "dokunma_hedefi_px")
+    )

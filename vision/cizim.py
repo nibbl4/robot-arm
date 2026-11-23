@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Any, Sequence
+from typing import Any, Optional, Sequence
 
 import cv2
 import numpy as np
@@ -59,11 +59,19 @@ class Isaret:
         hiç görmez, koordinatla iş yapar).
     etiket: deliğin kimliği; atlananlarda sebebi de içerir.
     sinif: hangi renkle çizileceğini belirler.
+    no: verilirse işaret YAZILI ETİKET yerine deliğin yanında küçük NUMARALI
+        bir rozetle çizilir (kalite denetimi ekranı). Sebep ölçülü: komşu
+        deliklerin etiketleri (~80 px) delik aralığından (~96 px) uzundu,
+        sıralı çizim bile birbirinin üstüne biniyordu. Rozet 20 px; numara
+        ekrandaki delik tablosunda aynı satırı gösterir, yani ad tabloda
+        okunur, kadrajda yalnız işaret ve numara durur. `None` (varsayılan)
+        eski davranıştır — diğer ekranlar etkilenmez.
     """
 
     konum_dunyada: tuple[float, float, float]
     etiket: str
     sinif: str
+    no: Optional[int] = None
 
 
 @dataclass(frozen=True)
@@ -136,6 +144,9 @@ def isaretleri_ciz(
         else:
             cv2.circle(tuval, merkez, yaricap, renk, kalinlik, lineType=cv2.LINE_AA)
 
+        if isaret.no is not None:
+            _numara_ciz(tuval, merkez, isaret.no, renk, yaricap, cizim_cfg)
+            continue
         _etiket_ciz(
             tuval,
             isaret.etiket,
@@ -146,6 +157,43 @@ def isaretleri_ciz(
         )
 
     return tuval
+
+
+def _numara_ciz(
+    tuval: np.ndarray,
+    merkez: tuple[int, int],
+    no: int,
+    renk: tuple[int, int, int],
+    halka_yaricapi: int,
+    cizim_cfg: dict[str, Any],
+) -> None:
+    """Halkanın sağ üstüne, işaretin renginde dolu, numaralı küçük bir rozet.
+
+    Rozetin yazı rengi zemine göre seçilir: sarı gibi açık bir zeminde beyaz
+    rakam okunmaz (sarı/beyaz ~1.6:1), koyu rakam okunur. Karar zeminin
+    parlaklığından (BT.601) verilir, renk adından değil; ayardaki renk
+    değişirse rakam kendiliğinden uyar.
+    """
+    r = int(ayarlar.al(cizim_cfg, "isaret.numara_yaricap_px"))
+    kayma = ayarlar.al(cizim_cfg, "isaret.numara_kaymasi_px")
+    olcek = float(ayarlar.al(cizim_cfg, "isaret.numara_yazi_olcegi"))
+    kalinlik = int(ayarlar.al(cizim_cfg, "isaret.numara_yazi_kalinligi"))
+    ortada = (merkez[0] + int(kayma[0]), merkez[1] + int(kayma[1]))
+
+    cv2.circle(tuval, ortada, r, renk, -1, lineType=cv2.LINE_AA)
+    cv2.circle(tuval, ortada, r, _renk(cizim_cfg, "numara_cerceve"), 1, lineType=cv2.LINE_AA)
+
+    parlaklik = 0.114 * renk[0] + 0.587 * renk[1] + 0.299 * renk[2]
+    yazi_rengi = _renk(cizim_cfg, "numara_koyu" if parlaklik > 150 else "numara_acik")
+    metin = str(int(no))
+    (genislik, yukseklik), taban = cv2.getTextSize(
+        metin, cv2.FONT_HERSHEY_SIMPLEX, olcek, kalinlik
+    )
+    cv2.putText(
+        tuval, metin,
+        (ortada[0] - genislik // 2, ortada[1] + yukseklik // 2),
+        cv2.FONT_HERSHEY_SIMPLEX, olcek, yazi_rengi, kalinlik, cv2.LINE_AA,
+    )
 
 
 def _etiket_ciz(

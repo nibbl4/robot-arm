@@ -25,6 +25,22 @@ RENK_KALDI = "hata"
 RENK_TEKRAR = "uyari"
 RENK_BEKLIYOR = "yazi_ikincil"
 
+# Endüstriyel panelin ton adları (`arayuz/bicim.py: TONLAR`). Hükmün renk
+# anahtarı panelde bir TONA karşılık gelir; renk değerini palet verir.
+TON = {
+    RENK_GECTI: "iyi",
+    RENK_KALDI: "kotu",
+    RENK_TEKRAR: "dikkat",
+    RENK_BEKLIYOR: "bosta",
+}
+
+
+def sayi(deger: Optional[float], basamak: int) -> str:
+    """Ekrandaki sayı: Türkçe ondalık virgülü; bilinmiyorsa uzun çizgi."""
+    if deger is None:
+        return "—"
+    return f"{deger:.{basamak}f}".replace(".", ",")
+
 _TEKRAR_SEBEBI = {
     kalite.SEBEP_DOYGUNLUK: (
         "Görüntü fazla parlak; parlayan yüzeyde boş delik dolu görünebilir. "
@@ -92,10 +108,10 @@ def kusur_cumlesi(bulgu: BulguSatiri) -> Optional[str]:
     if bulgu.bulgu == kalite.BULGU_ACILMAMIS:
         return f"{bulgu.ad}: tarifteki yerde delik yok (açılmamış)."
     if bulgu.bulgu == kalite.BULGU_KAYMIS:
-        mm = f"{bulgu.sapma_mm:.2f}" if bulgu.sapma_mm is not None else "?"
+        mm = sayi(bulgu.sapma_mm, 2) if bulgu.sapma_mm is not None else "?"
         return f"{bulgu.ad}: yerinden {mm} mm kaymış."
     if bulgu.bulgu == kalite.BULGU_CAP_HATALI:
-        mm = f"{bulgu.cap_mm:.1f}" if bulgu.cap_mm is not None else "?"
+        mm = sayi(bulgu.cap_mm, 1) if bulgu.cap_mm is not None else "?"
         return f"{bulgu.ad}: çapı komşu deliklerden farklı ({mm} mm ölçüldü)."
     if bulgu.bulgu == kalite.BULGU_ICI_YANLIS:
         if bulgu.tip == "pim":
@@ -108,6 +124,102 @@ def kusur_cumlesi(bulgu: BulguSatiri) -> Optional[str]:
 
 def kusur_cumleleri(paket: DenetimPaketi) -> list[str]:
     return [c for c in (kusur_cumlesi(b) for b in paket.bulgular) if c is not None]
+
+
+# Delik tablosunun "Sonuç" sütunu: bulgu -> (kısa metin, ton).
+_BULGU_ETIKETI = {
+    kalite.BULGU_TAMAM: ("Uygun", "iyi"),
+    kalite.BULGU_ACILMAMIS: ("Açılmamış", "kotu"),
+    kalite.BULGU_KAYMIS: ("Kaymış", "kotu"),
+    kalite.BULGU_CAP_HATALI: ("Çap hatalı", "kotu"),
+    kalite.BULGU_ICI_YANLIS: ("İçi yanlış", "kotu"),
+    kalite.BULGU_BELIRSIZ: ("Belirsiz", "dikkat"),
+}
+
+
+@dataclass(frozen=True)
+class DelikSatiri:
+    """Delik tablosunun bir satırı — yalnız metin ve ton, Qt yok.
+
+    `vurgu`: kusurun hangi ölçüde olduğu ("sapma", "cap" ya da None). Panel
+    YALNIZ o hücreyi renklendirir; satırın geri kalanı nötr kalır, çünkü
+    operatörün bakması gereken yer tek hücredir.
+    """
+
+    no: int
+    ad: str
+    tip: str
+    sonuc: str
+    ton: str
+    sapma: str
+    cap: str
+    vurgu: Optional[str]
+
+
+def delik_satirlari(paket: DenetimPaketi) -> list[DelikSatiri]:
+    """Tablo satırları. `no` kadrajdaki rozetle AYNI sayıdır: ikisi de
+    `paket.bulgular` sırasından 1'den başlar (`arayuz/denetim_sureci.py`)."""
+    satirlar = []
+    for no, b in enumerate(paket.bulgular, start=1):
+        metin, ton = _BULGU_ETIKETI.get(b.bulgu, (b.bulgu, "dikkat"))
+        vurgu = None
+        if b.bulgu == kalite.BULGU_KAYMIS:
+            vurgu = "sapma"
+        elif b.bulgu == kalite.BULGU_CAP_HATALI:
+            vurgu = "cap"
+        satirlar.append(
+            DelikSatiri(
+                no, b.ad, b.tip, metin, ton, sayi(b.sapma_mm, 2), sayi(b.cap_mm, 1), vurgu
+            )
+        )
+    return satirlar
+
+
+def kusur_satirlari(paket: DenetimPaketi) -> list[tuple[int, str]]:
+    """Kusurlu deliklerin (numara, tek cümle) çiftleri; numara tablodakiyle aynı."""
+    sonuc = []
+    for no, b in enumerate(paket.bulgular, start=1):
+        cumle = kusur_cumlesi(b)
+        if cumle is not None:
+            sonuc.append((no, cumle))
+    return sonuc
+
+
+@dataclass(frozen=True)
+class MakineDurumu:
+    """Üst banttaki durum alanı: büyük kelime, altında kısa açıklama, ton."""
+
+    kelime: str
+    alt: str
+    ton: str
+
+
+def makine_durumu(
+    asama: str, paket: Optional[DenetimPaketi] = None
+) -> MakineDurumu:
+    """Pencerenin aşaması -> bantta gösterilecek durum.
+
+    Aşamalar: "baglaniyor", "hazir", "denetleniyor", "sonuc" (paket gerekir),
+    "hata". Kelimeler büyük harf; ekranın geri kalanı değil — durum alanı
+    operatörün uzaktan okuduğu tek yer.
+    """
+    if asama == "baglaniyor":
+        return MakineDurumu("BAĞLANIYOR", "Kamera ve kol hazırlanıyor", "bosta")
+    if asama == "hazir":
+        return MakineDurumu("HAZIR", "Parça bekleniyor", "bosta")
+    if asama == "denetleniyor":
+        return MakineDurumu("DENETLENİYOR", "Kamera parçaya bakıyor", "calisiyor")
+    if asama == "hata":
+        return MakineDurumu("HATA", "Denetim tamamlanamadı", "kotu")
+    if asama == "sonuc" and paket is not None:
+        # Süre burada YOK: kalite panelinin başlığında duruyor; aynı bilgiyi
+        # iki yerde yazmak ekranı kalabalıklaştırıyordu.
+        if paket.hukum == kalite.HUKUM_GECTI:
+            return MakineDurumu("GEÇTİ", "Parça uygun", "iyi")
+        if paket.hukum == kalite.HUKUM_KALDI:
+            return MakineDurumu("KALDI", "Parça kusurlu", "kotu")
+        return MakineDurumu("TEKRAR BAK", "Görüntü yetersiz", "dikkat")
+    raise ValueError(f"bilinmeyen asama: {asama!r}")
 
 
 _KUSUR_ADI = {
@@ -149,6 +261,17 @@ class Sayac:
             return None
         tur, _ = self.kusur_turleri.most_common(1)[0]
         return _KUSUR_ADI[tur]
+
+    def alanlar(self) -> list[tuple[str, str, str]]:
+        """Sayaç şeridinin alanları: (etiket, değer, ton). Ton boşsa nötr."""
+        en_cok = self.en_cok_kusur()
+        return [
+            ("Bakılan", str(self.toplam), ""),
+            ("Geçti", str(self.gecti), "iyi" if self.gecti else ""),
+            ("Kaldı", str(self.kaldi), "kotu" if self.kaldi else ""),
+            ("Tekrar bakılacak", str(self.tekrar), "dikkat" if self.tekrar else ""),
+            ("En sık kusur", en_cok if en_cok else "—", ""),
+        ]
 
     def satirlar(self) -> list[str]:
         """Panelde alt alta gösterilecek sayaç satırları."""

@@ -52,8 +52,13 @@ _SINIF = {
 
 def cizilmis_paket(sonuc, hucre_cfg: Mapping[str, Any]):
     """Denetim sonucunun paketini, işaretleri çizilmiş kareyle doldurur."""
+    # NUMARA = deliğin delik tablosundaki sırası (1'den). İşaretler ve tablo
+    # satırları aynı döngüden, aynı sırayla çıkar (`yetenek/denetim.py:
+    # Denetci._isaretler` ve `denetle`, ikisi de `hukum.bulgular`'ı geziyor),
+    # yani i. işaret i. bulgudur. Kadrajda yazı yok; ad tabloda okunur.
     isaretler = [
-        cizim.Isaret(i.konum_dunyada, i.etiket, _SINIF[i.bulgu]) for i in sonuc.isaretler
+        cizim.Isaret(i.konum_dunyada, i.etiket, _SINIF[i.bulgu], no=sira)
+        for sira, i in enumerate(sonuc.isaretler, start=1)
     ]
     cizili = cizim.isaretleri_ciz(
         sonuc.kare_renk, sonuc.ic_parametreler, sonuc.kamera_pozu_dunyada,
