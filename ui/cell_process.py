@@ -1,63 +1,65 @@
-"""Çevrimin AYRI SÜREÇTE koşan yarısı — bu dosyada Qt YOKTUR ve olmamalı.
+"""The half of the cycle that runs in a separate process. There is no Qt in this
+file and there must not be.
 
-`ui/measurement_process.py`'nin KARDEŞİ: o öğretme ölçümünü taşır, bu çevrimi.
-Oradaki bütün gerekçeler burada da geçerli ve tekrarlanmıyor; burada yalnız
-bu dosyaya ÖZEL olanlar yazılı.
+Sibling of `ui/measurement_process.py`: that one carries the teaching
+measurement, this one the cycle. All the reasons there apply here too and are not
+repeated; only what is specific to this file is written here.
 
-NEDEN AYRI SÜREÇ — ölçüldü (PROJE.md §8, Faz 17):
+Why a separate process, measured (PROJE.md §8, phase 17):
 
-PyBullet'ın yazılım oluşturucusu `getCameraImage` boyunca GIL'i BIRAKMIYOR.
-Çevrim Qt penceresiyle aynı programda koşarsa pencere donar: `QThread` ile
-yapılan denemede 7.2 saniyelik ölçümün **6.56 saniyesi** bloklu geçti, en
-uzun bloklar 567 · 565 · 550 ms. İkinci kazanç, en az birincisi kadar
-önemli: koşan bir iş parçacığı güvenle öldürülemez, süreç öldürülebilir.
+PyBullet's software renderer does not release the GIL during `getCameraImage`. If
+the cycle runs in the same program as the Qt window, the window freezes: in a
+`QThread` attempt, 6.56 s of a 7.2 s measurement were blocked, the longest blocks
+567 · 565 · 550 ms. The second gain matters at least as much: a running thread
+cannot be killed safely, a process can.
 
-NEDEN `measurement_process.py` GENİŞLETİLMEDİ — üç gerekçe, üçü de ölçülü:
+Why `measurement_process.py` was not extended, three measured reasons:
 
-  1. KURULUM FARKLI. `measurement_process` `skills/teaching.baglanti_kur`'u
-     kullanıyor ve o bilerek `dedektor=None, model=None` ile `Hucre` kuruyor
-     (dedektör operatörün beyanından doğar, beyan açılışta bilinmez).
-     Çevrim ise `part_cfg`'den dedektör + `parca_modeli.yukle` +
-     `parca_sahnesi` + `Koruma` istiyor. Birleştirmek, bir kipte YARI KURULU
-     bir `Hucre` demek olurdu.
-  2. ZAMAN SEMANTİĞİ FARKLI — belirleyici olan bu. `ui/worker.py:343-372`
-     her isteğe TOPLAM son tarih koyuyor. Operatör kola bakarken dakikalarca
-     meşru biçimde bloklayan `devam_bekle()` o pompayla BAĞDAŞMAZ. Faz 18
-     PR 6b tam olarak iki zaman semantiğinin ayrışmasıydı; üçüncüsünü aynı
-     pompaya sokmak o hata sınıfını geri getirirdi.
-  3. PATLAMA ALANI. `isci.py` 388 satır ve 75 Qt testinin altında geçiyor;
-     öğretme yolu çalışıyor ve bu taşıma onu kırmamalı.
+  1. Setup differs. `measurement_process` uses `skills/teaching.open_connection`,
+     which deliberately builds the `Cell` with `detector=None, model=None` (the
+     detector is born from the operator's declaration, which is unknown at
+     startup). The cycle needs a detector from `part_cfg`, `part_model.load`, the
+     part scene and the guard. Merging them would mean a half built `Cell` in one
+     mode.
+  2. Time semantics differ, which is the deciding one. `ui/worker.py` puts a
+     total deadline on every request. `wait_to_resume()`, which legitimately
+     blocks for minutes while the operator looks at the arm, does not fit that
+     pump. Phase 18 PR 6b was exactly about two time semantics being separated;
+     putting a third into the same pump would bring that class of bug back.
+  3. Blast radius. `worker.py` is 388 lines and passes under 75 Qt tests; the
+     teaching path works and this move must not break it.
 
-PAYLAŞILAN POMPA SOYUTLAMASI ŞİMDİ ÇIKARILMIYOR: `measurement_process.py:60-65`'in
-ev kuralı, bugün ikinci tüketicisi olmayan soyutlama üretilmemesi. İki pompa
-var olup tekrarı GÖRÜNÜR olunca, kabul ölçütü "sayılar birebir aynı" olan
-ayrı bir turda çıkarılır.
+A shared pump abstraction is not extracted now: the house rule of
+`measurement_process.py` is not to produce an abstraction that has no second
+consumer today. Once two pumps exist and the repetition is visible, it is
+extracted in a separate round whose acceptance criterion is "the numbers are
+identical".
 
-İKİ KUYRUK YÜK TAŞIR, BİR DEĞİL. `istek_kuyrugu` istekleri, `kapi_kuyrugu`
-operatörün CEVAPLARINI getirir. Gerekçe `measurement_process.py:231-233`'ün
-`dur_olayi` için verdiğiyle aynı: `ISTEK_TURLAR` sırasında çocuk dakikalarca
-`bir_tur_kos` içindedir ve `istek_kuyrugu.get()`'e HİÇ varmaz. Cevaplar o
-kuyruğa konsaydı operatörün verdiği karar turun bitmesini beklerdi — oysa
-turu sürdüren şey tam olarak o karardır.
+Two queues carry load, not one. `request_queue` brings requests, `gate_queue`
+brings the operator's answers. The reason is the same one
+`measurement_process.py` gives for `stop_event`: during `REQUEST_ROUNDS` the child
+is inside `run_one_round` for minutes and never reaches `request_queue.get()`.
+With answers in that queue, the operator's decision would wait for the round to
+finish, while that decision is exactly what keeps the round going.
 
-DURDURMA VE DURAKLATMA KUYRUKTAN GEÇMEZ, `Event` kalır. `yokla()` tur başına
-~1370 kez çağrılıyor (ölçüldü) ve kuyruğa dokunmamalı; gerekçe
-`skills/gate.py:233`'ün birinci kararında yazılı.
+Stop and pause do not go through a queue; they stay `Event`s. `poll()` is called
+~1370 times per round (measured) and must not touch a queue; the reason is the
+first decision in the `ChannelGate` description (skills/gate.py).
 
-KURULUM ŞU AN `app/panel.py:269 _bagla` İLE İKİ KOPYA ve bu adı konmuş bir
-borçtur, gizlenmiyor. Kopyayı Faz 19 Q7 kapatacak (`app/panel.py` başsıza
-inerken). O güne kadar bekçi bir ÖLÇÜM: `tests/test_cell_process.py`'nin
-karşılaştırmalı testi, çocukta koşan turun sayılarının süreç içi
-`bir_tur_kos` ile birebir aynı olmasını şart koşuyor. İki kurulum ayrışırsa
-sayılar ayrışır ve test kırmızı yanar.
+The setup currently exists in two copies, here and in `_attach` of app/panel.py.
+This is a named debt, not a hidden one. Phase 19 Q7 closes the copy (as
+app/panel.py goes headless). Until then the guard is a measurement: the
+comparison test in tests/test_cell_process.py requires the numbers of a round run
+in the child to be identical to an in process `run_one_round`. If the two setups
+diverge, the numbers diverge and the test goes red.
 
-SATIRLARI ÇOCUK ÜRETİR ve bu yüzden bu dosya `app/`'tan içe aktarım yapar.
-Yön aşağıdır ve meşrudur: PROJE.md §4'ün katman şemasında operatör arayüzü
-uygulama mantığının ÜSTÜNDEDİR. `app/screen.py` saf modüldür — pencere açmaz,
-kola komut vermez (kendi docstring'i, Faz 11). Alternatifi Qt tarafının
-`app/screen.py`'yi import etmesiydi ve o YANLIŞ olurdu: `app/screen.py`
-`vision/drawing.py` üzerinden cv2 yükler, yani pencere sürecine 318 MB'lık
-PySide6'nın yanına bir de cv2 girerdi. Burada cv2 ZATEN var ve olmalı.
+The child produces the rows, which is why this file imports from `app/`. The
+direction is downward and legitimate: in the layer scheme of PROJE.md §4 the
+operator interface sits above application logic. app/screen.py is a pure module
+that opens no window and commands no arm (its own docstring, phase 11). The
+alternative was the Qt side importing app/screen.py, which would be wrong:
+app/screen.py loads cv2 through vision/drawing.py, so the window process would get
+cv2 next to the 318 MB of PySide6. Here cv2 already exists and must.
 """
 
 from __future__ import annotations
@@ -79,15 +81,15 @@ from skills.gate import ChannelGate
 
 _logger = logging.getLogger("ui.cell_process")
 
-# --- istekler: ebeveyn -> çocuk (istek_kuyrugu) --------------------------
+# --- requests: parent -> child (request_queue) ---------------------------
 REQUEST_CALIBRATION = "check_calibration"
 REQUEST_ROUNDS = "run_rounds"
 REQUEST_SHUTDOWN = "shutdown"
 
-# --- cevaplar: ebeveyn -> çocuk (kapi_kuyrugu, AYRI kuyruk) --------------
+# --- answers: parent -> child (gate_queue, a separate queue) -------------
 REQUEST_ANSWER = "operator_answer"
 
-# --- yanıtlar: çocuk -> ebeveyn (cevap_kuyrugu) --------------------------
+# --- replies: child -> parent (reply_queue) ------------------------------
 MESSAGE_READY = "ready"
 MESSAGE_CALIBRATION = "calibration_result"
 MESSAGE_ROUND = "round"
@@ -99,39 +101,39 @@ MESSAGE_ERROR = "error"
 
 
 class RoundPacket:
-    """Bir turun arayüze giden hâli — TURŞULANABİLİR olmak zorunda.
+    """The form of a round that goes to the interface. It has to be picklable.
 
-    `dataclass` değil sade sınıf ve alanlar yalnız `ndarray`, `str`, `float`,
-    `bool`, `tuple`, `list` ve `None`: gerekçe `measurement_process.Onizleme`'de
-    ölçülmüş olarak duruyor — içine cv2 nesnesi, lambda ya da açık dosya
-    sızarsa çocuk süreç SESSİZCE ölür, ebeveyn kuyruktan hiçbir şey alamaz ve
-    pencere "koşuyor" ekranında kalır.
+    A plain class rather than a `dataclass`, with fields only of `ndarray`, `str`,
+    `float`, `bool`, `tuple`, `list` and `None`: the reason is documented, measured,
+    on `measurement_process.Preview`. If a cv2 object, lambda or open file leaked in,
+    the child process would die silently, the parent would get nothing from the queue
+    and the window would stay on the "running" screen.
 
-    `TurSonucu` OLDUĞU GİBİ GEÇMEZ ve bu bilinçli: içinde tespitler,
-    kareler ve poz nesneleri var; turşulanabilir olsa bile arayüze yetenek
-    katmanının kelime dağarcığını sızdırırdı (§4: "arayüz, altındakinin
-    kelime dağarcığını yukarı sızdırmaz").
+    `RoundResult` does not cross as it is, deliberately: it holds detections, frames
+    and pose objects; even if picklable it would leak the vocabulary of the skill
+    layer into the interface (§4: the interface does not leak the vocabulary of what
+    is below it upwards).
 
-    kare_cizilmis_bgr: üzerine tespitler ÇİZİLMİŞ kare, (H,W,3) uint8, BGR.
-        Kol tarama pozuna hiç gidemediyse None — olağan bir durum
-        (`app/screen.py:kareyi_ciz`), arayüz o zaman yalnız satırları gösterir.
+    annotated_frame_bgr: frame with the detections drawn on it, (H,W,3) uint8, BGR.
+        None if the arm never reached a scan pose, an ordinary situation
+        (`draw_frame` in app/screen.py); the interface then shows only the rows.
 
-        KARE PİKSEL OLARAK GEÇER, çizimi burada yapılır. Bedeli ölçülmüş ve
-        küçültmeye değmiyor: 640x480x3 = 921 600 bayt, turşulama + çözme
-        0.05 ms, aynı karenin RENDER edilmesi 565 ms — taşıma üretimin
-        %0.01'i (`measurement_process.py:52-58`). Kazancı ise büyük:
-        `vision/drawing.py`'nin ÖLÇÜLMÜŞ etiket çakışma çözümü, kontrast
-        şeridi ve kadraj dışı bastırması QPainter'da ikinci kez yazılmaz.
+        The frame crosses as pixels and is drawn here. The cost is measured and not
+        worth shrinking: 640x480x3 = 921 600 bytes, pickling and unpickling 0.05 ms,
+        rendering the same frame 565 ms, so transport is 0.01% of production
+        (`measurement_process.py`). The gain is large: the measured label overlap
+        handling, contrast strip and off frame suppression of vision/drawing.py are
+        not written a second time in QPainter.
 
-    panel_satirlari / durum_satirlari: METİN PİKSEL OLARAK GEÇMEZ — birkaç
-        yüz baytlık `list[tuple[str, str]]`. Taşımanın kendini ödediği yer
-        burası: Qt bunları gerçek yazı tipiyle boyayacak ve cv2 panelindeki
-        `"+N satir gizlendi"` taşması ortadan kalkacak.
+    panel_lines / status_lines: text does not cross as pixels but as a
+        `list[tuple[str, str]]` of a few hundred bytes. This is where the transport
+        pays for itself: Qt paints them with a real font, and the "+N rows hidden"
+        overflow of the cv2 panel disappears.
 
-        `durum_satirlari` YALNIZ ÇOCUĞUN BİLEBİLECEĞİ satırları taşır:
-        sürücü durumu ve varsa kalibrasyon kontrolü. Kol bağlantısının
-        sahibi bu süreçtir (Faz 19 PR 6c-1), yani ebeveyn `durum_al()`
-        çağıramaz. Seans durumu satırı ebeveynin işidir ve burada YOK.
+        `status_lines` carries only rows that only the child can know: driver state
+        and the calibration check if any. This process owns the arm connection (phase
+        19 PR 6c-1), so the parent cannot call `get_state()`. The session state row
+        is the parent's job and is not here.
     """
 
     def __init__(
@@ -156,19 +158,18 @@ class RoundPacket:
 
 
 class _QueueChannel:
-    """`OperatorKanali` sözleşmesinin `multiprocessing.Queue` karşılığı.
+    """`multiprocessing.Queue` counterpart of the `OperatorChannel` contract.
 
-    BU SINIF BURADA DURUR, `skills/gate.py`'DE DEĞİL. Kuralı o dosyanın
-    kendisi koyuyor (`:204-212`): yetenek katmanı taşıma teknolojisi
-    bilmez, kanal ÖRDEK TİPLİdir. `tests/test_architecture.py`'nin
-    `test_kapi_sozlesmesi_tasima_bilmez`'i bunu kilitliyor ve kilit tam da
-    bu dosya yazılırken işe yarıyor: süreç sınırını geçen kapıyı yazarken
-    `skills/gate.py`'ye bir `multiprocessing` import'u sokmak en kolay
-    yanlış adım.
+    This class lives here, not in skills/gate.py. That file sets the rule itself: the
+    skill layer knows no transport technology and the channel is duck typed.
+    `test_gate_contract_knows_no_transport` in tests/test_architecture.py locks it,
+    and the lock is useful exactly while this file is written: slipping a
+    `multiprocessing` import into skills/gate.py is the easiest wrong step when
+    writing a gate that crosses a process boundary.
 
-    İki kuyruk kullanır ve YÖNLERİ AYRIDIR: sorular `cevap_kuyrugu`'na
-    (çocuk -> ebeveyn) yazılır, cevaplar `kapi_kuyrugu`'ndan (ebeveyn ->
-    çocuk) okunur.
+    It uses two queues with separate directions: questions are written to
+    `reply_queue` (child -> parent), answers are read from `gate_queue` (parent ->
+    child).
     """
 
     def __init__(self, reply_queue, gate_queue) -> None:
@@ -186,12 +187,12 @@ class _QueueChannel:
         )
 
     def receive_answer(self, timeout_s: float) -> Optional[tuple[int, str]]:
-        """`(jeton, secim)` ya da süre dolduysa None.
+        """`(token, choice)`, or None if the time ran out.
 
-        SÜRE DOLMASI BURADA BAŞARISIZLIK DEĞİL, NABIZ. Kapı bu çağrıyı kısa
-        zaman aşımıyla döngüde yapıyor ve her turda durdurma bayrağını
-        yokluyor (`skills/gate.py:233`'ün ikinci kararı): çıplak bloklayan
-        bir okuma, pencere kapanınca sonsuza kadar asılırdı.
+        A timeout here is not a failure but a heartbeat. The gate makes this call
+        in a loop with a short timeout and checks the stop flag on every turn (the
+        second decision in skills/gate.py): a bare blocking read would hang forever
+        when the window closes.
         """
         try:
             message = self._gate_queue.get(timeout=timeout_s)
@@ -199,9 +200,9 @@ class _QueueChannel:
             return None
 
         if not message or message[0] != REQUEST_ANSWER:
-            # Beklenmeyen mesaj SESSİZCE YUTULMAZ. Burayı `pass` ile geçmek,
-            # ebeveyndeki bir hatayı "operatör cevap vermiyor" gibi
-            # gösterirdi ve kapı sonsuza kadar beklerdi.
+            # An unexpected message is not swallowed silently. Passing it with
+            # `pass` would make a bug in the parent look like "the operator is not
+            # answering", and the gate would wait forever.
             log.warning(
                 _logger, "unexpected_gate_message", kind=str(message[0] if message else None)
             )
@@ -220,18 +221,17 @@ def cycle_connection(
     part_cfg: Mapping[str, Any],
     gate,
 ):
-    """Kol, kamera, dedektör, model, hücre ve sahneyi kurar; çıkışta kapatır.
+    """Builds the arm, camera, detector, model, cell and scene; closes them on exit.
 
-    BAĞLANTI DA `try/finally` İÇİNDE ve bu `app/panel.py:235`'in ölçülmüş
-    dersi: kurulum kolu bağladıktan SONRA kamera, dedektör, model ve sahneyi
-    kuruyor. O dördünden biri düşerse (ayar eksik, tarif bozuk, dosya yok)
-    kapatma hiç koşmazsa simülasyonda bedel sızan bir PyBullet istemcisi,
-    gerçek hücrede BAĞLI VE ENERJİLİ BIRAKILMIŞ BİR KOLDUR.
+    The connection is inside `try/finally` too, the measured lesson of
+    app/panel.py: setup builds camera, detector, model and scene after connecting the
+    arm. If one of those four fails (missing setting, broken recipe, missing file)
+    and the close never runs, the price in simulation is a leaked PyBullet client, in
+    a real cell an arm left connected and energised.
 
-    `kapi` ZORUNLU, `Hucre`'nin varsayılanına bırakılmıyor: varsayılan
-    `OtomatikKapi` hiç bloklamaz ve hiç durdurmaz (`skills/cell.py:46-50`).
-    Operatör penceresinin sürdüğü bir çevrimde durdurulamayan bir kol,
-    Faz 11'in güvenlik şartının sessizce kaybolması olurdu.
+    `gate` is required and not left to the default of `Cell`: the default `AutoGate`
+    never blocks and never stops. An arm that cannot be stopped in a cycle driven by
+    the operator window would silently lose the safety requirement of phase 11.
     """
     arm = factory.make_robot_driver(robot_cfg, cell_cfg)
     arm.connect()
@@ -249,9 +249,9 @@ def cycle_connection(
                 vision_cfg=dict(vision_cfg),
                 gate=gate,
             )
-            # Simülasyonda parçayı sahne koyar; gerçek hücrede operatör
-            # koymuştur ve bu None döner (common/factory.py). Aynı kod iki
-            # ortamda da koşar.
+            # In simulation the scene places the part; in a real cell the operator has
+            # put it there and this returns None (common/factory.py). The same code
+            # runs in both.
             yield cell, factory.make_part_scene(cell_cfg, arm)
         finally:
             camera.disconnect()
@@ -271,37 +271,36 @@ def run(
     scenario_cfg: Mapping[str, Any],
     part_cfg: Mapping[str, Any],
 ) -> None:
-    """Çocuk süreç: bir kez bağlanır, istekleri sırayla karşılar.
+    """Child process: connects once and serves requests in order.
 
-    İSTİSNA DIŞARI SIZMAZ: sızsaydı çocuk süreç sessizce ölür, ebeveyn
-    kuyruktan hiçbir şey alamaz ve pencere "koşuyor" ekranında kalırdı. Hata
-    da bir sonuçtur ve kuyruktan geçer.
+    No exception leaks out: if one did, the child would die silently, the parent
+    would get nothing from the queue and the window would stay on the "running"
+    screen. An error is a result too and goes through the queue.
 
-    İSTEK BAŞINA YAKALANIR, SÜREÇ BAŞINA DEĞİL: bir turun patlaması süreci
-    öldürmemeli — operatör sebebi görüp yeniden deneyebilmeli. Yalnız
-    KURULUM istisnası ölümcüldür; bağlantı yoksa yapılacak iş de yoktur.
+    It is caught per request, not per process: one round blowing up must not kill the
+    process, so the operator can see the reason and retry. Only a setup exception is
+    fatal; without a connection there is nothing to do.
     """
-    # PENCERE AÇILMAZ ve bu çocuğun KENDİ sınırında zorlanıyor. Ölçülmüş
-    # sızıntı (2026-10-22, `olcum_sureci.py:248-268`): `app/panel.py` `--gui`yi
-    # `hucre_cfg["simulasyon"]`e YAZIYOR ve aynı sözlüğü alt katmanlara
-    # geçiriyor; zincirin hiçbir halkası onu geri çevirmiyordu. Operatörün
-    # baktığı yüzey Qt penceresidir, görüntü oradan geçer.
+    # No window is opened, and this is enforced at the child's own boundary.
+    # Measured leak (2026-10-22, see `measurement_process.py`): app/panel.py
+    # writes `--gui` into `cell_cfg["simulation"]` and passes the same
+    # dictionary down; no link in the chain turned it back. The surface the
+    # operator looks at is the Qt window, and the image goes through it.
     #
-    # LOG KURULUMUNDAN ÖNCE: pencere açmamak bir GÜVENLİK kararıdır ve bozuk
-    # bir `log:` bölümü yüzünden atlanabilir olmamalı. `setdefault`: bölüm
-    # yoksa da kapatılmış sayılsın — `ayarlar.al` ile okuyup yazmak, eksik bir
-    # `simulasyon:` bölümünde çocuğu ÖLDÜRÜRDÜ, yani pencereyi kapatmak için
-    # eklenen satır sürecin düşme sebebi olurdu.
-    # `dict()` SIĞ kopyalar ve iç içe `simulasyon` sözlüğü çağıranla
-    # PAYLAŞILIR; aşağıdaki iki yazma onun ayarını da değiştirirdi (ölçüldü,
-    # `test_cocuk_pencere_ayarini_KENDI_sinirinda_kapatiyor`). Gerçek çocuk
-    # süreçte ayar turşulanmış bir kopya olarak geldiği için fark görünmez —
-    # süreç İÇİNDE çağrıldığında (testler, ve Q7'de panelin kendisi) görünür.
-    # Çocuğun ebeveynin durumuna uzanmaması bu dosyanın temel kuralı.
+    # Before log setup: not opening a window is a safety decision and must not
+    # be skippable because of a broken `log:` section.
+    # `dict()` copies shallowly and the nested `simulation` dictionary is
+    # shared with the caller; the two writes below would change its setting too
+    # (measured, `test_child_overrides_window_setting_at_its_boundary`). In a
+    # real child process the setting arrives as a pickled copy and the
+    # difference does not show; it shows when called in process (tests, and
+    # the panel itself at Q7). The child not reaching into the parent's state
+    # is the basic rule of this file.
     #
-    # `.get(...) or {}`, `setdefault`tan farklı olarak YAML'ın boş bölümünü de
-    # karşılıyor: `simulasyon:` yazıp altını boş bırakmak değeri None yapar ve
-    # `setdefault` o None'ı geri verip `None["gui"]` ile çocuğu öldürürdü.
+    # `.get(...) or {}` also covers an empty YAML section, unlike
+    # `setdefault`: writing `simulation:` and leaving it empty makes the value
+    # None, and `setdefault` would return that None and kill the child with
+    # `None["gui"]`.
     cell_cfg = dict(cell_cfg)
     cell_cfg["simulation"] = dict(cell_cfg.get("simulation") or {})
     cell_cfg["simulation"]["gui"] = False
@@ -309,31 +308,29 @@ def run(
 
     start_s = time.monotonic()
     try:
-        # LOG BU SÜREÇTE YENİDEN KURULUR. `spawn` ile doğan çocuk ana sürecin
-        # logging durumunu MİRAS ALMAZ: kök logger'da handler olmaz ve
-        # Python'un `lastResort`'u devreye girer (seviye WARNING, biçimsiz,
-        # kaynak adsız). Bu satır yazılana kadar çevrimin BÜTÜN INFO
-        # telemetrisi sessizce düşerdi — üstelik operatörün fiilen kullandığı
-        # yol burası.
+        # Logging is set up again in this process. A child born with `spawn` does
+        # not inherit the logging state of the main process: the root logger has no
+        # handler and Python's `lastResort` takes over (level WARNING, unformatted,
+        # without source name). Until this line was written, all INFO telemetry of
+        # the cycle was dropped silently, on the very path the operator uses.
         #
-        # `try` İÇİNDE, ve bu `olcum_sureci.py:279`'dan BİLİNÇLİ bir ayrılış:
-        # orada log kurulumu try'ın dışında duruyor, yani `log:` bölümü eksik
-        # ya da bozuk bir ayarda `ayarlar.al` fırlıyor, istisna `kos`tan
-        # DIŞARI sızıyor ve çocuk süreç sessizce ölüyor — ebeveyn kuyruktan
-        # hiçbir şey alamaz, pencere "koşuyor" ekranında kalır. Bu dosyanın
-        # docstring'i tam olarak bunun olmamasını söylüyor, o yüzden log
-        # kurulumu da raporlanabilir bir hata. Pencere kapatma yukarıda ve
-        # log'dan ÖNCE kalıyor: o bir güvenlik kararı ve `setdefault` ile
-        # yazıldığı için fırlayamaz.
+        # It is inside the `try`, a deliberate departure from
+        # `measurement_process.py`: there log setup is outside the try, so with a
+        # missing or broken `log:` section `settings.get` raises, the exception
+        # leaks out of `run` and the child dies silently; the parent gets nothing
+        # from the queue and the window stays on "running". This file's docstring
+        # says exactly that must not happen, so log setup is a reportable error
+        # too. Closing the window setting stays above, before logging: it is a
+        # safety decision and, written the way it is, cannot raise.
         log.setup(settings.get(cell_cfg, "log"))
 
         operator_cfg = settings.get(cell_cfg, "operator")
         gate = ChannelGate(
             _QueueChannel(reply_queue, gate_queue),
             is_stopped=stop_signal.is_set,
-            # Sabit sayı yok: aralık `operator.yoklama_araligi_s`'den geliyor
-            # ve anlamı (tuşa basma ile kolun durması arasındaki azami süre)
-            # config/cell.yaml'da yazılı.
+            # No constant number: the interval comes from `operator.poll_interval_s`,
+            # and its meaning (maximum time between the key press and the arm
+            # stopping) is written in config/cell.yaml.
             poll_interval_s=float(settings.get(operator_cfg, "poll_interval_s")),
             is_paused=pause_signal.is_set,
         )
@@ -341,10 +338,9 @@ def run(
             robot_cfg, cell_cfg, vision_cfg, part_cfg, gate
         ) as (cell, part_scene):
             setup_s = time.monotonic() - start_s
-            # HAZIR SİNYALİ GÖNDERİLİR ve Q1b onu BAĞLAR. `ui/worker.py:92`
-            # aynı sinyali tanımlıyor ama pencere onu hiç bağlamıyor, yani
-            # operatör kurulumun saniyeler sürdüğünü hiç öğrenmiyor.
-            # Tekrarlanmıyor.
+            # The ready signal is sent and Q1b connects it. `ui/worker.py` defines the
+            # same signal but its window never connects it, so the operator never
+            # learns that setup takes seconds. Not repeated here.
             reply_queue.put((MESSAGE_READY, round(setup_s, 3)))
             _serve_requests(
                 request_queue,
@@ -354,7 +350,7 @@ def run(
                 cell_cfg,
                 scenario_cfg,
             )
-    except BaseException as error:  # noqa: BLE001 — gerekçe docstring'de
+    except BaseException as error:  # noqa: BLE001 — reason in the docstring
         reply_queue.put((MESSAGE_ERROR, f"{type(error).__name__}: {error}"))
 
 
@@ -386,24 +382,23 @@ def _serve_requests(
                 )
             else:
                 reply_queue.put((MESSAGE_ERROR, f"unknown request: {kind}"))
-        except BaseException as error:  # noqa: BLE001 — gerekçe `kos`ta
+        except BaseException as error:  # noqa: BLE001 — reason in `run`
             reply_queue.put((MESSAGE_ERROR, f"{type(error).__name__}: {error}"))
 
 
 def _serve_calibration(reply_queue, cell, cell_cfg: Mapping[str, Any]) -> None:
-    """§9'un seans başı rutini — KAPI GEÇİLİR.
+    """The start of session routine of §9; the gate is passed through.
 
-    Kontrol saniyeler sürüyor ve referans pozlara gidiyor; o sırada da kol
-    durdurulabilmeli. Kapısız çağrıldığında davranış değişmez
-    (`app/calibration_check.py:109-115`), yani geçirmemek sessiz bir
-    güvenlik kaybı olurdu.
+    The check takes seconds and goes to reference poses; the arm has to be stoppable
+    then too. Called without a gate the behaviour does not change
+    (app/calibration_check.py), so not passing it would be a silent loss of safety.
     """
     result = calibration_check.check(
         cell.arm, cell.camera, dict(cell_cfg), gate=cell.gate
     )
-    # `KontrolSonucu` NESNE OLARAK GEÇMEZ: `satirlar()` çıktısı + iki skaler
-    # geçer. Turşulanabilirlik kuralı `TurPaketi`de yazılı ve aynısı burada
-    # da geçerli — arayüzün ihtiyacı olan şey zaten bu üçü.
+    # `CheckResult` does not cross as an object: the output of `lines()` and two
+    # scalars cross. The picklability rule is written on `RoundPacket` and applies
+    # here too; these three are all the interface needs anyway.
     reply_queue.put(
         (MESSAGE_CALIBRATION, result.passed, result.state, result.lines())
     )
@@ -417,14 +412,13 @@ def _serve_rounds(
     scenario_cfg: Mapping[str, Any],
     round_count: int,
 ) -> None:
-    """İstenen sayıda tur koşar; her turun sonunda bir paket gönderir.
+    """Runs the requested number of rounds; sends a packet at the end of each.
 
-    ÖLÜMCÜL HATADA DURUR (§4: "dur ve kilitlen"). Kilidi SEANS tutar ve seans
-    ebeveyndedir, yani burada yapılan şey yalnız durmak ve bayrağı paketle
-    bildirmek: `olumcul` gelen turdan sonra ebeveyn yeni tur İSTEMEZ.
-    Kararın iki yerde türetilmesi (burada bir, ebeveynde bir) ayrışabilecek
-    bir kopya olurdu; `TurSonucu.olumcul` bayrağı tam bu yüzden var
-    (`skills/cycle.py:80-84`).
+    Stops on a fatal error (§4: stop and lock). The session holds the lock and the
+    session is in the parent, so all that is done here is to stop and report the flag
+    with the packet: after a round that comes with `fatal`, the parent requests no new
+    round. Deriving the decision in two places (once here, once in the parent) would
+    be a copy that can diverge; the `RoundResult.fatal` flag exists for exactly that.
     """
     operator_cfg = settings.get(cell_cfg, "operator")
 
@@ -433,8 +427,8 @@ def _serve_rounds(
             part_scene.place()
 
         outcome = cycle.run_one_round(cell, dict(scenario_cfg))
-        # Koruma durumu HER TUR bildiriliyor: sayaçlar seans boyu birikiyor,
-        # yani son turun özeti seansın tamamını anlatır.
+        # Guard state is reported every round: the counters accumulate over the whole
+        # session, so the summary of the last round describes the whole session.
         summary = summary_module.summarize(outcome, guard_module.summary(cell.guard))
 
         log.event(
@@ -463,7 +457,7 @@ def _serve_rounds(
 def _make_packet(
     outcome, summary, cell, operator_cfg: dict, round_number: int, round_count: int
 ) -> RoundPacket:
-    """Turu arayüze geçecek düz veriye çevirir — kare piksel, metin veri."""
+    """Turns the round into flat data for the interface: frame as pixels, text as data."""
     scan = screen.scan_to_show(outcome)
     frame = screen.draw_frame(
         scan, cell.model, cell.camera.intrinsics_of(), operator_cfg
@@ -481,15 +475,15 @@ def _make_packet(
 
 
 def _status_lines(cell) -> list[tuple[str, str]]:
-    """Yalnız bu sürecin bilebileceği durum satırları.
+    """Status rows that only this process can know.
 
-    Sürücü durumu buradan geçmek ZORUNDA: kol bağlantısının sahibi bu
-    süreçtir (Faz 19 PR 6c-1, `driver/base.py:149`) ve ebeveyn
-    `durum_al()` çağırabilseydi tek sahiplik kuralı çiğnenirdi.
+    Driver state has to go through here: this process owns the arm connection (phase
+    19 PR 6c-1, driver/base.py), and if the parent could call `get_state()` the single
+    owner rule would be broken.
 
-    Seans durumu satırı BURADA YOK ve bu bilinçli: seans makinesi operatörün
-    eylemlerine tepki veriyor (`app/session.py`) ve pencerenin yanında durması
-    gerekir. İkisi panelde ayrı satır olarak birleşir — `app/panel.py:529`
-    bunun niçin tek satıra indirilmediğini anlatıyor.
+    The session state row is deliberately not here: the session machine reacts to the
+    operator's actions (app/session.py) and has to sit beside the window. The two are
+    joined in the panel as separate rows; app/panel.py explains why they were not
+    reduced to one.
     """
     return [("driver", driver_line(cell.arm.get_state().state))]

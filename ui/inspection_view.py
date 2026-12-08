@@ -1,12 +1,12 @@
-"""Denetim ekranının METNİ ve SAYAÇLARI — Qt tanımaz.
+"""Texts and counters of the inspection screen, without Qt.
 
-`ui/form.py` ve `ui/formatting.py` ile aynı ayrım: ekranda ne yazacağına ve
-hangi renk anahtarının kullanılacağına burada karar verilir, pencere yalnız
-gösterir. Böylece cümleler pencere açılmadan sınanır.
+The same split as in `ui/form.py` and `ui/formatting.py`: what is written on
+screen and which colour key is used is decided here, and the window only shows it.
+So the sentences are tested without opening a window.
 
-Dil kuralı: hata mesajı operatöre NE YAPACAĞINI söyler ve kod adı
-göstermez. "ambiguous_identity" bir operatörün anlayacağı şey değil; "parça
-simetrik durduğu için hangi delik hangisi anlaşılamadı" öyledir.
+Language rule: an error message tells the operator what to do and shows no code
+name. "ambiguous_identity" is not something an operator understands; "the part is
+lying symmetrically, so it could not be told which hole is which" is.
 """
 
 from __future__ import annotations
@@ -19,15 +19,16 @@ from typing import Optional
 from skills import quality
 from skills.inspection import FindingRow, InspectionPacket
 
-# Palet anahtarları (operator.qt.renkler.<tema>). Yeni renk icat edilmedi:
-# kusur = "hata", emin değilim = "uyari"; yalnız "basari" eklendi.
+# Palette keys (operator.qt.colors.<theme>). No new colour was invented: defect =
+# "error", not sure = "warning"; only "success" was added.
 COLOR_PASS = "success"
 COLOR_FAIL = "error"
 COLOR_RECHECK = "warning"
 COLOR_PENDING = "text_secondary"
 
-# Endüstriyel panelin ton adları (`ui/formatting.py: TONLAR`). Hükmün renk
-# anahtarı panelde bir TONA karşılık gelir; renk değerini palet verir.
+# Tone names of the industrial panel (`TONES` in ui/formatting.py). The colour key
+# of a verdict corresponds to a tone in the panel; the palette gives the colour
+# value.
 TONE = {
     COLOR_PASS: "good",
     COLOR_FAIL: "bad",
@@ -107,7 +108,7 @@ _DEFECTS = (
 
 
 def defect_sentence(finding: FindingRow) -> Optional[str]:
-    """Kusurlu deliğin tek cümlesi; kusuru olmayan delik için None."""
+    """The one sentence of a defective hole; None for a hole without a defect."""
     if finding.finding == quality.FINDING_NOT_DRILLED:
         return f"{finding.name}: no hole at the recipe position (not drilled)."
     if finding.finding == quality.FINDING_SHIFTED:
@@ -129,7 +130,7 @@ def defect_sentences(packet: InspectionPacket) -> list[str]:
     return [c for c in (defect_sentence(b) for b in packet.findings) if c is not None]
 
 
-# Delik tablosunun "Sonuç" sütunu: bulgu -> (kısa metin, ton).
+# "Result" column of the hole table: finding -> (short text, tone).
 _FINDING_LABEL = {
     quality.FINDING_OK: ("Good", "good"),
     quality.FINDING_NOT_DRILLED: ("Not drilled", "bad"),
@@ -142,11 +143,11 @@ _FINDING_LABEL = {
 
 @dataclass(frozen=True)
 class HoleRow:
-    """Delik tablosunun bir satırı — yalnız metin ve ton, Qt yok.
+    """One row of the hole table: text and tone only, no Qt.
 
-    `vurgu`: kusurun hangi ölçüde olduğu ("sapma", "cap" ya da None). Panel
-    YALNIZ o hücreyi renklendirir; satırın geri kalanı nötr kalır, çünkü
-    operatörün bakması gereken yer tek hücredir.
+    `emphasis`: which measurement the defect is in (error, diameter or None). The
+    panel colours only that cell; the rest of the row stays neutral, because the
+    operator has one cell to look at.
     """
 
     no: int
@@ -160,8 +161,9 @@ class HoleRow:
 
 
 def hole_rows(packet: InspectionPacket) -> list[HoleRow]:
-    """Tablo satırları. `no` kadrajdaki rozetle AYNI sayıdır: ikisi de
-    `paket.bulgular` sırasından 1'den başlar (`ui/inspection_process.py`)."""
+    """Table rows. `no` is the same number as the badge in the picture: both start at 1
+    from the order of `packet.findings` (`ui/inspection_process.py`).
+    """
     lines = []
     for no, b in enumerate(packet.findings, start=1):
         text, tone = _FINDING_LABEL.get(b.finding, (b.finding, "caution"))
@@ -186,7 +188,7 @@ def hole_rows(packet: InspectionPacket) -> list[HoleRow]:
 
 
 def defect_rows(packet: InspectionPacket) -> list[tuple[int, str]]:
-    """Kusurlu deliklerin (numara, tek cümle) çiftleri; numara tablodakiyle aynı."""
+    """(number, one sentence) pairs of defective holes; the number matches the table."""
     result = []
     for no, b in enumerate(packet.findings, start=1):
         sentence = defect_sentence(b)
@@ -197,7 +199,7 @@ def defect_rows(packet: InspectionPacket) -> list[tuple[int, str]]:
 
 @dataclass(frozen=True)
 class MachineStatus:
-    """Üst banttaki durum alanı: büyük kelime, altında kısa açıklama, ton."""
+    """State area of the top bar: a large word, a short explanation below, a tone."""
 
     word: str
     lower: str
@@ -207,12 +209,12 @@ class MachineStatus:
 def machine_status(
     stage: str, packet: Optional[InspectionPacket] = None
 ) -> MachineStatus:
-    """Pencerenin aşaması -> bantta gösterilecek durum.
+    """Stage of the window -> state to show in the bar.
 
-    Aşamalar: "baglaniyor", "hazir", "denetleniyor", "sonuc" (paket gerekir),
-    "hata"; Parça tanıt sekmesi için "ogretme" ve "teaching_measuring".
-    Kelimeler büyük harf; ekranın geri kalanı değil — durum alanı operatörün
-    uzaktan okuduğu tek yer.
+    Stages: "connecting", "ready", "inspecting", "result" (needs a packet), "error";
+    for the teaching tab "teaching" and "teaching_measuring". The words are upper
+    case, the rest of the screen is not: the state area is the one place the operator
+    reads from a distance.
     """
     if stage == "connecting":
         return MachineStatus("CONNECTING", "Preparing camera and arm", "idle")
@@ -227,8 +229,8 @@ def machine_status(
     if stage == "teaching_measuring":
         return MachineStatus("MEASURING", "Arm is moving", "running")
     if stage == "result" and packet is not None:
-        # Süre burada YOK: kalite panelinin başlığında duruyor; aynı bilgiyi
-        # iki yerde yazmak ekranı kalabalıklaştırıyordu.
+        # The duration is not here: it is in the title of the quality panel; writing the
+        # same information in two places cluttered the screen.
         if packet.verdict == quality.VERDICT_PASS:
             return MachineStatus("PASS", "Part is good", "good")
         if packet.verdict == quality.VERDICT_FAIL:
@@ -247,7 +249,7 @@ _DEFECT_NAME = {
 
 @dataclass
 class InspectionCounter:
-    """Oturum sayaçları: kaç parça bakıldı, kaçı kaldı, en çok hangi kusur."""
+    """Session counters: how many parts were looked at, how many failed, the most common defect."""
 
     total: int = 0
     passed: int = 0
@@ -278,7 +280,7 @@ class InspectionCounter:
         return _DEFECT_NAME[kind]
 
     def fields(self) -> list[tuple[str, str, str]]:
-        """Sayaç şeridinin alanları: (etiket, değer, ton). Ton boşsa nötr."""
+        """Fields of the counter strip: (label, value, tone). An empty tone is neutral."""
         most = self.most_common_defect()
         return [
             ("Inspected", str(self.total), ""),
@@ -289,7 +291,7 @@ class InspectionCounter:
         ]
 
     def lines(self) -> list[str]:
-        """Panelde alt alta gösterilecek sayaç satırları."""
+        """Counter rows to show one under another in the panel."""
         most = self.most_common_defect()
         return [
             f"Parts inspected: {self.total}",
@@ -301,11 +303,11 @@ class InspectionCounter:
 
 
 def dimensions(packet: Optional[InspectionPacket]) -> list[tuple[str, str, str]]:
-    """Kalite panelindeki büyük ölçü değerleri: (etiket, değer, birim).
+    """Large measurement values of the quality panel: (label, value, unit).
 
-    Paket yoksa (henüz denetim yapılmadı) değerler uzun çizgidir. "En büyük
-    sapma" yalnız ölçülebilen delikler arasındadır; hiçbirinde sapma yoksa
-    uzun çizgi. "Kusurlu delik" kusur sayılan bulguların adedidir.
+    With no packet (no inspection yet) the values are a long dash. "Largest error" is
+    only over holes that could be measured; a long dash if none has an error.
+    "Defective holes" is the number of findings counted as defects.
     """
     if packet is None:
         return [("Largest error", "—", "mm"), ("Defective holes", "—", "pcs")]
@@ -319,7 +321,7 @@ def dimensions(packet: Optional[InspectionPacket]) -> list[tuple[str, str, str]]
 
 @dataclass(frozen=True)
 class EventRow:
-    """Olay kaydının bir satırı. `tur`: "Hüküm", "Hata" ya da "Bilgi"."""
+    """One row of the event log. `kind`: verdict, error or information."""
 
     kind: str
     tone: str
@@ -327,7 +329,7 @@ class EventRow:
 
 
 def event_row(packet: InspectionPacket) -> EventRow:
-    """Bir denetimin olay kaydındaki tek satırı."""
+    """The single row of an inspection in the event log."""
     g = verdict_view(packet)
     if packet.verdict == quality.VERDICT_PASS:
         text = f"{g.title_text} · all {len(packet.findings)} holes good"
@@ -347,10 +349,11 @@ def saved_event(name: str) -> EventRow:
 
 
 def recipe_list(directory: Path) -> list[tuple[str, str]]:
-    """Seçilebilir parça tarifleri: [(ad, config köküne göre yol)], ada göre sıralı.
+    """Selectable part recipes: [(name, path relative to the config root)], sorted by name.
 
-    Yalnız `<dizin>/*.yaml`; öğretmenin bıraktığı `.yaml.yedek` dosyaları
-    listeye girmez. Yol `ayarlar.yukle`nin beklediği biçimde ("parts/x.yaml").
+    Only `<directory>/*.yaml`; the `.yaml.bak` style backup files teaching leaves do
+    not enter the list. The path is in the form `settings.load` expects
+    ("parts/x.yaml").
     """
     return [(y.stem, f"{directory.name}/{y.name}") for y in sorted(directory.glob("*.yaml"))]
 
@@ -366,10 +369,10 @@ def connection_event(setup_s: float) -> EventRow:
 
 
 def event_counts(lines: list[EventRow]) -> tuple[int, int, int]:
-    """Üst banttaki alarm sayaçları: (kusur/hata, tekrar bakılacak, bilgi).
+    """Alarm counters of the top bar: (defect/error, to recheck, information).
 
-    Kırmızı = `kotu` tonlu satırlar (KALDI ve hata), sarı = `dikkat` (TEKRAR
-    BAK), mavi = geri kalanı (GEÇTİ, bağlantı bilgisi).
+    Red = rows with the bad tone (FAIL and error), yellow = attention (RECHECK), blue =
+    the rest (PASS, connection notes).
     """
     bad = sum(1 for s in lines if s.tone == "bad")
     caution = sum(1 for s in lines if s.tone == "caution")

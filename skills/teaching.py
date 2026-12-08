@@ -1,28 +1,29 @@
-"""Öğretme yeteneği — beyan girer, ölçülmüş delik konumları çıkar.
+"""Teaching skill: a declaration goes in, measured hole positions come out.
 
-PROJE.md §2 madde 8'in ölçüm tarafı. `skills/scan.py`'nin yanında durur
-çünkü yaptığı iş aynı cinstendir: hücreyi kullanarak kareler toplamak ve
-onlardan bir sonuç üretmek.
+The measuring side of PROJE.md §2 item 8. It sits next to `skills/scan.py` because
+its work is of the same kind: collecting frames with the cell and producing a
+result from them.
 
-**Bu modül SUNUM TANIMAZ.** Ne argparse, ne cv2, ne Qt. Sebebi Faz 17:
-öğretme bugün 12 bayraklı bir komut satırıdır ve ekrandan yapılacaktır
-(PROJE.md §10, "Faz 17 neden ayrı bir faz"). Mantık aracın içinde durduğu
-sürece ikinci bir sunum yazmak mantığı kopyalamak demektir. Ayrım
-`skills/summary.py`'nin operatör ekranı için baştan yaptığı şeyin aynısıdır.
+This module does not know presentation: no argparse, no cv2, no Qt. The reason is
+phase 17: teaching is today a command line with 12 flags and will be done from the
+screen (PROJE.md §10). As long as the logic stays inside the tool, writing a second
+presentation means copying the logic. The split is the same one
+`skills/summary.py` made for the operator screen from the start.
 
-**Üç adım AYRI çağrılardır ve bu kasıtlıdır:**
+The three steps are separate calls, deliberately:
 
-    gecici_tarif(beyan)      dedektörün çalışabilmesi için en küçük tarif
-    olc(hucre, beyan)        kolu gezdirir, delikleri ölçer, eşikleri uygular
-    yaz(yol, tarif, sonuc)   tarifi diske yazar
+    temporary_recipe(declaration)   smallest recipe the detector can work with
+    measure(cell, declaration)      moves the arm, measures the holes, applies thresholds
+    write(path, recipe, result)     writes the recipe to disk
 
-Komut satırı üçünü peş peşe koşar. Arayüz araya operatörün ONAY ekranını
-koyar — Faz 17 kapsamının "ölçülen delik konumlarının onaylanması" maddesi
-budur. Tek bir `ogret()` çağrısı olsaydı onay yeri kalmazdı.
+The command line runs all three in a row. The interface puts the operator's
+confirmation screen in between, which is the phase 17 item "confirming the measured
+hole positions". With a single `teach()` call there would be no place for
+confirmation.
 
-**Ölçüm, sonucu YAZMAZ.** Kötü bir öğretmeyi dosyaya yazmak hatayı sonraki
-bütün koşulara bulaştırmak demektir: tarif bir kez yazıldıktan sonra referans
-olur ve kimse ona şüpheyle bakmaz.
+Measuring does not write the result. Writing a bad teaching to file spreads the
+error to every later run: once written, a recipe becomes the reference and nobody
+looks at it with suspicion.
 """
 
 from __future__ import annotations
@@ -47,30 +48,32 @@ from vision.diagnostics import DiagnosticsProvider
 
 _logger = logging.getLogger("skills.teaching")
 
-# Ölçüm sırasında hangi aşamada olunduğunu bildiren adlar. Arayüz bunları
-# ilerleme çubuğunda gösterir; metin koda gömülmesin diye sabit.
+# Names reporting which stage the measurement is in. The interface shows them on the
+# progress bar; constants so that no text is buried in code.
 STAGE_POSE = "pose"
 STAGE_FRAME = "frame"
 
-# ilerleme(asama, tamamlanan, toplam) — saf Python, Qt tanımaz. Ölçüm üç poza
-# gidip 12 kare alıyor (~7 s) ve arayüz bu sürede donmamalı; gereken tek
-# kanca budur.
+# progress(stage, completed, total): pure Python, no Qt. The measurement goes to
+# three poses and takes 12 frames (~7 s) and the interface must not freeze during
+# it; this is the only hook needed.
 Progress = Callable[[str, int, int], None]
 
 
 @dataclass(frozen=True)
 class Observation:
-    """Tek bir bakış: kare, o anki poz, bulunanlar ve karenin tanısı.
+    """A single look: the frame, the pose at that moment, what was found and the
+    diagnostics of the frame.
 
-    `skills/results.py`'deki `TaramaSonucu`'nun kare/kamera_pozu ikilisiyle
-    AYNI gerekçe: bunlar sunum verisi değil, kararın GİRDİSİDİR — "sistem
-    neye bakarak böyle dedi" sorusunun cevabı.
+    The same reason as the frame/camera_pose pair of `ScanResult` in
+    skills/results.py: these are not presentation data but the input of the decision,
+    the answer to "what did the system look at to say this".
 
-    `Kare` bütünüyle taşınmıyor, yalnız `renk`: `depth_m` sim kamerada
-    (480,640) float32, yani 1.2 MB, ve süreç sınırından geçip arayüze
-    gidecek bu nesnenin hiçbir işine yaramıyor.
+    The `Frame` is not carried whole, only its colour: `depth_m` of the sim camera is
+    (480,640) float32, 1.2 MB, and useless to this object, which crosses a process
+    boundary to the interface.
 
-    tani None olabilir: dedektör tanı vermek zorunda değil (vision/diagnostics.py).
+    diagnostics can be None: a detector does not have to provide them
+    (vision/diagnostics.py).
     """
 
     pose_name: str
@@ -81,24 +84,25 @@ class Observation:
     diagnostics: Optional[Any] = None
 
 
-# gozlemci(gozlem) — ilerleme kancasının ikizi, aynı gerekçeyle saf Python.
-# Ölçüm sırasında görülen kareleri dışarı sızdırır ki ölçüm DÜŞTÜĞÜNDE
-# operatöre son kare gösterilebilsin: bugün ekranda yalnız "plaka_yok"
-# yazıyor ve kadraj mı ışık mı beyan mı yanlış söylenmiyor.
+# observer(observation): the twin of the progress hook, pure Python for the same
+# reason. It leaks out the frames seen during measurement so that when the
+# measurement fails the operator can be shown the last frame: otherwise the screen
+# only says "no_plate" and does not tell whether framing, light or declaration is
+# wrong.
 Observer = Callable[["Observation"], None]
 
 
 @dataclass(frozen=True)
 class Declaration:
-    """Operatörün beyan ettiği her şey.
+    """Everything the operator declares.
 
-    Ölçülen ile beyan edilenin ayrımı `vision/teaching.py`'de anlatılıyor:
-    kamera plaka boyunu ve delik çapını söyleyemez (onlar tespitin ÖN
-    KOŞULUDUR), delik tipini de göremez (pim deliği ile vida deliği optik
-    olarak aynıdır). Bu sınıfın içindeki her alan operatörün elinden gelir.
+    The split between measured and declared is explained in `vision/teaching.py`: the
+    camera cannot say plate size and hole diameter (they are preconditions of
+    detection), nor see the hole kind (a pin hole and a screw hole are optically
+    identical). Every field in this class comes from the operator.
 
-    yaw_range_rad None ise besleme yönü bilinmiyor demektir; eşleştirici o
-    zaman simetri belirsizliğini raporlar, tahmin etmez (§14, 2026-09-04).
+    yaw_range_rad None means the feed direction is unknown; the matcher then reports
+    the symmetry ambiguity instead of guessing (§14, 2026-09-04).
     """
 
     name: str
@@ -113,10 +117,10 @@ class Declaration:
 
     @classmethod
     def from_dict(cls, mapping: Mapping[str, Any], name: str = "") -> "Declaration":
-        """Komut satırının ürettiği düz sözlükten kurar.
+        """Builds from the flat dictionary the command line produces.
 
-        `app/teach.py` bayrakları önce sözlüğe topluyor ve testler o sözlük
-        biçimini kullanıyor. Dönüşüm tek yerde dursun diye burada.
+        `app/teach.py` first collects the flags into a dictionary, and the tests use that
+        form. It is here so that the conversion lives in one place.
         """
         interval = mapping.get("yaw_range_rad")
         return cls(
@@ -134,12 +138,13 @@ class Declaration:
 
 @dataclass(frozen=True)
 class DiameterWarning:
-    """Ölçülen çap operatörün kumpas değerini tutmuyor.
+    """The measured diameter does not match the operator's caliper value.
 
-    REDDETMEZ, uyarır: çap ölçümü alan tabanlıdır ve delik kenarındaki gölge
-    onu şişirir (config/vision.yaml'da ölçülmüş: sistematik %11). Tarife yine
-    operatörün değeri girer. Ama ikisi çok ayrılıyorsa ya masada yanlış parça
-    vardır ya ölçek yanlıştır — operatör bunu görmeli.
+    It does not reject, it warns: diameter measurement is area based and shadow at the
+    hole edge inflates it (measured in config/vision.yaml: a systematic 11%). The
+    operator's value still goes into the recipe. But if the two differ greatly, either
+    the wrong part is on the table or the scale is wrong, and the operator should see
+    that.
     """
 
     hole: str
@@ -150,13 +155,13 @@ class DiameterWarning:
 
 @dataclass(frozen=True)
 class MeasurementResult:
-    """Bir öğretme ölçümünün, yazmadan önceki tam hâli.
+    """The full state of a teaching measurement before it is written.
 
-    kabul: tarif yazılabilir mi. False ise `sebep` niye olmadığını söyler.
-    ogretme: `vision/teaching.py`'nin ham sonucu — delikler, saçılma, elenen
-        küme. Arayüz onay tablosunu bundan çizer.
-    cap_uyarilari: kabulü ETKİLEMEZ, yalnız gösterilir (bkz. CapUyarisi).
-    plaka_pozlari: yaw kontrolünün dayandığı pozlar; testler de bunu okuyor.
+    accepted: whether the recipe may be written. If False, `reason` says why not.
+    teaching: raw result of `vision/teaching.py`: holes, spread, discarded clusters.
+        The interface draws the confirmation table from it.
+    diameter_warnings: do not affect acceptance, only shown (see DiameterWarning).
+    plate_poses: poses the yaw check rests on; tests read this too.
     """
 
     accepted: bool
@@ -165,15 +170,16 @@ class MeasurementResult:
     plate_poses: tuple[Pose, ...] = ()
     diameter_warnings: tuple[DiameterWarning, ...] = ()
 
-    # Örüntü 180° dönme altında kendisiyle örtüşüyor ve operatör besleme
-    # yönü BEYAN ETMEDİ. Kabulü etkilemez, uyarır — görüntüden çözümü
-    # olmayan bir belirsizlik bu (vision/teaching.py, simetrik_mi).
+    # The pattern maps onto itself under 180° and the operator did not declare a feed
+    # direction. It does not affect acceptance, it warns: an ambiguity with no
+    # solution from the image (`is_symmetric` in vision/teaching.py).
     symmetry_warning: bool = False
 
-    # Reddi bu modül mü LOGLADI. Olay adları operatörün gördüğü sözleşmedir
-    # (PROJE.md §4) ve aynı ret iki kez farklı adla düşmemeli: eşik reddini
-    # `ogretme_reddedildi` diye burası yazar, daha erken düşen redleri
-    # `ogretme_basarisiz` diye çağıran yazar. Bayrak o sınırı taşır.
+    # Whether this module logged the rejection. Event names are a contract the
+    # operator sees (PROJE.md §4), and one rejection must not appear twice under
+    # different names: a threshold rejection is logged here as
+    # `teaching_rejected`, rejections failing earlier are logged by the caller as
+    # `teaching_failed`. The flag carries that boundary.
     rejected_by_threshold: bool = False
 
     @property
@@ -189,7 +195,7 @@ class MeasurementResult:
         return self.teaching.max_spread_m * 1000.0
 
     def max_diameter_difference_mm(self, declaration: Declaration) -> float:
-        """Kumpas beyanı ile ölçülen çapın en büyük farkı — çapraz kontrol."""
+        """Largest difference between caliper declaration and measured diameter (cross check)."""
         if not self.holes:
             return 0.0
         return max(
@@ -198,12 +204,12 @@ class MeasurementResult:
 
 
 
-# --- plaka boyu çapraz kontrolü (Faz 18 PR 5) ----------------------------
+# --- plate size cross check (phase 18 PR 5) -------------------------------
 #
-# `CapUyarisi`'nin ikizi ve aynı kuralla çalışır: REDDETMEZ, UYARIR. Boşluğu
-# `ui/form.py` kendisi yazmıştı — çap için çapraz kontrol var, PLAKA BOYU
-# için yoktu ve 0.12 yerine 12 yazılınca dedektör "plaka bulunamadı" deyip
-# sebebini söyleyemiyordu.
+# The twin of `DiameterWarning`, working by the same rule: it does not reject, it
+# warns. `ui/form.py` itself had described the gap: there was a cross check for the
+# diameter but none for the plate size, and typing 12 instead of 0.12 made the
+# detector say "plate not found" without being able to say why.
 
 SIZE_MATCHES = "match"
 SIZE_DECIMAL_SLIP = "decimal_slip"
@@ -212,15 +218,15 @@ SIZE_MISMATCH = "mismatch"
 
 @dataclass(frozen=True)
 class SizeWarning:
-    """Beyan edilen plaka boyu ile karede bulunan konturun karşılaştırması.
+    """Comparison of the declared plate size with the contour found in the frame.
 
-    durum: üç sabitten biri. `decimal_slip` operatöre ne yaptığını
-        söyleyebilen tek teşhistir; `uyuyor` ise beyanı ELEYİP onu doğru
-        yere (kadraj, ışık, parçanın düzlüğü) yollar ve en az diğeri kadar
-        değerlidir.
-    beyan_mm / olculen_mm: (UZUN, KISA) sırasıyla — eksen sırası DEĞİL.
-        Gerekçesi `boyut_capraz_kontrol` docstring'inde.
-    oran: uzun kenarların oranı (ölçülen / beyan).
+    state: one of three constants. `decimal_slip` is the only diagnosis that can tell
+        the operator what they did; `match` rules out the declaration and sends them to
+        the right place (framing, light, flatness of the part), which is at least as
+        valuable.
+    declared_mm / measured_mm: in (long, short) order, not axis order. The reason is
+        in the `cross_check_size` docstring.
+    ratio: ratio of the long edges (measured / declared).
     """
 
     state: str
@@ -234,23 +240,21 @@ def cross_check_size(
     measured_edges_m: Optional[Sequence[float]],
     vision_cfg: Mapping[str, Any],
 ) -> Optional[SizeWarning]:
-    """Beyan edilen plaka boyunu karede bulunan konturla karşılaştırır.
+    """Compares the declared plate size with the contour found in the frame.
 
-    Girdi `Tani.en_buyuk_aday_kenarlari_m`'dir ve o alan YALNIZ plaka
-    bulunamadığında dolar (vision/diagnostics.py) — zaten doğru an budur: plaka
-    bulunduysa dedektör beyandan kurulmuş alan süzgecini geçmiş demektir ve
-    karşılaştıracak bir uyuşmazlık kalmamıştır.
+    The input is `Diagnostics.largest_candidate_edges_m`, and that field is filled
+    only when no plate was found (vision/diagnostics.py), which is the right moment:
+    if a plate was found, the detector passed the area filter built from the
+    declaration and there is no mismatch left to compare.
 
-    KENARLAR SIRALANARAK KARŞILAŞTIRILIR. `cv2.minAreaRect`'in verdiği
-    (genişlik, yükseklik) sırası konturun dönüşüne göre değişir; sırayı
-    olduğu gibi karşılaştırmak, 120x80'lik bir plakayı doğru ölçüyle ama
-    eksenleri ters beyan eden operatöre VAR OLMAYAN bir hata gösterirdi.
-    Parçanın hangi kenarının X olduğu ayrı bir sorudur ve onun cevabı
-    besleme yönü beyanıdır, bu kontrol değil.
+    The edges are compared after sorting. The (width, height) order of
+    `cv2.minAreaRect` changes with the rotation of the contour; comparing as is would
+    show a non existing error to an operator who declared a 120x80 plate with the
+    right sizes but swapped axes. Which edge of the part is X is a separate question,
+    answered by the feed direction declaration, not by this check.
 
-    Ölçek bağımsızlığı bilinçli: oran bakılıyor, fark değil. 10 kat sapma
-    ondalık hatasıdır ve 120 mm'lik bir plakada da 12 mm'lik bir plakada da
-    aynı ondalık hatasıdır.
+    Scale independence is deliberate: the ratio is looked at, not the difference. A
+    factor of 10 is a decimal error, the same one on a 120 mm plate and a 12 mm plate.
     """
     declaration = sorted((float(declared_size_m[0]), float(declared_size_m[1])), reverse=True)
     if measured_edges_m is None or declaration[0] <= 0.0 or declaration[1] <= 0.0:
@@ -273,8 +277,8 @@ def cross_check_size(
     def _close_to(ratio: float, target: float, tolerance: float) -> bool:
         return abs(ratio - target) <= target * tolerance
 
-    # HER İKİ KENAR DA kaymış olmalı. Tek kenarın 10 katı olması ondalık
-    # hatası değil, yanlış parça ya da yanlış ölçüm demektir.
+    # Both edges must have slipped. One edge being 10 times off is not a decimal
+    # error but a wrong part or a wrong measurement.
     if all(_close_to(ratio, 10.0, ratio_tolerance) for ratio in ratios) or all(
         _close_to(ratio, 0.1, ratio_tolerance) for ratio in ratios
     ):
@@ -302,16 +306,17 @@ def cross_check_size(
 
 
 def refresh_detector(cell: Cell, declaration: "Declaration") -> None:
-    """Hücrenin dedektörünü beyandan yeniden kurar.
+    """Rebuilds the detector of the cell from the declaration.
 
-    Uzun ömürlü bir ölçüm süreci (ui/measurement_process.py) kol ve kamera
-    bağlantısını AÇIK tutarken beyan değişebilir: operatör ölçüleri düzeltip
-    yeniden önizler. Dedektör `gecici_tarif(beyan)`'dan kurulduğu için o
-    durumda yenilenmesi ŞART — yenilenmezse önizleme bir önceki beyanın
-    aradığı şeyi gösterir ve operatör düzelttiğini sanır.
+    A long lived measurement process (ui/measurement_process.py) keeps the arm and
+    camera connected while the declaration changes: the operator corrects the sizes
+    and previews again. Since the detector is built from
+    `temporary_recipe(declaration)`, it has to be renewed then; otherwise the preview
+    shows what the previous declaration was looking for and the operator thinks they
+    corrected it.
 
-    Bağlantıyı yeniden kurmak GEREKMİYOR: dedektör yapmak yalnız nesne
-    kurmaktır (common/factory.py), kola bağlanmak ise saniyeler alır.
+    Reconnecting is not needed: making a detector is only constructing an object
+    (common/factory.py), while connecting to the arm takes seconds.
     """
     from common import factory
 
@@ -327,23 +332,22 @@ def open_connection(
     vision_cfg: Mapping[str, Any],
     gate: Optional[OperatorGate] = None,
 ):
-    """Kol, kamera ve parça sahnesini kurar — DEDEKTÖRSÜZ.
+    """Builds the arm, camera and part scene, without a detector.
 
-    `hucre_kur`'un tabanı. Ayrı durmasının tek sebebi var: uzun ömürlü
-    ölçüm süreci beyanı açılışta BİLMEZ (operatör henüz yazmamıştır) ve
-    dedektör beyandan kurulur. Bağlantı bir kez kurulur, dedektör istek
-    başına `dedektoru_yenile` ile tazelenir.
+    The base of `build_cell`. It is separate for one reason: the long lived
+    measurement process does not know the declaration at startup (the operator has not
+    typed it yet) and the detector is built from the declaration. The connection is
+    made once and the detector refreshed per request with `refresh_detector`.
 
-    EKSİKSİZ KURULUM HÂLÂ TEK ÇAĞRIDIR (`hucre_kur`) ve çağıranların
-    tamamı onu kullanır. Bu taban ondan TÜREMİŞTİR, yerine geçmez —
-    aksi hâlde `hucre_kur`'un aşağıdaki uyarısı boşa düşerdi.
+    The complete setup is still one call (`build_cell`) and all callers use it. This
+    base is derived from it and does not replace it; otherwise the warning of
+    `build_cell` below would be void.
 
-    `kapi` OPERATÖRÜN DURDURMA YOLUDUR ve İSTEĞE BAĞLIDIR (Faz 18 PR 5).
-    Verilmezse `Hucre` `OtomatikKapi` takar (skills/cell.py) ve davranış
-    kapı eklenmeden önceki hâliyle BİREBİR aynı kalır: komut satırı,
-    senaryo ve testler bu yoldan koşar, §3'ün rakamları kıpırdamaz.
-    Verilirse kolu durduran kod YENİDEN YAZILMAZ — skills/waiting.py
-    zaten her hareket yoklama döngüsünün içinde `yokla()` çağırıyor.
+    `gate` is the operator's way to stop and is optional (phase 18 PR 5). If not
+    given, `Cell` installs `AutoGate` (skills/cell.py) and the behaviour is exactly as
+    before gates existed: command line, scenario and tests run this way and the §3
+    numbers do not move. If given, the code that stops the arm is not rewritten:
+    skills/waiting.py already calls `poll()` inside every motion polling loop.
     """
     from common import factory
 
@@ -353,15 +357,14 @@ def open_connection(
         camera = factory.make_camera(cell_cfg, arm)
         camera.connect()
         try:
-            # Simülasyonda parçayı sahne koyar; gerçek hücrede operatör
-            # koymuştur ve bu None döner. Aynı kod iki ortamda da koşar.
+            # In simulation the scene places the part; in a real cell the operator has
+            # put it there and this returns None. The same code runs in both.
             part_scene = factory.make_part_scene(cell_cfg, arm)
             if part_scene is not None:
-                # YALNIZ BİR KEZ. `yerlestir()` her çağrıda rastgele
-                # diziyi ilerletip parçayı BAŞKA yere koyuyor
-                # (sim/scene.py); uzun ömürlü süreçte istek başına
-                # çağrılsaydı önizleme ile ölçüm iki ayrı yerleşime
-                # bakardı ve §3 rakamları kayardı.
+                # Only once. `place()` advances the random sequence on every call and puts
+                # the part somewhere else (sim/scene.py); called per request in a long
+                # lived process, preview and measurement would look at two different
+                # placements and the §3 numbers would shift.
                 part_scene.place()
 
             yield (
@@ -391,20 +394,20 @@ def build_cell(
     vision_cfg: Mapping[str, Any],
     gate: Optional[OperatorGate] = None,
 ):
-    """Öğretme için kol, kamera ve dedektörü kurar; çıkışta kapatır.
+    """Builds arm, camera and detector for teaching; closes them on exit.
 
-    `olc()` bağlantı sahibi DEĞİLDİR ve öyle kalıyor (docstring'ine bakınız):
-    komut satırı ile arayüzün ömür yönetimi farklı — arayüzde bütün kurulum
-    bir iş parçacığında koşar, çünkü PyBullet'a bağlanmak da saniyeler alır
-    ve o sürede pencere donmamalı.
+    `measure()` does not own the connection and stays that way (see its docstring):
+    command line and interface manage lifetimes differently. In the interface the
+    whole setup runs in a thread, because connecting to PyBullet takes seconds too and
+    the window must not freeze.
 
-    Kurulumun kendisi ise İKİSİNDE DE AYNI. Ayrı ayrı yazılsaydı arayüz
-    dedektöre geçici tarifi vermeyi unutabilir ya da parçayı sahneye koymayı
-    atlayabilirdi; ikisi de sessizce "plaka bulunamadı" olarak görünürdü.
-    Bu yüzden kurulum tek yerde durur ve çağıran onu AÇIKÇA kullanır.
+    The setup itself is the same in both. Written separately, the interface could
+    forget to give the detector the temporary recipe or skip placing the part in the
+    scene, and both would silently show as "plate not found". So the setup lives in one
+    place and the caller uses it explicitly.
 
-    Parça sahnesi de verilir: simülasyonda gerçek konumları bilen odur
-    (`--measure`), gerçek hücrede None döner ve çağıran bunu varsayar.
+    The part scene is given too: in simulation it knows the true positions
+    (`--measure`); in a real cell it returns None and the caller assumes so.
     """
     with open_connection(robot_cfg, cell_cfg, vision_cfg, gate) as (
         cell,
@@ -415,32 +418,32 @@ def build_cell(
 
 
 def hole_kinds(vision_cfg: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
-    """Yeni parçaya konacak delik tipi kataloğu — ayardan, koddan değil.
+    """Catalogue of hole kinds for a new part, from settings, not code.
 
-    2026-09-09'a kadar `app/teach.py` içinde sabit bir sözlüktü. Arayüzün
-    açılır listesi de aynı katalogu göstereceği için ikinci bir kopya
-    çıkacaktı; ayrışsalardı aynı tip adı bir yerde geçerli, bir yerde
-    tanımsız olurdu.
+    Until 2026-09-09 it was a constant dictionary in `app/teach.py`. Since the
+    interface's drop down shows the same catalogue, a second copy would have appeared;
+    if they diverged, the same kind name would be valid in one place and undefined in
+    another.
 
-    'hedef' alanı kolun o deliğe gidip gitmeyeceğini söyler ve bir TARİF
-    kararıdır, dedektörün değil: pim deliği ile vida deliği optik olarak
-    aynıdır (sim/scene.py ikisini bilerek aynı çiziyor).
+    The target field says whether the arm goes to that hole and is a recipe decision,
+    not the detector's: a pin hole and a screw hole are optically identical
+    (sim/scene.py deliberately draws them the same).
     """
     catalog = settings.get(vision_cfg, "teaching.hole_kinds")
     return {str(name): dict(fields) for name, fields in catalog.items()}
 
 
 def temporary_recipe(declaration: Declaration) -> dict[str, Any]:
-    """Dedektörün çalışabilmesi için gereken en küçük tarif.
+    """The smallest recipe the detector needs to work.
 
-    Delik listesi BOŞTUR ve bu bilinçlidir: öğretmenin bulacağı şey odur.
-    common/part_model.yukle çağrılmaz — o en az iki delik şart koşar ve
-    öğretme başlarken elimizde sıfır delik vardır.
+    The hole list is empty, deliberately: that is what teaching will find.
+    `part_model.load` is not called; it requires at least two holes and we have zero
+    when teaching starts.
 
-    Dedektörün gerçekten okuduğu dört alan burada: plaka boyu (kontur alan
-    filtresi), delik çapı (leke alan filtresi ve maske payı), delik derinliği
-    ve vida başı çıkıntısı (ışının kesileceği düzlem). Dördü de operatörün
-    kumpasla ölçtüğü sayılardır — öğretmenin ön koşulu budur.
+    The four fields the detector actually reads are here: plate size (contour area
+    filter), hole diameter (blob area filter and mask margin), hole depth and screw
+    head protrusion (plane the ray is cut with). All four are numbers the operator
+    measures with a caliper, which is the precondition of teaching.
     """
     return {
         "part": {
@@ -468,14 +471,14 @@ def temporary_recipe(declaration: Declaration) -> dict[str, Any]:
 
 
 def look(cell: Cell, pose_name: str = "") -> Observation:
-    """Tek kare alır, tespitleri ve tanıyı üretir. KOLU HAREKET ETTİRMEZ.
+    """Takes one frame and produces detections and diagnostics. Does not move the arm.
 
-    Poz ve kare AYNI ANDA alınır; arası açılırsa koordinatlar kayar
-    (driver/camera.py'nin `poz_al_dunyada` sözleşmesi). Kural üç ayrı yerde
-    tekrarlanıyordu; öğretme yolunda artık tek yerde duruyor.
+    Pose and frame are taken at the same moment; with a gap the coordinates shift (the
+    `get_pose_in_world` contract of driver/camera.py). The rule was repeated in three
+    places; on the teaching path it now lives in one.
 
-    Tanı isteğe bağlı bir yetenektir: dedektör veremiyorsa None kalır ve
-    çağıran bunu varsayar (vision/diagnostics.py).
+    Diagnostics are an optional ability: if the detector cannot give them it stays
+    None and the caller assumes so (vision/diagnostics.py).
     """
     camera_pose_in_world = cell.camera.get_pose_in_world()
     frame = cell.camera.capture_frame()
@@ -500,19 +503,19 @@ def look(cell: Cell, pose_name: str = "") -> Observation:
 
 
 def preview_frame(cell: Cell) -> Observation:
-    """Kolu BİR tarama pozuna götürüp tek kare alır — ölçümden ÖNCE.
+    """Takes the arm to one scan pose and grabs one frame, before measuring.
 
-    Ölçüm üç poza gidip 12 kare alıyor ve ~7.2 s sürüyor. Önizleme tek poz,
-    tek kare: operatör kadrajı ve ışığı ölçümü başlatmadan görür.
+    The measurement goes to three poses, takes 12 frames and lasts ~7.2 s. The preview
+    is one pose and one frame: the operator sees framing and light before starting the
+    measurement.
 
-    CANLI GÖRÜNTÜ DEĞİL, İSTEK ÜZERİNE TEK KARE. Simülasyonda 640x480 bir
-    kare 565 ms sürüyor (PROJE.md §8, ölçüldü); akış yapmak iş kamerasının
-    çözünürlüğünü düşürmeyi gerektirirdi ve o, dedektörün girdisini
-    değiştirip §3'ün bütün tablolarını yeniden koşturmak demekti.
+    Not a live image but a single frame on request. In simulation a 640x480 frame
+    takes 565 ms (PROJE.md §8, measured); streaming would require lowering the working
+    camera's resolution, which changes the detector input and means rerunning all the
+    tables of §3.
 
-    Poz ADIYLA seçilir, "listenin ilki" diye değil: tarama pozlarının
-    sırası bir gün değişirse önizleme sessizce başka bir açıdan bakmaya
-    başlardı.
+    The pose is chosen by name, not as "first in the list": if the order of scan poses
+    changed one day, the preview would silently start looking from another angle.
     """
     pose_name = str(settings.get(cell.vision_cfg, "teaching.preview_pose"))
     scan_poses = list(settings.get(cell.cell_cfg, "scan.poses"))
@@ -520,8 +523,8 @@ def preview_frame(cell: Cell) -> Observation:
         (p for p in scan_poses if str(settings.get(p, "name")) == pose_name), None
     )
     if chosen is None:
-        # Ayar hatası, çalışma anı durumu değil: tarama pozları yeniden
-        # adlandırılmış ve önizleme ayarı güncellenmemiş demektir.
+        # A settings error, not a runtime condition: scan poses were renamed and the
+        # preview setting was not updated.
         raise settings.SettingsError(
             f"teaching.preview_pose '{pose_name}' is not in scan.poses"
         )
@@ -548,19 +551,18 @@ def collect_rounds(
     progress: Optional[Progress] = None,
     observer: Optional[Observer] = None,
 ) -> tuple[list[tuple], list[Pose], str]:
-    """Her tarama pozundan birkaç kare alır, delikleri plaka çerçevesine indirir.
+    """Takes several frames from every scan pose and brings the holes into the plate frame.
 
-    Birden çok tarama pozu kullanılmasının sebebi tarama yeteneğindekiyle
-    aynı: tek bir bakış geometrisine körleşmemek. Öğretmede bu daha da
-    önemlidir, çünkü buradan çıkan sayı tarife YAZILIR ve sonraki bütün
-    koşuların referansı olur; tek açının sistematik yanlılığı kalıcı olur.
+    Several scan poses for the same reason as in the scan skill: not to be blinded by
+    one viewing geometry. It matters even more in teaching, because the number coming
+    out is written into the recipe and becomes the reference of every later run; the
+    systematic bias of one angle would become permanent.
 
-    ÜÇÜNCÜ DÖNÜŞ DEĞERİ SEBEPTİR (Faz 18 PR 5): `tamam` ya da
-    `stopped_by_operator`. Operatör durdurduğunda **bütün poz döngüsü kırılır**
-    ve bu bir poza gidilememesinden AYRI tutulur: gidilememek bir arızadır ve
-    bir sonraki poz denenir, durdurma ise bir karardır — "Durdur"a basan
-    operatörün kolun bir sonraki poza gitmesini izlemesi, düğmenin yalan
-    söylemesi olurdu.
+    The third return value is a reason (phase 18 PR 5): `ok` or
+    `stopped_by_operator`. When the operator stops, the whole pose loop breaks, and
+    this is kept apart from failing to reach a pose: not reaching is a fault and the
+    next pose is tried, whereas stopping is a decision. An operator who pressed "Stop"
+    watching the arm go to the next pose would mean the button lied.
     """
     frame_count = int(settings.get(cell.vision_cfg, "teaching.frames_per_pose"))
     scan_poses = list(settings.get(cell.cell_cfg, "scan.poses"))
@@ -581,15 +583,14 @@ def collect_rounds(
             continue
 
         for frame_number in range(1, frame_count + 1):
-            # KAPI KARE DÖNGÜSÜNDE DE YOKLANIYOR. `skills/waiting.py` yalnız
-            # HAREKET beklemelerinin içinde yokluyor; kare almak hareket
-            # değildir ve poz başına dört kare ~2.4 saniye sürüyor. Yoklama
-            # burada olmasaydı durdurma ancak bir sonraki poz geçişinde
-            # yakalanırdı — ölçüldü: 1.204 s (2026-09-24). Kamera çağrısının
-            # ORTASINDA kesilemiyor, o yüzden sınır bir kare (~0.6 s).
+            # The gate is polled in the frame loop too. skills/waiting.py only polls
+            # inside motion waits; taking a frame is not motion and four frames per
+            # pose take ~2.4 s. Without the poll here, a stop would only be caught at
+            # the next pose transition (measured: 1.204 s, 2026-09-24). A camera call
+            # cannot be cut in the middle, so the limit is one frame (~0.6 s).
             #
-            # Kapısız hücrede `OtomatikKapi` daima DEVAM döner: bu satır
-            # komut satırı yolunda atıldır ve §3'ün rakamları kıpırdamaz.
+            # In a cell without a gate `AutoGate` always returns CONTINUE: this line is
+            # inert on the command line path and the §3 numbers do not move.
             if cell.gate.poll() is not Decision.CONTINUE:
                 log.event(
                     _logger, "teaching_stopped",
@@ -623,24 +624,24 @@ def measure(
     progress: Optional[Progress] = None,
     observer: Optional[Observer] = None,
 ) -> MeasurementResult:
-    """Kolu gezdirir, delikleri ölçer, kabul eşiklerini uygular. YAZMAZ.
+    """Moves the arm, measures the holes, applies the acceptance thresholds. Does not write.
 
-    Kol ve kameranın bağlanması/kesilmesi ÇAĞIRANIN işidir: komut satırı ile
-    arayüzün ömür yönetimi farklıdır (arayüzde ölçüm bir iş parçacığında
-    koşar). Bu modül bağlantı sahibi olsaydı ikisinden biri yanlış olurdu.
+    Connecting and disconnecting arm and camera is the caller's job: command line and
+    interface manage lifetimes differently (in the interface the measurement runs in a
+    thread). If this module owned the connection, one of the two would be wrong.
     """
     rounds, plate_poses, reason = collect_rounds(cell, progress, observer)
 
-    # DURDURMA, PLAKA YOKLUĞUNDAN ÖNCE KARŞILANIR. İlk pozda durdurulan bir
-    # ölçümde hiç plaka pozu toplanmamış olur; sıra ters olsaydı operatöre
-    # kendi bastığı düğmenin sonucu "plaka görülemedi" diye gösterilirdi.
+    # A stop is handled before a missing plate. A measurement stopped at the
+    # first pose has collected no plate pose; in the reverse order the operator
+    # would be shown "plate not seen" as the result of their own button press.
     if reason == REASON_OPERATOR_STOPPED:
         return _rejected(REASON_OPERATOR_STOPPED, plate_poses=tuple(plate_poses))
 
     if not plate_poses:
         return _rejected(teaching_logic.REASON_NO_PLATE)
 
-    # Yaw kontrolü: plaka beyan edilen besleme yönünde mi durmuş.
+    # Yaw check: whether the plate lies in the declared feed direction.
     interval = declaration.yaw_range_rad
     if not all(teaching_logic.yaw_accepted(pose, interval) for pose in plate_poses):
         return _rejected(
@@ -659,8 +660,8 @@ def measure(
 
     accepted, reason = _apply_thresholds(raw, cell.vision_cfg)
 
-    # Simetri uyarısı YALNIZ öncel yokken anlamlıdır: besleme yönü
-    # beyan edildiyse belirsizlik zaten kırılmıştır.
+    # The symmetry warning only means something without a prior: if a feed
+    # direction was declared, the ambiguity is already broken.
     symmetry = declaration.yaw_range_rad is None and teaching_logic.is_symmetric(
         raw.holes,
         float(settings.get(cell.vision_cfg, "matcher.max_residual_m")),
@@ -682,9 +683,9 @@ def measure(
     )
 
 
-# Üretilen tarifin başlığının İLK SATIRI. Hem yazılırken kullanılıyor hem de
-# bir dosyanın öğretmeden mi çıktığını anlamak için okunuyor — iki kopya,
-# elle yazılmış bir dosyayı "öğretilmiş" sanan bir tanıma demekti.
+# First line of the header of a generated recipe. Used both when writing and when
+# reading to tell whether a file came from teaching; two copies would mean a check
+# that takes a hand written file for a "taught" one.
 GENERATED_MARKER = "# TAUGHT PART RECIPE"
 
 RECIPE_ABSENT = "none"
@@ -693,37 +694,37 @@ RECIPE_HAND_WRITTEN = "hand_written"
 
 
 class OverwriteError(Exception):
-    """Var olan bir tarifin üstüne AÇIK izin olmadan yazılmak istendi."""
+    """Writing over an existing recipe without explicit permission was requested."""
 
 
 class InvalidNameError(Exception):
-    """Parça adı dosya yoluna güvenle konamaz."""
+    """The part name cannot be put into a file path safely."""
 
 
-# Parça adı doğrudan dosya yoluna giriyor (`cikti_yolu`). Nokta ve eğik
-# çizgi dışarıda: `--name ../cell` `config/parts/../cell.yaml` üretir, yani
-# config/cell.yaml'ın ta kendisi.
+# The part name goes straight into a file path (`output_path`). Dot and slash are
+# excluded: `--name ../cell` produces `config/parts/../cell.yaml`, which is
+# config/cell.yaml itself.
 #
-# KALIP BURADA, SUNUMDA DEĞİL (Faz 18 PR 6e). Formda bir kopyası vardı ve
-# yalnız formu koruyordu; komut satırı (`app/teach.py --name`) korumasızdı.
-# `yaz()`'ın üzerine yazma koruması bu deliği daralttı ama kapatmadı:
-# `--overwrite` ile birlikte hedef dosya gerçekten eziliyordu. Yazan üç
-# taraf var (komut satırı, arayüz ve yarın yazılacak üçüncüsü) ve kapı
-# hepsinin geçtiği yerde durmalı.
+# The pattern is here, not in presentation (phase 18 PR 6e). The form had a copy
+# that protected only the form; the command line (`app/teach.py --name`) was
+# unprotected. The overwrite protection of `write()` narrowed the hole but did not
+# close it: with `--overwrite` the target file really was clobbered. Three parties
+# write (command line, interface and a third one written tomorrow), and the door
+# has to stand where all of them pass.
 NAME_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
 def recipe_status(path: Path) -> str:
-    """Bu yolda ne var: hiçbir şey, öğretilmiş bir tarif, ya da elle yazılmış.
+    """What is at this path: nothing, a taught recipe, or a hand written one.
 
-    Ayrım operatöre gösterilecek uyarının ağırlığını belirler, davranışı
-    DEĞİL (yedek her iki durumda da alınır). Elle yazılmış bir dosyanın
-    ağır olmasının sebebi somut: `config/parts/plate.yaml` senaryonun
-    referansı ve içinde öğretmenin ÜRETMEDİĞİ bir `simulasyon` bölümü var
-    (`yaz`'ın başlığı bunu kendisi yazıyor). Üzerine öğretilmiş bir tarif
-    yazmak o bölümü sessizce siler ve `app/scenario.py` bir daha koşmaz.
+    The distinction sets how strong the warning shown to the operator is, not the
+    behaviour (a backup is taken in both cases). The reason a hand written file weighs
+    more is concrete: `config/parts/plate.yaml` is the reference of the scenario and
+    has a `simulation` section that teaching does not produce (the header written by
+    `write` says so itself). Writing a taught recipe over it silently deletes that
+    section and `app/scenario.py` no longer runs.
 
-    Okunamayan dosya ELLE YAZILMIŞ sayılır: şüphede ağır olan taraf seçilir.
+    An unreadable file counts as hand written: in doubt the heavier side is chosen.
     """
     path = Path(path)
     if not path.exists():
@@ -736,13 +737,13 @@ def recipe_status(path: Path) -> str:
 
 
 def backup_path(path: Path) -> Path:
-    """Üzerine yazmadan önce eski hâlin konacağı yer: `<ad>.yaml.yedek`."""
+    """Where the old version goes before overwriting: `<name>.yaml.bak`."""
     path = Path(path)
     return path.with_name(path.name + ".bak")
 
 
 def to_recipe(declaration: Declaration, result: MeasurementResult) -> dict[str, Any]:
-    """Ölçüm sonucunu parça tarifine çevirir — `vision/teaching.py`'ye devreder."""
+    """Turns the measurement result into a part recipe; delegates to `vision/teaching.py`."""
     return teaching_logic.to_recipe(
         declaration.name, result.teaching, _logic_declaration(declaration), dict(declaration.kinds)
     )
@@ -754,23 +755,21 @@ def write(
     result: teaching_logic.TeachingResult,
     overwrite: bool = False,
 ) -> Path:
-    """Tarifi diske yazar — hangi sayının nereden geldiği başlıkta durur.
+    """Writes the recipe to disk; the header records where each number came from.
 
-    Altı ay sonra bu dosyaya bakan biri hangi sayıya ne kadar güveneceğini
-    bilmelidir. Ölçülen konumların yanında saçılması da yazılır; kumpasla
-    girilen değerlerin ise ölçüsü yoktur, operatörün elidir.
+    Someone looking at this file six months later has to know how far to trust each
+    number. Measured positions are written with their spread; caliper values have no
+    measure of their own, they are the operator's hand.
 
-    **VAR OLAN DOSYANIN ÜSTÜNE İZİNSİZ YAZILMAZ** (Faz 18 PR 5). Bu fonksiyon
-    2026-09-24'e kadar sessizce üzerine yazıyordu ve ad olarak `plaka` yazan
-    bir operatör senaryonun referans tarifini geri alınamaz biçimde
-    siliyordu. Koruma SUNUMDA değil BURADA: sunuma konsaydı yalnız o yolu
-    korurdu, oysa yazan üç taraf var (komut satırı, arayüz ve yarın
-    yazılacak üçüncüsü).
+    An existing file is not overwritten without permission (phase 18 PR 5). Until
+    2026-09-24 this function overwrote silently, and an operator typing the reference
+    plate's name deleted the scenario's reference recipe irreversibly. The protection
+    is here and not in presentation: there it would protect only that path, while
+    three parties write (command line, interface and a third one written tomorrow).
 
-    İzin verildiğinde ÖNCE YEDEK alınır (`yedek_yolu`). Öğretilmiş/elle
-    yazılmış ayrımı yalnız operatöre gösterilecek uyarının ağırlığını
-    değiştirir, buradaki davranışı değil — iki ayrı davranış, ikisinden
-    birinin sınanmadan kalması demekti.
+    When permitted, a backup is taken first (`backup_path`). The taught/hand written
+    distinction changes only how strong the operator warning is, not the behaviour
+    here: two behaviours would mean one of them left untested.
     """
     path = Path(path)
     if path.exists():
@@ -825,11 +824,10 @@ def write(
 
 
 def output_path(name: str) -> Path:
-    """Tarifin varsayılan yeri: config/parts/<ad>.yaml.
+    """Default location of the recipe: config/parts/<name>.yaml.
 
-    ADI BURADA DOĞRULUYOR — geçit tek olsun diye. Ad dosya yoluna doğrudan
-    giriyor ve doğrulanmadığında `../` ile config/ altındaki herhangi bir
-    dosyayı hedef gösterebiliyordu.
+    The name is validated here so that there is a single gate. It goes straight into
+    the file path, and unvalidated, `../` could target any file under config/.
     """
     if not NAME_PATTERN.match(str(name)):
         raise InvalidNameError(
@@ -838,7 +836,7 @@ def output_path(name: str) -> Path:
     return settings.CONFIG_ROOT / "parts" / f"{name}.yaml"
 
 
-# --- iç yardımcılar ------------------------------------------------------
+# --- internal helpers ----------------------------------------------------
 
 
 def _rejected(
@@ -859,7 +857,7 @@ def _rejected(
 def _apply_thresholds(
     raw: teaching_logic.TeachingResult, vision_cfg: dict
 ) -> tuple[bool, str]:
-    """Öğretmenin kabul kontrolleri — geçmezse tarif YAZILMAZ."""
+    """Acceptance checks of teaching; if they fail the recipe is not written."""
     thresholds = settings.get(vision_cfg, "teaching.thresholds")
 
     min_holes = int(settings.get(thresholds, "min_holes"))
@@ -891,7 +889,7 @@ def _apply_thresholds(
 def _diameter_warnings(
     raw: teaching_logic.TeachingResult, declaration: Declaration, vision_cfg: dict
 ) -> tuple[DiameterWarning, ...]:
-    """Çapraz kontrol: ölçülen çap operatörün kumpas değerini tutuyor mu."""
+    """Cross check: does the measured diameter match the operator's caliper value."""
     limit_mm = float(
         settings.get(vision_cfg, "teaching.thresholds.max_diameter_difference_mm")
     )
@@ -918,7 +916,7 @@ def _diameter_warnings(
 
 
 def _logic_declaration(declaration: Declaration) -> dict[str, Any]:
-    """`vision/teaching.py`'nin beklediği sözlük biçimi."""
+    """The dictionary form `vision/teaching.py` expects."""
     return {
         "size_m": list(declaration.size_m),
         "diameter_m": declaration.diameter_m,

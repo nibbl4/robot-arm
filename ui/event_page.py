@@ -1,11 +1,12 @@
-"""Olaylar sayfası: oturumdaki her hüküm, hata ve bağlantı bilgisi, yeniden eskiye.
+"""Events page: every verdict, error and connection note of the session, newest first.
 
-Veri zaten ekranda üretiliyordu ama bir yerde tutulmuyordu: operatör bir
-KALDI'yı gözden kaçırırsa geri dönüp bakamazdı. Bu sayfa onu tutar. Bellekte
-kalır (dosyaya yazmaz); kapanınca gider, çünkü kalıcı kayıt ayrı bir iş.
+The data was already produced on screen but kept nowhere: if the operator missed
+a FAIL they could not go back to it. This page keeps it. It stays in memory (no
+file is written) and is gone on close, because a permanent record is a separate
+job.
 
-Satırların METNİ `ui/inspection_view.py`'de üretilir; burada yalnız
-gösterilir.
+The text of the rows is produced in `ui/inspection_view.py`; here it is only
+shown.
 """
 
 from __future__ import annotations

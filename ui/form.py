@@ -1,36 +1,37 @@
-"""Öğretme formunun SAF hâli: metin kutularından `Beyan`a — Qt tanımaz.
+"""The pure form of the teaching form: from text boxes to a `Declaration`, without Qt.
 
-`skills/summary.py` ile `app/screen.py` arasındaki ayrımın aynısı. Sınanan şey
-pencerenin çizimi değil KARARIDIR: hangi alan eksik, hangi sayı geçersiz,
-beyan kurulabildi mi. Bu dosya import edildiğinde PySide6 yüklü olmak zorunda
-değildir, dolayısıyla testleri pencere açmadan koşar
-(`tests/test_panel.py`'nin kalıbı).
+The same split as between `skills/summary.py` and `app/screen.py`. What is tested
+is not how the window draws but what it decides: which field is missing, which
+number is invalid, whether a declaration could be built. Importing this file does
+not require PySide6, so its tests run without opening a window (the pattern of
+tests/test_panel.py).
 
-BİRİM: EKRANDA MİLİMETRE VE DERECE, ÇEKİRDEKTE METRE VE RADYAN.
+Units: millimetres and degrees on screen, metres and radians in the core.
 
-docs/CODING_RULES.md "birimler metre ve radyan" der ve bu KOD ile AYAR için geçerlidir;
-burası sunum katmanıdır ve çevirinin yapılacağı tek yer burasıdır. Sebebi
-uygulamaya dair: operatör kumpasa bakıyor ve kumpas **12.0 mm** yazıyor.
-Ondan "0.012" yazmasını istemek, §2 madde 8'in "programcılık bilmeyen
-operatör" şartına konan gereksiz bir engeldir — ve ondalık kayması 10 kat
-hatadır.
+docs/CODING_RULES.md says "units are metres and radians", which applies to code
+and settings; this is the presentation layer and the only place the conversion is
+done. The reason is practical: the operator looks at a caliper and the caliper
+says 12.0 mm. Asking them to type "0.012" would be a needless obstacle against
+the §2 item 8 requirement of an operator who does not program, and a slipped
+decimal is a factor of 10.
 
-Çap için çapraz kontrol (`max_diameter_difference_mm`) bunu baştan beri yakalıyordu;
-PLAKA BOYU için bir kontrol YOKTU ve bu dosya 2026-09-09'dan beri şunu
-yazıyordu: *"0.12 yerine 12 yazılırsa dedektör alan süzgecini geçemez ve
-öğretme 'plaka bulunamadı' der; sebebi operatöre hiç anlatılmaz."*
+For the diameter, the cross check (`max_diameter_difference_mm`) caught this from
+the start; there was no check for the plate size, and since 2026-09-09 this file
+said: if 12 is typed instead of 0.12, the detector cannot get past the area
+filter and teaching says "plate not found"; the operator is never told why.
 
-O boşluk Faz 18 PR 5'te kapandı: `skills/teaching.boyut_capraz_kontrol`
-beyanı karede bulunan en büyük konturla karşılaştırıyor ve önizleme ekranı
-ondalık kaymasını ADIYLA söylüyor. Kontrol burada DEĞİL çekirdekte, çünkü
-karşılaştırılan şey formun metni değil ölçülen bir kontur; bu dosya hâlâ
-yalnız "metin sayıya çevrilebiliyor mu" sorusuna bakar.
+That gap closed in phase 18 PR 5: `skills/teaching.cross_check_size` compares the
+declaration with the largest contour found in the frame, and the preview screen
+names the decimal slip. The check lives in the core, not here, because what is
+compared is a measured contour, not the text of the form; this file still only
+asks whether the text can be turned into a number.
 
-VARSAYILAN DEĞER YOK — bilerek. Komut satırında `--filled-protrusion` 0.002 ile
-geliyor. Ölçülmesi gereken bir sayıyı hazır yazmak, operatörün ona bakmadan
-geçmesini davet eder ve yanlış çıkıntı dolu deliklerin konumunu SESSİZCE
-kaydırır (ışın vida başının üst düzlemiyle kesilir —
-vision/plate_detector.py). Boş alan hata verir, hazır sayı vermez.
+There are no default values, on purpose. On the command line
+`--filled-protrusion` comes with 0.002. Prefilling a number that has to be
+measured invites the operator to pass it without looking, and a wrong protrusion
+silently shifts the position of filled holes (the ray is cut with the plane on top
+of the screw head, vision/plate_detector.py). An empty field gives an error; it
+does not give a ready number.
 """
 
 from __future__ import annotations
@@ -41,7 +42,7 @@ from typing import Any, Mapping, Optional
 
 from skills import teaching as core
 
-# Alan anahtarları — ekran, hata sözlüğü ve testler aynı sabiti kullanır.
+# Field keys: the screen, the error dictionary and the tests use the same constants.
 NAME = "name"
 SIZE_X = "size_x"
 SIZE_Y = "size_y"
@@ -52,23 +53,24 @@ FILLED_PROTRUSION = "filled_protrusion"
 YAW_MIN = "yaw_min"
 YAW_MAX = "yaw_max"
 
-# Parça adı doğrudan dosya yoluna giriyor (`skills/teaching.cikti_yolu`).
-# Nokta ve eğik çizgi dışarıda: "../../cell" diye bir ad hücre ayarının
-# üstüne yazardı.
+# The part name goes straight into a file path (`output_path` in
+# skills/teaching.py). Dot and slash are excluded: a name such as "../../cell"
+# would overwrite the cell settings.
 #
-# KALIP ÇEKİRDEKTEN GELİYOR, burada KOPYASI TUTULMUYOR (Faz 18 PR 6e).
-# İki kopya ayrışsaydı bir ad formda geçerli, komut satırında geçersiz
-# olurdu. Buradaki kontrol yine de duruyor: form hatayı ALANIN YANINDA
-# göstermek zorunda, istisna yakalamak o mesajı üretmez.
+# The pattern comes from the core and no copy of it is kept here (phase 18 PR
+# 6e). If two copies diverged, a name could be valid in the form and invalid
+# on the command line. The check here stays anyway: the form has to show the
+# error next to the field, and catching an exception would not produce that
+# message.
 _NAME_PATTERN = core.NAME_PATTERN
 
 
 @dataclass(frozen=True)
 class FieldSpec:
-    """Formdaki bir giriş kutusu.
+    """An input box of the form.
 
-    birim: ekranda görünen ve girilen birim.
-    carpan: girilen sayı bununla çarpılınca çekirdeğin birimine döner.
+    unit: the unit shown and entered on screen.
+    factor: the entered number multiplied by this gives the unit of the core.
     """
 
     key: str
@@ -78,8 +80,8 @@ class FieldSpec:
     positive: bool = True
 
 
-# Sıra ekranda görünen sıradır: önce plakanın kendisi, sonra delik, sonra
-# besleme yönü.
+# The order is the order on screen: first the plate itself, then the hole, then
+# the feed direction.
 DIMENSION_FIELDS: tuple[FieldSpec, ...] = (
     FieldSpec(SIZE_X, "Plate size X", "mm", 0.001),
     FieldSpec(SIZE_Y, "Plate size Y", "mm", 0.001),
@@ -107,14 +109,15 @@ def build_declaration(
     default_kind: str,
     yaw_known: bool,
 ) -> tuple[Optional[core.Declaration], dict[str, str]]:
-    """Form metinlerini `Beyan`a çevirir; olmuyorsa alan başına hata döner.
+    """Turns the form texts into a `Declaration`; otherwise returns an error per field.
 
-    Hatalar alan anahtarıyla eşlenir ki pencere KUTUYU işaretleyebilsin —
-    tek satırlık genel bir "geçersiz giriş" mesajı, altı alanlı bir formda
-    operatörü hangi kutuya bakacağını bilmeden bırakır.
+    Errors are keyed by field so that the window can mark the box: a single general
+    "invalid input" message in a form of six fields leaves the operator not knowing
+    which box to look at.
 
-    Beyan kurulamadıysa `None` döner ve ölçüm HİÇ başlamaz: kol yedi saniye
-    boyunca gezip sonunda "boyut yanlış" demez.
+    If no declaration can be built, `None` is returned and the measurement never
+    starts: the arm does not travel for seven seconds only to say "the size is wrong"
+    at the end.
     """
     errors: dict[str, str] = {}
 
@@ -162,12 +165,12 @@ def build_declaration(
 def assign_kinds(
     declaration: core.Declaration, choices: Mapping[str, str]
 ) -> core.Declaration:
-    """Onay ekranında seçilen delik tiplerini beyana işler.
+    """Applies the hole kinds chosen on the confirmation screen to the declaration.
 
-    Tip ÖLÇÜLMEZ, BEYAN EDİLİR: kamera pim deliği ile vida deliğini
-    ayıramaz. Bu yüzden seçim ölçümden SONRA, delik adları belli olunca
-    yapılır — komut satırında `--kind hole_0=pim` ile önceden bilinmesi
-    gerekiyordu, yani operatörün delik adlarını tahmin etmesi.
+    A kind is not measured but declared: the camera cannot tell a pin hole from a
+    screw hole. So the choice is made after the measurement, once the hole names are
+    known; on the command line it had to be known in advance with
+    `--kind hole_0=pin`, meaning the operator had to guess the hole names.
     """
     import dataclasses
 

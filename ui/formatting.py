@@ -1,22 +1,25 @@
-"""Qt panelinin BİÇİMİ: stylesheet ayardan ÜRETİLİR — bu dosya Qt tanımaz.
+"""Format of the Qt panel: the stylesheet is produced from settings. This file does
+not know Qt.
 
-`ui/form.py`'nin ayrımının aynısı (`ui/__init__.py`): karar veren
-mantık PySide6 yüklü olmadan import edilebilir, dolayısıyla testleri pencere
-açmadan koşar. Buradaki "karar" renk değil, renk SEÇİMİ: hangi tema geçerli,
-hangi palet kullanılıyor, kaydedilmiş pencere yerleşimi hâlâ ekranda mı.
+The same split as in `ui/form.py` (`ui/__init__.py`): the logic that decides can
+be imported without PySide6, so its tests run without opening a window. The
+"decision" here is not the colours but their selection: which theme applies, which
+palette is used, whether the saved window placement is still on screen.
 
-NEDEN ÜRETİLİYOR, NEDEN DÜZ METİN DEĞİL. Bugün öğretme penceresinde
-stylesheet gömülü bir metin (`ui/teaching_window.py`, `_STYLE_SHEET`) ve
-içinde on iki hex değer var. docs/CODING_RULES.md'nin "kodda sabit sayı olmaz" kuralı
-renkler için de geçerli: operatörün atölyesinde okunmayan bir renk, ayar
-dosyasından değiştirilebilir olmalı. İkinci kazanç tema: aynı stylesheet iki
-paletle üretilince açık/koyu tek kod yolundan çıkıyor.
+Why it is generated rather than plain text: today the teaching window has a
+stylesheet embedded as text (`_STYLE_SHEET` in ui/teaching_window.py) with twelve
+hex values in it. The rule of docs/CODING_RULES.md that there are no constant
+numbers in code applies to colours too: a colour that cannot be read in the
+operator's workshop has to be changeable from the settings file. The second gain
+is theming: generating the same stylesheet with two palettes gives light and dark
+from one code path.
 
-ÖĞRETME PENCERESİNİN `_STYLE_SHEET`'İ BU TURDA TAŞINMIYOR. 1306 satır ve 79 Qt
-testinin altında duruyor; taşımanın dürüst kabul ölçütü önce/sonra ekran
-görüntüsüdür ve o ayrı bir işin konusu (Faz 19 Q8). Ama paletin KAYNAĞI
-burası oldu: `operator.qt.colors.dark`, o dosyadan çıkarılmış on iki
-değerdir — seçilmiş değil. İki tema ayrışmasın diye Q8 onu bu üretece bağlar.
+The `_STYLE_SHEET` of the teaching window is not moved in this round. It is 1306
+lines and sits under 79 Qt tests; the honest acceptance criterion of moving it is
+a before/after screenshot, which is a separate job (phase 19 Q8). But the source
+of the palette became this one: `operator.qt.colors.dark` is the twelve values
+taken from that file, not chosen ones. So that the two themes do not diverge, Q8
+connects it to this generator.
 """
 
 from __future__ import annotations
@@ -29,31 +32,30 @@ THEME_DARK = "dark"
 THEME_LIGHT = "light"
 THEME_SYSTEM = "system"
 
-# Sistemin tercihi sorulamadığında düşülecek tema. KOYU, çünkü hücrenin
-# aydınlatması kontrollü (PROJE.md §8: parlaklık ölçülüyor ve dedektörün
-# eşikleri ona göre) ve operatörün karşısındaki parlak bir ekran hem kameraya
-# yansır hem gözü karartır. Açık tema panelin aydınlık bir atölyede ya da
-# projeksiyonda okunması gereken durum için var; varsayılan değil.
+# Theme to fall back on when the system preference cannot be asked. Dark, because
+# the cell lighting is controlled (PROJE.md §8: brightness is measured and the
+# detector thresholds follow it), and a bright screen facing the operator both
+# reflects into the camera and dazzles the eye. The light theme exists for reading
+# the panel in a bright workshop or on a projector; it is not the default.
 THEME_FALLBACK = THEME_DARK
 
 _THEMES = (THEME_DARK, THEME_LIGHT)
 
 
 def select_theme(requested: str, system_is_dark: Optional[bool]) -> str:
-    """Ayardaki tercihi GEÇERLİ bir tema adına çevirir.
+    """Turns the preference in settings into a valid theme name.
 
-    `sistem_koyu` üç değerli ve üçüncüsü şart: `True` koyu, `False` açık,
-    `None` **sorulamadı**. Qt'de bu gerçekten olur — `colorScheme()`
-    platforma göre `Unknown` döner ve o zaman tahmin etmek yerine
-    belgelenmiş yedeğe düşülür (`TEMA_YEDEGI`).
+    `system_is_dark` has three values and the third is required: `True` dark, `False`
+    light, `None` could not be asked. This really happens in Qt: `colorScheme()`
+    returns `Unknown` depending on the platform, and then instead of guessing the
+    documented fallback is used (`THEME_FALLBACK`).
 
-    ÇÖZÜCÜ SAF olduğu için Qt'siz sınanır: pencerenin yaptığı tek şey
-    `QGuiApplication.styleHints().colorScheme()` sonucunu buraya vermektir.
-    Karar burada olmasaydı "sistem koyu mu" sorusunun cevabı pencere
-    açılmadan test edilemezdi.
+    Because the resolver is pure it is tested without Qt: all the window does is pass
+    the result of `QGuiApplication.styleHints().colorScheme()` here. Without the
+    decision here, "is the system dark" could not be tested without opening a window.
 
-    Tanınmayan tema adı SESSİZCE kabul edilmez: ayarda `tema: koyyu` yazan
-    biri, panelin neden açık açıldığını hiçbir yerde göremezdi.
+    An unknown theme name is not accepted silently: someone writing `theme: darkk` in
+    settings could not see anywhere why the panel opened light.
     """
     if requested in _THEMES:
         return requested
@@ -67,7 +69,7 @@ def select_theme(requested: str, system_is_dark: Optional[bool]) -> str:
 
 
 def palette(qt_cfg: Mapping[str, Any], theme: str) -> dict[str, str]:
-    """Temanın renk sözlüğü. Tema adı önce `tema_sec`ten geçmiş olmalı."""
+    """Colour dictionary of the theme. The theme name must have gone through `select_theme`."""
     if theme not in _THEMES:
         raise ValueError(f"unresolved theme: {theme!r}")
     return {
@@ -77,16 +79,17 @@ def palette(qt_cfg: Mapping[str, Any], theme: str) -> dict[str, str]:
 
 
 def qss(qt_cfg: Mapping[str, Any], theme: str) -> str:
-    """Qt stylesheet'ini ayardan üretir.
+    """Produces the Qt stylesheet from settings.
 
-    DOKUNMA HEDEFİ DÜĞMEYE VE GİRİŞE `min-height` OLARAK GİRİYOR, dolguya
-    değil: dolgu yazı boyutuna göre büyüyüp küçülür, hedefin boyu ise
-    operatörün parmağına göre belirlenmiş bir TABANDIR
-    (`operator.qt.touch_target_px`, 48 px ve gerekçesi ayarda).
+    The touch target goes into buttons and inputs as `min-height`, not as padding:
+    padding grows and shrinks with the font size, whereas the target size is a floor
+    set by the operator's finger (`operator.qt.touch_target_px`, 48 px, with the
+    reason in settings).
 
-    `QPushButton#primary` ile `#warning` ayrımı öğretme penceresinden geliyor
-    ve orada yazılı gerekçesiyle korunuyor: geri alınamaz bir işlemin düğmesi
-    birincil MAVİ olamaz, çünkü mavi bu arayüzde "istenen yol" demek.
+    The distinction between `QPushButton#primary` and `#warning` comes from the
+    teaching window and is kept with the reason written there: the button of an
+    irreversible action cannot be primary blue, because blue in this interface means
+    "the intended path".
     """
     r = palette(qt_cfg, theme)
     target_px = int(settings.get(qt_cfg, "touch_target_px"))
@@ -134,8 +137,8 @@ def qss(qt_cfg: Mapping[str, Any], theme: str) -> str:
     )
 
 
-#: Makine durumu / hüküm tonu -> (zemin rengi, üstündeki yazı rengi) anahtarları.
-#: Ton adları `ui/inspection_view.py`'de üretilir; burada yalnız boyanır.
+# : Machine state / verdict tone -> keys of (background colour, text colour on it).
+# : Tone names are produced in `ui/inspection_view.py`; here they are only painted.
 TONES = {
     "idle": ("idle", "on_status"),
     "running": ("running", "on_status"),
@@ -146,7 +149,7 @@ TONES = {
 
 
 def hmi_palette(hmi_cfg: Mapping[str, Any], theme: str) -> dict[str, str]:
-    """Endüstriyel panel paletinin bir teması (`operator.hmi.colors.<tema>`)."""
+    """One theme of the industrial panel palette (`operator.hmi.colors.<theme>`)."""
     if theme not in _THEMES:
         raise ValueError(f"unresolved theme: {theme!r}")
     return {
@@ -156,16 +159,16 @@ def hmi_palette(hmi_cfg: Mapping[str, Any], theme: str) -> dict[str, str]:
 
 
 def hmi_qss(hmi_cfg: Mapping[str, Any], theme: str) -> str:
-    """Denetim penceresinin stil dosyası — `operator.hmi` ayarından üretilir.
+    """Style sheet of the inspection window, produced from the `operator.hmi` settings.
 
-    Nesne adları (`#bar`, `#panel`, `#key` ...) pencerenin kurduğu
-    parçalarla birebir eşleşir; ton seçimleri dinamik `ton` özelliğiyle
-    yapılır (`[tone="bad"]`), böylece renk kararı kodda değil burada durur.
+    Object names (`#bar`, `#panel`, `#key` ...) match the parts the window builds one
+    to one; tones are chosen with the dynamic `tone` property (`[tone="bad"]`), so the
+    colour decision lives here and not in code.
 
-    YAZI AĞIRLIKLARI YALNIZ AYARDAKİLER: ana aile 400/500/600, teknik aile
-    400/500. Burada başka bir ağırlık istenirse `ui/fonts.py` onu
-    doğrulamaz ve Qt sessizce en yakınına düşer; testi
-    (`tests/test_formatting.py`) bunu yakalar.
+    Only the font weights in settings: main family 400/500/600, technical family
+    400/500. If another weight is requested here, `ui/fonts.py` does not verify it and
+    Qt silently falls to the nearest; the test (tests/test_formatting.py) catches
+    that.
     """
     r = hmi_palette(hmi_cfg, theme)
     font_cfg = settings.get(hmi_cfg, "font")
@@ -183,7 +186,7 @@ def hmi_qss(hmi_cfg: Mapping[str, Any], theme: str) -> str:
         f'* {{ font-family: "{main_font}"; font-size: {heading_px("body")}px; color: {r["text"]}; }}',
         f'*[mono="true"] {{ font-family: "{technical_font}"; }}',
         f"QWidget#hmi {{ background: {r['ground']}; }}",
-        # --- üst bant: açık temada açık gri, koyu temada koyu; mesaj alanı bandın içinde ---
+        # --- top bar: light grey in the light theme, dark in the dark one; message area inside ---
         f"QFrame#bar {{ background: {r['bar']}; border-bottom: 1px solid {r['bar_separator']}; }}",
         f"QFrame#bar QLabel {{ color: {r['bar_text']}; }}",
         f"QFrame#bar QLabel#barTitle {{ font-size: {heading_px('body')}px; font-weight: 600; }}",
@@ -199,21 +202,21 @@ def hmi_qss(hmi_cfg: Mapping[str, Any], theme: str) -> str:
     rules += [
         f"QFrame#statusArea QLabel#statusWord {{ font-size: {heading_px('status')}px; font-weight: 600; }}",
         f"QFrame#statusArea QLabel#statusSub {{ font-size: {heading_px('small')}px; }}",
-        # --- mesaj alanı: bandın ortasında, ayrı şerit değil ---
+        # --- message area: in the middle of the bar, not a separate strip ---
         f"QFrame#message {{ background: {r['raised']}; border: 1px solid {r['line']}; border-radius: {corner}px; }}",
         f'QFrame#message[tone="bad"] {{ background: {r["bad_ground"]}; border-color: {r["bad"]}; }}',
         f'QFrame#message[tone="caution"] {{ background: {r["caution_ground"]}; border-color: {r["caution"]}; }}',
         f"QFrame#message QLabel#messageText {{ color: {r['text']}; font-size: {heading_px('title')}px; }}",
         f'QFrame#message[tone="bad"] QLabel#messageText {{ color: {r["bad_text"]}; font-weight: 500; }}',
         f'QFrame#message[tone="caution"] QLabel#messageText {{ color: {r["caution_text"]}; font-weight: 500; }}',
-        # --- alarm sayaçları (üst bant) ---
+        # --- alarm counters (top bar) ---
         f"QPushButton#alarmCounter {{ background: transparent; border: 0; padding: 0 6px; min-width: 46px;"
         f" font-size: {heading_px('value')}px; font-weight: 500; color: {r['accent_text']}; }}",
         f'QPushButton#alarmCounter[tone="bad"] {{ color: {r["bad_text"]}; }}',
         f'QPushButton#alarmCounter[tone="caution"] {{ color: {r["caution_text"]}; }}',
         f'QPushButton#alarmCounter[empty="true"] {{ color: {r["bar_secondary"]}; }}',
         f"QPushButton#alarmCounter:hover {{ background: {r['panel_header']}; }}",
-        # --- paneller: yüzey tonu + ince çizgi, köşe neredeyse keskin ---
+        # --- panels: surface tone + thin line, corners almost sharp ---
         f"QFrame#panel {{ background: {r['panel']}; border: 1px solid {r['line_thin']}; border-top: {line_px}px solid {r['accent']}; border-radius: {corner}px; }}",
         f"QFrame#panelTitle {{ background: transparent; border: 0; border-bottom: 1px solid {r['line_thin']}; }}",
         f"QFrame#panelTitle QLabel {{ color: {r['text']}; font-size: {heading_px('body')}px; font-weight: 600; }}",
@@ -222,29 +225,29 @@ def hmi_qss(hmi_cfg: Mapping[str, Any], theme: str) -> str:
         f"QFrame#cameraTitle {{ background: {r['camera_header']}; border: 0; }}",
         f"QFrame#cameraTitle QLabel {{ color: {r['camera_text']}; font-size: {heading_px('title')}px; font-weight: 600; }}",
         f"QFrame#cameraTitle QLabel#panelMeta {{ font-size: {heading_px('small')}px; font-weight: 400; }}",
-        # --- kalite sonucu: KÜÇÜK rozet. Büyük durum bantta (üstte) zaten var;
-        # aynı büyüklükte ikinci bir kutu aynı bilgiyi tekrar ediyordu. ---
+        # --- quality result: a small badge. The large state is already in the bar above;
+        # a second box of the same size repeated the same information. ---
         f"QLabel#verdictBadge {{ background: {r['panel_header']}; color: {r['text_secondary']}; border-radius: {corner}px;"
         f" padding: 5px 12px; font-size: {heading_px('value')}px; font-weight: 600; }}",
         f'QLabel#verdictBadge[tone="good"] {{ background: {r["good"]}; color: {r["on_status"]}; }}',
         f'QLabel#verdictBadge[tone="bad"] {{ background: {r["bad"]}; color: {r["on_status"]}; }}',
         f'QLabel#verdictBadge[tone="caution"] {{ background: {r["caution"]}; color: {r["on_caution"]}; }}',
         f"QLabel#description {{ color: {r['text_secondary']}; }}",
-        # --- büyük ölçü değerleri: mono, mavi, yanında küçük birim ---
+        # --- large measurement values: mono, blue, with a small unit beside ---
         f"QLabel#metricLabel {{ color: {r['text_secondary']}; font-size: {heading_px('small')}px; font-weight: 500; }}",
         f"QLabel#largeValue {{ color: {r['accent_text']}; font-size: {heading_px('large')}px; font-weight: 500; }}",
         f"QLabel#unit {{ color: {r['text_secondary']}; font-size: {heading_px('small')}px; }}",
-        # --- kusur satırları: numara rozeti kadrajdaki rozetle aynı sayı ---
+        # --- defect rows: the number badge is the same number as the badge in the picture ---
         f"QFrame#defectRow {{ border: 0; border-top: 1px solid {r['line_thin']}; background: transparent; }}",
         f"QLabel#numberBadge {{ background: {r['bad']}; color: {r['on_status']}; border-radius: {corner}px;"
         f" font-size: {heading_px('small')}px; font-weight: 500; }}",
-        # --- delik tablosu: dikey çizgi yok, satır ayırıcı ince ---
+        # --- hole table: no vertical lines, thin row separator ---
         f"QTableWidget#holeTable, QTableWidget#eventTable {{ background: {r['panel']}; border: 0; font-size: {heading_px('title')}px; }}",
         f"QTableWidget#holeTable::item, QTableWidget#eventTable::item {{ border: 0; border-bottom: 1px solid {r['line_thin']}; padding: 0 8px; }}",
         f"QHeaderView::section {{ background: {r['panel']}; color: {r['text_secondary']}; border: 0;"
         f" border-bottom: 1px solid {r['line']}; padding: 0 8px; height: {table_header}px;"
         f" font-size: {heading_px('small')}px; font-weight: 600; }}",
-        # --- sayfanın altındaki sayaç şeridi ---
+        # --- counter strip at the bottom of the page ---
         f"QFrame#counterStrip {{ background: {r['panel']}; border: 0; border-top: 1px solid {r['line']}; }}",
         f"QLabel#counterLabel {{ color: {r['text_secondary']}; font-size: {heading_px('small')}px; font-weight: 500; }}",
         f"QLabel#counterValue {{ font-size: {heading_px('value')}px; font-weight: 500; }}",
@@ -252,16 +255,18 @@ def hmi_qss(hmi_cfg: Mapping[str, Any], theme: str) -> str:
         f'QLabel#counterValue[tone="bad"] {{ color: {r["bad_text"]}; }}',
         f'QLabel#counterValue[tone="caution"] {{ color: {r["caution_text"]}; }}',
         f"QFrame#separator {{ background: {r['line_thin']}; }}",
-        # --- alt gezinti: ikon + etiket; seçili olan açık mavi zeminli, mavi alt çizgili ---
+        # --- bottom navigation: icon + label; the selected one has a light blue background
+        # and a blue underline ---
         f"QFrame#nav {{ background: {r['bar']}; border: 0; border-top: 1px solid {r['bar_separator']}; }}",
         f"QToolButton#navKey {{ background: transparent; border: 0; border-bottom: 3px solid transparent;"
         f" color: {r['text_secondary']}; font-size: {heading_px('small')}px; font-weight: 500; padding: 6px 12px 4px 12px; }}",
         f"QToolButton#navKey:hover {{ background: {r['panel_header']}; }}",
         f"QToolButton#navKey:checked {{ background: {r['selected_ground']}; color: {r['selected_text']};"
         f" border-bottom: 3px solid {r['accent']}; font-weight: 600; }}",
-        # --- tuşlar: düz yüz, alt kenar biraz kalın (basılı tuş hissi), gradient yok.
-        # Çerçeve `kontrol_cizgi`: parmakla basılan yerin sınırı WCAG 1.4.11'in
-        # 3:1'ini geçmeli (panel çizgileri bilerek soluk, tuş değil). ---
+        # --- keys: flat face, bottom edge slightly thicker (feel of a pressed key), no
+        # gradient. The border is `control_line`: the edge of a place pressed with a finger
+        # must pass the 3:1 of WCAG 1.4.11 (panel lines are deliberately faint, keys are
+        # not). ---
         f"QPushButton#key {{ background: {r['raised']}; color: {r['text']}; border: 1px solid {r['control_line']};"
         f" border-bottom: 2px solid {r['control_line']}; border-radius: {corner}px; padding: 0 20px;"
         f" font-size: {heading_px('button')}px; font-weight: 500; }}",
@@ -287,21 +292,21 @@ def hmi_qss(hmi_cfg: Mapping[str, Any], theme: str) -> str:
 def valid_geometry(
     saved: Optional[Sequence[int]], screens: Sequence[Sequence[int]]
 ) -> bool:
-    """Kaydedilmiş pencere yerleşimi hâlâ bir ekranın üstünde mi.
+    """Whether the saved window placement is still on a screen.
 
-    KAYBOLMUŞ MONİTÖRE KARŞI. Operatör paneli ikinci bir ekranda açıp
-    kapatırsa, o ekran sökülünce kaydedilmiş konum artık var olmayan bir
-    koordinatı gösterir ve pencere görünmeyen bir yerde açılır: operatör
-    için program "açılmadı" demektir, oysa koşuyordur.
+    Against a lost monitor. If the operator opens and closes the panel on a second
+    screen, once that screen is removed the saved position points to coordinates that
+    no longer exist and the window opens somewhere invisible: for the operator the
+    program "did not open", though it is running.
 
-    ÖLÇÜT KESİŞİM, İÇERME DEĞİL: pencereyi ekranlar arasına yaymak meşru bir
-    kullanım ve bunu geçersiz saymak kaydedilmiş yerleşimi boşuna atardı.
-    Kesişimin BOŞ olmaması yeterli — pencerenin bir köşesi görünüyorsa
-    operatör onu tutup çekebilir.
+    The criterion is intersection, not containment: spreading a window across screens
+    is legitimate use and counting it invalid would throw away the saved placement for
+    nothing. A non empty intersection is enough: if one corner of the window shows,
+    the operator can grab and drag it.
 
-    Dikdörtgenler `(x, y, genislik, yukseklik)`. Qt'nin `QRect`'i de bu
-    dörtlüyü verir (`getRect()`), ama bu dosya onu TANIMAZ: tip sızdırmak,
-    çözücüyü Qt'siz sınanamaz hâle getirirdi.
+    Rectangles are `(x, y, width, height)`. Qt's `QRect` gives the same four
+    (`getRect()`), but this file does not know it: leaking the type would make the
+    resolver untestable without Qt.
     """
     if saved is None:
         return False

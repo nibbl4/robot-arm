@@ -1,44 +1,45 @@
-"""Öğretme penceresi — operatörün terminale hiç dokunmadığı yer.
+"""Teaching window: where the operator never touches a terminal.
 
-PROJE.md §2 madde 8: *"programcılık bilmeyen bir operatör 10 dakikada yeni
-parçayı sisteme tanıtabilmeli."* Ölçülen ise §10'da yazılı:
-*"12 bayraklı komut satırı yazmayı bilen biri tanıtır."* Bu dosya o farkı
-kapatır.
+PROJE.md §2 item 8: an operator who does not program must be able to introduce a
+new part to the system in 10 minutes. What was measured is written in §10: someone
+who knows how to type a command line with 12 flags can introduce it. This file
+closes that gap.
 
-Faz 17 kapsamının dört maddesi, ekranın sayfalarına birebir düşer:
+The four items of the phase 17 scope map one to one onto the pages of the screen:
 
-    1. tarifin ekrandan girilmesi          -> Beyan sayfası
-    2. ölçülen delik konumlarının onayı    -> Onay sayfası
-    3. config/parts/ altına yazılması      -> Kaydet düğmesi
-    4. panelden tek tuşla açılması         -> app/teach_ui.py (Adım 4)
+    1. entering the recipe on screen           -> declaration page
+    2. confirming the measured hole positions  -> confirmation page
+    3. writing it under config/parts/          -> save button
+    4. opening it with one key from the panel  -> app/teach_ui.py (step 4)
 
-Faz 18 PR 4 dördüncü sayfayı ekledi: **Önizleme.** Operatör ölçümü
-başlatmadan kameranın ne gördüğünü görür, ve ölçüm düştüğünde son kare
-orada kalır. Kapattığı boşluk `ui/form.py:17-19`'da yazılıydı: plaka
-boyu 0.12 yerine 12 yazılırsa dedektör "plaka bulunamadı" der ve *"sebebi
-operatöre hiç anlatılmaz."*
+Phase 18 PR 4 added the fourth page: preview. The operator sees what the camera
+sees before starting the measurement, and when the measurement fails the last
+frame stays there. It closed the gap described in `ui/form.py`: if 12 is typed
+instead of 0.12 for the plate size, the detector says "plate not found" and the
+operator is never told why.
 
-**Qt YALNIZ `ui/` ALTINDADIR.** `app/panel.py:15`'in cv2 için koyduğu
-kuralın aynısı: yetenek katmanı sunum bilmez. Karar veren mantık
-`ui/form.py`'de saf durur ve testleri pencere açmadan koşar.
+Qt is only under `ui/`. The same rule app/panel.py sets for cv2: the skill layer
+knows nothing about presentation. The logic that decides stays pure in
+`ui/form.py` and its tests run without opening a window.
 
-**cv2 BURAYA GİRMEZ — VE KAMERA GÖRÜNTÜSÜ EKLENDİKTEN SONRA DA GİRMEDİ.**
-Bu dosya 2026-09-09'dan beri "kamera görüntüsü ileride eklenirse yeri
-burası değil, ayrı bir karardır" diyordu. Karar 2026-09-23'te verildi:
+cv2 does not come in here, and still did not after the camera image was added.
+This file had said since 2026-09-09 that if a camera image were added, its place
+would be a separate decision. That decision was made on 2026-09-23:
 
-  - Görüntü AYRI SAYFADA duruyor. Onay sayfası hâlâ fotoğrafı değil
-    ÖLÇÜLEN GEOMETRİYİ çiziyor, çünkü operatörün onayladığı şey fotoğraf
-    değil tarife YAZILACAK sayılardır ve perspektif bozması araya
-    girmemeli. İki sayfa iki farklı soruya bakıyor: önizleme "kamera ne
-    görüyor", onay "tarife ne yazılacak".
-  - Tespitler kareye ÇOCUK SÜREÇTE çiziliyor (ui/measurement_process.py),
-    cv2'nin zaten bulunduğu yerde. Buraya hazır bir piksel dizisi geliyor
-    ve `KareGorunumu` onu yalnız ölçekleyip ortalıyor. "cv2 tek dosyada"
-    sınırı kırılmadı; testi de var.
-  - CANLI AKIŞ YOK, istek üzerine TEK KARE var. Simülasyonda 640x480 bir
-    kare 565 ms sürüyor (§8, ölçüldü) ve akış, iş kamerasının
-    çözünürlüğünü düşürmeyi gerektirirdi — o da dedektörün girdisini
-    değiştirip §3'ün bütün tablolarını yeniden koşturmak demekti.
+  - The image sits on a separate page. The confirmation page still draws not the
+    photograph but the measured geometry, because what the operator confirms is
+    not a photo but the numbers that will be written into the recipe, and
+    perspective distortion must not come between. The two pages look at two
+    different questions: preview "what does the camera see", confirmation "what
+    will be written".
+  - Detections are drawn onto the frame in the child process
+    (ui/measurement_process.py), where cv2 already is. A ready pixel array arrives
+    here and `FrameView` only scales and centres it. The "cv2 in one file" boundary
+    was not broken, and there is a test for it.
+  - No live stream, a single frame on request. In simulation a 640x480 frame takes
+    565 ms (§8, measured), and streaming would require lowering the working
+    camera's resolution, which changes the detector input and means rerunning all
+    the tables of §3.
 """
 
 from __future__ import annotations
@@ -88,17 +89,18 @@ _logger = logging.getLogger("ui.teaching")
 PAGE_DECLARATION = 0
 PAGE_MEASUREMENT = 1
 PAGE_APPROVAL = 2
-# Önizleme sayfası (Faz 18 PR 4). Beyan sayfasına gömülü bir panel DEĞİL:
-# o sayfa zaten üç grup ve dokuz alanla dolu, 640x480'lik bir kare oraya
-# ya incelenemeyecek kadar küçülerek sığar ya pencereyi büyütür. Asıl
-# gerekçe ikinci: BAŞARISIZLIK KARESİ DE BU SAYFADA gösteriliyor ve
-# düzenlenebilir alanların yanında duran bir görüntü, operatöre o karenin
-# şu anki beyana mı bir öncekine mi ait olduğunu söyleyemezdi.
+# Preview page (phase 18 PR 4). Not a panel embedded in the declaration page: that
+# page is already full with three groups and nine fields, and a 640x480 frame would
+# either shrink beyond inspection or grow the window. The real reason is the second:
+# the failure frame is shown on this page too, and an image sitting next to editable
+# fields could not tell the operator whether it belongs to the current declaration
+# or the previous one.
 PAGE_PREVIEW = 3
 
-# Ekranda görünen sebep metinleri. Sebep SABİTLERİ yetenek katmanının
-# sözleşmesidir (vision/teaching.py SEBEP_*); cümleye çevirmek sunumun işidir
-# — `skills/gate.py`'nin "soru metni burada üretilmez" kuralının aynısı.
+# Reason texts shown on screen. The reason constants are the contract of the skill
+# layer (REASON_* in vision/teaching.py); turning them into sentences is the job of
+# presentation, the same rule as "question text is not produced here" in
+# skills/gate.py.
 _REASON_TEXTS = {
     "no_plate": "The plate was not seen. Put the part flat under the camera.",
     "no_holes": "No holes found. Check the lighting and the part.",
@@ -107,8 +109,9 @@ _REASON_TEXTS = {
     "spread_too_large": (
         "The measurements are inconsistent (large spread). The part may be vibrating or sliding."
     ),
-    # Bir ARIZA değil, operatörün KARARI. Metin bunu söylemeli ve en önemli
-    # kısmı son cümle: bağlantı yaşadığı için yeniden denemek ucuz.
+    # Not a fault but a decision of the operator. The text has to say so, and its most
+    # important part is the last sentence: since the connection lives, trying again is
+    # cheap.
     "stopped_by_operator": (
         "Measurement stopped. The arm is still and the connection stays open; you can correct "
         "the entries and measure again right away."
@@ -117,25 +120,23 @@ _REASON_TEXTS = {
 
 
 def make_pixmap(frame_bgr) -> QPixmap:
-    """BGR ndarray -> QPixmap. cv2 KULLANMADAN, üç tuzağı da kapatarak.
+    """BGR ndarray -> QPixmap, without cv2, closing three traps.
 
-    1. KANAL SIRASI ÇEVRİLMİYOR. `Kare.renk` BGR (driver/camera.py) ve
-       Qt'nin `Format_BGR888`'i onu doğrudan okuyor. numpy ile ters dilim
-       almak (`[:, :, ::-1]`) NEGATİF ADIMLI bir görünüm üretir ve Qt'ye
-       bitişik olmayan tampon vermek çöp görüntü ya da çökme demektir;
-       `ascontiguousarray` ile düzeltmek ise her karede 0.9 MB kopya.
-       Doğru biçimi seçmek ikisini birden gereksiz kılıyor — ve `ui/`
-       numpy'yi import bile etmiyor.
+    1. The channel order is not converted. The frame colour is BGR (driver/camera.py)
+       and Qt's `Format_BGR888` reads it directly. A reverse slice with numpy
+       (`[:, :, ::-1]`) produces a view with negative stride, and giving Qt a non
+       contiguous buffer means a garbage image or a crash; fixing it with
+       `ascontiguousarray` is a 0.9 MB copy per frame. Choosing the right format makes
+       both unnecessary, and `ui/` does not even import numpy.
 
-    2. `bytesPerLine` AÇIKÇA VERİLİYOR. Verilmezse Qt satır başına 32-bit
-       hizalama varsayar; 640*3 = 1920 tesadüfen 4'e bölündüğü için 640
-       genişlikte ÇALIŞIR ve 641'de görüntüyü eğer. Tesadüfe dayanan kod
-       sessizce bozulur.
+    2. `bytesPerLine` is given explicitly. Otherwise Qt assumes 32 bit alignment per
+       line; since 640*3 = 1920 happens to divide by 4, it works at width 640 and
+       skews the image at 641. Code resting on coincidence breaks silently.
 
-    3. `QImage` TAMPONU KOPYALAMAZ. `kare_bgr` çöpe gidince Qt serbest
-       belleği okur ve bozulma ancak SONRAKİ bir repaint'te görünür —
-       yani hata, sebebinden uzakta ortaya çıkar. `QPixmap.fromImage`
-       kopyalıyor ve bağımlılığı tamamen kaldırıyor.
+    3. `QImage` does not copy the buffer. Once `frame_bgr` is garbage collected, Qt
+       reads freed memory and the corruption only shows at a later repaint, so the bug
+       appears far from its cause. `QPixmap.fromImage` copies and removes the
+       dependency entirely.
     """
     height, width = frame_bgr.shape[:2]
     image = QImage(
@@ -145,20 +146,20 @@ def make_pixmap(frame_bgr) -> QPixmap:
 
 
 class FrameView(QWidget):
-    """Kameranın gördüğü kareyi oranını bozmadan gösterir.
+    """Shows the frame the camera sees without distorting its aspect ratio.
 
-    Kare ÜZERİNE ÇİZİLMİŞ gelir: plaka konturu ve delik adayları ölçüm
-    sürecinde, cv2 ile işlenmiştir (ui/measurement_process.py). Burada yalnız
-    ölçeklenip ortalanıyor — `ui/` cv2 tanımaz ve tanımamalı.
+    The frame arrives already drawn on: plate outline and hole candidates were
+    processed with cv2 in the measurement process (ui/measurement_process.py). Here it
+    is only scaled and centred; `ui/` does not know cv2 and should not.
     """
 
     def __init__(self, colors: Mapping[str, str], parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self._background = QColor(str(settings.get(colors, "background")))
         self._pixmap: Optional[QPixmap] = None
-        # Taban KÜÇÜK tutuluyor ve alan esneme payıyla büyüyor. Büyük bir
-        # taban, altındaki tanı satırını aşağı itip kırpıyordu — üretilen
-        # ekran görüntüsüne BAKILARAK bulundu, kodu okuyarak değil.
+        # The minimum is kept small and the area grows with the stretch factor. A large
+        # minimum pushed the diagnostics line below down and clipped it; found by looking at
+        # the generated screenshot, not by reading code.
         self.setMinimumSize(320, 240)
 
     def display(self, frame_bgr) -> None:
@@ -168,13 +169,13 @@ class FrameView(QWidget):
     def has_frame(self) -> bool:
         return self._pixmap is not None
 
-    def paintEvent(self, event) -> None:  # noqa: N802 — Qt adı
+    def paintEvent(self, event) -> None:  # noqa: N802 — Qt name
         fill_color = QPainter(self)
         fill_color.fillRect(self.rect(), self._background)
         if self._pixmap is None:
             return
-        # Oran KORUNUR: gerilmiş bir kare, operatörün kadraj hakkında
-        # vereceği kararı bozar — plaka çarpık görünür.
+        # The aspect ratio is kept: a stretched frame would spoil the operator's
+        # judgement of the framing, the plate would look skewed.
         scaled_image = self._pixmap.scaled(
             self.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation
         )
@@ -186,43 +187,41 @@ class FrameView(QWidget):
 
 
 class PlateDrawing(QWidget):
-    """Ölçülen delik konumlarının ölçekli çizimi — onayın görsel yarısı.
+    """Scaled drawing of the measured hole positions: the visual half of confirmation.
 
-    Tabloda sayılar var; burada onların birbirine göre YERİ var. Operatör
-    "altı delik iki sıra üç sütun mu" sorusunu tablodan değil buradan
-    cevaplar. Yanlış eşleşmiş ya da hayalet bir delik burada hemen göze
-    batar, tabloda batmaz.
+    The table has the numbers; here is their position relative to each other. The
+    operator answers "six holes, two rows of three?" from here, not from the table. A
+    wrongly matched or ghost hole stands out here and not in the table.
 
-    SİMETRİ UYARISI ARTIK GÖRÜLÜYOR (Faz 18 PR 5). Uyarı 2026-09-09'dan beri
-    yalnız metindi ve metin belirsizliği ANLATIYOR, GÖSTERMİYORDU. Örüntünün
-    180° döndürülmüş hâli kesikli çizilince operatör iki kümenin üst üste
-    oturduğunu BAKINCA görüyor — ve gölge, uyarıyı üreten kararın kullandığı
-    sayıların ta kendisi (`vision/teaching.yansima_noktalari`).
+    The symmetry warning is now visible (phase 18 PR 5). Since 2026-09-09 it had been
+    text only, and text describes the ambiguity without showing it. With the pattern
+    rotated 180° drawn dashed, the operator sees at a glance that the two sets sit on
+    top of each other, and the shadow uses the very numbers the warning was decided on
+    (`vision/teaching.reflected_points`).
 
-    TIKLAMA İLE SEÇİM: 20 delikte operatörün baktığı yer tablo değil
-    örüntüdür ve "şu iki köşedeki pim" ancak burada gösterilebilir.
+    Selection by clicking: with 20 holes the operator looks at the pattern, not the
+    table, and "the pins in those two corners" can only be pointed at here.
     """
 
-    # Tıklamanın bir deliğe sayılacağı azami uzaklık, delik yarıçapının
-    # katı olarak. Sınırsız olsaydı boş bir köşeye tıklamak uzaktaki bir
-    # deliği seçerdi; çok dar olsaydı küçük çaplı deliklerde operatör
-    # birkaç kez denemek zorunda kalırdı.
+    # Maximum distance for a click to count for a hole, as a multiple of the hole
+    # radius. Without a limit, clicking an empty corner would select a far hole; too
+    # narrow, and on small holes the operator would have to try several times.
     _HIT_FACTOR = 2.0
     _MIN_HIT_PX = 12.0
     _MARGIN_PX = 24.0
 
-    # Simetri gölgesi HALE olarak çiziliyor: deliğin çemberinden BÜYÜK.
+    # The symmetry shadow is drawn as a halo, larger than the circle of the hole.
     #
-    # Aynı yarıçapla çizilmişti ve GÖRÜNMÜYORDU (üretilen ekran görüntüsüne
-    # bakılarak bulundu). Sebebi uyarının kendisi: örüntü tam simetrikse
-    # yansımalar ölçülen deliklerin TAM ÜSTÜNE düşer ve düz çember kesikliyi
-    # örter. Yani gösterilmek istenen şey — iki kümenin çakışması — tam da
-    # onu görünmez kılıyordu. Hale, çakışmayı örtmek yerine GÖSTERİYOR.
+    # Drawn at the same radius it was invisible (found by looking at the generated
+    # screenshot). The cause is the warning itself: if the pattern is fully
+    # symmetric, the reflections fall exactly on the measured holes and the solid
+    # circle covers the dashed one. So what was meant to be shown, the two sets
+    # coinciding, was exactly what made it invisible. The halo shows the
+    # coincidence instead of covering it.
     _SHADOW_FACTOR = 1.75
-    # Etiket çemberin ALTINA, ortalanarak yazılıyor. Sağa yazılınca yatay
-    # komşunun çemberine giriyordu (aynı ekran görüntüsünde görüldü);
-    # satırlar arası mesafe sütunlar arasından büyük olduğu için alt taraf
-    # boş kalıyor.
+    # The label is written below the circle, centred. Written to the right it ran
+    # into the circle of the horizontal neighbour (seen in the same screenshot);
+    # since rows are further apart than columns, the space below stays free.
     _LABEL_GAP_PX = 4.0
 
     page_chosen = Signal(str)
@@ -249,8 +248,8 @@ class PlateDrawing(QWidget):
         self._size_m = (declaration.size_m[0], declaration.size_m[1])
         self._diameter_m = declaration.diameter_m
         self._holes = tuple(holes)
-        # Yansıma KARARIN kullandığı fonksiyondan geliyor; burada yeniden
-        # hesaplansaydı uyarı ile çizim sessizce ayrışabilirdi.
+        # The reflection comes from the function the decision uses; recomputed here,
+        # warning and drawing could diverge silently.
         self._reflections = (
             teaching_logic.reflected_points(self._holes)
             if symmetry_warning
@@ -260,7 +259,7 @@ class PlateDrawing(QWidget):
         self.update()
 
     def selection_changed(self, names) -> None:
-        """Tablodan gelen seçimi çizime yansıtır."""
+        """Reflects the selection coming from the table onto the drawing."""
         self._selected_names = frozenset(names)
         self.update()
 
@@ -272,7 +271,7 @@ class PlateDrawing(QWidget):
     def _radius_px(self, setup_state) -> float:
         return max(3.0, self._diameter_m / 2.0 * setup_state.scale_px_per_m)
 
-    def mousePressEvent(self, event) -> None:  # noqa: N802 — Qt adı
+    def mousePressEvent(self, event) -> None:  # noqa: N802 — Qt name
         setup_state = self._placement()
         if setup_state is None:
             return
@@ -287,7 +286,7 @@ class PlateDrawing(QWidget):
         if name is not None:
             self.page_chosen.emit(name)
 
-    def paintEvent(self, event) -> None:  # noqa: N802 — Qt adı
+    def paintEvent(self, event) -> None:  # noqa: N802 — Qt name
         fill_color = QPainter(self)
         fill_color.setRenderHint(QPainter.Antialiasing)
         fill_color.fillRect(self.rect(), self._background)
@@ -304,7 +303,7 @@ class PlateDrawing(QWidget):
 
         radius = self._radius_px(setup_state)
 
-        # GÖLGE ÖNCE: ölçülen delikler onun üstüne çizilsin, altında kalmasın.
+        # Shadow first: measured holes are drawn on top of it, not under.
         if self._reflections:
             shadow_radius = radius * self._SHADOW_FACTOR
             fill_color.setPen(QPen(self._symmetry_color, 2, Qt.DashLine))
@@ -315,11 +314,11 @@ class PlateDrawing(QWidget):
                     int(2 * shadow_radius), int(2 * shadow_radius),
                 )
             fill_color.setPen(QPen(self._symmetry_color, 1))
-            # KIRPILMAK YERİNE KISALTILIYOR. Uzun metin widget'ın sağ
-            # kenarından taşıp yarıda kesiliyordu (ekran görüntüsünde
-            # görüldü) ve yarım bir açıklama hiç olmamasından kötüdür:
-            # operatör eksik cümleyi tamamlamaya çalışır. Uyarının tam
-            # metni zaten aşağıdaki `uyari_etiketi`'nde duruyor.
+            # Shortened instead of clipped. A long text ran past the right
+            # edge of the widget and was cut halfway (seen in a screenshot),
+            # and half an explanation is worse than none: the operator tries
+            # to complete the sentence. The full warning text is in
+            # `warning_label` below anyway.
             fill_color.drawText(
                 int(setup_state.left_px),
                 int(setup_state.top_px + setup_state.height_px + 20),
@@ -343,8 +342,8 @@ class PlateDrawing(QWidget):
                 int(x_px - radius), int(y_px - radius),
                 int(2 * radius), int(2 * radius),
             )
-            # Etiket ALTTA ve ORTALANMIŞ: sağa yazılınca yatay komşunun
-            # çemberine giriyordu.
+            # The label is below and centred: written to the right it ran into the
+            # circle of the horizontal neighbour.
             width = dimensions.horizontalAdvance(hole.name)
             fill_color.drawText(
                 int(x_px - width / 2.0),
@@ -359,17 +358,17 @@ class PlateDrawing(QWidget):
 
 
 class TeachingWindow(QWidget):
-    """Beyan -> ölçüm -> onay -> kayıt. Üç sayfa, tek pencere.
+    """Declaration -> measurement -> confirmation -> save. Three pages, one window.
 
-    Tek başına pencere olarak da, operatör ekranına sayfa olarak da çalışır
-    (`ui/teaching_page.py`). Gömülünce dışarıya iki şey söyler:
-    kol/kamera ile iş yapıyorum mu (`mesgul_degisti`) ve yeni bir tarif
-    yazdım (`kaydedildi`). Kapanış temizliği `kapat()`tadır; pencere kapanınca
-    da gömülü sayfa kapanınca da aynı yol koşar.
+    It works both as a standalone window and as a page of the operator screen
+    (`ui/teaching_page.py`). Embedded, it tells the outside two things: whether it is
+    working with arm and camera (`busy_changed`) and that it wrote a new recipe
+    (`recipe_saved`). Closing cleanup is in `shut_down()`; the same path runs when the
+    window closes and when the embedded page does.
     """
 
     busy_changed = Signal(bool)
-    recipe_saved = Signal(object)  # yazılan tarifin yolu (Path)
+    recipe_saved = Signal(object)  # path of the written recipe (Path)
 
     def __init__(
         self,
@@ -383,12 +382,11 @@ class TeachingWindow(QWidget):
         self._cell_cfg = cell_cfg
         self._vision_cfg = vision_cfg
         self._kinds = core.hole_kinds(vision_cfg)
-        # SIRALAMA AYARIN KENDİ SIRASI, alfabetik DEĞİL — ve varsayılan
-        # ayardan okunur. Alfabetik sıralanınca listenin başına 'gecis'
-        # düşüyordu ve seçili tip o oluyordu: hedef=false, yani öğretilen
-        # plakada kol HİÇBİR deliğe gitmezdi. Hiçbir yerde hata görünmez,
-        # senaryo sessizce "0 dokunuş" derdi (2026-09-09'da uçtan uca
-        # koşuda yakalandı).
+        # The order is the order in settings, not alphabetical, and the default is
+        # read from settings. Sorted alphabetically, the pass through kind came
+        # first and was selected: target=false, so on the taught plate the arm would
+        # go to no hole at all. No error shows anywhere and the scenario silently
+        # says "0 touches" (caught on 2026-09-09 in an end to end run).
         self._kind_order = list(self._kinds)
         self._default = str(
             settings.get(vision_cfg, "teaching.default_hole_kind")
@@ -399,9 +397,9 @@ class TeachingWindow(QWidget):
         self._worker: Optional[MeasurementWorker] = None
         self._busy = False
         self.written_path: Optional[Path] = None
-        # §2 madde 8'in kapanış ölçümü için: pencerenin açıldığı an.
-        # Ölçülen şey operatörün EKRANDA geçirdiği süredir; kumpasla
-        # ölçme süresi buna DAHİL DEĞİLDİR ve asıl darboğaz odur.
+        # For the closing measurement of §2 item 8: the moment the window opened.
+        # What is measured is the time the operator spends on screen; measuring
+        # with the caliper is not included, and that is the real bottleneck.
         self._opened_s = time.monotonic()
 
         self.setWindowTitle("Part teaching")
@@ -420,7 +418,7 @@ class TeachingWindow(QWidget):
         layout_box.addWidget(self._pages)
         self.setStyleSheet(_STYLE_SHEET)
 
-    # --- sayfa 1: beyan ---------------------------------------------------
+    # --- page 1: declaration ----------------------------------------------
 
     def _declaration_page(self) -> QWidget:
         page = QWidget()
@@ -450,11 +448,11 @@ class TeachingWindow(QWidget):
         self._default_kind.addItems(self._kind_order)
         self._default_kind.setCurrentText(self._default)
         identity_layout.addRow("Default hole type", self._default_kind)
-        # ÜZERİNE YAZMA, KAYDETTEN ÖNCE SÖYLENİYOR. Yanlış seçimi ÖNLEME
-        # yarısı bu: operatör ölçümü koşup onay ekranına geldikten sonra
-        # "bu ad zaten var" demek, on dakikayı harcadıktan sonra ad
-        # değiştirmek demektir. Hata DEĞİL bir not — ad meşru olarak
-        # yeniden öğretiliyor olabilir.
+        # Overwriting is mentioned before saving. This is the half that prevents the
+        # wrong choice: saying "this name already exists" after the operator has run
+        # the measurement and reached the confirmation screen means changing the
+        # name after ten minutes were spent. A note, not an error: the name may
+        # legitimately be taught again.
         self._name_note = QLabel("")
         self._name_note.setObjectName("description")
         self._name_note.setWordWrap(True)
@@ -517,7 +515,7 @@ class TeachingWindow(QWidget):
         for spec in form.YAW_FIELDS:
             self._boxes[spec.key].setEnabled(enabled)
 
-    # --- sayfa 2: ölçüm ---------------------------------------------------
+    # --- page 2: measurement ----------------------------------------------
 
     def _measurement_page(self) -> QWidget:
         page = QWidget()
@@ -542,19 +540,19 @@ class TeachingWindow(QWidget):
         warning.setObjectName("warning")
         layout_box.addWidget(warning)
 
-        # TEK DÜĞME, İKİ KADEME (Faz 18 PR 5). Basıldığında önce YUMUŞAK
-        # durdurma denenir: kol hareket yoklama döngüsünün içinde durur ve
-        # bağlantı YAŞAR (skills/waiting.py). Cevapsız kalırsa işçi süreci
-        # zorla sonlandırır. Operatöre iki düğme vermek, ona kendi
-        # bilemeyeceği bir soruyu sormak olurdu — kolun o anda kamera
-        # render'ının mı hareketin mi ortasında olduğunu bilemez.
+        # One button, two stages (phase 18 PR 5). When pressed, a soft stop is tried
+        # first: the arm stops inside the motion polling loop and the connection
+        # lives (skills/waiting.py). If unanswered, the worker terminates the process
+        # by force. Giving the operator two buttons would ask them a question they
+        # cannot know the answer to: whether the arm is in the middle of a camera
+        # render or a motion at that moment.
         self.stop_button = QPushButton("Stop")
         self.stop_button.clicked.connect(self.stop_measurement)
         layout_box.addWidget(self.stop_button)
         layout_box.addStretch(2)
         return page
 
-    # --- sayfa 3: onay ----------------------------------------------------
+    # --- page 3: confirmation ---------------------------------------------
 
     def _approval_page(self) -> QWidget:
         page = QWidget()
@@ -602,12 +600,12 @@ class TeachingWindow(QWidget):
         self.close_button.clicked.connect(self.close)
         buttons.addWidget(self.close_button)
         buttons.addStretch(1)
-        # İKİNCİ DÜĞME, ANLAM DEĞİŞTİREN BİR DÜĞME DEĞİL. "Kaydet" iki kez
-        # basılınca yazsaydı, üst üste tıklama üzerine yazmayı kazayla
-        # onaylardı. Ayrı düğme belirmek zorunda kalıyor ve normalde gizli.
+        # A second button, not a button that changes meaning. If "Save" wrote on the
+        # second press, a double click would confirm overwriting by accident. A
+        # separate button has to appear, normally hidden.
         #
-        # QMessageBox kullanılmadı: depoda hiç modal diyalog yok ve sayfa
-        # durumu olarak kurmak pencere açmadan sınanabiliyor.
+        # No QMessageBox: the repository has no modal dialog, and building it as page
+        # state can be tested without opening a window.
         self.overwrite_button = QPushButton("Overwrite")
         self.overwrite_button.setObjectName("warning")
         self.overwrite_button.clicked.connect(self._overwrite)
@@ -621,11 +619,11 @@ class TeachingWindow(QWidget):
         return page
 
     def _bulk_kind_row(self) -> QHBoxLayout:
-        """"Hepsine uygula" + "Seçili satırlara uygula".
+        """"Apply to all" + "Apply to selected rows".
 
-        Altı delikte satır başına bir açılır liste yönetilebilir; yirmi
-        delikte değil. Tek tek düzeltme DURUYOR — toplu atama onun yerine
-        geçmiyor, önüne geçiyor.
+        With six holes a drop down per row is manageable; with twenty it is not.
+        Individual correction stays: bulk assignment does not replace it, it comes
+        before it.
         """
         row = QHBoxLayout()
         row.addWidget(QLabel("Type:"))
@@ -648,11 +646,11 @@ class TeachingWindow(QWidget):
         self._apply_kind(self._kind_boxes.keys())
 
     def apply_to_selected(self) -> None:
-        """Seçim yoksa HİÇBİR ŞEY yapmaz.
+        """Does nothing if there is no selection.
 
-        Boş seçimi "hepsi" saymak, operatörün bir deliği seçmeyi unuttuğu
-        anda bütün tabloyu sessizce değiştirirdi ve bunu ancak kol yanlış
-        deliğe gittiğinde fark ederdi.
+        Counting an empty selection as "all" would silently change the whole table
+        the moment the operator forgot to select a hole, noticed only when the arm
+        went to the wrong one.
         """
         self._apply_kind(self._selected_holes())
 
@@ -675,11 +673,11 @@ class TeachingWindow(QWidget):
         self._drawing.selection_changed(self._selected_holes())
 
     def _selected_from_drawing(self, name: str) -> None:
-        """Çizimdeki deliğe tıklandı: tablonun o satırı seçilir.
+        """A hole in the drawing was clicked: that row of the table is selected.
 
-        Tek yönlü değil ÇİFT yönlü bağ: tablodan seçmek çizimi
-        işaretliyor, çizimden seçmek tabloyu. Operatörün baktığı yer
-        20 delikte örüntüdür ve "şu köşedeki pim" ancak orada gösterilir.
+        A two way link, not one way: selecting in the table marks the drawing,
+        selecting in the drawing marks the table. With 20 holes the operator looks
+        at the pattern, and "the pin in that corner" can only be shown there.
         """
         for row in range(self.table.rowCount()):
             cell = self.table.item(row, 0)
@@ -688,14 +686,14 @@ class TeachingWindow(QWidget):
                 self.table.scrollToItem(cell)
                 return
 
-    # --- sayfa 4: önizleme ------------------------------------------------
+    # --- page 4: preview --------------------------------------------------
 
     def _preview_page(self) -> QWidget:
-        """Kameranın gördüğü kare + tanı satırı. Hata kipi de burada.
+        """The frame the camera sees + a diagnostics line. The error mode is here too.
 
-        Başarısızlık AYRI bir sayfa değil, bu sayfanın bir kipi: operatörün
-        sorduğu soru ikisinde de aynı — "sistem ne gördü". Ayrı sayfa,
-        aynı görüntüyü iki yerde göstermek olurdu.
+        Failure is not a separate page but a mode of this one: the operator's question
+        is the same in both, "what did the system see". A separate page would show the
+        same image in two places.
         """
         page = QWidget()
         layout_box = QVBoxLayout(page)
@@ -708,17 +706,17 @@ class TeachingWindow(QWidget):
 
         self._preview_status = QLabel("")
         self._preview_status.setWordWrap(True)
-        # YERİ GARANTİ EDİLİYOR — tanı etiketiyle aynı sebep, aynı çözüm.
-        # Sarmalı bir QLabel'in yüksekliği genişliğine bağlıdır ve düzen onu
-        # esneyen kare alanının lehine sıkıştırıyor. PR 4'te tanı satırı
-        # böyle kırpılmıştı; PR 5 çapraz kontrol cümlesini eklediğinde bu
-        # etiket iki satıra çıktı ve AYNI KUSUR burada tekrarlandı — yine
-        # üretilen ekran görüntüsüne BAKILARAK bulundu, kod okunarak değil.
+        # Its space is guaranteed: same reason and fix as for the diagnostics label.
+        # The height of a wrapping QLabel depends on its width, and the layout
+        # squeezes it in favour of the stretching frame area. In PR 4 the diagnostics
+        # line was clipped this way; when PR 5 added the cross check sentence this
+        # label went to two lines and the same flaw repeated here, again found by
+        # looking at the generated screenshot, not by reading code.
         #
-        # Dört satır: "Plaka BULUNAMADI — ... kontur 120x80 mm." bir satır,
-        # ondalık kayması cümlesi bu genişlikte iki-üç satır sarıyor.
-        # Sayı sabit değil, yazı tipinin satır aralığından türetiliyor
-        # (docs/CODING_RULES.md piksel sabiti yasaklıyor ve haklı).
+        # Four lines: "Plate NOT FOUND ... contour 120x80 mm." is one line, and the
+        # decimal slip sentence wraps to two or three at this width. The number is
+        # not a constant but derived from the font line spacing (docs/CODING_RULES.md
+        # forbids pixel constants, and rightly).
         self._preview_status.setMinimumHeight(
             QFontMetrics(self._preview_status.font()).lineSpacing() * 4
         )
@@ -731,12 +729,12 @@ class TeachingWindow(QWidget):
         self._diagnostics_label = QLabel("")
         self._diagnostics_label.setObjectName("description")
         self._diagnostics_label.setWordWrap(True)
-        # İKİ SATIRLIK YERİ GARANTİ EDİLİYOR. Sarmalı bir QLabel'in
-        # yüksekliği genişliğine bağlıdır; düzen onu esneyen kare alanının
-        # lehine sıkıştırıp ALT SATIRI KIRPIYORDU (üretilen ekran
-        # görüntüsüne bakılarak bulundu). Sayı sabit değil, yazı tipinin
-        # satır aralığından türetiliyor — docs/CODING_RULES.md piksel sabiti
-        # yasaklıyor ve haklı: yazı tipi değişince kırpma geri gelirdi.
+        # Space for two lines is guaranteed. The height of a wrapping QLabel depends
+        # on its width; the layout squeezed it in favour of the stretching frame area
+        # and clipped the bottom line (found by looking at the generated screenshot).
+        # The number is not a constant but derived from the font line spacing;
+        # docs/CODING_RULES.md forbids pixel constants, and rightly: changing the
+        # font would bring the clipping back.
         _row_spacing = QFontMetrics(self._diagnostics_label.font()).lineSpacing()
         self._diagnostics_label.setMinimumHeight(_row_spacing * 3)
         layout_box.addWidget(self._diagnostics_label)
@@ -758,30 +756,30 @@ class TeachingWindow(QWidget):
         layout_box.addLayout(buttons)
         return page
 
-    # --- akış -------------------------------------------------------------
+    # --- flow -------------------------------------------------------------
 
     def _refresh_name_note(self, name: str) -> None:
-        """Ad kutusu değiştikçe o adda bir tarif olup olmadığını söyler."""
+        """As the name box changes, says whether a recipe with that name exists."""
         self._name_note.setText(self._name_note_text(name.strip()))
 
     @staticmethod
     def _name_note_text(name: str) -> str:
-        """Karar çekirdekten (`tarif_durumu`), cümle burada.
+        """The decision is from the core (`recipe_status`), the sentence from here.
 
-        Elle yazılmış dosya AYRI söyleniyor çünkü kaybedilen şey farklı:
-        `config/parts/plate.yaml` senaryonun referansı ve içinde öğretmenin
-        ÜRETMEDİĞİ bir `simulasyon` bölümü var.
+        A hand written file is mentioned separately because what is lost differs:
+        `config/parts/plate.yaml` is the reference of the scenario and holds a
+        `simulation` section that teaching does not produce.
         """
         if not name:
             return ""
         try:
             path = core.output_path(name)
         except core.InvalidNameError:
-            # Operatör YAZARKEN çağrılıyor, yani ad yarım olabilir
-            # ("plaka/" gibi). Çekirdek artık adı doğruluyor (Faz 18 PR 6e)
-            # ve burada patlamak, geçerli bir uyarı yerine çöken bir pencere
-            # üretirdi. Mesaj formunkiyle AYNI sabitten geliyor: aynı kural
-            # iki farklı cümleyle anlatılmamalı.
+            # Called while the operator is typing, so the name may be half done
+            # (such as "plate/"). The core now validates the name (phase 18 PR 6e)
+            # and blowing up here would give a crashing window instead of a valid
+            # warning. The message comes from the same constant as the form's: one
+            # rule must not be told in two different sentences.
             return f"'{name}' cannot be a file name: {form.ERROR_NAME_FORMAT}."
         state = core.recipe_status(path)
         if state == core.RECIPE_TAUGHT:
@@ -798,13 +796,12 @@ class TeachingWindow(QWidget):
         return ""
 
     def _read_declaration(self) -> Optional[core.Declaration]:
-        """Formu doğrular. Geçersizse hataları gösterir ve None döner.
+        """Validates the form. If invalid, shows the errors and returns None.
 
-        Doğrulamanın kolu hareket ettirmeden ÖNCE olması şart: kol yedi
-        saniye gezip döndükten sonra "plaka boyu boş bırakılmış" demek,
-        operatörün zamanını harcamanın yanında hatayı ölçüme bağlı
-        sanmasına yol açar. Önizleme de aynı kapıdan geçiyor — o da kolu
-        hareket ettiriyor.
+        Validation must come before the arm moves: saying "plate size was left empty"
+        after the arm has travelled for seven seconds wastes the operator's time and
+        also makes them think the error depends on the measurement. Preview passes the
+        same door, since it moves the arm too.
         """
         declaration, errors = form.build_declaration(
             {key: box.text() for key, box in self._boxes.items()},
@@ -816,7 +813,7 @@ class TeachingWindow(QWidget):
         return declaration
 
     def is_busy(self) -> bool:
-        """Önizleme ya da ölçüm sürüyor: kol hareket ediyor, bağlantı bende."""
+        """A preview or measurement is running: the arm is moving and I hold the connection."""
         return self._busy
 
     def _set_busy(self, value: bool) -> None:
@@ -825,15 +822,14 @@ class TeachingWindow(QWidget):
             self.busy_changed.emit(value)
 
     def _get_worker(self) -> MeasurementWorker:
-        """Koşan işçiyi verir, yoksa yenisini kurar.
+        """Returns the running worker, or builds a new one.
 
-        İşçi UZUN ÖMÜRLÜDÜR ve bu yüzden yeniden kullanılıyor: kurulum
-        bedeli (kol bağlanması + URDF + kamera + sahne) bir kez ödenmeli.
-        Operatör beyanı düzeltip tekrar tekrar önizleyecek; asıl kullanım
-        kalıbı bu.
+        The worker is long lived and therefore reused: the setup cost (arm connection
+        + URDF + camera + scene) should be paid once. The operator will correct the
+        declaration and preview again and again; that is the real usage pattern.
 
-        İptalden sonra işçi ölmüş olur (süreç `terminate()` edildi) ve
-        burada yenisi doğar. Bedeli açık: o istek kurulumu yeniden öder.
+        After a cancel the worker is dead (the process was terminated) and a new one is
+        born here. The price is clear: that request pays the setup again.
         """
         if self._worker is not None and self._worker.isRunning():
             return self._worker
@@ -850,7 +846,7 @@ class TeachingWindow(QWidget):
         return worker
 
     def start_preview(self) -> bool:
-        """Tek kare önizleme ister. Form geçersizse KOLU HAREKET ETTİRMEZ."""
+        """Requests a single frame preview. With an invalid form, does not move the arm."""
         declaration = self._read_declaration()
         if declaration is None:
             return False
@@ -864,11 +860,11 @@ class TeachingWindow(QWidget):
         return True
 
     def start_measurement(self) -> bool:
-        """Formu doğrular ve ölçümü başlatır. Geçersizse HİÇ başlatmaz."""
+        """Validates the form and starts the measurement. If invalid, does not start."""
         declaration = self._read_declaration()
         if declaration is None:
-            # Önizleme sayfasından basıldıysa operatör hatayı formda
-            # görmeli; orada kalmak onu görünmez kılardı.
+            # If pressed from the preview page, the operator has to see the error in
+            # the form; staying there would hide it.
             self._pages.setCurrentIndex(PAGE_DECLARATION)
             return False
 
@@ -881,16 +877,15 @@ class TeachingWindow(QWidget):
         return True
 
     def stop_measurement(self) -> None:
-        """Operatörün "Durdur"u. Dosya YAZILMAZ, sayfa DEĞİŞMEZ.
+        """The operator's "Stop". No file is written and the page does not change.
 
-        Sayfanın burada değişmemesi bilinçli: yumuşak durdurma kolun
-        durmasını bekliyor ve cevap çocuktan `stopped_by_operator` sonucu
-        olarak geliyor. Hemen Beyan sayfasına dönmek, kol hâlâ hareket
-        ediyorken operatöre "bitti" demek olurdu — oysa asıl bilmek
-        istediği şey kolun durup durmadığı.
+        Not changing the page here is deliberate: a soft stop waits for the arm to stop,
+        and the answer comes from the child as a `stopped_by_operator` result.
+        Returning to the declaration page at once would tell the operator "done" while
+        the arm is still moving, though what they want to know is whether it stopped.
 
-        Düğme kapatılıyor ki ikinci basış bir şey yapmasın: kademeyi
-        sistem yönetiyor (ui/worker.py), üst üste basmak onu hızlandırmaz.
+        The button is disabled so that a second press does nothing: the system manages
+        the escalation (ui/worker.py), and pressing repeatedly does not speed it up.
         """
         if self._worker is None:
             return
@@ -899,10 +894,10 @@ class TeachingWindow(QWidget):
         self._progress_label.setText("Stopping; the arm is coming to a safe stop…")
         self._worker.halt()
 
-    # --- önizleme sunumu --------------------------------------------------
+    # --- preview presentation ---------------------------------------------
 
     def show_preview(self, preview: Any) -> None:
-        """Gelen kareyi ve tanı satırını sayfaya yazar."""
+        """Writes the incoming frame and diagnostics line onto the page."""
         self._set_busy(False)
         self._last_preview = preview
         self._frame_view_widget.display(preview.annotated_frame_bgr)
@@ -912,11 +907,10 @@ class TeachingWindow(QWidget):
 
     @staticmethod
     def _preview_text(preview: Any) -> str:
-        """Plakanın bulunup bulunmadığı, ve bulunmadıysa NEDEN.
+        """Whether the plate was found, and if not, why.
 
-        Bu iki cümle PR 4'ün varlık sebebi. Bugüne kadar ekranda yalnız
-        "no_plate" yazıyordu ve `ui/form.py:17-19`'un dediği gibi
-        *"sebebi operatöre hiç anlatılmaz."*
+        These two sentences are the reason PR 4 exists. Until then the screen only said
+        "no_plate" and, as `ui/form.py` put it, the operator was never told why.
         """
         if preview.plate_found:
             return (
@@ -934,17 +928,16 @@ class TeachingWindow(QWidget):
             "Plate not found: the largest contour is "
             f"{edges[0] * 1000.0:.0f}x{edges[1] * 1000.0:.0f} mm."
         )
-        # ÇAPRAZ KONTROL KARARI ÇEKİRDEKTEN GELİYOR (Faz 18 PR 5); burası
-        # yalnız cümleye çeviriyor. `ui/form.py:16-19` bu boşluğu
-        # kendisi yazmıştı: 0.12 yerine 12 yazılırsa "sebebi operatöre hiç
-        # anlatılmaz."
+        # The cross check decision comes from the core (phase 18 PR 5); here it
+        # is only turned into a sentence. `ui/form.py` had described this gap
+        # itself: if 12 is typed instead of 0.12, the operator is never told why.
         warning = preview.size_warning
         if warning is None:
             return f"{found} Does the plate size you entered match this?"
 
         if warning.state == core.SIZE_DECIMAL_SLIP:
-            # `oran` = ölçülen / beyan. 10 ise operatör ondalığı SOLA
-            # kaydırmış (120 yerine 12), 0.1 ise sağa (12 yerine 120).
+            # `ratio` = measured / declared. 10 means the operator shifted the
+            # decimal left (12 instead of 120), 0.1 right (120 instead of 12).
             direction = "smaller" if warning.ratio >= 1.0 else "larger"
             return (
                 f"{found}\nDecimal slip: you entered "
@@ -968,13 +961,12 @@ class TeachingWindow(QWidget):
 
     @staticmethod
     def _diagnostics_text(preview: Any) -> str:
-        """Tanı satırı — EKRANDA MİLİMETRE VE YÜZDE (ui/form.py:9).
+        """Diagnostics line: millimetres and percent on screen (ui/form.py).
 
-        EŞİK YOK, RENK DEĞİŞİMİ YOK, UYARI YOK. "Doygunluk çok yüksek"
-        diyen bir eşik seçmek ölçülmemiş bir kalite yargısıdır ve
-        dedektörün doygunlukta ne yapacağı ayrı bir işin konusudur
-        (PR 3). PR 4 sayıyı nötr gösterir, yanına ne anlama geldiğini
-        yazar.
+        No threshold, no colour change, no warning. Choosing a threshold that says
+        "saturation too high" is an unmeasured quality judgement, and what the
+        detector does in saturation is a separate job (PR 3). PR 4 shows the number
+        neutrally and writes beside it what it means.
         """
         if preview.surface_brightness is None:
             return "no diagnostics: this detector does not report them"
@@ -1004,25 +996,25 @@ class TeachingWindow(QWidget):
             )
 
     def _show_error(self, message: str, preview: Any = None) -> None:
-        """Süreçten gelen HATA mesajını gösterir (bir arıza ya da iptal)."""
+        """Shows the error message from the process (a fault or a cancel)."""
         self._show_failure(f"Measurement failed: {message}", preview)
 
     def _show_failure(self, title_text: str, preview: Any = None) -> None:
-        """Başarısızlığı gösterir — ve varsa SON KAREYİ de.
+        """Shows the failure, and the last frame if there is one.
 
-        İKİ AYRI YOLUN TEK SUNUMU: süreçten gelen hata (`MESAJ_HATA`) ile
-        çekirdekten gelen deliksiz ret (`no_plate`, `stopped_by_operator`)
-        operatör açısından aynı şeydir — "olmadı, neden". İki ayrı ekran,
-        aynı soruya iki farklı cevap vermek olurdu.
+        One presentation for two paths: an error from the process (`MESSAGE_ERROR`)
+        and a rejection from the core without holes (`no_plate`,
+        `stopped_by_operator`) are the same to the operator: "it did not work, why".
+        Two screens would give two answers to one question.
 
-        Eskiden burada yalnız bir metin vardı ve Beyan sayfasına
-        dönülüyordu: operatör "no_plate" okuyup kadraj mı ışık mı beyan mı
-        yanlış bilemeden yedi saniyelik ölçümü yeniden koşuyordu. Kare
-        varsa artık önizleme sayfasında duruyor.
+        There used to be only a text here, with a return to the declaration page: the
+        operator read "no_plate" and reran the seven second measurement without
+        knowing whether framing, light or declaration was wrong. If there is a frame it
+        now stays on the preview page.
 
-        KARE YOKSA BEYANA DÖNÜLÜYOR: iptal ve "süreç öldü" yollarında
-        ortada gösterilecek bir görüntü yok ve boş bir kare alanı
-        "kamera bir şey görmüyor" diye okunurdu.
+        Without a frame it returns to the declaration: on the cancel and "process
+        died" paths there is no image to show, and an empty frame area would read as
+        "the camera sees nothing".
         """
         self._set_busy(False)
         self._form_error.setText(title_text)
@@ -1041,17 +1033,17 @@ class TeachingWindow(QWidget):
     def show_result(
         self, result: core.MeasurementResult, preview: Any = None
     ) -> None:
-        """Onay sayfasını doldurur ve Kaydet düğmesinin kaderini belirler.
+        """Fills the confirmation page and decides the fate of the save button.
 
-        DELİKSİZ BİR RET ONAY SAYFASINA GİTMEZ. `no_plate`,
-        `yaw_out_of_range` ve `stopped_by_operator` ölçüm hiç delik üretmeden
-        döner; onay sayfası o durumda BOŞ BİR TABLO ve BOŞ BİR ÇİZİM
-        gösteriyordu — operatörün okuyabileceği tek şey kenardaki uyarı
-        satırıydı ve ekranın geri kalanı bozuk görünüyordu. Bakılacak yer
-        tabloda değil KAREDE; ölçümün son karesi orada duruyor.
+        A rejection without holes does not go to the confirmation page. `no_plate`,
+        `yaw_out_of_range` and `stopped_by_operator` return without the measurement
+        producing any hole; the confirmation page then showed an empty table and an
+        empty drawing, the only readable thing being the warning line at the side. The
+        place to look is not the table but the frame, where the last frame of the
+        measurement is.
 
-        Delikleri OLAN bir ret (ör. `spread_too_large`) onay sayfasında kalır:
-        orada gerçekten bakılacak sayılar var.
+        A rejection that does have holes (e.g. `spread_too_large`) stays on the
+        confirmation page: there are real numbers to look at.
         """
         self._set_busy(False)
         if not result.accepted and not result.holes:
@@ -1063,8 +1055,8 @@ class TeachingWindow(QWidget):
             return
 
         if preview is not None:
-            # Ölçümün son karesi saklanıyor: onay ekranında bir şey tuhaf
-            # görünürse operatörün bakacağı yer burası.
+            # The last frame of the measurement is kept: if something looks odd on the
+            # confirmation screen, this is where the operator will look.
             self._last_preview = preview
             self._frame_view_widget.display(preview.annotated_frame_bgr)
             self._preview_status.setText(self._preview_text(preview))
@@ -1078,13 +1070,13 @@ class TeachingWindow(QWidget):
                 self._declaration, result.holes, result.symmetry_warning
             )
 
-        # Kabul edilmeyen ölçüm KAYDEDİLEMEZ. Kötü bir öğretme dosyaya
-        # yazılırsa sonraki bütün koşuların referansı olur ve kimse ona
-        # şüpheyle bakmaz (skills/teaching.py).
+        # A measurement that was not accepted cannot be saved. A bad teaching
+        # written to file becomes the reference of every later run and nobody
+        # looks at it with suspicion (skills/teaching.py).
         self.save_button.setEnabled(result.accepted)
-        # Onay ekranı her yeni sonuçta temiz başlar: bir önceki ölçümde
-        # beliren "Üzerine yaz" düğmesi burada kalsaydı operatör onu şu anki
-        # sonucun onayı sanabilirdi.
+        # The confirmation screen starts clean with every new result: if an
+        # "Overwrite" button from the previous measurement stayed, the operator
+        # could take it for confirmation of the current result.
         self.overwrite_button.setVisible(False)
         self.warning_label.setText(self._warning_text(result))
 
@@ -1104,10 +1096,10 @@ class TeachingWindow(QWidget):
             ):
                 self.table.setItem(row, col, QTableWidgetItem(text))
 
-            # Tip ÖLÇÜLMEZ, BEYAN EDİLİR: kamera pim deliği ile vida deliğini
-            # ayıramaz (sim/scene.py ikisini bilerek aynı çiziyor). Seçim
-            # burada, delik adları belli olduktan SONRA yapılır — komut
-            # satırında operatörün adları önceden tahmin etmesi gerekiyordu.
+            # A kind is not measured but declared: the camera cannot tell a pin hole
+            # from a screw hole (sim/scene.py deliberately draws them the same). The
+            # choice is made here, after the hole names are known; on the command line
+            # the operator had to guess the names in advance.
             box = QComboBox()
             box.addItems(self._kind_order)
             box.setCurrentText(
@@ -1121,11 +1113,10 @@ class TeachingWindow(QWidget):
     def _warning_text(self, result: core.MeasurementResult) -> str:
         lines: list[str] = []
         if result.symmetry_warning:
-            # Kaydetmeden ÖNCE görülmesi gereken uyarı budur: sonradan
-            # düzeltmek yeniden öğretmek demek. Kol çalışırken de görünür
-            # (panelde "!kimlik belirsiz") ama orada bedeli çoktan ödenmiş
-            # olur — kol yanlış deliğe gitmiştir ve sapma ölçüsü bunu
-            # göstermez.
+            # This is the warning that has to be seen before saving: fixing it later
+            # means teaching again. It also shows while the arm runs (the ambiguous
+            # identity warning in the panel), but there the price is already paid: the
+            # arm has gone to the wrong hole and the error measure does not show it.
             lines.append(
                 "Symmetry warning: the hole pattern looks the same rotated by 180° and no feed "
                 "direction was given. The camera cannot tell which end of the part faces "
@@ -1152,12 +1143,12 @@ class TeachingWindow(QWidget):
         return "\n".join(lines)
 
     def save(self) -> Optional[Path]:
-        """Onaylanan tarifi `config/parts/<ad>.yaml` altına yazar.
+        """Writes the confirmed recipe to `config/parts/<name>.yaml`.
 
-        VAR OLAN DOSYAYI İLK TIKLAMADA YAZMAZ. Koruma çekirdekte
-        (`skills/teaching.yaz` izinsiz yazmıyor); burası o izni operatörden
-        alan yer. Referans bir tarifi kaybetmek geri alınamaz, ve bu ekran
-        2026-09-24'e kadar onu sessizce siliyordu.
+        Does not write an existing file on the first click. The protection is in the
+        core (`skills/teaching.write` does not write without permission); this is
+        where that permission is taken from the operator. Losing a reference recipe is
+        irreversible, and until 2026-09-24 this screen deleted it silently.
         """
         if self._result is None or self._declaration is None or not self._result.accepted:
             return None
@@ -1170,7 +1161,7 @@ class TeachingWindow(QWidget):
         return self._write(overwrite=False)
 
     def _overwrite(self) -> Optional[Path]:
-        """Operatör onayladı: eski hâl yedeklenir, üstüne yazılır."""
+        """The operator confirmed: the old version is backed up and overwritten."""
         return self._write(overwrite=True)
 
     @staticmethod
@@ -1204,8 +1195,8 @@ class TeachingWindow(QWidget):
                 overwrite=overwrite,
             )
         except (core.OverwriteError, OSError) as error:
-            # Dosya iki tıklama arasında belirmiş ya da disk yazılamıyor.
-            # Sessiz kalınsaydı operatör kaydettiğini sanırdı.
+            # The file appeared between the two clicks or the disk cannot be written.
+            # Staying silent would let the operator think they saved.
             log.error(
                 _logger, "teaching_ui_write_failed",
                 name=declaration.name, message=f"{type(error).__name__}: {error}",
@@ -1218,9 +1209,9 @@ class TeachingWindow(QWidget):
             "teaching_ui_saved",
             name=declaration.name,
             hole=len(self._result.holes),
-            # §2 madde 8: "operatör 10 dakikada tanıtır". Bu sayı o iddianın
-            # ÖLÇÜLEBİLEN yarısıdır — ekranın açılmasından dosyanın
-            # yazılmasına kadar. Kumpasla ölçme süresi DAHİL DEĞİL.
+            # §2 item 8: "the operator introduces it in 10 minutes". This number is the
+            # measurable half of that claim: from the screen opening to the file being
+            # written. Caliper time is not included.
             ui_duration_s=round(time.monotonic() - self._opened_s, 1),
             output=str(path),
         )
@@ -1243,28 +1234,26 @@ class TeachingWindow(QWidget):
     def page(self) -> int:
         return self._pages.currentIndex()
 
-    def closeEvent(self, event) -> None:  # noqa: N802 — Qt adı
+    def closeEvent(self, event) -> None:  # noqa: N802 — Qt name
         self.shut_down()
         super().closeEvent(event)
 
     def shut_down(self) -> None:
-        """Ölçüm sürecini düzgün kapatır; pencere kapanırken ya da gömülü
-        sayfa denetime yol verirken çağrılır.
+        """Shuts the measurement process down cleanly; called when the window closes or
+        when the embedded page makes way for inspection.
 
-        Pencere ölçüm sürerken kapatılırsa süreç arkada KALMAZ.
+        If the window is closed during a measurement, the process is not left behind.
 
-        Ölçüm süreci `daemon` olduğu için ana süreçle birlikte ölür, ama
-        kolun bağlantısı düzgün kapansın diye açıkça kapatılır ve beklenir.
-        Aksi hâlde kapanış anında yarım kalmış bir PyBullet bağlantısı ve
-        çalışan bir QThread kalır (Qt bunu 'Destroyed while thread is still
-        running' diye bildirir).
+        The measurement process is a `daemon` and dies with the main process, but it is
+        shut down explicitly and waited for so that the arm connection closes properly.
+        Otherwise a half done PyBullet connection and a running QThread remain at exit
+        (Qt reports it as 'Destroyed while thread is still running').
 
-        ÖNCE `kapat()`, SONRA gerekirse `iptal_et()`. İkisi farklı şeyler:
-        `kapat()` istek kuyruğuna KAPAN koyar, çocuk bağlam yöneticisinden
-        çıkar ve kol/kamera bağlantısını KENDİ kapatır — gerçek hücrede
-        kolun enerjili bırakılmaması demek budur. `terminate()` bunu
-        yapmaz, süreci olduğu yerde keser. Zorla öldürme yalnız çocuk
-        zamanında çıkmazsa devreye giriyor.
+        First `shut_down()`, then `abort()` if needed. They are different things:
+        `shut_down()` queues the shutdown request, the child leaves the context manager
+        and closes the arm/camera connection itself, which in a real cell means not
+        leaving the arm energised. `terminate()` does not do that, it cuts the process
+        where it is. Force is used only if the child does not exit in time.
         """
         if self._worker is not None and self._worker.isRunning():
             self._worker.shut_down()
@@ -1305,26 +1294,25 @@ QProgressBar::chunk { background: #1f6feb; }
 """
 
 
-# Açılan QApplication süreç boyunca yaşar: Qt'de ikinci bir QApplication
-# yaratmak hatadır ve panel öğretmeyi birden çok kez açabilir.
+# The QApplication that was opened lives as long as the process: creating a second
+# QApplication is an error in Qt, and the panel can open teaching several times.
 _application = None
 
 
 def run_window(robot_cfg, cell_cfg, vision_cfg) -> Optional[Path]:
-    """Öğretme penceresini açar, kapanana kadar BLOKLAR, yazılan yolu döner.
+    """Opens the teaching window, blocks until it closes, returns the written path.
 
-    Panelin çağırdığı kapı budur. Bloklaması doğrudur: kol durmuş hâlde
-    bekliyor ve operatör ekranın başında — arkada çevrim koşsaydı operatör
-    aynı anda iki şeye bakmak zorunda kalırdı.
+    This is the door the panel calls. Blocking is right: the arm waits stopped and
+    the operator is at the screen; with a cycle running behind, they would have to
+    look at two things at once.
 
-    ÖLÇÜLDÜ (macOS, 2026-09-09): cv2 highgui ile Qt aynı süreçte yaşıyor.
-    Sırayla sınandı — cv2 penceresi → `destroyAllWindows` → Qt `exec()` →
-    yine cv2 penceresi → İKİNCİ Qt `exec()`; beşi de çalıştı. Bu yüzden
-    ayrı süreç açılmıyor: ayrı süreç ~2 saniyelik açılış bedeli ve iki
-    taraf arasında durum taşıma demekti.
+    Measured (macOS, 2026-09-09): cv2 highgui and Qt live in the same process.
+    Tested in sequence: cv2 window → `destroyAllWindows` → Qt `exec()` → cv2 window
+    again → a second Qt `exec()`; all five worked. So no separate process is opened:
+    one would cost ~2 s of startup and carrying state between the two sides.
 
-    Ölçümün kendisi yine de ayrı süreçte koşuyor ama o başka bir sebeple
-    (GIL — ui/measurement_process.py).
+    The measurement itself still runs in a separate process, but for another reason
+    (the GIL, ui/measurement_process.py).
     """
     global _application
 

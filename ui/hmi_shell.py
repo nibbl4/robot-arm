@@ -1,14 +1,15 @@
-"""Operatör ekranının KABUĞU: üst bant, sayfa alanı, alt gezinti.
+"""Shell of the operator screen: top bar, page area, bottom navigation.
 
-Pencere artık "tek parça" değil: kabuk sabit durur, içine SAYFALAR takılır.
-Bugün iki sayfa var (Denetim, Olaylar); yeni sayfa eklemek kabuğa dokunmaz:
-`Sayfa`dan bir sınıf yazılır, `operator.hmi.pages` listesine adı eklenir,
-alt gezintide düğmesi kendiliğinden çıkar. Çalışmayan sayfa için düğme
-KONMAZ (sahte ekran yok).
+The window is no longer one piece: the shell stays fixed and pages are plugged
+into it. Adding a page does not touch the shell: write a class from `Page`, add
+its name to the `operator.hmi.pages` list, and its button appears in the bottom
+navigation by itself. No button is added for a page that does not work (no fake
+screen).
 
-Bu dosya KARAR VERMEZ ve proses mantığı bilmez: metinleri, sayıları ve tonları
-dışarıdan alır. Renk ve ölçü `operator.hmi` ayarından (`ui/formatting.py:
-hmi_qss`); burada hiçbir sabit renk yok. cv2 görmez.
+This file makes no decision and knows no process logic: it takes texts, numbers
+and tones from outside. Colours and sizes come from the `operator.hmi` settings
+(`hmi_qss` in ui/formatting.py); there is no constant colour here. It does not
+see cv2.
 """
 
 from __future__ import annotations
@@ -34,18 +35,19 @@ from PySide6.QtWidgets import (
 
 from common import settings
 
-#: İkon dosyalarının yeri (depo kökünden `assets/ikon`). Qt'nin göreli yol
-#: tuzağına (ui/fonts.py) düşmemek için mutlak yola çevrilir.
+# : Location of the icon files (`assets/icons` from the repository root). Turned into
+# : an absolute path to avoid the relative path trap of Qt (ui/fonts.py).
 ICON_DIRECTORY = Path(__file__).resolve().parent.parent / "assets" / "icons"
 
 
 def icon_pixmap(name: str, color: str, px: int) -> QPixmap:
-    """`assets/icons/<ad>.svg` dosyasını verilen renkle çizer.
+    """Draws `assets/icons/<name>.svg` in the given colour.
 
-    Çizgi ikonlar `currentColor` ile yazılı; rengi YÜKLERKEN yazıyoruz, böylece
-    ikon rengi de temadan gelir ve koyu/açık temada ayrı dosya gerekmez.
-    Dosya yoksa ya da bozuksa ses çıkmadan boş ikon yerine HATA verir:
-    gezinti düğmesinin ikonsuz kalması sessiz bir bozulma olurdu.
+    The line icons are written with `currentColor`; the colour is written in at load
+    time, so the icon colour comes from the theme too and no separate file is needed
+    for dark and light. If the file is missing or broken it raises an error instead of
+    silently giving an empty icon: a navigation button left without an icon would be a
+    silent breakage.
     """
     path = ICON_DIRECTORY / f"{name}.svg"
     if not path.is_file():
@@ -54,7 +56,7 @@ def icon_pixmap(name: str, color: str, px: int) -> QPixmap:
     painter = QSvgRenderer(svg.encode("utf-8"))
     if not painter.isValid():
         raise ValueError(f"broken icon file: {path}")
-    scale = 2  # yüksek çözünürlüklü ekranda keskin kalsın
+    scale = 2  # stay sharp on high resolution screens
     pixmap_out = QPixmap(px * scale, px * scale)
     pixmap_out.fill(Qt.transparent)
     fill_color = QPainter(pixmap_out)
@@ -65,11 +67,11 @@ def icon_pixmap(name: str, color: str, px: int) -> QPixmap:
 
 
 def set_tone(part: QWidget, tone: str) -> None:
-    """`ton` özelliğini yazıp parçayı VE çocuklarını yeniden boyar.
+    """Writes the `tone` property and repaints the part and its children.
 
-    Yalnız kök parçayı `unpolish/polish` etmek yetmiyor: üst parçanın tonuna
-    göre renklenen çocuk etiketler eski renkte kalıyordu (ölçüldü: "KALDI"
-    kırmızı zeminde gri yazıyla çıktı).
+    `unpolish/polish` on the root part alone is not enough: child labels coloured
+    according to the parent's tone stayed in the old colour (measured: "FAIL" came out
+    in grey text on a red background).
     """
     part.setProperty("tone", tone)
     for w in (part, *part.findChildren(QWidget)):
@@ -80,7 +82,7 @@ def set_tone(part: QWidget, tone: str) -> None:
 
 
 class Indicator(QWidget):
-    """Düz renkli küçük kare: kamera/bağlantı lambası."""
+    """Small solid colour square: the camera/connection lamp."""
 
     def __init__(self, edge_px: int, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
@@ -91,7 +93,7 @@ class Indicator(QWidget):
         self._color = QColor(color)
         self.update()
 
-    def paintEvent(self, event) -> None:  # noqa: N802 — Qt adı
+    def paintEvent(self, event) -> None:  # noqa: N802 — Qt name
         fill_color = QPainter(self)
         fill_color.fillRect(self.rect(), self._color)
 
@@ -99,10 +101,11 @@ class Indicator(QWidget):
 def make_panel(
     hmi_cfg: Mapping[str, Any], title_text: str, camera: bool = False
 ) -> tuple[QFrame, QVBoxLayout, QLabel]:
-    """Başlık satırlı bir bölme: (çerçeve, gövde yerleşimi, meta etiketi).
+    """A section with a title row: (frame, body layout, meta label).
 
-    Üstte ince MAVİ çizgi (`dimensions.panel_line_px`), başlık normal harfle; gölge,
-    gradyan ve büyük köşe yok. Gövdeye yerleşim üzerinden widget eklenir.
+    A thin blue line on top (`dimensions.panel_line_px`), the title in normal case; no
+    shadow, gradient or large corner. Widgets are added to the body through the
+    layout.
     """
     border = QFrame()
     border.setObjectName("cameraPanel" if camera else "panel")
@@ -125,11 +128,12 @@ def make_panel(
 
 
 class Page(QWidget):
-    """Kabuğa takılan bir sayfa.
+    """A page plugged into the shell.
 
-    `anahtar`: ayardaki ad ve gezinti kimliği. `baslik`: gezinti etiketi.
-    `ikon`: `assets/icons/<ikon>.svg`. `eylemler`: sayfa açıkken alt çubuğun
-    sağındaki eylem bölgesinde görünen düğmeler (yoksa bölge boş kalır).
+    `key`: name in settings and navigation identity. `title`: navigation label.
+    `icon`: `assets/icons/<icon>.svg`. `actions`: buttons shown in the action area at
+    the right of the bottom bar while the page is open (otherwise the area stays
+    empty).
     """
 
     def __init__(
@@ -147,11 +151,11 @@ class Page(QWidget):
         self.actions_list = tuple(actions_list)
 
     def seen_flag(self) -> None:
-        """Sayfa öne geldiğinde çağrılır (listeyi tazele gibi işler için)."""
+        """Called when the page comes to the front (for things like refreshing a list)."""
 
 
 class AlarmCounter(QPushButton):
-    """Üst banttaki küçük sayaç: ikon + sayı. Tıklanınca `acildi` yayılır."""
+    """Small counter in the top bar: icon + number. Emits when clicked."""
 
     def __init__(self, icon_name: str, tone: str, label: str, parent: Optional[QWidget] = None):
         super().__init__(parent)
@@ -179,8 +183,9 @@ class AlarmCounter(QPushButton):
 
 
 class TopBar(QFrame):
-    """Üst bant: makine durumu karosu, hücre kimliği, mesaj alanı, kamera
-    lambası, alarm sayaçları, saat. Karoyu `ton_ver(durum_alani, ton)` boyar."""
+    """Top bar: machine state tile, cell identity, message area, camera lamp, alarm
+    counters, clock. `set_tone(state_area, tone)` paints the tile.
+    """
 
     alarm_requested = Signal()
 
@@ -203,7 +208,7 @@ class TopBar(QFrame):
                 e.setProperty("mono", True)
             return e
 
-        # Makine durumu: bandın en sol, en belirgin yeri.
+        # Machine state: the leftmost and most prominent place of the bar.
         self.status_area = QFrame()
         self.status_area.setObjectName("statusArea")
         self.status_area.setFixedWidth(dimension("status_area_px"))
@@ -232,8 +237,8 @@ class TopBar(QFrame):
         h.addWidget(identity_box)
         h.addSpacing(18)
 
-        # Mesaj alanı: üst bandın ortasında, beyaz alan (referanstaki "görev"
-        # kutusu gibi). Ayrı bir şerit değil, bandın parçası.
+        # Message area: a white field in the middle of the top bar (like the "task"
+        # box in the reference). Not a separate strip but part of the bar.
         self.message_box = QFrame()
         self.message_box.setObjectName("message")
         self.message_box.setFixedHeight(dimension("bar_px") - 20)
@@ -254,7 +259,7 @@ class TopBar(QFrame):
         h.addWidget(self._separator(dimension("bar_px")))
         h.addSpacing(10)
 
-        # Alarm sayaçları: olay kaydındaki gerçek sayılar.
+        # Alarm counters: the real numbers from the event log.
         self.alarm_bad = AlarmCounter("error", "bad", "Defects and errors")
         self.alarm_caution = AlarmCounter("warning", "caution", "To recheck")
         self.alarm_info = AlarmCounter("info", "info", "Info")
@@ -265,7 +270,7 @@ class TopBar(QFrame):
         h.addWidget(self._separator(dimension("bar_px")))
         h.addSpacing(16)
 
-        # Saat iki satır: saat ve tarih (tek satır bandı şişiriyordu).
+        # The clock is two lines: time and date (one line made the bar swell).
         time_value = QVBoxLayout()
         time_value.setSpacing(1)
         time_value.addStretch(1)
@@ -294,11 +299,11 @@ class TopBar(QFrame):
 
 
 class BottomNav(QFrame):
-    """Alt çubuk: solda sayfa düğmeleri (ikon + etiket), sağda eylem bölgesi.
+    """Bottom bar: page buttons on the left (icon + label), action area on the right.
 
-    Seçili sayfanın düğmesi açık mavi zeminli ve mavi alt çizgili. Eylem
-    bölgesine sayfaların kendi düğmeleri konur (`Sayfa.eylemler`); yalnız
-    açık sayfanınkiler görünür.
+    The button of the selected page has a light blue background and a blue underline.
+    Pages put their own buttons into the action area (`Page.actions`); only those of
+    the open page show.
     """
 
     page_chosen = Signal(str)
@@ -342,8 +347,8 @@ class BottomNav(QFrame):
         button.setFixedHeight(self.height())
         button.clicked.connect(lambda _=False, a=page.key: self.page_chosen.emit(a))
         self._group.addButton(button)
-        # Düğmeler eylem bölgesinden ÖNCE, soldan sağa sırayla: iki ucu
-        # (germe + bölge) sonda bırakmak için araya eklenir.
+        # Buttons go before the action area, left to right: inserted in between so
+        # that the two ends (stretch + area) stay last.
         self._h.insertWidget(self._button_order, button)
         self._button_order += 1
         self._buttons[page.key] = button
@@ -368,7 +373,7 @@ class BottomNav(QFrame):
 
 
 class PageStack(QStackedWidget):
-    """Sayfaları anahtarla tutar; gizli sayfa yeniden çizilmez (Qt yığını)."""
+    """Holds the pages by key; a hidden page is not redrawn (Qt stack)."""
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)

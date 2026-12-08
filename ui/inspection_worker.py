@@ -1,14 +1,15 @@
-"""Denetim sürecini süren ve cevaplarını Qt sinyaline çeviren köprü.
+"""Bridge that drives the inspection process and turns its replies into Qt signals.
 
-`ui/cell_worker.py`'nin SADE kardeşi: denetimde durdurma, duraklatma ve
-operatöre soru yok; tek bir istek (denetle) ve tek bir cevap var. İş ayrı
-süreçte koşar; buradaki `QThread` yalnız cevap kuyruğunu boşaltır.
+A simpler sibling of `ui/cell_worker.py`: inspection has no stop, pause or
+question to the operator; there is one request (inspect) and one reply. The work
+runs in a separate process; the `QThread` here only drains the reply queue.
 
-SÜREÇ `run()` İÇİNDE DOĞAR, kurucuda değil (hucre_iscisi.py'deki gerekçe):
-işçiyi kuran her Qt testi bir PyBullet süreci açmasın.
+The process is born inside `run()`, not in the constructor (reason in
+cell_worker.py): not every Qt test that builds the worker should open a PyBullet
+process.
 
-Çocuk sessizce ölürse (`is_alive`) pencere "denetleniyor"da kalmaz; hata
-sinyali gider.
+If the child dies silently (`is_alive`) the window does not stay on "inspecting";
+an error signal is sent.
 """
 
 from __future__ import annotations
@@ -29,10 +30,10 @@ _POLL_S = 0.1
 
 
 class InspectionWorker(QThread):
-    ready = Signal(float, object)  # kurulus_s, senaryo adları (liste)
+    ready = Signal(float, object)  # setup_s, scenario names (list)
     result = Signal(object)  # DenetimPaketi
     failed = Signal(str)
-    recipe_changed = Signal(str, int)  # tarif adı, delik adedi
+    recipe_changed = Signal(str, int)  # recipe name, hole count
 
     def __init__(
         self,
@@ -57,17 +58,17 @@ class InspectionWorker(QThread):
         self._request_queue.put((inspection_process.REQUEST_INSPECT, scenario))
 
     def change_recipe(self, recipe_path: str) -> None:
-        """Bağlantıyı koparmadan denetlenecek tarifi değiştirir."""
+        """Changes the recipe to inspect without dropping the connection."""
         self._request_queue.put((inspection_process.REQUEST_RECIPE, recipe_path))
 
     def shut_down(self) -> None:
-        """Düzgün kapanış: çocuğa kapan der, bitmesini bekler."""
+        """Clean shutdown: tells the child to close and waits for it to finish."""
         self._close_requested = True
         self._request_queue.put((inspection_process.REQUEST_SHUTDOWN,))
         if self.isRunning():
             self.wait(10_000)
 
-    def run(self) -> None:  # noqa: D102 — QThread giriş noktası
+    def run(self) -> None:  # noqa: D102 — QThread entry point
         robot_cfg, cell_cfg, vision_cfg = self._cfgs
         self._process = self._context.Process(
             target=inspection_process.run,

@@ -1,36 +1,35 @@
-"""Qt panelinin KISAYOLLARI: ayardaki tuşlar → Qt dizileri — Qt tanımaz.
+"""Shortcuts of the Qt panel: keys in settings → Qt sequences, without Qt.
 
-`app/panel.py`'nin `_OZEL_TUSLAR` tablosunun ikizi. Orada tuş adları OpenCV
-kodlarına çevriliyor (`{"esc": 27, "bosluk": 32}`), burada Qt'nin anladığı
-dizilere. Tek ayar (`operator.keys`), iki sunum: aynı tuş iki arayüzde aynı
-işi yapıyor ve operatörün ezberi bozulmuyor.
+The twin of the `_SPECIAL_KEYS` table of app/panel.py. There key names are turned
+into OpenCV codes, here into sequences Qt understands. One setting
+(`operator.keys`), two presentations: the same key does the same job in both
+interfaces and the operator's habit is not broken.
 
-ÜÇ ŞEY KAZANDIRIYOR ve üçü de cv2 panelinde EKSİK:
+It gains three things, all missing in the cv2 panel:
 
-1. **Ekranda görünen tuş cetveli** (`eylem_tablosu`). cv2 paneli hangi tuşun
-   ne yaptığını hiçbir yerde göstermiyor; operatörün onu bilmesinin tek yolu
-   `config/cell.yaml` okumak — yani §2 madde 8'in "programcılık bilmeyen
-   operatör" şartının tam tersi.
+1. A key reference visible on screen (`action_table`). The cv2 panel shows nowhere
+   which key does what; the operator's only way to know is to read
+   config/cell.yaml, the exact opposite of the §2 item 8 requirement of an operator
+   who does not program.
 
-2. **Çakışmanın REDDİ** (`cakisanlar`). Aynı tuş iki eyleme bağlandığında
-   davranış kontrol SIRASINA bağlı kalır ve ayara bakan biri bunu göremez.
-   `tests/test_panel.py:test_operator_tuslari_cakismiyor` bunu cv2 tarafı için
-   zaten kilitliyor; burada aynı kural Qt tarafında ve tek meşru çift aynı:
-   `("duraklat", "devam")`.
+2. Rejection of conflicts (`conflicts`). When one key is bound to two actions the
+   behaviour depends on the order of the checks, and someone looking at the
+   settings cannot see that. `test_operator_keys_do_not_conflict` in
+   tests/test_panel.py already locks this for the cv2 side; here is the same rule
+   on the Qt side, with the same single legitimate pair: ("pause", "resume").
 
-3. **BOŞLUK sorununun durumla çözülmesi** (`bosluk_eylemi`). Ayar boşluğu
-   hem `duraklat` hem `devam` listesine koyuyor — bir aç/kapa niyeti ve
-   gerekçesi `config/cell.yaml`'da yazılı. cv2 tarafında ayrımı
-   `_tusu_karara_cevir`'in `kol_durmus` parametresi yapıyor
-   (`app/panel.py:167-200`): kol yürürken boşluk "duraklat", durmuşken
-   "devam". Aynı ayrım burada da yapılıyor, ama artık GÖZLENEBİLİR panel
-   durumuna dayalı.
+3. Resolving the space bar by state (`space_action`). The settings put space in
+   both the `pause` and `resume` lists, a toggle intent whose reason is written in
+   config/cell.yaml. On the cv2 side the distinction is made by the `arm_stopped`
+   parameter of `_key_to_decision` (app/panel.py): space is "pause" while the arm
+   moves and "resume" when stopped. The same distinction is made here, now based on
+   observable panel state.
 
-QT'DE AYRIM GÖRSEL OLARAK DA İFADE EDİLİR: bağlama göre etiketi değişen TEK
-büyük birincil hedef ("DURAKLAT"/"DEVAM") ve DAİMA ayrı, farklı renkli bir
-DURDUR. `config/cell.yaml` duraklat ile durdur'un neden tek tuşa
-bağlanmaması gerektiğini uzun uzun savunuyor ("biraz bakayım" ile "bu işi
-iptal et" arasında seçim); aynı gerekçe tek düğmeyi de yasaklıyor.
+In Qt the distinction is expressed visually too: a single large primary target
+whose label changes with context ("PAUSE"/"RESUME") and an always separate STOP of
+another colour. config/cell.yaml argues at length why pause and stop must not be
+one key (a choice between "let me look" and "cancel this job"); the same reason
+forbids a single button.
 """
 
 from __future__ import annotations
@@ -39,16 +38,16 @@ from typing import Any, Mapping
 
 from common import settings
 
-# Ayardaki tuş adı -> Qt'nin `QKeySequence` metni. `app/panel.py:53`'ün
-# OpenCV tablosunun karşılığı. Tek harfli adlar çevrilmez: Qt onları olduğu
-# gibi anlar ("s", "d", "q"), tabloya koymak gereksiz ikinci bir doğru olurdu.
+# Key name in settings -> `QKeySequence` text of Qt. The counterpart of the OpenCV
+# table in app/panel.py. Single letter names are not translated: Qt understands them
+# as they are ("s", "d", "q"), and listing them would be a second source of truth.
 QT_NAMES = {
     "space": "Space",
     "esc": "Esc",
 }
 
-# Eylem adı -> ekranda görünecek etiket. Metin SUNUM katmanında duruyor,
-# ayarda değil: ayar tuşu söyler, ne yaptığını arayüz anlatır.
+# Action name -> label shown on screen. The text lives in the presentation layer,
+# not in settings: settings say which key, the interface says what it does.
 LABELS = {
     "start": "Start",
     "pause": "Pause",
@@ -58,8 +57,8 @@ LABELS = {
     "teach": "Teach a new part",
 }
 
-# Aynı tuşu paylaşması MEŞRU olan tek çift. `tests/test_panel.py`'nin
-# `beklenen_cakisma` beyaz listesini aynalıyor; orada da tek giriş var.
+# The one pair that may legitimately share a key. It mirrors the `expected_overlap`
+# allow list of tests/test_panel.py, which has one entry there too.
 ALLOWED_OVERLAPS = frozenset({frozenset({"pause", "resume"})})
 
 ACTION_PAUSE = "pause"
@@ -67,16 +66,16 @@ ACTION_RESUME = "resume"
 
 
 def qt_sequence(key_name: str) -> str:
-    """Ayardaki tuş adını Qt dizisine çevirir."""
+    """Turns a key name in settings into a Qt sequence."""
     return QT_NAMES.get(key_name, key_name)
 
 
 def shortcuts(keys_cfg: Mapping[str, Any]) -> dict[str, tuple[str, ...]]:
-    """Eylem adı -> o eyleme bağlı Qt tuş dizileri.
+    """Action name -> Qt key sequences bound to it.
 
-    Ayardaki sıra KORUNUYOR: ilk tuş, arayüzün etiketinde göstereceği olandır
-    (`eylem_tablosu`). Küme kullanılsaydı sıra kaybolur ve ekranda görünen
-    tuş her koşuda değişebilirdi.
+    The order in settings is kept: the first key is the one the interface shows in the
+    label (`action_table`). With a set the order would be lost and the key shown could
+    change from run to run.
     """
     table: dict[str, tuple[str, ...]] = {}
     for name in LABELS:
@@ -85,12 +84,12 @@ def shortcuts(keys_cfg: Mapping[str, Any]) -> dict[str, tuple[str, ...]]:
 
 
 def conflicts(keys_cfg: Mapping[str, Any]) -> list[tuple[str, str, str]]:
-    """Birden fazla eyleme bağlı tuşlar — `(eylem, eylem, tus)` üçlüleri.
+    """Keys bound to more than one action, as `(action, action, key)` triples.
 
-    MEŞRU ÇİFT DIŞARIDA BIRAKILIR, yok sayılmaz: dönen liste "kazara
-    çakışma" listesidir ve boş olmak zorundadır. Kontrolü çağıran yapar
-    (pencere kurulurken ve testte), çünkü burada fırlatmak saf bir çeviri
-    fonksiyonunu ayar doğrulayıcısına çevirirdi.
+    The legitimate pair is left out, not ignored: the returned list is the list of
+    accidental conflicts and has to be empty. The caller checks it (when building the
+    window and in the test), because raising here would turn a pure translation
+    function into a settings validator.
     """
     table = shortcuts(keys_cfg)
     found: list[tuple[str, str, str]] = []
@@ -105,12 +104,12 @@ def conflicts(keys_cfg: Mapping[str, Any]) -> list[tuple[str, str, str]]:
 
 
 def action_table(keys_cfg: Mapping[str, Any]) -> list[tuple[str, str]]:
-    """Ekranda gösterilecek tuş cetveli: `(etiket, tuslar)` satırları.
+    """Key reference to show on screen: `(label, keys)` rows.
 
-    `app/screen.py`'nin satır biçimiyle aynı (`list[tuple[str, str]]`), çünkü
-    aynı yere gidiyor: operatörün okuduğu panel. Birden fazla tuş varsa
-    hepsi gösteriliyor — ayar boşluğu `devam`a da bağlıyken ekranda yalnız
-    "c" yazması, çalışan bir tuşu saklamak olurdu.
+    The same row form as app/screen.py (`list[tuple[str, str]]`), because it goes to
+    the same place: the panel the operator reads. With several keys all are shown;
+    while settings also bind space to `resume`, showing only "c" would hide a working
+    key.
     """
     table = shortcuts(keys_cfg)
     return [
@@ -121,25 +120,24 @@ def action_table(keys_cfg: Mapping[str, Any]) -> list[tuple[str, str]]:
 
 
 def space_action(keys_cfg: Mapping[str, Any], arm_stopped: bool) -> str:
-    """Paylaşılan tuşun bu DURUMDAKİ anlamı: duraklat mı, devam mı.
+    """The meaning of the shared key in this state: pause or resume.
 
-    `app/panel.py:167-200`'ün `kol_durmus` ayrımının aynısı ve aynı
-    sebeple: bağlam olmasaydı kontrol sırası birini daima yutardı — nitekim
-    yutuyordu, `devam` listesindeki boşluk hiç görülmüyordu (Faz 18'de
-    ölçülüp düzeltildi).
+    The same `arm_stopped` distinction as in app/panel.py and for the same reason:
+    without context the order of checks would always swallow one of them, and it did:
+    the space in the `resume` list was never seen (measured and fixed in phase 18).
 
-    Qt'de bu fonksiyonun ikinci bir işi var: birincil düğmenin ETİKETİNİ de
-    o seçiyor, yani operatör tuşun o an ne yapacağını okuyabiliyor. cv2
-    panelinde bu bilgi hiç görünmüyordu.
+    In Qt this function has a second job: it also chooses the label of the primary
+    button, so the operator can read what the key will do right now. The cv2 panel
+    never showed this.
     """
     return ACTION_RESUME if arm_stopped else ACTION_PAUSE
 
 
 def primary_label(keys_cfg: Mapping[str, Any], arm_stopped: bool) -> str:
-    """Birincil düğmenin o anki etiketi — BÜYÜK harf, tek hedef.
+    """Current label of the primary button: upper case, single target.
 
-    DURDUR buraya girmez: o daima ayrı ve farklı renkli bir hedef. Tek
-    düğmeye indirmek, `config/cell.yaml`'ın "biraz bakayım" ile "bu işi
-    iptal et" ayrımını savunan gerekçesini çiğnemek olurdu.
+    STOP does not go here: it is always a separate target of another colour. Reducing
+    to one button would break the reason in config/cell.yaml that keeps "let me look"
+    apart from "cancel this job".
     """
     return LABELS[space_action(keys_cfg, arm_stopped)].upper()

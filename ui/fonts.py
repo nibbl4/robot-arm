@@ -1,23 +1,23 @@
-"""Panel yazılarını yükler ve GERÇEKTEN uygulandıklarını doğrular.
+"""Loads the panel fonts and verifies that they are really applied.
 
-NEDEN AYRI BİR DOĞRULAMA. Qt istenen yazıyı bulamazsa hata vermez; en yakın
-yazıyla devam eder ve ekran "çalışıyor" görünür. Bu sessizlik ölçüldü
-(2026-11-23):
+Why a separate verification: if Qt cannot find the requested font it raises no
+error; it continues with the closest one and the screen looks like it "works".
+This silence was measured (2026-11-23):
 
-- `QFontDatabase.addApplicationFont("assets/fonts/...")` GÖRELİ yolla -1
-  döndü ve hiçbir uyarı basmadı; "IBM Plex Sans" istenen her yazı
-  `.AppleSystemUIFont`'a düştü. Mutlak yolla aynı dosya yüklendi.
-- IBM Plex Mono'nun 600 ağırlığı yok; 600 istendiğinde Qt sessizce 500'ü
-  verdi (`QFontInfo.exactMatch() == False`).
+- `QFontDatabase.addApplicationFont("assets/fonts/...")` with a relative path
+  returned -1 and printed no warning; every text requesting "IBM Plex Sans" fell
+  back to `.AppleSystemUIFont`. The same file loaded with an absolute path.
+- IBM Plex Mono has no 600 weight; asked for 600, Qt silently gave 500
+  (`QFontInfo.exactMatch() == False`).
 
-Bu yüzden: (1) yol her zaman depo köküne göre MUTLAK yapılır, (2) yüklenmeyen
-dosya, (3) ekranda kullanılan bir (aile, ağırlık) çiftinin gerçek bir yüze
-eşleşmemesi — üçü de `YaziYuklenemedi` ile pencereyi açtırmaz. Yanlış yazıyla
-açılan bir panel, doğru yazıyla açılmayan bir panelden daha kötüdür: ikincisini
-herkes görür.
+Therefore: (1) the path is always made absolute from the repository root, and (2)
+a file that does not load, or (3) a (family, weight) pair used on screen that does
+not match a real face, stop the window from opening with `FontNotLoaded`. A panel
+opening with the wrong font is worse than one not opening with the right one:
+everybody sees the second.
 
-Kullanılan ağırlıklar ayarda (`operator.hmi.font.weights`); stil dosyası
-(`ui/formatting.py: hmi_qss`) yalnız onları ister.
+The weights used are in settings (`operator.hmi.font.weights`); the style sheet
+(`hmi_qss` in ui/formatting.py) requests only those.
 """
 
 from __future__ import annotations
@@ -33,19 +33,19 @@ from common import log, settings
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _logger = logging.getLogger(__name__)
 
-# Aynı dosya iki kez eklenmesin (testler pencereyi defalarca kuruyor):
-# mutlak yol -> Qt'nin verdiği kimlik.
+# Do not add the same file twice (tests build the window many times):
+# absolute path -> id given by Qt.
 _loaded: dict[str, int] = {}
 
 
 class FontNotLoaded(RuntimeError):
-    """Panel yazısı yüklenemedi ya da istenen ağırlık bulunamadı."""
+    """A panel font could not be loaded or a requested weight was not found."""
 
 
 def load(hmi_cfg: Mapping[str, Any]) -> None:
-    """Ayardaki yazı dosyalarını yükler; kullanılacak her yüzü doğrular.
+    """Loads the font files in settings and verifies every face to be used.
 
-    `QGuiApplication` kurulmuş olmalı. Tekrar çağrılması zararsızdır.
+    A `QGuiApplication` must exist. Calling it again is harmless.
     """
     font_cfg = settings.get(hmi_cfg, "font")
     directory = (_REPO_ROOT / str(settings.get(font_cfg, "directory"))).resolve()
@@ -79,10 +79,10 @@ def load(hmi_cfg: Mapping[str, Any]) -> None:
 
 
 def missing_faces(font_cfg: Mapping[str, Any]) -> list[tuple[str, int]]:
-    """Ayarda istenen (aile, ağırlık) çiftlerinden gerçek bir yüze OTURMAYANLAR.
+    """The (family, weight) pairs requested in settings that do not resolve to a real face.
 
-    Ölçüt `QFontInfo`: Qt'nin o yazıyı çizerken FİİLEN kullanacağı yüz. Aile
-    adı ya da ağırlık istenenden farklıysa yedek yazıya düşülmüş demektir.
+    The criterion is `QFontInfo`: the face Qt will actually use to draw that text.
+    If the family or weight differs from the request, it fell back to another font.
     """
     missing: list[tuple[str, int]] = []
     for role, weights in settings.get(font_cfg, "weights").items():
@@ -97,7 +97,7 @@ def missing_faces(font_cfg: Mapping[str, Any]) -> list[tuple[str, int]]:
 
 
 def font(hmi_cfg: Mapping[str, Any], role: str, size: str, weight_value: int) -> QFont:
-    """Ayardan bir `QFont`: `rol` 'ana' ya da 'teknik', `boyut` `size_px` anahtarı."""
+    """A `QFont` from settings: `role` is the main or technical font, `size` a `size_px` key."""
     font_cfg = settings.get(hmi_cfg, "font")
     result = QFont(str(settings.get(font_cfg, role)))
     result.setPixelSize(int(settings.get(font_cfg, f"size_px.{size}")))

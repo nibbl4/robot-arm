@@ -1,67 +1,69 @@
-"""Ölçümün AYRI SÜREÇTE koşan yarısı — bu dosyada Qt YOKTUR ve olmamalı.
+"""The half of the measurement that runs in a separate process. There is no Qt in
+this file and there must not be.
 
-`multiprocessing` "spawn" ile çocuk süreci başlatırken hedef fonksiyonun
-modülünü yeniden import eder. Hedef, Qt import eden bir modülde dursaydı her
-ölçümde çocuk süreçte de PySide6 yüklenirdi — 318 MB'lık bir kütüphane,
-hiç pencere açmayacak bir süreçte.
+When `multiprocessing` starts a child with "spawn", it reimports the module of the
+target function. If the target sat in a module importing Qt, every measurement
+would load PySide6 in the child too: a 318 MB library in a process that will never
+open a window.
 
-NEDEN İŞ PARÇACIĞI DEĞİL SÜREÇ — ölçüldü (2026-09-09):
+Why a process and not a thread, measured (2026-09-09):
 
-Ölçüm önce `QThread` içinde koşuyordu ve arayüz yine dondu. Sebep GIL:
-PyBullet'ın yazılım oluşturucusu (TinyRenderer) `getCameraImage` boyunca
-GIL'i BIRAKMIYOR, dolayısıyla ana iş parçacığı render süresince hiç
-çalışamıyor. Olay döngüsünün kalp atışı ölçüldü (hedef 10 ms):
+The measurement first ran in a `QThread` and the interface still froze. The cause
+is the GIL: PyBullet's software renderer (TinyRenderer) does not release it during
+`getCameraImage`, so the main thread cannot run at all while rendering. The
+heartbeat of the event loop was measured (target 10 ms):
 
-    12 kare x ~545 ms bloklama = 7.2 saniyelik ölçümün 6.56 saniyesi
-    en uzun bloklar: 567 · 565 · 550 · 549 · 548 · 547 ... ms
+    12 frames x ~545 ms blocking = 6.56 s of a 7.2 s measurement
+    longest blocks: 567 · 565 · 550 · 549 · 548 · 547 ... ms
 
-Yani iş parçacığı, yazılma sebebini çözmüyordu. Ayrı süreçte GIL paylaşılmaz.
+So the thread did not solve what it was written for. In a separate process the GIL
+is not shared.
 
-İKİNCİ KAZANÇ, en az birincisi kadar önemli: ölçüm KESİLEBİLİR hâle geldi.
-Koşan bir `QThread`'i güvenle öldürmenin yolu yoktur — PyBullet çağrısının
-ortasında kesilen bir iş parçacığı süreci bozar. Süreç ise sonlandırılabilir.
+The second gain matters at least as much: the measurement became interruptible.
+There is no safe way to kill a running `QThread`; a thread cut in the middle of a
+PyBullet call corrupts the process. A process can be terminated.
 
-DURDURMA İKİ KADEMELİ (Faz 18 PR 5) ve birinci kademe `terminate()` DEĞİL:
+Stopping has two stages (phase 18 PR 5), and the first is not `terminate()`:
 
-  1. YUMUŞAK — ana süreç bir olayı kurar, çocuk onu `BayrakKapisi` üzerinden
-     görür (skills/gate.py). Kolu durduran kod YENİDEN YAZILMADI:
-     `skills/waiting.py` Faz 11'den beri her hareket yoklama döngüsünün
-     İÇİNDE `hucre.kapi.yokla()` çağırıyor ve `dur()`u orada veriyor.
-     Bağlantı YAŞAR, ölçüm `stopped_by_operator` diye sonuçlanır.
-  2. ZORLAMA — yumuşak durdurma ayardaki sürede cevap vermezse `terminate()`.
-     Kamera render'ının (565 ms) ortası ya da takılmış bir sürücü için.
+  1. Soft: the main process sets an event and the child sees it through
+     `FlagGate` (skills/gate.py). The code that stops the arm was not rewritten:
+     since phase 11 skills/waiting.py calls `cell.gate.poll()` inside every motion
+     polling loop and issues `stop()` there. The connection lives and the
+     measurement ends as `stopped_by_operator`.
+  2. Force: if the soft stop does not answer within the time in settings,
+     `terminate()`. For the middle of a camera render (565 ms) or a stuck driver.
 
-BU, PR 4'TE BU DOSYADA YAZILAN BİR GEREKÇEYİ DÜZELTİYOR. Orada *"işbirlikçi
-iptal ancak poz sınırlarında (~2.5 s gecikmeyle) tutardı ve `skills/`
-katmanına iptal kontrolleri serpiştirmeyi gerektirirdi"* yazıyordu. İkisi de
-gerçek değildi: kontroller zaten serpiştirilmişti (`skills/waiting.py` tam
-bunun için yazılmış) ve gecikme poz sınırı değil bir sürücü adımı.
+This corrects a reason written in this file in PR 4, which said that cooperative
+cancel would only take hold at pose boundaries (with ~2.5 s delay) and would need
+cancel checks scattered through the `skills/` layer. Neither was true: the checks
+were already there (skills/waiting.py was written for exactly this) and the delay
+is one driver step, not a pose boundary.
 
-SÜREÇ UZUN ÖMÜRLÜ (Faz 18 PR 4). Eskiden her ölçümde doğup ölüyordu.
-Önizleme eklenince bu kalıp pahalıya geldi: operatör beyanı düzeltip
-TEKRAR TEKRAR önizliyor ve her önizleme kurulum bedelini yeniden öderdi
-(kol bağlanması + URDF + kamera + sahne). Artık süreç pencere açılınca bir
-kez doğuyor, istek kuyruğundan hem önizleme hem tam ölçüm isteklerini
-karşılıyor.
+The process is long lived (phase 18 PR 4). It used to be born and die with every
+measurement. Once preview was added, that pattern got expensive: the operator
+corrects the declaration and previews again and again, and every preview would pay
+the setup anew (arm connection + URDF + camera + scene). Now the process is born
+once when the window opens and serves both preview and full measurement requests
+from the request queue.
 
-PARÇA SAHNEYE YALNIZ AÇILIŞTA KONUR. `yerlestir()` her çağrıda rastgele
-diziyi ilerletip parçayı başka yere koyuyor (sim/scene.py); istek başına
-çağrılsaydı önizleme ile ölçüm iki ayrı yerleşime bakardı. Gerekçesi ve
-kapısı `skills/teaching.baglanti_kur` içinde.
+The part is placed in the scene only at startup. `place()` advances the random
+sequence on every call and puts the part somewhere else (sim/scene.py); called per
+request, preview and measurement would look at two different placements. The reason
+and the door are in `skills/teaching.open_connection`.
 
-KARENİN SÜREÇ SINIRINDAN GEÇME BEDELİ ÖLÇÜLDÜ (2026-09-23) ve küçültmeye
-değmiyor: 640x480x3 = 921 600 bayt, turşulama + çözme **0.05 ms** (20 koşunun
-medyanı, en kötüsü de 0.05). Aynı karenin RENDER EDİLMESİ 565 ms sürüyor
-(PROJE.md §8), yani taşıma üretimin **%0.01'i**. Paylaşımlı bellek de, JPEG
-sıkıştırma da bu sayının yanında çözdüğünden çok sorun getirirdi —
-`terminate()` edilen bir çocuk paylaşımlı segmenti sızdırır, JPEG ise
-arayüze cv2 sokar ve tanı amaçlı bir görüntüye kayıplı artefakt bindirir.
+The cost of a frame crossing the process boundary was measured (2026-09-23) and is
+not worth shrinking: 640x480x3 = 921 600 bytes, pickling and unpickling 0.05 ms
+(median of 20 runs, worst also 0.05). Rendering the same frame takes 565 ms
+(PROJE.md §8), so transport is 0.01% of production. Shared memory or JPEG would
+bring more problems than they solve next to that number: a terminated child leaks
+the shared segment, and JPEG brings cv2 into the interface and puts lossy artefacts
+on a diagnostic image.
 
-HAM KARE KUYRUKTAN GEÇMEZ, ÇİZİLMİŞ KARE GEÇER. Çizimi burada yapmak
-bilinçli bir karar (PROJE.md §14): cv2 zaten bu süreçte, `vision/drawing.py`
-yazılmış ve testli (etiket çakışma çözümü, kontrast şeridi, renkler
-ayardan). Aynı çizimi Qt'de yeniden yazmak, bugün ikinci bir tüketicisi
-olmayan bir soyutlama üretmek olurdu.
+What crosses the queue is the drawn frame, not the raw one. Drawing here is a
+deliberate decision (PROJE.md §14): cv2 is already in this process, and
+vision/drawing.py is written and tested (label overlap handling, contrast strip,
+colours from settings). Writing the same drawing again in Qt would produce an
+abstraction with no second consumer today.
 """
 
 from __future__ import annotations
@@ -75,12 +77,12 @@ from skills.gate import FlagGate
 from vision import drawing
 from vision.detector import KIND_HOLE, KIND_PART
 
-# --- istekler: ana süreç -> çocuk ----------------------------------------
+# --- requests: main process -> child -------------------------------------
 REQUEST_PREVIEW = "preview_request"
 REQUEST_MEASURE = "measure"
 REQUEST_SHUTDOWN = "shutdown"
 
-# --- cevaplar: çocuk -> ana süreç ----------------------------------------
+# --- replies: child -> main process --------------------------------------
 MESSAGE_READY = "ready"
 MESSAGE_PROGRESS = "progress"
 MESSAGE_PREVIEW = "preview"
@@ -89,20 +91,19 @@ MESSAGE_ERROR = "error"
 
 
 class Preview:
-    """Arayüze giden önizleme paketi — TURŞULANABİLİR olmak zorunda.
+    """Preview packet going to the interface. It has to be picklable.
 
-    `dataclass` değil sade sınıf: `multiprocessing` "spawn" ile çocuk
-    sürece geçerken bu nesne turşulanıyor ve içine cv2 nesnesi, lambda ya
-    da açık dosya sızarsa süreç SESSİZCE ölür — ana taraf kuyruktan hiçbir
-    şey alamaz ve pencere "ölçülüyor" ekranında kalır. Alanlar bu yüzden
-    yalnız ndarray, str, float ve None.
+    A plain class rather than a `dataclass`: this object is pickled when crossing to a
+    "spawn" child, and if a cv2 object, lambda or open file leaks in, the process dies
+    silently; the main side gets nothing from the queue and the window stays on
+    "measuring". So the fields are only ndarray, str, float and None.
 
-    kare_cizilmis_bgr: üzerine plaka konturu ve delik adayları ÇİZİLMİŞ
-        kare, (H,W,3) uint8, BGR. Arayüz bunu olduğu gibi gösterir.
+    annotated_frame_bgr: frame with the plate outline and hole candidates drawn,
+        (H,W,3) uint8, BGR. The interface shows it as is.
 
-    boyut_uyarisi: `skills/teaching.BoyutUyarisi` ya da None. Donmuş bir
-        `dataclass` ve yalnız `str`/`float` taşıyor — turşulanabilirlik
-        kuralını bozmuyor, `test_onizleme_cevabi_picklanabiliyor` kapsıyor.
+    size_warning: `skills/teaching.SizeWarning` or None. A frozen `dataclass` carrying
+        only `str`/`float`, so the picklability rule holds;
+        `test_preview_packet_is_picklable` covers it.
     """
 
     def __init__(
@@ -140,26 +141,20 @@ def make_preview(
     declaration: Optional["core.Declaration"] = None,
     vision_cfg: Optional[Mapping[str, Any]] = None,
 ) -> Preview:
-    """Gözlemi çizilmiş bir önizleme paketine çevirir. SAF — kol kullanmaz.
+    """Turns an observation into a drawn preview packet. Pure: does not use the arm.
 
-    Ayrı durması testler içindir: çizim ve etiket kararları render
-    olmadan, süreç açmadan sınanabilsin.
+    It is separate for the tests: drawing and label decisions can be tested without
+    rendering or opening a process.
 
-    ETİKETLER KISA. Uzun etiket komşu deliği örtüyor (üretilen PNG'ye
-    BAKILARAK bulundu); operatörün önizlemeden alması gereken şey "altı
-    delik, iki sıra üç sütun, hepsi bulundu" ve bunu örtülmemiş işaretler
-    söylüyor, sayı ise panelde duruyor.
+    Labels are short. A long label covers the neighbouring hole (found by looking at
+    the generated PNG); what the operator needs from the preview is "six holes, two
+    rows of three, all found", which unobstructed marks say, while the count is in the
+    panel.
 
-    **"ASCII, çünkü cv2 Türkçe basamaz" GEREKÇESİ YANLIŞTI — ölçüldü
-    2026-10-22.** `opencv-python==5.0.0.93` (requirements.txt:8, CI de
-    aynısını kuruyor) `cv2.FONT_HERSHEY_SIMPLEX` ile Türkçeyi DOĞRU
-    basıyor: "ölçülen sapma: gürültü dışında" ve İıĞğŞşÖöÇç tam çıkıyor.
-    Eski OpenCV'lerde Hershey tabloları yalnız ASCII'ydi ve gerekçe o
-    günden kalmış.
-
-    Etiketler yine de bugün ASCII: değiştirmek bütün `--save`
-    görüntülerini ve satır testlerini oynatır, yani ayrı bir işin konusu.
-    Değişen şey YASAK değil, gerekçenin doğrusu — artık bir tercih.
+    The reason once given for keeping labels ASCII, that cv2 cannot print Turkish
+    letters, was wrong (measured 2026-10-22): `opencv-python==5.0.0.93` renders them
+    correctly with `cv2.FONT_HERSHEY_SIMPLEX`. In old OpenCV the Hershey tables were
+    ASCII only, and the reason dated from then.
     """
     operator_cfg = settings.get(cell_cfg, "operator")
 
@@ -192,10 +187,10 @@ def make_preview(
 
     diagnostics = observation.diagnostics
 
-    # PLAKA BOYU ÇAPRAZ KONTROLÜ burada koşuyor, arayüzde değil: karar
-    # çekirdeğin (skills/teaching.boyut_capraz_kontrol) ve Qt tarafına
-    # yalnız sonucu geçiyor. Beyan ya da ayar verilmemişse (testlerin
-    # çizim yolu) kontrol atlanır ve önizleme yine üretilir.
+    # The plate size cross check runs here, not in the interface: the decision is
+    # the core's (`skills/teaching.cross_check_size`) and only the result goes to
+    # the Qt side. If declaration or settings are not given (the drawing path of
+    # tests) the check is skipped and the preview is still produced.
     size_warning = None
     if declaration is not None and vision_cfg is not None and diagnostics is not None:
         size_warning = core.cross_check_size(
@@ -225,56 +220,55 @@ def run(
     cell_cfg: Mapping[str, Any],
     vision_cfg: Mapping[str, Any],
 ) -> None:
-    """Çocuk süreç: bir kez bağlanır, istekleri sırayla karşılar.
+    """Child process: connects once and serves requests in order.
 
-    `dur_olayi` operatörün "Durdur"udur ve kuyruktan GEÇMEZ: çocuk bir isteği
-    işlerken kuyruğu okuyamaz (`olc()` içinde, saniyelerce). Ayrı bir olay,
-    hareket döngüsünün içinden yoklanabilen tek kanaldır.
+    `stop_event` is the operator's "Stop" and does not go through the queue: while
+    processing a request the child cannot read the queue (it is inside `measure()` for
+    seconds). A separate event is the only channel that can be polled from inside the
+    motion loop.
 
-    OLAYI ÇOCUK TEMİZLEMEZ — temizleme ana taraftadır (ui/worker.py, istek
-    gönderilirken). Çocuk kendi bayrağını temizleseydi, durdurma isteğiyle
-    yarışır ve bazen kaybederdi.
+    The child does not clear the event; clearing is done on the main side
+    (ui/worker.py, when a request is sent). If the child cleared its own flag it would
+    race with a stop request and sometimes lose.
 
-    İSTİSNA DIŞARI SIZMAZ: sızsaydı çocuk süreç sessizce ölür, ana taraf
-    kuyruktan hiçbir şey alamaz ve pencere "ölçülüyor" ekranında kalırdı.
-    Hata da bir sonuçtur ve kuyruktan geçer.
+    No exception leaks out: if one did, the child would die silently, the main side
+    would get nothing from the queue and the window would stay on "measuring". An
+    error is a result too and goes through the queue.
 
-    İSTEK BAŞINA YAKALANIR, SÜREÇ BAŞINA DEĞİL: bir önizlemenin patlaması
-    süreci öldürmemeli — operatör ölçüyü düzeltip yeniden deneyebilmeli.
-    Yalnız KURULUM istisnası ölümcüldür; bağlantı yoksa yapılacak iş de
-    yoktur.
+    It is caught per request, not per process: a preview blowing up must not kill the
+    process, so the operator can correct a size and retry. Only a setup exception is
+    fatal; without a connection there is nothing to do.
     """
-    # PENCERE AÇILMAZ, ve bu çocuğun KENDİ sınırında zorlanıyor.
+    # No window is opened, and this is enforced at the child's own boundary.
     #
-    # Ölçülen sızıntı (2026-10-22): `app/panel.py:270-271` `--gui`yi
-    # `_hucre_cfg["simulasyon"]`e YAZIYOR ve aynı sözlüğü öğretme
-    # penceresine geçiriyor (`:354`). Zincirin hiçbir halkası onu geri
-    # çevirmiyordu, yani `panel.py --gui` ile öğretme ölçümü de
-    # `pb.GUI` açıyordu: operatörün beklemediği İKİNCİ bir PyBullet
-    # penceresi, üstelik kolu göremediği bir süreçte.
+    # Measured leak (2026-10-22): app/panel.py writes `--gui` into
+    # `_cell_cfg["simulation"]` and passes the same dictionary to the teaching
+    # window. No link in the chain turned it back, so teaching measurement under
+    # `panel.py --gui` opened `pb.GUI` too: a second PyBullet window the operator
+    # did not expect, in a process where they could not see the arm.
     #
-    # `app/teach_ui.py:38-39` bağımsız yolda zaten zorluyordu; burası
-    # HER iki yolu birden kapatıyor. Çocuk hiçbir koşulda pencere açmamalı:
-    # operatörün baktığı yüzey Qt penceresi, görüntü oradan geçiyor.
+    # app/teach_ui.py already enforced it on the standalone path; this closes both
+    # paths. The child must not open a window under any circumstances: the surface
+    # the operator looks at is the Qt window, and the image goes through it.
     #
-    # LOG KURULUMUNDAN ÖNCE: pencere açmama bir GÜVENLİK kararı ve bozuk
-    # bir `log:` bölümü yüzünden atlanabilir olmamalı.
-    # `setdefault`: bölüm yoksa da kapatılmış sayılsın. `ayarlar.al` ile
-    # okuyup yazmak, eksik bir `simulasyon:` bölümünde çocuğu ÖLDÜRÜRDÜ --
-    # yani pencereyi kapatmak için eklenen satır, sürecin düşme sebebi
-    # olurdu. Savunmacı olan şey burada doğru olan.
+    # Before log setup: not opening a window is a safety decision and must not be
+    # skippable because of a broken `log:` section. `setdefault` so that it counts
+    # as closed even without the section: reading it with `settings.get` and
+    # writing would kill the child on a missing `simulation:` section, so the line
+    # added to close the window would be why the process fell over.
     cell_cfg.setdefault("simulation", {})["gui"] = False
     cell_cfg["simulation"]["real_time"] = False
 
-    # LOG BU SÜREÇTE YENİDEN KURULUR. `spawn` ile doğan çocuk ana sürecin
-    # logging durumunu MİRAS ALMAZ: kök logger'da hiç handler olmaz ve
-    # Python'un `lastResort`'u devreye girer (seviye WARNING, biçimsiz).
-    # Ölçüldü (2026-09-25, taze yorumlayıcı): INFO ve DEBUG geçmiyor,
-    # WARNING zaman damgasız ve kaynak adsız çıkıyor. Yani bu satır
-    # yazılana kadar ÖLÇÜMÜN BÜTÜN INFO TELEMETRİSİ sessizce düşüyordu --
-    # üstelik operatörün fiilen kullandığı yol burası.
+    # Logging is set up again in this process. A child born with `spawn` does not
+    # inherit the logging state of the main process: the root logger has no
+    # handler and Python's `lastResort` takes over (level WARNING, unformatted).
+    # Measured (2026-09-25, fresh interpreter): INFO and DEBUG do not pass,
+    # WARNING comes out without timestamp or source name. So until this line was
+    # written, all INFO telemetry of the measurement was dropped silently, on the
+    # very path the operator uses.
     #
-    # Ayar zaten elde: `hucre_cfg` parametreyle geliyor, yeni kanal gerekmedi.
+    # The setting is already at hand: `cell_cfg` arrives as a parameter, no new
+    # channel was needed.
     log.setup(settings.get(cell_cfg, "log"))
 
     start = time.monotonic()
@@ -289,7 +283,7 @@ def run(
             _serve_requests(
                 request_queue, reply_queue, cell, cell_cfg, setup_s
             )
-    except BaseException as error:  # noqa: BLE001 — gerekçe docstring'de
+    except BaseException as error:  # noqa: BLE001 — reason in the docstring
         reply_queue.put((MESSAGE_ERROR, f"{type(error).__name__}: {error}", None))
 
 
@@ -303,9 +297,9 @@ def _serve_requests(
             return
 
         try:
-            # Beyan HER istekle geliyor ve dedektör her seferinde yenileniyor.
-            # "Beyan değişti mi" diye sormuyoruz: durum tutmamak, durum
-            # senkronlamamaktır.
+            # The declaration comes with every request and the detector is renewed each
+            # time. We do not ask "did the declaration change": keeping no state means
+            # synchronising no state.
             core.refresh_detector(cell, request[1])
 
             if kind == REQUEST_PREVIEW:
@@ -316,7 +310,7 @@ def _serve_requests(
                 _serve_measurement(reply_queue, cell, cell_cfg, request[1])
             else:
                 reply_queue.put((MESSAGE_ERROR, f"unknown request: {kind}", None))
-        except BaseException as error:  # noqa: BLE001 — gerekçe `kos`ta
+        except BaseException as error:  # noqa: BLE001 — reason in `run`
             reply_queue.put((MESSAGE_ERROR, f"{type(error).__name__}: {error}", None))
 
 
@@ -329,19 +323,19 @@ def _serve_preview(
 
     preview = make_preview(observation, cell_cfg, declaration, cell.vision_cfg)
     preview.setup_s = round(setup_s, 3)
-    # Hareket ve kare ayrı ayrı ölçülemiyor: `onizleme_karesi` ikisini
-    # birlikte yapıyor ve arasına zamanlayıcı sokmak, kareyi pozla aynı
-    # anda alma kuralını bulandırırdı. Toplam yazılıyor, kare süresi
-    # PROJE.md §8'den biliniyor (640x480 -> 565 ms).
+    # Motion and frame cannot be timed separately: `preview_frame` does both, and
+    # putting a timer in between would blur the rule of taking the frame at the
+    # same moment as the pose. The total is logged; the frame time is known from
+    # PROJE.md §8 (640x480 -> 565 ms).
     preview.motion_s = round(elapsed_s, 3)
     preview.frame_s = 0.0
     reply_queue.put((MESSAGE_PREVIEW, preview))
 
 
 def _serve_measurement(reply_queue, cell, cell_cfg, declaration) -> None:
-    # Son kare bir yerel değişkende tutulur; her karede kuyruğa yazmak
-    # 12 x 0.9 MB'lık gereksiz bir trafik olurdu. Ölçüm DÜŞTÜĞÜNDE
-    # operatöre gösterilecek olan budur.
+    # The last frame is kept in a local variable; writing every frame to the queue
+    # would be 12 x 0.9 MB of needless traffic. This is what the operator is shown
+    # when the measurement fails.
     last = {"observation": None}
 
     result = core.measure(

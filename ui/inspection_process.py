@@ -1,18 +1,19 @@
-"""Denetim ekranının ÇOCUK SÜRECİ: kamera, dedektör ve kalite hükmü burada koşar.
+"""Child process of the inspection screen: camera, detector and quality verdict run
+here.
 
-`ui/measurement_process.py`'nin kardeşi ve aynı sebeplerle ayrı süreç: PyBullet
-kare render'ı 565 ms sürüyor (PROJE.md §8) ve Qt'nin olay döngüsü ile aynı
-süreçte olsa pencere donardı. Çizim de burada yapılır; kuyruktan HAM kare
-değil ÇİZİLMİŞ kare geçer.
+Sibling of `ui/measurement_process.py` and a separate process for the same
+reasons: rendering a frame in PyBullet takes 565 ms (PROJE.md §8), and in the same
+process as the Qt event loop the window would freeze. Drawing is done here too:
+what crosses the queue is the drawn frame, not the raw one.
 
-Kol denetim boyunca HAREKET ETMEZ: oturumun başında bir kez tarama pozuna
-gider (kamera kolun ucunda olduğu için), sonra parçalar önüne gelir.
-Simülasyonda "parça gelmesi" `ParcaSahnesi.yerlestir()`; gerçek hücrede
-operatör parçayı koyar ve o çağrı yoktur (`parca_sahnesi` None).
+The arm does not move during inspection: at the start of the session it goes once
+to the scan pose (the camera is on the arm tip), and then parts come in front of
+it. In simulation "a part arriving" is `PartScene.place()`; in a real cell the
+operator puts the part there and that call does not exist (`part_scene` is None).
 
-İSTEK BAŞINA İSTİSNA YAKALANIR, süreç ölmez: bir denetimin patlaması
-operatörün bir sonrakini denemesini engellememeli. Kurulum istisnası
-ölümcüldür.
+Exceptions are caught per request and the process does not die: one inspection
+blowing up must not stop the operator from trying the next. A setup exception is
+fatal.
 """
 
 from __future__ import annotations
@@ -34,14 +35,14 @@ from vision import drawing
 
 REQUEST_INSPECT = "inspect"
 REQUEST_SHUTDOWN = "shutdown"
-# Bağlantıyı koparmadan denetlenen parça tarifini değiştirir (istek[1]: tarif
-# yolu, config/ köküne göre, ör. "parts/plate_small.yaml").
+# Changes the inspected part recipe without dropping the connection (request[1]:
+# recipe path relative to the config/ root, e.g. "parts/plate_small.yaml").
 REQUEST_RECIPE = "recipe"
 
 MESSAGE_READY = "ready"
 MESSAGE_RESULT = "result"
 MESSAGE_ERROR = "error"
-MESSAGE_RECIPE = "recipe"  # (ad, delik adedi)
+MESSAGE_RECIPE = "recipe"  # (name, hole count)
 
 _CLASS = {
     quality.FINDING_OK: drawing.CLASS_QUALITY_OK,
@@ -54,11 +55,12 @@ _CLASS = {
 
 
 def drawn_packet(result, cell_cfg: Mapping[str, Any]):
-    """Denetim sonucunun paketini, işaretleri çizilmiş kareyle doldurur."""
-    # NUMARA = deliğin delik tablosundaki sırası (1'den). İşaretler ve tablo
-    # satırları aynı döngüden, aynı sırayla çıkar (`skills/inspection.py:
-    # Denetci._isaretler` ve `denetle`, ikisi de `hukum.bulgular`'ı geziyor),
-    # yani i. işaret i. bulgudur. Kadrajda yazı yok; ad tabloda okunur.
+    """Fills the packet of the inspection result with the frame with marks drawn."""
+    # The number is the position of the hole in the hole table (from 1). Marks
+    # and table rows come out of loops in the same order (`Inspector._marks`
+    # and `inspect` in skills/inspection.py, both walking the verdict
+    # findings), so the i-th mark is the i-th finding. There is no text in
+    # the picture; the name is read in the table.
     marks = [
         drawing.Mark(i.position_in_world, i.label, _CLASS[i.finding], no=order)
         for order, i in enumerate(result.marks, start=1)
@@ -67,7 +69,8 @@ def drawn_packet(result, cell_cfg: Mapping[str, Any]):
         result.frame_color, result.intrinsics_of, result.camera_pose_in_world,
         marks, settings.get(cell_cfg, "operator"),
     )
-    # `Kare.renk` zaten BGR (driver/camera.py), çizim de BGR: çevirme yok.
+    # The frame colour is already BGR (driver/camera.py) and so is the drawing: no
+    # conversion.
     return dataclasses.replace(
         result.packet, annotated_frame_bgr=np.ascontiguousarray(drawn)
     )
@@ -82,14 +85,15 @@ def run(
     vision_cfg: Mapping[str, Any],
     recipe_path: Optional[str] = None,
 ) -> None:
-    """Çocuk süreç: bir kez bağlanır, istekleri sırayla karşılar.
+    """Child process: connects once and serves requests in order.
 
-    `tarif_yolu` None ise denetlenen tarif ayardaki `cell.part.definition_file`dır.
-    Sahnedeki (masadaki) plaka HER ZAMAN o ayardan gelir: simülasyonda "fiziksel
-    parça" ile "denetlenecek tarif" iki ayrı şeydir.
+    If `recipe_path` is None, the inspected recipe is `cell.part.definition_file` from
+    settings. The plate in the scene (on the table) always comes from that setting: in
+    simulation the "physical part" and the "recipe to inspect against" are two
+    different things.
     """
-    # Pencere AÇILMAZ (olcum_sureci.kos'taki gerekçe): operatörün baktığı
-    # tek yüzey Qt penceresi.
+    # No window is opened (reason in `run` of measurement_process.py): the only
+    # surface the operator looks at is the Qt window.
     cell_cfg.setdefault("simulation", {})["gui"] = False
     cell_cfg["simulation"]["real_time"] = False
     log.setup(settings.get(cell_cfg, "log"))
@@ -117,7 +121,7 @@ def run(
                 request_queue, reply_queue, inspector, part_scene, cell_cfg,
                 cell.camera, vision_cfg,
             )
-    except BaseException as error:  # noqa: BLE001 — gerekçe olcum_sureci.kos
+    except BaseException as error:  # noqa: BLE001 — reason in `run` of measurement_process.py
         reply_queue.put((MESSAGE_ERROR, f"{type(error).__name__}: {error}"))
 
 
@@ -129,7 +133,7 @@ def _go_to_scan_pose(cell) -> None:
 
 
 def _build_inspector(camera, recipe_path, vision_cfg, cell_cfg):
-    """Tariften dedektör, model ve denetçiyi kurar. (denetçi, ad, delik adedi)."""
+    """Builds detector, model and inspector from the recipe. (inspector, name, hole count)."""
     from common import factory
 
     part_cfg = settings.load(str(recipe_path))
@@ -151,8 +155,9 @@ def _serve_requests(
             return
         try:
             if request[0] == REQUEST_RECIPE:
-                # Önce yenisini kur, tutarsa değiştir: bozuk tarif eskisini
-                # bozmaz (istisna aşağıda MESAJ_HATA olur, denetçi yerinde kalır).
+                # Build the new one first and switch only if that works: a broken
+                # recipe does not break the old one (the exception becomes
+                # MESSAGE_ERROR below and the inspector stays in place).
                 new, name, quantity = _build_inspector(camera, request[1], vision_cfg, cell_cfg)
                 inspector = new
                 reply_queue.put((MESSAGE_RECIPE, name, quantity))
@@ -167,7 +172,7 @@ def _serve_requests(
 
 
 def _bring_sim_part(part_scene, scenario_name) -> None:
-    """Simülasyonda parçayı kameranın önüne koyar. Gerçek hücrede çağrılmaz."""
+    """In simulation, puts the part in front of the camera. Not called in a real cell."""
     if part_scene is None:
         return
     from sim import defect_scenarios

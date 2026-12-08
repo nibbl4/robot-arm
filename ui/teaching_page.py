@@ -1,16 +1,16 @@
-"""Parça tanıt sayfası: öğretme penceresini operatör ekranına sekme olarak takar.
+"""Teaching page: plugs the teaching window into the operator screen as a tab.
 
-GEÇİCİ TASARIM: içerideki `OgretmePenceresi` kendi (eski) görünümüyle olduğu
-gibi durur; yalnız sarmalanır. Görünümü yeniden tasarlanırken bu dosya değil
-`ui/teaching_window.py` değişir.
+Temporary design: the inner `TeachingWindow` stays as it is with its own (old)
+look and is only wrapped. When its look is redesigned, ui/teaching_window.py
+changes, not this file.
 
-İç pencere ilk açılışta kurulur (`ac`), pencere açılırken değil: kurulumu
-`hole_kinds(vision_cfg)` okur ve operatör çoğu vardiyada bu sekmeye hiç
-girmeyebilir.
+The inner window is built on first open (`open_page`), not when the window opens:
+its setup reads `hole_kinds(vision_cfg)`, and on most shifts the operator may
+never enter this tab.
 
-Kol ve kamera bağlantısının kime ait olduğuna KABUK karar verir
-(`ui/inspection_window.py`): bu sayfa yalnız "meşgulüm" ve "tarif
-yazdım" der ve istenince `kapat()` ile kendi bağlantısını bırakır.
+The shell decides who owns the arm and camera connection
+(ui/inspection_window.py): this page only says "I am busy" and "I wrote a recipe",
+and releases its own connection with `shut_down()` when asked.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ from ui.teaching_window import TeachingWindow
 
 class TeachingPage(Page):
     busy_changed = Signal(bool)
-    recipe_saved = Signal(object)  # yazılan tarifin yolu (Path)
+    recipe_saved = Signal(object)  # path of the written recipe (Path)
 
     def __init__(
         self,
@@ -45,17 +45,17 @@ class TeachingPage(Page):
         self._vertical.setContentsMargins(0, 0, 0, 0)
 
     def open_page(self) -> None:
-        """İç pencereyi ilk kez kurar; sonraki çağrılarda bir şey yapmaz."""
+        """Builds the inner window the first time; later calls do nothing."""
         if self._inner is not None:
             return
         self._inner = self._factory()
         self._inner.busy_changed.connect(self.busy_changed)
         self._inner.recipe_saved.connect(self.recipe_saved)
-        # Bağımsız pencere kendi asgari boyutunu (880x620) açıkça koyuyor ve
-        # bu, yerleşimin gerçek asgarisini ezip satırları eziyordu (ölçüldü:
-        # sayfa alanı 1280x800 pencerede 672 px, form daha yüksek). Asgariyi
-        # sıfırlayıp sayfayı kaydırılabilir alana alıyoruz: sığmazsa kayar,
-        # ezilmez.
+        # The standalone window sets its own minimum size (880x620) explicitly, and
+        # that overrode the real minimum of the layout and squashed the rows
+        # (measured: page area 672 px in a 1280x800 window, the form is taller). We
+        # reset the minimum and put the page into a scroll area: if it does not fit
+        # it scrolls instead of being squashed.
         self._inner.setMinimumSize(0, 0)
         scroll_area = QScrollArea()
         scroll_area.setWidgetResizable(True)
@@ -68,6 +68,6 @@ class TeachingPage(Page):
         return self._inner is not None and self._inner.is_busy()
 
     def shut_down(self) -> None:
-        """Ölçüm sürecini kapatır (varsa). Form olduğu gibi kalır."""
+        """Shuts down the measurement process (if any). The form stays as it is."""
         if self._inner is not None:
             self._inner.shut_down()

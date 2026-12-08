@@ -1,19 +1,20 @@
-"""Plaka çiziminin metre ↔ piksel dönüşümü. **Qt YOKTUR ve olmamalı.**
+"""Metre ↔ pixel conversion of the plate drawing. There is no Qt here and there must
+not be.
 
-`ui/form.py` ile aynı ayrımın geometrik yarısı: sınanan şey pencerenin
-çizimi değil KARARIDIR — hangi ölçek seçildi, bir tıklama hangi deliğe
-düşüyor, +y yukarı mı gidiyor. Testleri pencere açmadan koşar.
+The geometric half of the same split as `ui/form.py`: what is tested is not how the
+window draws but what it decides: which scale was chosen, which hole a click falls
+on, whether +y goes up. Its tests run without opening a window.
 
-**NEDEN AYRI MODÜL — üçüncü tüketici geldi.** Bu dönüşüm 2026-09-09'dan beri
-`PlakaCizimi.paintEvent` içinde gömülüydü ve tek tüketicisi vardı; oradan
-çıkarmak spekülatif genelleme olurdu. Faz 18 PR 5 iki tüketici daha ekledi:
-simetri gölgesi aynı ölçekle çiziliyor ve tıklama isabet testi aynı ölçeği
-TERSİNE çeviriyor. Üç kopya, ikisinin sessizce ayrışması demekti — ölçek
-kayması ekranda "delik orada değil" diye görünürdü ve sebebi çizimde mi
-tıklamada mı belli olmazdı.
+Why a separate module: a third consumer arrived. Since 2026-09-09 this conversion
+was embedded in the plate drawing's `paintEvent` and had one consumer; extracting
+it then would have been speculative generalisation. Phase 18 PR 5 added two more:
+the symmetry shadow is drawn at the same scale, and the click hit test inverts the
+same scale. Three copies would mean two of them diverging silently: a scale drift
+would show on screen as "the hole is not there", with no telling whether the cause
+was in drawing or clicking.
 
-BİRİM: girdi METRE (çekirdeğin birimi), çıktı PİKSEL (ekranın birimi).
-Çeviri tek yerde; `ui/form.py`'nin mm/derece kuralının ikizi.
+Units: input in metres (the core's unit), output in pixels (the screen's). The
+conversion is in one place; the twin of the mm/degree rule of `ui/form.py`.
 """
 
 from __future__ import annotations
@@ -25,10 +26,10 @@ from typing import Optional, Sequence
 
 @dataclass(frozen=True)
 class Placement:
-    """Plakanın widget üzerindeki yeri ve ölçeği.
+    """Position and scale of the plate on the widget.
 
-    sol_px / ust_px: plaka dikdörtgeninin sol üst köşesi.
-    olcek_px_m: bir metrenin kaç piksel ettiği.
+    left_px / top_px: top left corner of the plate rectangle.
+    scale_px_m: how many pixels one metre is.
     """
 
     left_px: float
@@ -44,15 +45,15 @@ def build_placement(
     size_m: Sequence[float],
     margin_px: float,
 ) -> Optional[Placement]:
-    """Plakayı widget'a EN-BOY ORANINI KORUYARAK sığdırır ve ortalar.
+    """Fits the plate into the widget keeping its aspect ratio, and centres it.
 
-    Boyut sıfır ya da negatifse None döner: beyan henüz girilmemiş ya da
-    geçersiz demektir ve çizecek bir şey yoktur. `paintEvent` içinde sessiz
-    bir `return`'dü; ayrı durunca sınanabiliyor.
+    Returns None if the size is zero or negative: the declaration is not entered yet or
+    is invalid and there is nothing to draw. This was a silent `return` inside
+    `paintEvent`; separate, it can be tested.
 
-    İki eksenin ölçeğinden KÜÇÜĞÜ seçilir. Ayrı ayrı ölçeklemek plakayı
-    widget'a tam oturturdu ama delik örüntüsünü GERERDİ — ve operatörün bu
-    çizimden okuduğu tek şey örüntünün biçimi.
+    The smaller of the two axis scales is chosen. Scaling them separately would fill
+    the widget exactly but stretch the hole pattern, and the shape of the pattern is
+    the one thing the operator reads from this drawing.
     """
     width_m = float(size_m[0])
     height_m = float(size_m[1])
@@ -79,12 +80,12 @@ def build_placement(
 def point_to_screen(
     layout_math: Placement, x_m: float, y_m: float
 ) -> tuple[float, float]:
-    """Parça çerçevesindeki bir noktayı piksele çevirir.
+    """Converts a point in the part frame to pixels.
 
-    Parça çerçevesinin merkezi plakanın ORTASIDIR. Ekranda +y YUKARI olsun
-    diye işaret çevrilir: görüntü koordinatı aşağı büyür, ve çevrilmeseydi
-    çizim gerçek örüntünün AYNA görüntüsü olurdu — simetrik olmayan bir
-    parçada operatör "delikler ters" derdi ve sebebi ölçümde sanırdı.
+    The centre of the part frame is the middle of the plate. The sign is flipped so
+    that +y is up on screen: image coordinates grow downwards, and without the flip the
+    drawing would be a mirror image of the real pattern; on an asymmetric part the
+    operator would say "the holes are reversed" and think the measurement was wrong.
     """
     return (
         layout_math.left_px + layout_math.width_px / 2.0 + x_m * layout_math.scale_px_per_m,
@@ -95,7 +96,7 @@ def point_to_screen(
 def point_to_part(
     layout_math: Placement, x_px: float, y_px: float
 ) -> tuple[float, float]:
-    """`noktayi_ekrana`'nın tersi — tıklamanın düştüğü parça koordinatı."""
+    """The inverse of `point_to_screen`: the part coordinate a click falls on."""
     return (
         (x_px - layout_math.left_px - layout_math.width_px / 2.0) / layout_math.scale_px_per_m,
         (layout_math.top_px + layout_math.height_px / 2.0 - y_px) / layout_math.scale_px_per_m,
@@ -109,14 +110,14 @@ def nearest_hole(
     y_px: float,
     hit_radius_px: float,
 ) -> Optional[str]:
-    """Tıklamaya en yakın deliğin adı — yarıçap dışındaysa None.
+    """Name of the hole nearest to the click, or None if outside the radius.
 
-    YARIÇAP SINIRI ŞART: sınırsız olsaydı plakanın boş bir köşesine tıklamak
-    metrelerce uzaktaki bir deliği seçerdi ve operatör hangi deliğin tipini
-    değiştirdiğini göremezdi.
+    The radius limit is required: without it, clicking an empty corner of the plate
+    would select a hole far away and the operator could not see which hole's kind they
+    changed.
 
-    Eşitlikte LİSTEDEKİ İLK delik kazanır — belirlenimci olması testin
-    şartı; iki delik tam üst üsteyse zaten ölçüm bozuktur.
+    On a tie the first hole in the list wins; determinism is a requirement of the test,
+    and if two holes are exactly on top of each other the measurement is broken anyway.
     """
     best_name: Optional[str] = None
     best_distance = math.inf
@@ -126,7 +127,7 @@ def nearest_hole(
             layout_math, hole.center_xy_in_part_m[0], hole.center_xy_in_part_m[1]
         )
         dist_value = math.hypot(hole_x_px - x_px, hole_y_px - y_px)
-        # Kesin küçüklük: eşitlikte listedeki ilk delik kazanır.
+        # Strictly smaller: on a tie the first hole in the list wins.
         if dist_value < best_distance:
             best_name = hole.name
             best_distance = dist_value

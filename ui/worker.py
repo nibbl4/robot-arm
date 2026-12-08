@@ -1,25 +1,26 @@
-"""Uzun ömürlü ölçüm sürecini sürüp cevaplarını Qt sinyaline çeviren köprü.
+"""Bridge that drives the long lived measurement process and turns its replies into
+Qt signals.
 
-Ölçüm kolu üç tarama pozuna götürüp 12 kare alıyor ve **7.2 saniye** sürüyor
-(ölçüldü). O süre boyunca pencerenin yanıt vermesi gerekir; yoksa macOS
-uygulamayı "yanıt vermiyor" sayar ve operatör programın çöktüğünü sanıp
-kapatır.
+The measurement takes the arm to three scan poses, grabs 12 frames and lasts 7.2 s
+(measured). The window has to respond during that time; otherwise macOS counts the
+application as "not responding" and the operator, thinking the program crashed,
+closes it.
 
-İşi yapan ayrı bir SÜREÇTİR, iş parçacığı değil — gerekçesi ve ölçümü
-`ui/measurement_process.py`'de. Buradaki `QThread` yalnızca çocuk sürecin
-kuyruğunu boşaltır: kendisi hiç iş yapmadığı için GIL'i tutmaz ve arayüz
-akıcı kalır.
+The work is done by a separate process, not a thread; the reason and measurement
+are in `ui/measurement_process.py`. The `QThread` here only drains the queue of the
+child process: since it does no work itself it does not hold the GIL, and the
+interface stays smooth.
 
-SÜREÇ ARTIK TEK ATIMLIK DEĞİL (Faz 18 PR 4). Eskiden `run()` bir ölçüm
-koşturup süreci öldürüyordu. Önizleme eklenince bu pahalıya geldi:
-operatör beyanı düzeltip tekrar tekrar önizliyor ve her önizleme kurulum
-bedelini (kol bağlanması + URDF + kamera + sahne) yeniden öderdi. Şimdi
-`run()` bir POMPADIR: süreç bir kez doğar, istek kuyruğundan beslenir.
+The process is no longer single shot (phase 18 PR 4). `run()` used to run one
+measurement and kill the process. Once preview was added that got expensive: the
+operator corrects the declaration and previews again and again, and every preview
+would pay the setup cost (arm connection + URDF + camera + scene) anew. Now
+`run()` is a pump: the process is born once and fed from the request queue.
 
-İSTEKLER QT ANA İŞ PARÇACIĞINDAN GÖNDERİLİR ve bu güvenlidir:
-`multiprocessing.Queue.put` bloke etmez (kuyruğun kendi besleyici iş
-parçacığı vardır), yani olay döngüsü donmaz. Plan buna bel bağlıyor ve
-`tests/test_teaching_ui.py` bunu sabitliyor.
+Requests are sent from the Qt main thread and this is safe:
+`multiprocessing.Queue.put` does not block (the queue has its own feeder thread),
+so the event loop does not freeze. The plan relies on this and
+tests/test_teaching_ui.py pins it.
 """
 
 from __future__ import annotations
@@ -39,53 +40,53 @@ from ui import measurement_process
 
 _logger = logging.getLogger("ui.worker")
 
-# Kuyruğu bu aralıkla yoklarız. Sayı bir eşik değil, yalnız çocuk sürecin
-# ölüp ölmediğine ne sıklıkla bakılacağıdır; ilerleme mesajları beklemeden
-# gelir.
+# The queue is polled at this interval. The number is not a threshold, only how often
+# we look whether the child process has died; progress messages arrive without
+# waiting.
 _POLL_S = 0.1
 
 CANCEL_MESSAGE = "measurement cancelled"
-# Yumuşak durdurma cevapsız kaldı ve süreç zorla sonlandırıldı. İPTALDEN AYRI
-# bir metin: operatör "Durdur"a bastı ve kol durdu sanıyor olabilir — zorlama
-# bağlantıyı da öldürdüğü için bir sonraki istek kurulumu yeniden öder ve
-# bunun ekranda görünmesi gerekir.
+# The soft stop went unanswered and the process was terminated by force. A text
+# separate from cancellation: the operator pressed "Stop" and may think the arm
+# stopped; since force also kills the connection, the next request pays the setup
+# again and the screen has to show that.
 FORCE_STOPPED_MESSAGE = "measurement terminated (stop request got no reply)"
 
-# Hangi isteğin cevabı bekleniyor. Zaman aşımı bütçesi buna göre seçilir:
-# ölçüm üç poz gezip 12 kare alıyor, önizleme tek poz tek kare. 60 saniyelik
-# bir önizleme beklemek takılmayı görünmez kılardı.
+# Which request's reply is awaited. The timeout budget is chosen by it: the
+# measurement visits three poses and takes 12 frames, the preview one pose and one
+# frame. Waiting 60 s for a preview would hide that it is stuck.
 PENDING_NONE = None
 PENDING_PREVIEW = "preview"
 PENDING_MEASUREMENT = "measurement"
 
 
 class MeasurementWorker(QThread):
-    """Ölçüm sürecini sürer, cevaplarını Qt sinyaline çevirir.
+    """Drives the measurement process and turns its replies into Qt signals.
 
-    Çekirdek Qt tanımaz: ona `Ilerleme` ve `Gozlemci` diye sade geri
-    çağrılar verilir. Sınır burasıdır — çekirdeğe Qt sızsaydı aynı ölçüm
-    komut satırından koşamaz hâle gelirdi.
+    The core does not know Qt: it is given plain progress and observer callbacks.
+    This is the boundary; if Qt leaked into the core, the same measurement could no
+    longer run from the command line.
 
-    DURDURMA İKİ KADEMELİ (Faz 18 PR 5):
+    Stopping has two stages (phase 18 PR 5):
 
-      `durdur()`   YUMUŞAK. Bir olay kurulur, çocuk onu `BayrakKapisi` ile
-                   hareket döngüsünün içinden görür ve kolu orada durdurur
-                   (skills/waiting.py). **Bağlantı yaşar**, süreç yaşar,
-                   ölçüm `stopped_by_operator` sonucuyla döner ve bir sonraki
-                   istek kurulum bedelini YENİDEN ÖDEMEZ.
-      `iptal_et()` ZORLAMA. Süreci `terminate()` eder; bağlantı da ölür ve
-                   pencere bir sonraki istekte yeni bir işçi kurar. Yalnız
-                   yumuşak durdurma cevap vermezse devreye girer — kamera
-                   render'ının (565 ms) ortası ya da takılmış bir sürücü.
+      `halt()`   soft. An event is set, the child sees it through `FlagGate` inside
+                 the motion loop and stops the arm there (skills/waiting.py). The
+                 connection lives, the process lives, the measurement returns with
+                 `stopped_by_operator` and the next request does not pay the setup
+                 cost again.
+      `abort()`  force. `terminate()`s the process; the connection dies too and the
+                 window builds a new worker on the next request. Used only if the soft
+                 stop does not answer: the middle of a camera render (565 ms) or a
+                 stuck driver.
 
-    OPERATÖRÜN GÖRDÜĞÜ DÜĞME BİRDİR. Kademeyi sistem seçer; iki düğme,
-    operatöre kendi bilemeyeceği bir soruyu sormak olurdu.
+    The operator sees one button. The system chooses the stage; two buttons would ask
+    the operator a question they cannot know the answer to.
 
-    BU, PR 4'TE BURADA YAZILAN BİR GEREKÇEYİ DÜZELTİYOR. Orada *"işbirlikçi
-    iptal ancak poz sınırlarında (~2.5 s gecikmeyle) tutardı ve `skills/`
-    katmanına iptal kontrolleri serpiştirmeyi gerektirirdi"* yazıyordu.
-    İkisi de gerçek değildi: `skills/waiting.py` Faz 11'de tam bunun için
-    yazılmış ve `yokla()` her yoklama döngüsünün İÇİNDE çağrılıyor.
+    This corrects a reason written here in PR 4, which said that cooperative cancel
+    would only take hold at pose boundaries (with ~2.5 s delay) and would need cancel
+    checks scattered through the `skills/` layer. Neither was true:
+    skills/waiting.py was written for exactly this in phase 11, and `poll()` is called
+    inside every polling loop.
     """
 
     ready = Signal(float)
@@ -116,24 +117,25 @@ class MeasurementWorker(QThread):
         )
         self._process: Optional[Any] = None
         self._cancel = False
-        # `_bekleyen` iki iş parçacığından görülüyor: istek Qt ana iş
-        # parçacığından yazılır, cevap pompadan silinir. Kilit olmadan
-        # zaman aşımı sayacı yanlış anda işleyebilirdi.
+        # `_pending` is seen by two threads: the request is written from the Qt main
+        # thread, the reply is cleared by the pump. Without a lock the timeout counter
+        # could run at the wrong moment.
         self._lock = threading.Lock()
         self._pending: Optional[str] = PENDING_NONE
-        # İsteğin TOPLAM son tarihi, monotonik saatten (Faz 18 PR 6b).
-        # `_bekleyen` ile aynı kilit altında tutuluyor: ikisi birlikte
-        # yazılıyor ve birlikte siliniyor.
+        # Total deadline of the request, from the monotonic clock (phase 18 PR 6b).
+        # Kept under the same lock as `_pending`: both are written together and
+        # cleared together.
         self._deadline_s: Optional[float] = None
         context = multiprocessing.get_context("spawn")
         self._request_queue = context.Queue()
-        # Durdurma KUYRUKTAN GEÇMEZ: çocuk bir isteği işlerken kuyruğu
-        # okuyamaz. Olay, hareket döngüsünün içinden yoklanabilen tek kanal.
+        # Stop does not go through the queue: the child cannot read the queue while
+        # processing a request. The event is the only channel that can be polled from
+        # inside the motion loop.
         self._stop_signal = context.Event()
         self._stop_started_s: Optional[float] = None
         self._context = context
 
-    # --- istekler ---------------------------------------------------------
+    # --- requests ---------------------------------------------------------
 
     def preview_request(self, declaration: "core.Declaration") -> None:
         self._send_request(measurement_process.REQUEST_PREVIEW, declaration, PENDING_PREVIEW)
@@ -142,66 +144,65 @@ class MeasurementWorker(QThread):
         self._send_request(measurement_process.REQUEST_MEASURE, declaration, PENDING_MEASUREMENT)
 
     def _send_request(self, kind: str, declaration: "core.Declaration", pending: str) -> None:
-        # BAYAT DURDURMA SONRAKİ İSTEĞİ ZEHİRLEMEZ. Olay kurulu kalsaydı yeni
-        # ölçüm ilk hareket yoklamasında anında durur ve operatör "Ölç"e
-        # basmasına rağmen hiçbir şey olmadığını görürdü.
+        # A stale stop must not poison the next request. If the event stayed set, the
+        # new measurement would stop at the first motion poll and the operator would
+        # see nothing happen although they pressed "Measure".
         self._stop_signal.clear()
         self._stop_started_s = None
         with self._lock:
             self._pending = pending
-            # SON TARİH BURADA BAŞLAR, ilk cevapta değil: ayar "ölçüm bu
-            # sürede bitmezse" diyor ve ölçüm operatör düğmeye bastığında
-            # başlıyor. Kurulum bedeli de bu bütçenin içindedir.
+            # The deadline starts here, not at the first reply: the setting says "if
+            # the measurement is not done in this time", and the measurement starts
+            # when the operator presses the button. Setup cost is inside this budget.
             self._deadline_s = time.monotonic() + self._max_s(pending)
         self._request_queue.put((kind, declaration))
 
     def shut_down(self) -> None:
-        """Süreci düzgünce kapatır — iptal DEĞİL.
+        """Shuts the process down cleanly; not a cancel.
 
-        Pencere kapanırken çağrılır. İstek kuyruğuna KAPAN konur, çocuk
-        bağlam yöneticisinden çıkar ve kol/kamera bağlantısını kendi
-        kapatır. `terminate()` bunu yapmaz.
+        Called when the window closes. The shutdown request is queued, the child leaves
+        the context manager and closes the arm/camera connection itself. `terminate()`
+        does not do that.
         """
         try:
             self._request_queue.put((measurement_process.REQUEST_SHUTDOWN,))
         except (ValueError, OSError):
-            # Kuyruk zaten kapanmış; kapatılacak bir şey de kalmamış.
+            # The queue is already closed, and there is nothing left to close.
             pass
 
     def halt(self) -> None:
-        """Operatörün "Durdur"u — KADEMENİN BİRİNCİ BASAMAĞI.
+        """The operator's "Stop", the first step of the escalation.
 
-        Olayı kurar ve döner; bloklamaz. Çocuk onu hareket yoklama
-        döngüsünün içinde görür, kolu orada durdurur ve ölçümü
-        `stopped_by_operator` sonucuyla bitirir — **bağlantı yaşar**.
+        It sets the event and returns without blocking. The child sees it inside the
+        motion polling loop, stops the arm there and ends the measurement with
+        `stopped_by_operator`; the connection lives.
 
-        Cevap `max_stop_duration_s` içinde gelmezse pompa `iptal_et()`'e
-        yükselir. Yükselme sistemin işidir, operatörün değil.
+        If no reply comes within `max_stop_duration_s`, the pump escalates to
+        `abort()`. Escalation is the system's job, not the operator's.
         """
         log.event(_logger, "measurement_stopping", pending=str(self._pending))
-        # SON TARİH MONOTONİK SAATTEN. Durdurma bütçesi düğmeye basıldığı
-        # andan itibaren GERÇEK süredir ve ilerleme mesajları onu uzatamaz
-        # — uzatsaydı ilerleme üreten takılmış bir ölçüm zorlamaya hiç
-        # yükselmezdi.
+        # The deadline comes from the monotonic clock. The stop budget is real time
+        # from the button press, and progress messages cannot extend it; if they
+        # could, a stuck measurement that keeps producing progress would never
+        # escalate to force.
         #
-        # PR 6b'YE KADAR BU DOSYADA İKİ AYRI ZAMAN SEMANTİĞİ VARDI: burada
-        # gerçek süre, ölçüm zaman aşımında ise mesaj başına sıfırlanan bir
-        # tik sayacı. İkincisi düzeltildi (`_suresi_doldu`), artık ikisi de
-        # aynı şeyi ölçüyor.
+        # Until PR 6b this file had two time semantics: real time here, and in the
+        # measurement timeout a tick counter reset on every message. The second was
+        # fixed (`_expired`), and now both measure the same thing.
         self._stop_started_s = time.monotonic()
         self._stop_signal.set()
 
     def abort(self) -> None:
-        """Süreci ZORLA sonlandırır — kademenin ikinci basamağı.
+        """Terminates the process by force, the second step of the escalation.
 
-        Koşan bir iş parçacığını güvenle öldürmenin yolu yoktur; PyBullet
-        çağrısının ortasında kesilmiş bir iş parçacığı süreci bozar. Ayrı
-        süreç sonlandırılabilir ve kolun bağlantısı onunla birlikte kapanır.
+        There is no safe way to kill a running thread; a thread cut in the middle of a
+        PyBullet call corrupts the process. A separate process can be terminated, and
+        the arm connection closes with it.
 
-        BEDELİ AÇIK: bağlantı da ölür, yani bir sonraki istek kurulum
-        bedelini yeniden öder. Pencere yeni bir işçi kurar. Bu yüzden ÖNCE
-        `durdur()` denenir; burası yalnız o cevapsız kalırsa çağrılır
-        (ve pencere kapanırken, `kapat()` zamanında çıkmazsa).
+        The price is clear: the connection dies too, so the next request pays the setup
+        again. The window builds a new worker. So `halt()` is tried first; this is
+        called only if that goes unanswered (and on window close if `shut_down()` does
+        not finish in time).
         """
         self._cancel = True
         process = self._process
@@ -212,7 +213,7 @@ class MeasurementWorker(QThread):
 
     def run(self) -> None:
         queue_obj = self._context.Queue()
-        # daemon: pencere kapatılırsa ölçüm süreci arkada kalmaz.
+        # daemon: if the window is closed the measurement process is not left behind.
         self._process = self._context.Process(
             target=measurement_process.run,
             args=(
@@ -232,15 +233,15 @@ class MeasurementWorker(QThread):
             self._process.join(timeout=_POLL_S * 10)
             if self._process.is_alive():
                 self._process.kill()
-            # Kuyruk kapatılmazsa işletim sistemi semaforları sızar ve
-            # Python kapanışta uyarı basar; her ölçümde bir tane birikirdi.
+            # If the queue is not closed, operating system semaphores leak and Python
+            # prints a warning at exit; one would pile up per measurement.
             queue_obj.close()
             queue_obj.join_thread()
             self._request_queue.close()
             self._request_queue.join_thread()
 
     def _max_s(self, pending: Optional[str]) -> float:
-        """Bu istek türünün zaman bütçesi."""
+        """Time budget of this request kind."""
         if pending == PENDING_PREVIEW:
             return self._max_preview_s
         return self._max_measurement_s
@@ -254,9 +255,9 @@ class MeasurementWorker(QThread):
                     self.failed.emit(CANCEL_MESSAGE, None)
                     return
                 if not self._process.is_alive():
-                    # Süreç mesaj bırakmadan öldü: bellek, sinyal ya da
-                    # çökme. Sessiz kalınsaydı pencere sonsuza kadar
-                    # "ölçülüyor" derdi.
+                    # The process died without leaving a message: memory, signal or
+                    # crash. If this stayed silent the window would say "measuring"
+                    # forever.
                     self.failed.emit(
                         f"measurement process ended unexpectedly (exit {self._process.exitcode})",
                         None,
@@ -281,15 +282,16 @@ class MeasurementWorker(QThread):
             if self._dispatch(message):
                 return
 
-            # SON TARİH MESAJ GELDİĞİNDE DE YOKLANIR. Yalnız boş kuyruk
-            # dalında bakılsaydı, ilerleme mesajı üreten ama bitmeyen bir
-            # ölçüm sınıra HİÇ ÇARPMAZDI: mesajlar `_YOKLAMA_S`'ten sık
-            # gelirse o dala girilmez. 6b'nin asıl kapanışı budur.
+            # The deadline is checked when a message arrives too. Checked only
+            # in the empty queue branch, a measurement that produces progress
+            # messages but never finishes would never hit the limit: if messages
+            # come more often than `_POLL_S`, that branch is not entered. This is
+            # the real closure of 6b.
             if self._expired():
                 return
 
     def _dispatch(self, message) -> bool:
-        """Mesajı doğru sinyale yollar. True dönerse pompa biter."""
+        """Sends the message to the right signal. Returns True when the pump should end."""
         kind = message[0]
 
         if kind == measurement_process.MESSAGE_PROGRESS:
@@ -331,31 +333,31 @@ class MeasurementWorker(QThread):
             self.failed.emit(str(message[1]), message[2])
             return False
 
-        # Bilinmeyen mesaj tipi. Eskiden burası "ne gelirse hata" diyen bir
-        # `else` dalıydı ve yeni bir mesaj tipi eklenip dağıtımı unutulursa
-        # ölçümü SESSİZCE hata sayıp sonlandırırdı. Artık pompa ayakta
-        # kalıyor ve sorun kendi adıyla loglanıyor.
+        # Unknown message type. This used to be an `else` branch saying "anything
+        # else is an error", and adding a new message type while forgetting its
+        # dispatch would silently count the measurement as failed and end it. Now
+        # the pump stays up and the problem is logged by its own name.
         log.warning(_logger, "unknown_measurement_message", kind=str(kind))
         return False
 
     def _expired(self) -> bool:
-        """Bekleyen isteğin TOPLAM süresi doldu mu — dolduysa vazgeç.
+        """Whether the total time of the pending request has run out; if so, give up.
 
-        SINIR TOPLAM SÜREDİR, mesajlar arası boşluk DEĞİL (Faz 18 PR 6b).
-        2026-09-25'e kadar sayaç her mesajda sıfırlanıyordu; ayar dosyası
-        "ölçüm bu sürede bitmezse" diyordu ama kod "iki mesaj arasında bu
-        kadar sessizlik olursa" yapıyordu. 12 ilerleme mesajıyla gerçek
-        tavan ~720 saniyeydi. Belgelenen sözleşme ile davranış ayrıştığında
-        güvenilen şey belgedir; düzeltilen taraf kod oldu.
+        The limit is total time, not the gap between messages (phase 18 PR 6b). Until
+        2026-09-25 the counter was reset on every message; the settings file said "if
+        the measurement is not done in this time" but the code did "if there is this
+        much silence between two messages". With 12 progress messages the real ceiling
+        was ~720 s. When a documented contract and behaviour diverge, what is trusted
+        is the document; the side that was fixed is the code.
 
-        Kalıp yeni değil: durdurma bütçesi (`_durdurmayi_zorlamali`) PR
-        5'ten beri aynı şekilde monotonik saatten ölçülüyor.
+        The pattern is not new: the stop budget (`_should_force_stop`) has been
+        measured from the monotonic clock the same way since PR 5.
         """
         with self._lock:
             deadline_s = self._deadline_s
             pending = self._pending
-        # Bekleyen yokken saymak, hiç istek gelmeyen bir pencereyi 60
-        # saniye sonra "ölçüm bitmedi" diye hata verdirirdi.
+        # Counting with nothing pending would make a window with no requests report
+        # "measurement not done" after 60 s.
         if deadline_s is None or time.monotonic() <= deadline_s:
             return False
 
@@ -370,16 +372,16 @@ class MeasurementWorker(QThread):
         return True
 
     def _should_force_stop(self) -> bool:
-        """Yumuşak durdurma bütçesini aştı mı."""
+        """Whether the soft stop has exceeded its budget."""
         start_s = self._stop_started_s
         if start_s is None:
             return False
         return time.monotonic() - start_s > self._max_stop_s
 
     def _clear_pending(self) -> None:
-        # Durdurma son tarihi de burada kalkar: çocuktan NİHAİ bir cevap
-        # geldi (sonuç, önizleme ya da hata) demek, durdurmanın yerine
-        # oturduğu ya da işin zaten bittiği demektir.
+        # The stop deadline is lifted here too: a final reply from the child
+        # (result, preview or error) means the stop took effect or the job was
+        # already over.
         self._stop_started_s = None
         with self._lock:
             self._pending = PENDING_NONE

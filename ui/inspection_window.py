@@ -1,26 +1,27 @@
-"""Kalite denetimi penceresi — operatörün parçaya bakıp hüküm gördüğü ekran.
+"""Quality inspection window: the screen where the operator looks at a part and sees
+the verdict.
 
-Görsel dil: endüstriyel makine paneli (`operator.hmi`, `ui/formatting.py:
-hmi_qss`). Pencere bir KABUK (`ui/hmi_shell.py`): üstte bant (makine
-durumu karosu, hücre kimliği, mesaj alanı, kamera lambası, alarm sayaçları,
-saat), ortada sayfa alanı, altta ikonlu gezinme çubuğu ve sağında eylem
-bölgesi. Sayfalar ayardan gelir (`operator.hmi.pages`): bugün Denetim ve
-Olaylar. Denetim sayfasında solda kamera (koyu görüntüleme alanı), sağda
-kalite sonucu ve delik tablosu, altta üretim sayaçları. Renk YALNIZ durum
-anlatır; panel ayrımı yüzey tonu ve mavi üst çizgiyle.
+Visual language: an industrial machine panel (`operator.hmi`, `hmi_qss` in
+ui/formatting.py). The window is a shell (`ui/hmi_shell.py`): a bar on top
+(machine state tile, cell identity, message area, camera lamp, alarm counters,
+clock), the page area in the middle, an icon navigation bar below with the action
+area at its right. The pages come from settings (`operator.hmi.pages`). On the
+inspection page the camera is on the left (dark viewing area), the quality result
+and hole table on the right, production counters below. Colour tells state only;
+panels are separated by surface tone and a blue top line.
 
-Pencere KARAR VERMEZ: cümleler, tablo satırları, makine durumu, sayaçlar ve
-olay satırları `ui/inspection_view.py`'de, hüküm `skills/quality.py`'de.
-Burada yalnız gösterilir. cv2 görmez; kare çocuk süreçte çizilmiş gelir
-(`ui/inspection_process.py`).
+The window makes no decision: sentences, table rows, machine state, counters and
+event rows are in `ui/inspection_view.py`, the verdict in `skills/quality.py`.
+Here they are only shown. It does not see cv2; the frame arrives drawn in the
+child process (`ui/inspection_process.py`).
 
-Kol denetim sırasında hareket etmez; denetim sürerken düğme kilitlenir (bir
-kare ~0.6 s sürüyor, PROJE.md §8). Pencere kapatılırsa çocuk süreç düzgün
-kapatılır: kol ve kamera bağlantısı açık kalmaz.
+The arm does not move during inspection; while one is running the button is locked
+(a frame takes ~0.6 s, PROJE.md §8). If the window is closed the child process is
+shut down cleanly: no arm or camera connection stays open.
 
-Yazılar `assets/fonts` altından yüklenir ve açılışta DOĞRULANIR
-(`ui/fonts.py`): istenen yüz bulunamazsa pencere açılmaz, sistem yazısına
-sessizce düşmez.
+Fonts are loaded from `assets/fonts` and verified at startup (`ui/fonts.py`): if a
+requested face is not found the window does not open, it does not fall back to a
+system font silently.
 """
 
 from __future__ import annotations
@@ -50,7 +51,7 @@ from PySide6.QtWidgets import (
 from common import settings
 from ui import fonts, formatting, inspection_view
 from ui.event_page import EventPage
-from ui.hmi_shell import (  # noqa: F401 — Gosterge eski adıyla da erişilir
+from ui.hmi_shell import (  # noqa: F401 — Indicator stays accessible from here too
     BottomNav,
     Indicator,
     Page,
@@ -78,20 +79,20 @@ _SCENARIO_LABELS = {
 }
 
 _COLUMNS = ("No", "Hole", "Type", "Error mm", "Dia. mm", "Result")
-_NUMERIC_COLUMNS = (3, 4)  # sağa dayalı: rakamlar alt alta hizalı kalsın
+_NUMERIC_COLUMNS = (3, 4)  # right aligned: digits stay lined up in columns
 
 
 
 class _BackgroundDelegate(QStyledItemDelegate):
-    """Hücrenin `BackgroundRole` zeminini GERÇEKTEN boyar.
+    """Really paints the `BackgroundRole` background of a cell.
 
-    Stil dosyasında `::item` kuralı olunca Qt hücrenin model zeminini yok
-    sayıyor (ölçüldü, 2026-11-23: kusurlu hücrenin pikseli panel rengiyle
-    birebir aynıydı, `#212b37`, olması gereken kırmızı ton `#442421` değildi;
-    veri doğruydu, ekranda görünmüyordu). Zemini burada kendimiz çiziyoruz.
+    When the style sheet has an `::item` rule, Qt ignores the model background of the
+    cell (measured, 2026-11-23: the pixel of a defective cell was exactly the panel
+    colour, `#212b37`, not the red tone `#442421` it should have been; the data was
+    right, it just did not show). We draw the background ourselves here.
     """
 
-    def paint(self, fill_color, option, idx) -> None:  # noqa: N802 — Qt adı
+    def paint(self, fill_color, option, idx) -> None:  # noqa: N802 — Qt name
         ground = idx.data(Qt.BackgroundRole)
         if ground is not None:
             fill_color.fillRect(option.rect, ground)
@@ -100,11 +101,11 @@ class _BackgroundDelegate(QStyledItemDelegate):
 
 
 class DefectList(QWidget):
-    """Kusurlu deliklerin satırları: numara rozeti + tek cümle.
+    """Rows of defective holes: number badge + one sentence.
 
-    Rozetin numarası kadrajdaki rozetle ve delik tablosundaki "No" sütunuyla
-    AYNI sayıdır. Kusur yoksa liste hiç yer kaplamaz (eski, sabit yükseklikli
-    kusur paneli boş durup ekranın dörtte birini yiyordu).
+    The number of the badge is the same as the badge in the picture and the "No"
+    column of the hole table. With no defect the list takes no space at all (the old
+    fixed height defect panel stood empty and ate a quarter of the screen).
     """
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
@@ -161,8 +162,8 @@ class InspectionWindow(QWidget):
         inspection_cfg = settings.get(cell_cfg, "operator.inspection")
         qt_cfg = settings.get(cell_cfg, "operator.qt")
         hmi_cfg = settings.get(cell_cfg, "operator.hmi")
-        # Yazılar yüklenemezse BURADA düşer (YaziYuklenemedi): pencere hiç
-        # açılmaz, yanlış yazıyla açılmaz.
+        # If the fonts cannot be loaded it fails here (FontNotLoaded): the window
+        # does not open at all, rather than opening with the wrong font.
         fonts.load(hmi_cfg)
 
         self._hmi_cfg = hmi_cfg
@@ -186,7 +187,7 @@ class InspectionWindow(QWidget):
         self._mono_font = fonts.font(hmi_cfg, "mono", "title", 500)
         self._touch_px = int(settings.get(qt_cfg, "touch_target_px"))
 
-        # --- üst bant ---------------------------------------------------
+        # --- top bar ----------------------------------------------------
         self._top_bar = TopBar(
             hmi_cfg,
             str(settings.get(inspection_cfg, "cell_name")),
@@ -196,12 +197,12 @@ class InspectionWindow(QWidget):
         self._machine_word = self._top_bar.machine_word
         self._machine_detail = self._top_bar.machine_detail
         self._message_box = self._top_bar.message_box
-        self._state = self._top_bar.message_text  # mesaj alanının metni
+        self._state = self._top_bar.message_text  # text of the message area
         self._camera_lamp = self._top_bar.camera_lamp
         self._clock_label = self._top_bar.clock_label
         self._date_label = self._top_bar.date_label
 
-        # --- parçalar ---------------------------------------------------
+        # --- parts ------------------------------------------------------
         self._frame_view = FrameView(settings.get(cell_cfg, "operator.teaching.colors"))
         self._frame_view.setAccessibleName("Camera frame with each hole marked by its verdict")
         self._frame_view.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
@@ -233,9 +234,9 @@ class InspectionWindow(QWidget):
         self._scenario.hide()
         self._scenario_label.hide()
 
-        # Denetlenecek parça tarifi (config/parts). Simülasyonda masadaki plaka
-        # bundan BAĞIMSIZDIR (`hucre.parca`): tarif "neye bakıyoruz", plaka
-        # "önümüzde ne var".
+        # Part recipe to inspect against (config/parts). In simulation the plate on
+        # the table is independent of it (`cell.part`): the recipe is "what we are
+        # looking for", the plate "what is in front of us".
         self._recipe_label = QLabel("Part recipe")
         self._recipe_label.setObjectName("simLabel")
         self._recipe_picker = QComboBox()
@@ -253,7 +254,7 @@ class InspectionWindow(QWidget):
 
         self._mode_inspection = str(settings.get(inspection_cfg, "mode_name"))
         self._mode_teaching = str(settings.get(inspection_cfg, "teaching_mode_name"))
-        self._owner = "inspection"  # kol ve kamerayı şu an hangi sayfa tutuyor
+        self._owner = "inspection"  # which page holds the arm and camera right now
         self._teaching: Optional[TeachingPage] = None
 
         self._inspect_button = QPushButton("Inspect")
@@ -272,11 +273,11 @@ class InspectionWindow(QWidget):
         self._reset_button.clicked.connect(self._reset_counters)
 
         self._counter_values: list[tuple[QLabel, QLabel]] = []
-        self._counter_label = QLabel()  # erişilebilirlik ve test için düz metin özeti
+        self._counter_label = QLabel()  # plain text summary for accessibility and tests
         self._counter_label.hide()
         self._counter_label.setAccessibleName("Session counters")
 
-        # --- sayfalar ve gezinti ---------------------------------------
+        # --- pages and navigation --------------------------------------
         page_names = [str(a) for a in settings.get(hmi_cfg, "pages")]
         if "inspection" not in page_names:
             raise ValueError(
@@ -312,7 +313,7 @@ class InspectionWindow(QWidget):
         ):
             counter.paint_icon(color, 18)
 
-        # --- yerleşim ---------------------------------------------------
+        # --- layout -----------------------------------------------------
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
@@ -320,7 +321,7 @@ class InspectionWindow(QWidget):
         root.addWidget(self._stack, 1)
         root.addWidget(self._nav)
 
-        # Sıra: Sıfırla → Denetle (Tab); kusur listesi ve tablo odak almaz.
+        # Order: Reset → Inspect (Tab); the defect list and table take no focus.
         self.setTabOrder(self._scenario, self._reset_button)
         self.setTabOrder(self._reset_button, self._inspect_button)
         for button in ("Return", "Enter"):
@@ -341,7 +342,7 @@ class InspectionWindow(QWidget):
         self._build_worker(self._recipe_path, worker)
         self._refresh_lock()
 
-    # --- kurulum ----------------------------------------------------------
+    # --- setup ------------------------------------------------------------
 
     def _make_teaching(self, robot_cfg, cell_cfg, vision_cfg) -> TeachingPage:
         page = TeachingPage(robot_cfg, cell_cfg, vision_cfg)
@@ -351,7 +352,7 @@ class InspectionWindow(QWidget):
         return page
 
     def _build_worker(self, recipe_path: str, ready_worker: Optional[Any] = None) -> None:
-        """Denetim işçisini (kol + kamera bağlantısı) kurar ve başlatır."""
+        """Builds and starts the inspection worker (arm + camera connection)."""
         worker = ready_worker or self._worker_factory(recipe_path)
         worker.ready.connect(self._became_ready)
         worker.result.connect(self._result_arrived)
@@ -362,7 +363,7 @@ class InspectionWindow(QWidget):
         worker.start()
 
     def _release_inspection(self) -> None:
-        """Kol ve kamera bağlantısını bırakır (işçi düzgün kapanır)."""
+        """Releases the arm and camera connection (the worker shuts down cleanly)."""
         worker = self._worker
         if worker is None:
             return
@@ -394,12 +395,13 @@ class InspectionWindow(QWidget):
         self._stack.select(key)
         self._nav.select(key)
 
-    # --- sekmeler ve bağlantı sahipliği ------------------------------------
+    # --- tabs and ownership of the connection -------------------------------
     #
-    # Kol ve kamera TEK sayfanındır: Denetim ya da Parça tanıt. Sahip
-    # değişince eskisi bağlantıyı bırakır (gerçek hücrede tek kamera, tek kol
-    # var), yenisi kurar. Olaylar sekmesi bağlantı kullanmaz, hep açılabilir.
-    # Sahip iş yaparken (denetim ya da ölçüm sürerken) öteki sekme kilitli.
+    # The arm and camera belong to one page: inspection or teaching. When the
+    # owner changes, the old one releases the connection (a real cell has one
+    # camera and one arm) and the new one opens it. The events tab uses no
+    # connection and can always be opened. While the owner is working (inspecting
+    # or measuring) the other tab is locked.
 
     def _page_requested(self, key: str) -> None:
         if key in ("inspection", "teaching") and key != self._owner:
@@ -436,7 +438,7 @@ class InspectionWindow(QWidget):
             self._owner = "inspection"
             self._top_bar.mode_label.setText(self._mode_inspection)
             self._connecting()
-            # Önceki parçanın sonucu yeni bağlantıda yanlış okunmasın.
+            # So that the result of the previous part is not misread on a new connection.
             self._populate_table([])
             self._defects.populate([])
             self._quality_meta.setText("")
@@ -451,13 +453,13 @@ class InspectionWindow(QWidget):
         self._refresh_lock()
 
     def _teaching_saved(self, path) -> None:
-        """Yeni tarif yazıldı: listeye gir ve denetimde seçili gelsin."""
+        """A new recipe was written: add it to the list and select it for inspection."""
         path = Path(path)
         self._recipe_path = f"{path.parent.name}/{path.name}"
         self._populate_recipes()
         self._log_event(inspection_view.saved_event(path.stem))
 
-    # --- tarif seçimi -------------------------------------------------------
+    # --- recipe selection ---------------------------------------------------
 
     def _populate_recipes(self) -> None:
         options = inspection_view.recipe_list(settings.CONFIG_ROOT / "parts")
@@ -504,11 +506,11 @@ class InspectionWindow(QWidget):
         return page
 
     def _panel(self, title_text: str, camera: bool = False):
-        """(çerçeve, gövde yerleşimi, meta etiketi): başlık çubuklu bir bölme."""
+        """(frame, body layout, meta label): a section with a title bar."""
         return make_panel(self._hmi_cfg, title_text, camera)
 
     def _metric_block(self, label: str, unit: str) -> QVBoxLayout:
-        """Etiket üstte, altında büyük mavi mono değer ve küçük birim."""
+        """Label on top, below it a large blue mono value and a small unit."""
         e = self._label(label, "metricLabel")
         d = self._label("—", "largeValue", mono=True)
         b = self._label(unit, "unit")
@@ -539,9 +541,9 @@ class InspectionWindow(QWidget):
         right_side = QVBoxLayout()
         right_side.setSpacing(self._spacing)
 
-        # KALİTE SONUCU: küçük rozet + tek cümle, altında iki büyük ölçü değeri;
-        # kusur varsa en altta numaralı satırlar. Büyük durum kelimesi bantta
-        # zaten var, burada tekrarlanmaz.
+        # Quality result: a small badge + one sentence, two large measurement values
+        # below; numbered rows at the bottom if there are defects. The large state
+        # word is already in the bar and is not repeated here.
         quality, quality_value, self._quality_meta = self._panel("Quality result")
         upper = QHBoxLayout()
         upper.setContentsMargins(12, 10, 12, 6)
@@ -557,15 +559,16 @@ class InspectionWindow(QWidget):
         dimensions.addStretch(1)
         quality_value.addLayout(dimensions)
         quality_value.addWidget(self._defects)
-        # İÇERİĞİNDEN BÜYÜMEZ: kusur listesi gizlenince boşalan yükseklik
-        # tablo paneline gitmeli. Bu satır olmadan panel kusurlu parçadaki
-        # boyunda kalıyordu (ölçüldü: 92 px olacakken 121 px) ve açıklama
-        # etiketi şişiyordu.
+        # It does not grow beyond its content: the height freed when the defect list
+        # is hidden has to go to the table panel. Without this line the panel stayed
+        # at its size for a defective part (measured: 121 px instead of 92 px) and
+        # the description label swelled.
         quality.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
         right_side.addWidget(quality)
 
-        # DELİKLER: kalan bütün yükseklik. Kusur paneli ayrı durmuyor, boş
-        # kalıp yer yemesin diye kalite panelinin içine alındı.
+        # Holes: all the remaining height. The defect panel does not stand apart; it
+        # was moved inside the quality panel so that it does not stay empty and take
+        # space.
         hole, hole_value, self._hole_meta = self._panel("Holes")
         self._table_empty = QLabel(
             "No inspection yet.\nPlace the part in front of the camera and press Inspect; the "
@@ -587,15 +590,16 @@ class InspectionWindow(QWidget):
 
 
     def _build_side_panel(self) -> QFrame:
-        """Sayfanın altındaki şerit: üretim sayaçları (ince çizgiyle ayrılmış
-        hücreler) ve, yalnız simülasyonda, parça seçici. Tuşlar burada DEĞİL,
-        alt gezintinin eylem bölgesinde."""
+        """Strip at the bottom of the page: production counters (cells separated by thin
+        lines) and, in simulation only, the part selector. The keys are not here but in
+        the action area of the bottom navigation.
+        """
         strip_area = QFrame()
         strip_area.setObjectName("counterStrip")
         self._side_panel = strip_area
         self._side_panel_narrow_px = 40
         self._side_panel_wide_px = self._touch_px + 10
-        # Tarif seçici her zaman görünür: şerit hep seçici yüksekliğinde.
+        # The recipe selector is always visible: the strip is always selector height.
         strip_area.setFixedHeight(self._side_panel_wide_px)
         sh = QHBoxLayout(strip_area)
         sh.setContentsMargins(16, 0, 12, 0)
@@ -605,8 +609,8 @@ class InspectionWindow(QWidget):
             cell = QHBoxLayout()
             cell.setSpacing(8)
             e = self._label(label, "counterLabel")
-            # Yalnız SAYILAR mono (rakamlar alt alta hizalı kalsın); "en sık
-            # kusur" bir sözcük, mono yazılırsa aralıklı ve teknik görünür.
+            # Only numbers are mono (so digits stay lined up); "most common defect" is
+            # a word, and in mono it looks spaced out and technical.
             d = self._label("", "counterValue", mono=order < 4)
             cell.addWidget(e)
             cell.addWidget(d)
@@ -640,7 +644,7 @@ class InspectionWindow(QWidget):
         t.setObjectName("holeTable")
         t.setItemDelegate(_BackgroundDelegate(t))
         t.setAccessibleName("Hole table")
-        # Başlık hizası hücrelerle aynı: sayı sütunları sağa dayalı.
+        # Header alignment matches the cells: numeric columns are right aligned.
         for j, name in enumerate(_COLUMNS):
             item = QTableWidgetItem(name)
             right_side = j in _NUMERIC_COLUMNS
@@ -662,7 +666,7 @@ class InspectionWindow(QWidget):
         t.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         return t
 
-    # --- aşamalar ---------------------------------------------------------
+    # --- stages -----------------------------------------------------------
 
     def _show_machine(self, state: inspection_view.MachineStatus) -> None:
         self._machine_word.setText(state.word)
@@ -688,7 +692,7 @@ class InspectionWindow(QWidget):
         self._show_counters()
         self._top_bar.show_alarm(0, 0, 0)
 
-    # --- işçiden gelenler -------------------------------------------------
+    # --- coming from the worker -------------------------------------------
 
     def _became_ready(self, setup_s: float, scenarios) -> None:
         self._ready = True
@@ -722,18 +726,17 @@ class InspectionWindow(QWidget):
         self._show_counters()
         self._show_message("Result ready. Place the next part and press Inspect.")
         self._log_event(inspection_view.event_row(packet))
-        # Kusur listesi göründü/gizlendi ve tablo doldu: yerleşimi ŞİMDİ
-        # yeniden hesapla, sonra satırları yeni yüksekliğe göre ayarla.
-        # Bunsuz kalite paneli kusurlu parçadaki boyunda donuyordu (ölçüldü:
-        # ipucu 92 px, gerçek boy 129 px) ve satırlar eski alana göre
-        # hesaplanıyordu.
+        # The defect list appeared or hid and the table filled: recompute the
+        # layout now, then adjust the rows to the new height. Without this the
+        # quality panel froze at its size for a defective part (measured: hint
+        # 92 px, actual 129 px) and rows were computed for the old area.
         self._refresh_layout()
         self._adjust_row_height()
         self._refresh_button()
 
     def _error_arrived(self, message: str) -> None:
         self._busy = False
-        if self._recipe_pending:  # bozuk tarif: eskisi yerinde, seçici geri döner
+        if self._recipe_pending:  # broken recipe: the old one stays, the selector goes back
             self._recipe_pending = False
             self._recipe_picker.setCurrentIndex(self._recipe_picker.findData(self._active_recipe))
         self._show_machine(inspection_view.machine_status("error"))
@@ -742,10 +745,11 @@ class InspectionWindow(QWidget):
         self._log_event(inspection_view.error_event(message))
         self._refresh_button()
 
-    # --- operatörden gelenler ---------------------------------------------
+    # --- coming from the operator -----------------------------------------
 
     def _inspect_requested(self) -> None:
-        # Enter kısayolu pencere geneli: başka sayfa açıkken denetim BAŞLAMAZ.
+        # The Enter shortcut is window wide: with another page open, inspection does not
+        # start.
         if self._stack.current_key() != "inspection":
             return
         if not self._ready or self._busy:
@@ -760,7 +764,7 @@ class InspectionWindow(QWidget):
         self._counter.reset()
         self._show_counters()
 
-    # --- gösterim ---------------------------------------------------------
+    # --- display ----------------------------------------------------------
 
     def _show_verdict(self, view) -> None:
         self._verdict.setText(view.title_text)
@@ -781,12 +785,12 @@ class InspectionWindow(QWidget):
         self._counter_label.setText("\n".join(self._counter.lines()))
 
     def _refresh_layout(self) -> None:
-        """Kusur listesinden pencereye kadar her katmanın yerleşimini yeniler.
+        """Refreshes the layout of every layer from the defect list up to the window.
 
-        Yalnız kök yerleşimi `activate()` etmek YETMİYOR: iç içe widget'ların
-        yerleşimi ayrı çalışır ve gizlenen kusur listesinin boşalttığı
-        yükseklik kalite paneli bunu görene kadar paneli şişik bırakıyordu
-        (ölçüldü: kök `activate()` 129 px, panelin kendi `activate()`i 84 px).
+        Calling `activate()` on the root layout alone is not enough: layouts of nested
+        widgets run separately, and the height freed by the hidden defect list left the
+        quality panel swollen until it saw it (measured: root `activate()` 129 px, the
+        panel's own `activate()` 84 px).
         """
         w = self._defects.parentWidget()
         while w is not None:
@@ -796,10 +800,10 @@ class InspectionWindow(QWidget):
             w = w.parentWidget()
 
     def _adjust_row_height(self) -> None:
-        """Satırlar kalan yüksekliği doldurur: taban `table_row_px`, tavan
-        `max_table_row_px`. Sabit 32 px'te altı delikli parçanın tablosu
-        panelin yarısını boş bırakıyordu; çok delikli parçada ise taban
-        yükseklikte kalır ve tablo kayar."""
+        """Rows fill the remaining height: floor `table_row_px`, ceiling
+        `max_table_row_px`. At a fixed 32 px the table of a six hole part left half the
+        panel empty; with many holes the rows stay at the floor and the table scrolls.
+        """
         n = self._table.rowCount()
         if n == 0:
             return
@@ -810,7 +814,7 @@ class InspectionWindow(QWidget):
         for i in range(n):
             self._table.setRowHeight(i, h)
 
-    def resizeEvent(self, event) -> None:  # noqa: N802 — Qt adı
+    def resizeEvent(self, event) -> None:  # noqa: N802 — Qt name
         super().resizeEvent(event)
         self._adjust_row_height()
 
@@ -855,8 +859,8 @@ class InspectionWindow(QWidget):
         self._clock_label.setText(time.strftime("%H:%M:%S"))
         self._date_label.setText(time.strftime("%Y-%m-%d"))
 
-    def closeEvent(self, event) -> None:  # noqa: N802 — Qt adı
-        """Kapanışta çocuk süreç düzgün kapatılır (kol/kamera bağlantısı açık kalmaz)."""
+    def closeEvent(self, event) -> None:  # noqa: N802 — Qt name
+        """On close the child process is shut down cleanly (no arm/camera connection stays open)."""
         self._clock_timer.stop()
         if self._teaching is not None:
             self._teaching.shut_down()
@@ -867,7 +871,7 @@ class InspectionWindow(QWidget):
 
 
 def _system_is_dark() -> Optional[bool]:
-    """Sistemin tercihi; sorulamazsa None (bicim.tema_sec yedeğe düşer)."""
+    """The system preference; None if it cannot be asked (`select_theme` falls back)."""
     application = QGuiApplication.instance()
     if application is None:
         return None

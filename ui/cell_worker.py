@@ -1,49 +1,50 @@
-"""Çevrim sürecini süren ve cevaplarını Qt sinyaline çeviren köprü.
+"""Bridge that drives the cycle process and turns its replies into Qt signals.
 
-`ui/worker.py`'nin KARDEŞİ: o öğretme ölçümünü sürer, bu çevrimi. İşi yapan
-ayrı bir SÜREÇTİR ve gerekçesi ölçümüyle `ui/cell_process.py`'de duruyor.
-Buradaki `QThread` yalnızca çocuğun cevap kuyruğunu boşaltır: kendisi hiç iş
-yapmadığı için GIL'i tutmaz ve arayüz akıcı kalır.
+Sibling of `ui/worker.py`: that one drives the teaching measurement, this one the
+cycle. The work is done by a separate process, and the reason with its
+measurement is in `ui/cell_process.py`. The `QThread` here only drains the child's
+reply queue: since it does no work itself it does not hold the GIL, and the
+interface stays smooth.
 
-ÜÇ YERDE `isci.py`'DEN BİLİNÇLİ AYRILIR:
+It deliberately differs from `worker.py` in three places:
 
-1. **İSTEK BAŞINA TOPLAM SON TARİH YOK.** `ui/worker.py:343-372` her isteğe
-   toplam son tarih koyuyor ve bu öğretme ölçümü için doğru: operatör düğmeye
-   basıyor, ölçüm 7.2 saniye sürüyor, 60 saniyede bitmezse takılmıştır.
-   Çevrimde böyle bir sayı YOKTUR ve uydurulmayacak:
+1. No total deadline per request. `ui/worker.py` puts a total deadline on every
+   request, which is right for the teaching measurement: the operator presses the
+   button, the measurement takes 7.2 s, and if it is not done in 60 s it is stuck.
+   The cycle has no such number and none will be made up:
 
-   - `ISTEK_TURLAR(n)` meşru biçimde dakikalar sürer; n'yi operatör seçiyor.
-   - `devam_bekle()` yalnız kol DURMUŞKEN çağrılıyor (`skills/gate.py:72-78`)
-     ve operatör kola bakarken geçen süre bir arıza değil. Son tarih koymak
-     "N saniyede karar ver, yoksa kol kendiliğinden devam etsin / iş iptal
-     olsun" demek olurdu; iki yön de güvensiz ve o N kimsenin ölçmediği bir
-     sayı olurdu.
+   - `REQUEST_ROUNDS(n)` legitimately takes minutes; the operator chooses n.
+   - `wait_to_resume()` is only called while the arm is stopped, and the time that
+     passes while the operator looks at the arm is not a fault. A deadline would
+     mean "decide in N seconds, or the arm carries on by itself / the job is
+     cancelled"; both directions are unsafe, and that N would be a number nobody
+     measured.
 
-   Boşluğu dolduran şey TAHMİN değil, iki GERÇEK sinyal: çocuk sürecin ölüp
-   ölmediği (`is_alive`) ve yumuşak durdurmanın cevaplanıp cevaplanmadığı
-   (ölçülmüş bütçe, `operator.max_stop_duration_s`). İkisi de
-   gözlenebilir; "ne kadar sürmeliydi" sorusuna cevap vermeye çalışmıyorlar.
+   What fills the gap is not a guess but two real signals: whether the child
+   process has died (`is_alive`) and whether the soft stop was answered (measured
+   budget, `operator.max_stop_duration_s`). Both are observable; neither tries to
+   answer "how long should it have taken".
 
-   HAREKETSİZLİK BEKÇİSİ DE YOK ve sebebi aynı: bütçesi bir turun meşru en
-   uzun süresinden büyük olmak zorunda, o süre gerçek hücrede ölçülmedi, ve
-   simülasyondaki 1.67 saniyeden türetilen bir sayı gerçek kolda yanlış
-   olurdu. Operatörün elinde her an "Durdur" var; cevapsız kalırsa zorlamaya
-   yükseliyor. Sessiz ölüm ise `is_alive` ile yakalanıyor — pencerenin
-   sonsuza kadar "koşuyor" demesi bu ikisiyle kapanıyor.
+   There is no inactivity watchdog either, for the same reason: its budget has to
+   exceed the longest legitimate duration of a round, that duration has not been
+   measured in a real cell, and a number derived from the 1.67 s of simulation
+   would be wrong on a real arm. The operator has "Stop" at every moment, and if
+   it goes unanswered it escalates to force. A silent death is caught by
+   `is_alive`; these two close the case of the window saying "running" forever.
 
-2. **AYRI MODÜL.** `isci.py` 388 satır ve 75 Qt testinin altında geçiyor;
-   öğretme yolu çalışıyor ve bu taşıma onu kırmamalı. Zaman semantiği de
-   zaten ayrışıyor (yukarıdaki madde): üçüncü bir semantiği aynı pompaya
-   sokmak, Faz 18 PR 6b'nin kapattığı hata sınıfını geri getirirdi.
+2. A separate module. `worker.py` is 388 lines and passes under 75 Qt tests; the
+   teaching path works and this move must not break it. The time semantics differ
+   anyway (item above): putting a third semantic into the same pump would bring
+   back the class of bug closed by phase 18 PR 6b.
 
-3. **PAYLAŞILAN POMPA SOYUTLAMASI ÇIKARILMIYOR.** `measurement_process.py:60-65`'in
-   ev kuralı: bugün ikinci tüketicisi olmayan soyutlama üretilmez. İki pompa
-   var olup tekrarı GÖRÜNÜR olunca, kabul ölçütü "sayılar birebir aynı" olan
-   ayrı bir turda çıkarılır.
+3. No shared pump abstraction is extracted. The house rule of
+   `measurement_process.py`: no abstraction without a second consumer today. Once
+   two pumps exist and the repetition is visible, it is extracted in a separate
+   round whose acceptance criterion is "the numbers are identical".
 
-İSTEKLER QT ANA İŞ PARÇACIĞINDAN GÖNDERİLİR ve bu güvenlidir:
-`multiprocessing.Queue.put` bloke etmez (kuyruğun kendi besleyici iş
-parçacığı vardır), yani olay döngüsü donmaz.
+Requests are sent from the Qt main thread and this is safe:
+`multiprocessing.Queue.put` does not block (the queue has its own feeder thread),
+so the event loop does not freeze.
 """
 
 from __future__ import annotations
@@ -61,45 +62,45 @@ from ui import cell_process
 
 _logger = logging.getLogger("ui.cell_worker")
 
-# Kuyruğu bu aralıkla yoklarız. Bir eşik DEĞİL, yalnız çocuğun ölüp ölmediğine
-# ne sıklıkla bakılacağı; mesajlar beklemeden gelir (`isci.py:43-46` ile aynı
-# gerekçe ve aynı sayı).
+# The queue is polled at this interval. Not a threshold, only how often we look
+# whether the child has died; messages arrive without waiting (same reason and
+# number as `worker.py`).
 _POLL_S = 0.1
 
 CANCEL_MESSAGE = "cycle cancelled"
-# Yumuşak durdurma cevapsız kaldı ve süreç zorla sonlandırıldı. İPTALDEN AYRI
-# bir metin: operatör "Durdur"a bastı ve kol durdu sanıyor olabilir — zorlama
-# bağlantıyı da öldürdüğü için bir sonraki istek kurulumu yeniden öder ve
-# bunun ekranda görünmesi gerekir.
+# The soft stop went unanswered and the process was terminated by force. A text
+# separate from cancellation: the operator pressed "Stop" and may think the arm
+# stopped; since force also kills the connection, the next request pays the setup
+# again and the screen has to show that.
 FORCE_STOPPED_MESSAGE = "cycle process terminated (stop request got no reply)"
 
 
 class CellWorker(QThread):
-    """Çevrim sürecini sürer, cevaplarını Qt sinyaline çevirir.
+    """Drives the cycle process and turns its replies into Qt signals.
 
-    Çekirdek Qt tanımaz: çocuğa yalnız turşulanabilir veri gider, geri
-    yalnız turşulanabilir veri gelir. Sınır burasıdır — çekirdeğe Qt
-    sızsaydı aynı çevrim komut satırından koşamaz hâle gelirdi.
+    The core does not know Qt: only picklable data goes to the child and only
+    picklable data comes back. This is the boundary; if Qt leaked into the core the
+    same cycle could no longer run from the command line.
 
-    DURDURMA İKİ KADEMELİ (`isci.py:70-83`'ün kalıbı):
+    Stopping has two stages (the pattern of `worker.py`):
 
-      `durdur()`   YUMUŞAK. Bir olay kurulur, çocuk onu `KanalKapisi` ile
-                   hareket döngüsünün içinden görür ve kolu orada durdurur
-                   (`skills/waiting.py`). **Bağlantı yaşar**, süreç yaşar,
-                   tur `stopped_by_operator` sebebiyle kapanır ve bir sonraki
-                   istek kurulum bedelini YENİDEN ÖDEMEZ.
-      `iptal_et()` ZORLAMA. Süreci `terminate()` eder; bağlantı da ölür.
-                   Yalnız yumuşak durdurma `operator.max_stop_duration_s`
-                   içinde cevap vermezse devreye girer.
+      `halt()`   soft. An event is set, the child sees it through `ChannelGate`
+                 inside the motion loop and stops the arm there
+                 (skills/waiting.py). The connection lives, the process lives, the
+                 round closes with reason `stopped_by_operator`, and the next request
+                 does not pay the setup cost again.
+      `abort()`  force. `terminate()`s the process; the connection dies too. Used
+                 only if the soft stop does not answer within
+                 `operator.max_stop_duration_s`.
 
-    OPERATÖRÜN GÖRDÜĞÜ DÜĞME BİRDİR. Kademeyi sistem seçer; iki düğme,
-    operatöre kendi bilemeyeceği bir soruyu sormak olurdu.
+    The operator sees one button. The system chooses the stage; two buttons would ask
+    the operator a question they cannot know the answer to.
     """
 
     ready = Signal(float)
     calibration = Signal(bool, str, object)
     round_finished = Signal(object)
-    # `tuple` Qt sinyalinde tip olarak geçmiyor; seçenekler `object` taşınır.
+    # `tuple` does not pass as a type in a Qt signal; options are carried as `object`.
     waiting_state = Signal(int, object)
     asked = Signal(int, str, str, object)
     answered = Signal(int, str)
@@ -128,53 +129,53 @@ class CellWorker(QThread):
         self._process: Optional[Any] = None
         self._cancel = False
         self._stop_started_s: Optional[float] = None
-        # DÜZGÜN KAPANIŞ İLE SESSİZ ÖLÜM AYRI ŞEYLER ve pompa ikisini
-        # karıştırmamalı. Bu bayrak olmadan `kapat()`tan sonra çıkan çocuk,
-        # ekrana "beklenmedik sekilde sonlandi" diye düşerdi — `isci.py`'de
-        # bugün aynı yapı var (`:257-266`) ve orada görünmüyor çünkü pencere
-        # o anda kapanıyor, yani hatayı kimse okumuyor. Kopyalanmadı.
+        # A clean shutdown and a silent death are different things and the pump
+        # must not confuse them. Without this flag, a child exiting after
+        # `shut_down()` would show "ended unexpectedly" on screen. `worker.py` has
+        # the same structure today and it does not show there because the window is
+        # closing at that moment, so nobody reads the error. Not copied.
         self._close_requested = False
 
         context = multiprocessing.get_context("spawn")
         self._context = context
         self._request_queue = context.Queue()
-        # CEVAPLAR AYRI KUYRUKTA. Gerekçe `hucre_sureci.py`'nin modül
-        # açıklamasında: `ISTEK_TURLAR` sırasında çocuk dakikalarca
-        # `bir_tur_kos` içinde ve `istek_kuyrugu.get()`'e hiç varmıyor.
+        # Answers are in a separate queue. The reason is in the module description
+        # of `cell_process.py`: during `REQUEST_ROUNDS` the child is inside
+        # `run_one_round` for minutes and never reaches `request_queue.get()`.
         self._gate_queue = context.Queue()
-        # Durdurma ve duraklatma KUYRUKTAN GEÇMEZ: `yokla()` tur başına ~1370
-        # kez çağrılıyor ve kuyruğa dokunmamalı (`skills/gate.py:233`).
+        # Stop and pause do not go through a queue: `poll()` is called ~1370 times
+        # per round and must not touch a queue (skills/gate.py).
         self._stop_signal = context.Event()
         self._pause_signal = context.Event()
 
-        # SÜREÇ BURADA DOĞMAZ, `run()` içinde doğar (`isci.py:129-135`
-        # kalıbı, ölçülerek doğrulandı). Doğsaydı işçiyi kuran her Qt testi
-        # bir PyBullet süreci açar ve bütün panel takımı 13 saniyelik hızlı
-        # kümeden düşerdi.
+        # The process is not born here but inside `run()` (pattern of
+        # `worker.py`, verified by measurement). If it were, every Qt test building
+        # the worker would open a PyBullet process and the whole panel suite would
+        # fall out of the 13 second fast set.
 
-    # --- istekler ---------------------------------------------------------
+    # --- requests ---------------------------------------------------------
 
     def check_calibration(self) -> None:
-        """§9'un seans başı rutinini çocuğa ısmarlar."""
+        """Orders the start of session routine of §9 from the child."""
         self._send_request((cell_process.REQUEST_CALIBRATION,))
 
     def run_rounds(self, round_count: int) -> None:
         self._send_request((cell_process.REQUEST_ROUNDS, int(round_count)))
 
     def _send_request(self, request: tuple) -> None:
-        # BAYAT DURDURMA SONRAKİ İSTEĞİ ZEHİRLEMEZ. Olay kurulu kalsaydı yeni
-        # çevrim ilk hareket yoklamasında anında durur ve operatör "Başlat"a
-        # bastığı hâlde hiçbir şey olmadığını görürdü (`isci.py:146-148`).
+        # A stale stop must not poison the next request. If the event stayed set,
+        # the new cycle would stop at the first motion poll and the operator would
+        # see nothing happen although they pressed "Start".
         self._stop_signal.clear()
         self._stop_started_s = None
         self._request_queue.put(request)
 
     def reply(self, token: int, choice: str) -> None:
-        """Operatörün kararını çocuğa iletir — KAPI KUYRUĞUNA.
+        """Passes the operator's decision to the child, on the gate queue.
 
-        İstek kuyruğuna yazılsaydı cevap, turun bitmesini beklerdi: çocuk
-        `devam_bekle()` içinde ve istek kuyruğunu okumuyor. Oysa turu
-        sürdüren şey tam olarak bu cevap.
+        Written to the request queue, the answer would wait for the round to
+        finish: the child is inside `wait_to_resume()` and does not read the request
+        queue, while this answer is exactly what keeps the round going.
         """
         self._gate_queue.put((cell_process.REQUEST_ANSWER, int(token), str(choice)))
 
@@ -185,50 +186,49 @@ class CellWorker(QThread):
         self._pause_signal.clear()
 
     def halt(self) -> None:
-        """Operatörün "Durdur"u — KADEMENİN BİRİNCİ BASAMAĞI.
+        """The operator's "Stop", the first step of the escalation.
 
-        Olayı kurar ve döner; bloklamaz. Çocuk onu hareket yoklama
-        döngüsünün içinde görür, kolu orada durdurur ve turu
-        `stopped_by_operator` sebebiyle bitirir — **bağlantı yaşar**.
+        It sets the event and returns without blocking. The child sees it inside the
+        motion polling loop, stops the arm there and ends the round with reason
+        `stopped_by_operator`; the connection lives.
         """
         log.event(_logger, "cycle_stopping")
-        # SON TARİH MONOTONİK SAATTEN. Durdurma bütçesi düğmeye basıldığı
-        # andan itibaren GERÇEK süredir ve gelen mesajlar onu uzatamaz —
-        # uzatsaydı mesaj üreten takılmış bir çevrim zorlamaya hiç
-        # yükselmezdi (Faz 18 PR 6b'nin dersi).
+        # The deadline comes from the monotonic clock. The stop budget is real time
+        # from the button press, and incoming messages cannot extend it; if they
+        # could, a stuck cycle that keeps producing messages would never escalate
+        # to force (lesson of phase 18 PR 6b).
         self._stop_started_s = time.monotonic()
         self._stop_signal.set()
 
     def shut_down(self) -> None:
-        """Süreci düzgünce kapatır — iptal DEĞİL.
+        """Shuts the process down cleanly; not a cancel.
 
-        SIRA ÖNEMLİ VE TERSİ KİLİTLENİR: önce durdurma olayı kurulur, sonra
-        KAPAN konur. Çocuk bir tur koşuyorsa ya da `devam_bekle()` içinde
-        operatörün cevabını bekliyorsa `istek_kuyrugu`'nu OKUMUYOR; tek
-        başına KAPAN koymak, pencere kapanırken hiç okunmayacak bir mesaj
-        bırakmak olurdu. Durdurma olayı kapıyı ve hareket döngüsünü çözer,
-        tur kapanır, çocuk istek kuyruğuna döner ve KAPAN'ı orada görür:
-        bağlam yöneticisinden çıkıp kol ile kamerayı KENDİ kapatır.
-        `terminate()` bunu yapmaz — gerçek hücrede kolun enerjili
-        bırakılmaması demek budur.
+        The order matters and the reverse deadlocks: first the stop event is set, then
+        the shutdown request is queued. If the child is running a round or waiting for
+        the operator's answer inside `wait_to_resume()`, it is not reading
+        `request_queue`; queueing shutdown alone would leave a message never read while
+        the window closes. The stop event releases the gate and the motion loop, the
+        round closes, the child returns to the request queue and sees shutdown there: it
+        leaves the context manager and closes arm and camera itself. `terminate()` does
+        not do that, and in a real cell this means not leaving the arm energised.
         """
         self._close_requested = True
         self._stop_signal.set()
         try:
             self._request_queue.put((cell_process.REQUEST_SHUTDOWN,))
         except (ValueError, OSError):
-            # Kuyruk zaten kapanmış; kapatılacak bir şey de kalmamış.
+            # The queue is already closed, and there is nothing left to close.
             pass
 
     def abort(self) -> None:
-        """Süreci ZORLA sonlandırır — kademenin ikinci basamağı.
+        """Terminates the process by force, the second step of the escalation.
 
-        Koşan bir iş parçacığını güvenle öldürmenin yolu yoktur; PyBullet
-        çağrısının ortasında kesilmiş bir iş parçacığı süreci bozar. Ayrı
-        süreç sonlandırılabilir ve kolun bağlantısı onunla birlikte kapanır.
+        There is no way to kill a running thread safely; a thread cut in the middle
+        of a PyBullet call corrupts the process. A separate process can be
+        terminated, and the arm connection closes with it.
 
-        BEDELİ AÇIK: bağlantı da ölür, yani bir sonraki istek kurulum
-        bedelini yeniden öder. Bu yüzden ÖNCE `durdur()` denenir.
+        The price is clear: the connection dies too, so the next request pays the
+        setup again. That is why `halt()` is tried first.
         """
         self._cancel = True
         process = self._process
@@ -239,7 +239,7 @@ class CellWorker(QThread):
 
     def run(self) -> None:
         reply_queue = self._context.Queue()
-        # daemon: pencere kapatılırsa çevrim süreci arkada kalmaz.
+        # daemon: if the window is closed the cycle process is not left behind.
         self._process = self._context.Process(
             target=cell_process.run,
             args=(
@@ -263,9 +263,9 @@ class CellWorker(QThread):
             self._process.join(timeout=_POLL_S * 10)
             if self._process.is_alive():
                 self._process.kill()
-            # Kuyruklar kapatılmazsa işletim sistemi semaforları sızar ve
-            # besleyici iş parçacıkları kapanmış borulara yazıp sahipsiz
-            # `BrokenPipeError` izleri basar (ölçüldü, Faz 19 Q1a).
+            # If the queues are not closed, operating system semaphores leak and the
+            # feeder threads write into closed pipes, printing orphan `BrokenPipeError`
+            # traces (measured, phase 19 Q1a).
             for queue_obj in (reply_queue, self._request_queue, self._gate_queue):
                 queue_obj.cancel_join_thread()
                 queue_obj.close()
@@ -281,14 +281,14 @@ class CellWorker(QThread):
                     return
                 if not self._process.is_alive():
                     if self._close_requested:
-                        # İSTENEN kapanış: çocuk KAPAN'ı gördü, bağlam
-                        # yöneticisinden çıktı ve kol ile kamerayı kendi
-                        # kapattı. Bu bir hata değil, planlanan son.
+                        # The requested shutdown: the child saw it, left the context
+                        # manager and closed arm and camera itself. This is not an
+                        # error but the planned end.
                         log.event(_logger, "cycle_process_closed")
                         return
-                    # Süreç mesaj bırakmadan öldü: bellek, sinyal ya da
-                    # çökme. Sessiz kalınsaydı pencere sonsuza kadar
-                    # "koşuyor" derdi.
+                    # The process died without leaving a message: memory, signal or
+                    # crash. If this stayed silent the window would say "running"
+                    # forever.
                     self.failed.emit(
                         f"cycle process ended unexpectedly (exit {self._process.exitcode})"
                     )
@@ -308,7 +308,7 @@ class CellWorker(QThread):
                 return
 
     def _dispatch(self, message) -> bool:
-        """Mesajı doğru sinyale yollar. True dönerse pompa biter."""
+        """Sends the message to the right signal. Returns True when the pump should end."""
         kind = message[0]
 
         if kind == cell_process.MESSAGE_ROUND:
@@ -357,27 +357,28 @@ class CellWorker(QThread):
             self.failed.emit(str(message[1]))
             return False
 
-        # Bilinmeyen mesaj tipi POMPAYI DÜŞÜRMEZ. Eskiden `isci.py`'de burası
-        # "ne gelirse hata" diyen bir `else` dalıydı ve yeni bir mesaj tipi
-        # eklenip dağıtımı unutulursa çevrimi SESSİZCE hata sayıp
-        # sonlandırırdı. Sorun kendi adıyla loglanıyor, pompa ayakta kalıyor.
+        # An unknown message type does not bring the pump down. This used to be an
+        # `else` branch in `worker.py` saying "anything else is an error", and adding
+        # a new message type while forgetting its dispatch would silently count the
+        # cycle as failed and end it. The problem is logged by its own name and the
+        # pump stays up.
         log.warning(_logger, "unknown_cycle_message", kind=str(kind))
         return False
 
     def _should_force_stop(self) -> bool:
-        """Yumuşak durdurma bütçesini aştı mı."""
+        """Whether the soft stop has exceeded its budget."""
         start_s = self._stop_started_s
         if start_s is None:
             return False
         return time.monotonic() - start_s > self._max_stop_s
 
     def _clear_stop(self) -> None:
-        """Çocuktan nihai bir cevap geldi: durdurma bütçesi kalkar.
+        """A final reply came from the child: the stop budget is lifted.
 
-        Tur paketi, kalibrasyon sonucu, bitti ya da hata — hepsi "durdurma
-        yerine oturdu ya da iş zaten bitti" demektir. `MESAJ_BEKLIYOR` ve
-        `MESAJ_SORU` BU LİSTEDE YOK ve bu bilinçli: onlar çocuğun operatörü
-        beklediğini söyler, durdurmanın tuttuğunu söylemez. Durdurulmuş bir
-        kol için kapı zaten bir sonraki yoklamada DURDUR dönecek.
+        Round packet, calibration result, done or error all mean "the stop took
+        effect or the job is already over". `MESSAGE_WAITING` and `MESSAGE_QUESTION`
+        are deliberately not in this list: they say the child is waiting for the
+        operator, not that the stop held. For a stopped arm the gate will return STOP
+        at the next poll anyway.
         """
         self._stop_started_s = None

@@ -1,7 +1,7 @@
-"""Qt arayüzü — Qt YALNIZ bu paketin altındadır.
+"""Qt interface: Qt lives only under this package.
 
-`app/panel.py:15`'in cv2 için koyduğu kuralın aynısı: yetenek katmanı sunum
-bilmez (PROJE.md §4). Karar veren mantık `ui/form.py`'de saf durur ve
-PySide6 yüklü olmadan da import edilebilir; pencere ve iş parçacığı Qt'ye
-bağlıdır.
+The same rule app/panel.py sets for cv2: the skill layer knows nothing about
+presentation (PROJE.md §4). The logic that decides stays pure in `ui/form.py` and
+can be imported without PySide6 installed; the window and the thread depend on
+Qt.
 """
