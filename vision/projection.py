@@ -1,15 +1,16 @@
-"""Piksel ile dünya koordinatı arasındaki geçiş.
+"""Conversion between pixel and world coordinates.
 
-Dedektör piksel döndürmez, dünya koordinatı döndürür (PROJE.md §4). Bu modül
-o çevrimi yapan tek yerdir; her dedektör kendi projeksiyonunu yazmaz.
+The detector returns world coordinates, not pixels (PROJE.md §4). This module is
+the only place that does the conversion; detectors do not write their own
+projection.
 
-Yöntem: **ışın-düzlem kesişimi.** Kameradan çıkan ışın, parçanın üst yüzeyini
-temsil eden yatay düzlemle kesiştirilir. Derinlik tamponu bilerek
-kullanılmaz — simülasyonda derinlik var ama gerçek ucuz USB kamerada
-olmayacak. Simülasyonda çalışan yöntemin gerçekte de çalışması şarttır,
-yoksa görüntü ekibi donanım gelince baştan yazmak zorunda kalır.
+Method: ray-plane intersection. The ray from the camera is intersected with the
+horizontal plane representing the top surface of the part. The depth buffer is
+deliberately not used: the simulation has depth, but the cheap real USB camera
+will not. A method that works in simulation must work in reality too, otherwise
+the vision side has to be rewritten when the hardware arrives.
 
-Kamera çerçevesi OpenCV düzenindedir: +X sağa, +Y aşağı, +Z bakış yönü.
+The camera frame follows OpenCV: +X right, +Y down, +Z viewing direction.
 """
 
 from __future__ import annotations
@@ -26,30 +27,30 @@ from kinematics import frames
 
 
 class ProjectionError(Exception):
-    """Işın düzlemi kesmiyor ya da nokta kameranın arkasında kalıyor."""
+    """The ray does not intersect the plane or the point is behind the camera."""
 
 
-# Işın düzleme bu değerden daha paralelse kesişim sayısal olarak anlamsızdır:
-# çok küçük bir açı hatası kesişimi metrelerce kaydırır.
+# If the ray is more parallel to the plane than this, the intersection is
+# numerically meaningless: a very small angle error moves it by metres.
 _MIN_SLOPE = 1e-6
 
 
 def pixel_ray(intrinsics_of: Intrinsics, pixel: Sequence[float]) -> np.ndarray:
-    """Bir pikselden çıkan ışının kamera çerçevesindeki birim yön vektörü.
+    """Unit direction vector, in the camera frame, of the ray from a pixel.
 
-    piksel: (u, v) — u soldan sağa sütun, v yukarıdan aşağı satır.
-    Piksel merkezleri tam sayıdır; alt piksel değerler kabul edilir.
+    pixel: (u, v), u the column from left to right, v the row from top to bottom.
+    Pixel centres are integers; subpixel values are accepted.
 
-    Gelen piksel **görüntüde ölçülen**, yani distorsiyonlu pikseldir; merceğin
-    bozması burada geri alınır. Bu düzeltme atlanırsa hata simülasyonda
-    görünmez (orada katsayılar sıfırdır) ama gerçek mercekte hata bütçesini
-    tek başına yer: 640x480'de k1=-0.10 olan sıradan bir USB kamerada kare
-    köşesindeki kayma 30 piksel, yani 0.38 mm/piksel ölçekte 11 mm'dir
-    (bütçe 3.0 mm — PROJE.md §3).
+    The incoming pixel is the one measured in the image, that is, distorted; the lens
+    distortion is undone here. If this correction were skipped, the error would not
+    show in simulation (coefficients are zero there) but on a real lens it would eat
+    the error budget by itself: on an ordinary USB camera at 640x480 with k1=-0.10,
+    the shift at the frame corner is 30 pixels, 11 mm at a scale of 0.38 mm/pixel
+    (the budget is 3.0 mm, PROJE.md §3).
 
-    Katsayılar sıfırken cv2.undistortPoints ideal pinhole formülüyle bit
-    düzeyinde aynı sonucu verir (ölçüldü), dolayısıyla simülasyon sayıları
-    bu düzeltmeden etkilenmez.
+    With zero coefficients cv2.undistortPoints gives bit for bit the same result as
+    the ideal pinhole formula (measured), so simulation numbers are unaffected by
+    this correction.
     """
     distorted = np.array([[[float(pixel[0]), float(pixel[1])]]], dtype=np.float64)
     undistorted = cv2.undistortPoints(
@@ -65,9 +66,9 @@ def ray_in_world(
     camera_pose_in_world: Pose,
     pixel: Sequence[float],
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Pikselin ışınını dünya çerçevesinde verir: (baslangic_m, birim_yon).
+    """Gives the ray of a pixel in the world frame: (origin_m, unit_direction).
 
-    Başlangıç kameranın optik merkezidir.
+    The origin is the optical centre of the camera.
     """
     direction_in_camera = pixel_ray(intrinsics_of, pixel)
     direction_in_world = np.array(
@@ -83,14 +84,14 @@ def project_to_plane(
     pixel: Sequence[float],
     plane_height_m: float,
 ) -> tuple[float, float, float]:
-    """Pikseli, z = duzlem_yuksekligi_m yatay düzlemi üzerinde dünya noktasına çevirir.
+    """Converts a pixel to a world point on the horizontal plane z = plane_height_m.
 
-    Düzlem yüksekliği ayardan gelir: masa üstü + parça kalınlığı. Parçanın
-    kalınlığı ihmal edilirse hata doğrudan ölçüme yansır — kamera eğik
-    baktığında 6 mm kalınlık santimetrelerce yanal kaymaya dönüşür.
+    The plane height comes from settings: table top + part thickness. Neglecting the
+    part thickness goes straight into the measurement: with a tilted camera, 6 mm of
+    thickness turns into centimetres of lateral shift.
 
-    Işın düzleme paralelse ya da düzlem kameranın arkasında kalıyorsa
-    ProjeksiyonHatasi yükseltilir; sessizce uçuk bir koordinat dönmez.
+    If the ray is parallel to the plane or the plane is behind the camera,
+    ProjectionError is raised; a wild coordinate is never returned silently.
     """
     start, direction = ray_in_world(intrinsics_of, camera_pose_in_world, pixel)
 
@@ -114,10 +115,10 @@ def project_to_pixel(
     camera_pose_in_world: Pose,
     point_in_world: Sequence[float],
 ) -> tuple[float, float]:
-    """Dünya noktasının görüntüdeki yerini verir — duzleme_dusur'un tersi.
+    """Gives where a world point appears in the image, the inverse of project_to_plane.
 
-    Ölçüm, doğrulama ve görüntü üzerine işaret çizmek için kullanılır.
-    Nokta kameranın arkasındaysa ProjeksiyonHatasi yükseltilir.
+    Used for measurement, verification and drawing marks on the image. If the point
+    is behind the camera, ProjectionError is raised.
     """
     point_in_camera = frames.transform_point(
         frames.inverse(camera_pose_in_world), point_in_world
@@ -126,10 +127,10 @@ def project_to_pixel(
     if depth <= _MIN_SLOPE:
         raise ProjectionError("the point is behind the camera or exactly at the lens")
 
-    # Normalize düzlem koordinatları, sonra merceğin bozması UYGULANIR:
-    # bu fonksiyon "nokta görüntüde nerede görünür" sorusunu cevaplıyor ve
-    # gerçek görüntüde nokta bozulmuş yerde görünür. piksel_isini'nin tersi
-    # olduğu için ikisi aynı modeli kullanmak zorundadır.
+    # Normalised plane coordinates, then the lens distortion is applied: this
+    # function answers "where does the point appear in the image", and in a real
+    # image it appears at the distorted place. Being the inverse of pixel_ray,
+    # the two must use the same model.
     x = point_in_camera[0] / depth
     y = point_in_camera[1] / depth
     x_distorted, y_distorted = _apply_distortion(x, y, intrinsics_of.distortion_array())
@@ -143,11 +144,11 @@ def project_to_pixel(
 def _apply_distortion(
     x: float, y: float, coefficients: np.ndarray
 ) -> tuple[float, float]:
-    """OpenCV'nin radyal + teğetsel distorsiyon modeli, ileri yönde.
+    """OpenCV's radial and tangential distortion model, in the forward direction.
 
-    Kapalı formdur, iterasyon gerektirmez — ters yön (undistortPoints)
-    iteratiftir. Katsayılar (k1, k2, p1, p2, k3) sırasındadır; eksik verilirse
-    kalanı sıfır sayılır, hepsi sıfırsa nokta olduğu gibi döner.
+    It is closed form and needs no iteration, while the reverse (undistortPoints) is
+    iterative. Coefficients are in the order (k1, k2, p1, p2, k3); missing ones count
+    as zero, and if all are zero the point is returned as is.
     """
     array_values = np.zeros(5, dtype=np.float64)
     array_values[: len(coefficients)] = np.asarray(coefficients, dtype=np.float64).ravel()[:5]
@@ -166,13 +167,13 @@ def metres_per_pixel(
     camera_pose_in_world: Pose,
     plane_height_m: float,
 ) -> float:
-    """Düzlem üzerinde bir pikselin kaç metreye karşılık geldiği (yaklaşık).
+    """How many metres a pixel corresponds to on the plane (approximately).
 
-    Dedektörün "kaç piksellik daire arayayım" sorusunu ayar dosyasındaki
-    milimetrik delik çapından cevaplaması için vardır: kodda piksel cinsinden
-    eşik yazmak yerine gerçek ölçüden türetilir. Görüntünün merkezinde ve
-    düzlemin kameraya dik olduğu varsayımıyla hesaplanır; eğik bakışta
-    kenarlara doğru sapar.
+    It exists so the detector can answer "how many pixels wide a circle should I look
+    for" from the hole diameter in millimetres in settings: instead of writing pixel
+    thresholds in code, they are derived from the real size. Computed at the image
+    centre assuming the plane is perpendicular to the camera; with a tilted view it
+    drifts towards the edges.
     """
     height_difference = abs(camera_pose_in_world.position_m[2] - plane_height_m)
     _, _, view_direction = frames.axes(camera_pose_in_world)
@@ -185,7 +186,7 @@ def metres_per_pixel(
 
 
 def angle_distance_rad(left_side: Sequence[float], right_side: Sequence[float]) -> float:
-    """İki yön vektörü arasındaki açı — ışın karşılaştırmalarında kullanılır."""
+    """Angle between two direction vectors, used to compare rays."""
     left_array = np.asarray(left_side, dtype=np.float64)
     right_array = np.asarray(right_side, dtype=np.float64)
     cross_sum = float(np.linalg.norm(np.cross(left_array, right_array)))

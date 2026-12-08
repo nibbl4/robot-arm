@@ -1,22 +1,21 @@
-"""Ölçümü parça modeline oturtan katman — deliklere kimlik veren yer.
+"""The layer that fits the measurement to the part model: where holes get identities.
 
-Dedektör "şurada koyu bir leke var" der; model "bu parçada şu delikler var"
-der. Aradaki köprü burasıdır: hangi lekenin hangi delik olduğunu ve dolayısıyla
-parçanın nerede durduğunu söyler.
+The detector says "there is a dark blob here"; the model says "this part has
+these holes". This is the bridge: it says which blob is which hole, and therefore
+where the part is.
 
-Bunun olmadığı bir hatta hangi deliğe vida gideceği söylenemez: dedektörün
-döndürdüğü n tane leke isimsizdir. Vidalama sırası, atlanacak pim delikleri,
-eksik delik uyarısı — hepsi kimlik ister.
+Without it, a line cannot say which hole gets the screw: the n blobs the detector
+returns are nameless. Screwing order, pin holes to skip, missing hole warnings
+all need identity.
 
-**Dedektör arayüzü bu modül için değişmez** (PROJE.md §12). Eşleştirici
-dedektörün çıktısını tüketir; dedektör eşleştiriciyi tanımaz.
+The detector interface does not change for this module (PROJE.md §12). The
+matcher consumes the detector's output; the detector does not know the matcher.
 
-Çözülen dönüşüm 2 boyutlu ve KATIDIR: x, y, yaw. Ölçek serbest bırakılmaz,
-çünkü ölçek biliniyor (1.0) ve serbest bırakılırsa çözücü parçayı büyütüp
-küçülterek artığı yapay olarak düşürür — 144 mm yarı köşegende %1'lik bir
-ölçek sapması 1.44 mm konum hatası gizler. Ölçeğin 1.0'dan sapması bizim için
-bir hata sinyalidir (yanlış parça, yanlış yüzey yüksekliği); onu serbest
-bırakmak sinyali yok etmek olurdu.
+The transform solved for is 2D and rigid: x, y, yaw. Scale is not left free,
+because it is known (1.0), and if freed the solver grows or shrinks the part to
+lower the residual artificially: a 1% scale error over a 144 mm half diagonal
+hides 1.44 mm of position error. For us a scale away from 1.0 is an error signal
+(wrong part, wrong surface height); freeing it would destroy the signal.
 """
 
 from __future__ import annotations
@@ -34,7 +33,7 @@ from vision.detector import KIND_HOLE, Detection
 
 _logger = logging.getLogger(__name__)
 
-# Oturtma neden geçersiz — operatöre gösterilecek sebepler.
+# Why a fit is invalid: reasons shown to the operator.
 REASON_OK = "ok"
 REASON_TOO_FEW_DETECTIONS = "too_few_detections"
 REASON_NO_HYPOTHESIS = "no_hypothesis"
@@ -44,7 +43,7 @@ REASON_TOO_FEW_INLIERS = "too_few_inliers"
 
 @dataclass(frozen=True)
 class MatchedHole:
-    """Bir model deliği ile onu gösteren tespitin eşleşmesi."""
+    """Match of a model hole with the detection that shows it."""
 
     model: HoleModel
     detection: Detection
@@ -53,18 +52,19 @@ class MatchedHole:
 
 @dataclass(frozen=True)
 class Fit:
-    """Modelin görüntüye oturtulmuş hâli.
+    """The model fitted to the image.
 
-    parca_pozu_dunyada: n delikten en küçük karelerle çözülmüş poz. Tek bir
-        delikten ya da konturdan değil, bütün eşleşen deliklerden geldiği için
-        rastgele hata ~sqrt(n) azalır.
-    eksik_model_delikleri: modelde var, görüntüde yok. Delik açılmamış ya da
-        tıkanmış olabilir — bu bilgi modelsiz bir hatta HİÇ elde edilemez.
-    eslesmeyen_tespitler: görüntüde var, modelde yok. Işık yansıması, çapak,
-        yabancı cisim.
-    belirsiz: aynı tespitleri BAŞKA deliklere atayan, neredeyse aynı iyilikte
-        bir çözüm daha var. Simetrik parçada olur; kimlik güvenilmez demektir.
-    gecerli: False ise bu parça bu model değildir — hat durdurulmalıdır.
+    part_pose_in_world: pose solved by least squares from n holes. Because it comes
+        from all matched holes, not one hole or the contour, random error drops by
+        ~sqrt(n).
+    missing_model_holes: in the model, not in the image. The hole may not be drilled
+        or may be blocked; a line without a model can never get this information.
+    unmatched_detections: in the image, not in the model. Reflection, burr, foreign
+        object.
+    ambiguous: there is another, almost equally good solution assigning the same
+        detections to other holes. It happens with a symmetric part and means the
+        identity is unreliable.
+    valid: if False, this part is not this model and the line should stop.
     """
 
     part_pose_in_world: Optional[Pose]
@@ -88,21 +88,21 @@ def fit_pose(
     model: PartModel,
     vision_cfg: dict[str, Any],
 ) -> Fit:
-    """Delik tespitlerini modele oturtur ve kimlikleri atar.
+    """Fits the hole detections to the model and assigns identities.
 
-    Yöntem: tam numaralandırmalı inlier oylaması. Her (tespit çifti, model
-    çifti) bir dönüşüm hipotezi verir; hipotezler oy sayısına (eşiği tutan
-    eşleşme sayısı) göre yarışır; kazananın inlier'larıyla nihai çözüm
-    en küçük karelerle hesaplanır.
+    Method: inlier voting with full enumeration. Every (detection pair, model pair)
+    gives a transform hypothesis; hypotheses compete on vote count (matches within
+    the threshold); the final solution is computed by least squares from the inliers
+    of the winner.
 
-    Skor olarak artık RMS'i KULLANILMAZ. RMS bütün noktaları eşit dinler:
-    tek bir sahte leke (yansıma, çapak) çözümü kendine çeker ve açıyı bozar.
-    Oy sayısı bu etkiye kapalıdır — aykırı değer oy veremez, sadece oy
-    veremeyenler arasında kalır. Bu, RANSAC'ın çekirdek fikridir; burada
-    rastgele örnekleme yerine TAM numaralandırmayla uygulanır, çünkü delik
-    sayısı küçüktür (7 nokta -> 21 çift): bütün hipotezler zaten sayılabiliyorken
-    rastgele örneklemenin garantili aramaya üstünlüğü yoktur, üstelik
-    belirlenimcilik kazanırız — aynı görüntü her koşuda aynı sonucu verir.
+    The RMS residual is not used as the score. RMS listens to all points equally: a
+    single false blob (reflection, burr) pulls the solution towards itself and spoils
+    the angle. Vote count is closed to this effect: an outlier cannot vote, it only
+    stays among those that do not. This is the core idea of RANSAC, applied here with
+    full enumeration instead of random sampling, because the number of holes is small
+    (7 points -> 21 pairs): when all hypotheses can be counted anyway, random
+    sampling has no advantage over a guaranteed search, and we gain determinism, the
+    same image giving the same result on every run.
     """
     cfg = settings.get(vision_cfg, "matcher")
     max_residual_m = float(settings.get(cfg, "max_residual_m"))
@@ -121,8 +121,9 @@ def fit_pose(
     ]
     model_xy = [d.center_xy_in_part_m for d in model_holes]
 
-    # Hipotez ön elemesi: iki nokta arasındaki MESAFE dönmeyle değişmez.
-    # Mesafeleri uyuşmayan çiftler hiç denenmez — hipotez sayısını düşürür.
+    # Hypothesis prefilter: the distance between two points does not change under
+    # rotation. Pairs whose distances disagree are not tried at all, which lowers
+    # the number of hypotheses.
     distance_margin = max_residual_m * distance_margin_factor
 
     best: Optional[_Candidate] = None
@@ -133,8 +134,8 @@ def fit_pose(
         if candidate is None:
             continue
         if best is None or candidate.is_better(best):
-            # Eski en iyi, yeni en iyiden FARKLI bir atama yapıyorsa
-            # belirsizlik adayı olarak saklanır.
+            # If the previous best makes a different assignment from the new best, it
+            # is kept as an ambiguity candidate.
             if best is not None and best.assignment != candidate.assignment:
                 if best_distinct is None or best.is_better(best_distinct):
                     best_distinct = best
@@ -159,19 +160,19 @@ def fit_pose(
     )
 
 
-# --- iç yapılar -----------------------------------------------------------
+# --- internal structures --------------------------------------------------
 
 
 @dataclass(frozen=True)
 class _Candidate:
-    """Bir dönüşüm hipotezi ve onun oyu.
+    """A transform hypothesis and its vote.
 
-    atama: (tespit indeksi -> model indeksi) eşleşmeleri, sıralı demet.
-        Belirsizlik bu kümeye bakılarak anlaşılır: iki çözüm aynı tespitleri
-        FARKLI deliklere atıyorsa gerçekten rakiptirler. Aynı atamayı veren
-        yüzlerce hipotez (aynı çözüme götüren farklı nokta çiftleri) birbirinin
-        rakibi değildir; onları rakip saymak her oturtmayı "belirsiz"
-        göstermek olurdu.
+    assignment: (detection index -> model index) matches, as an ordered tuple.
+        Ambiguity is judged from this set: two solutions are real rivals if they
+        assign the same detections to different holes. Hundreds of hypotheses giving
+        the same assignment (different point pairs leading to one solution) are not
+        rivals of each other; counting them as such would make every fit
+        "ambiguous".
     """
 
     yaw_rad: float
@@ -180,7 +181,7 @@ class _Candidate:
     residual_rms_m: float
 
     def is_better(self, other: "_Candidate") -> bool:
-        """Önce oy sayısı, eşitlikte artık. Artık ASLA tek başına karar vermez."""
+        """Vote count first, residual on a tie. The residual never decides alone."""
         if len(self.assignment) != len(other.assignment):
             return len(self.assignment) > len(other.assignment)
         return self.residual_rms_m < other.residual_rms_m
@@ -192,10 +193,10 @@ def _hypotheses(
     distance_margin: float,
     yaw_range: Optional[tuple[float, float]],
 ):
-    """(yaw, öteleme) hipotezlerini üretir.
+    """Produces (yaw, translation) hypotheses.
 
-    İki nokta bir katı dönüşümü tam belirler: yaw kenarın yön farkından,
-    öteleme ise ağırlık merkezlerinden çıkar.
+    Two points fully determine a rigid transform: yaw comes from the direction
+    difference of the edge, translation from the centroids.
     """
     for i, j in itertools.combinations(range(len(detection_xy)), 2):
         t_first, t_last = detection_xy[i], detection_xy[j]
@@ -206,7 +207,7 @@ def _hypotheses(
             if abs(math.dist(m_first, m_last) - t_distance) > distance_margin:
                 continue
 
-            # İki yönlendirme: (i->a, j->b) ve (i->b, j->a).
+            # Two orientations: (i->a, j->b) and (i->b, j->a).
             for model_first, model_last in ((m_first, m_last), (m_last, m_first)):
                 yaw = math.atan2(t_last[1] - t_first[1], t_last[0] - t_first[0]) - math.atan2(
                     model_last[1] - model_first[1], model_last[0] - model_first[0]
@@ -218,14 +219,15 @@ def _hypotheses(
 
 
 def _yaw_allowed(yaw: float, interval: Optional[tuple[float, float]]) -> bool:
-    """Yönelim önceli — 180° simetri belirsizliğini kıran adım.
+    """Orientation prior, the step that breaks the 180° symmetry ambiguity.
 
-    Bu plakanın hem delik ızgarası hem dikdörtgen konturu 180° dönme altında
-    kendisiyle örtüşür; görüntüde ayırt edici hiçbir şey yoktur. Parça fiziksel
-    olarak simetrikse kamera da simetrik görür — bunun görüntüden çözümü
-    yoktur. Çözüm bilgiden gelir: bantta besleme yönü bellidir.
+    Both the hole grid and the rectangular outline of this plate map onto themselves
+    under a 180° rotation; nothing in the image distinguishes them. If the part is
+    physically symmetric the camera sees it symmetrically, and there is no solution
+    from the image. The solution comes from knowledge: the feed direction on the
+    conveyor is known.
 
-    Aralık None ise eleme yapılmaz; belirsizlik raporlanır, uydurulmaz.
+    If the range is None nothing is filtered; the ambiguity is reported, not made up.
     """
     if interval is None:
         return True
@@ -298,10 +300,10 @@ def _one_to_one_match(
     model_xy: list[tuple[float, float]],
     max_residual_m: float,
 ) -> tuple[tuple[int, int], ...]:
-    """Eşiği tutan eşleşmeleri bire bir kurar — inlier'lar.
+    """Builds one to one matches within the threshold: the inliers.
 
-    Bire birlik şart: iki ayrı leke aynı deliğe eşlenirse delik sayısı
-    doğru görünür ama kimlikler yanlıştır. En yakın çift önce alınır.
+    One to one is required: if two blobs map to the same hole, the hole count looks
+    right but the identities are wrong. The closest pair is taken first.
     """
     candidates = []
     for detection_index, detection_point in enumerate(detection_xy):
@@ -328,10 +330,10 @@ def _least_squares(
     detection_xy: list[tuple[float, float]],
     model_xy: list[tuple[float, float]],
 ) -> tuple[float, tuple[float, float]]:
-    """Katı 2B dönüşümün kapalı form çözümü (x, y, yaw; ölçek sabit 1.0).
+    """Closed form solution of the rigid 2D transform (x, y, yaw; scale fixed at 1.0).
 
-    Ağırlık merkezleri üst üste getirilir, kalan dönme tek bir atan2 ile
-    çıkar. Yalnız inlier'larla çağrılır.
+    The centroids are brought together and the remaining rotation comes from a single
+    atan2. Called with inliers only.
     """
     detection_points = [detection_xy[i] for i, _ in assignment]
     model_points = [model_xy[j] for _, j in assignment]
@@ -367,13 +369,13 @@ def _build_result(
     min_inlier_ratio: float,
     ambiguity_ratio: float,
 ) -> Fit:
-    """Kazanan hipotezi en küçük karelerle rafine eder ve raporu kurar."""
-    # İki noktadan çıkan hipotez kaba bir başlangıçtır; nihai çözüm bütün
-    # inlier'lardan gelir. Rastgele hata burada ~sqrt(n) azalır.
+    """Refines the winning hypothesis by least squares and builds the report."""
+    # The hypothesis from two points is a rough start; the final solution comes
+    # from all inliers. Random error drops by ~sqrt(n) here.
     yaw, translation = _least_squares(best.assignment, detection_xy, model_xy)
     assignment = _one_to_one_match(yaw, translation, detection_xy, model_xy, max_residual_m)
     if len(assignment) >= 2:
-        # Rafine çözüm daha çok delik yakalamış olabilir; bir kez daha çöz.
+        # The refined solution may have caught more holes; solve once more.
         yaw, translation = _least_squares(assignment, detection_xy, model_xy)
     else:
         assignment = best.assignment
@@ -396,9 +398,9 @@ def _build_result(
     matched_detection_indices = {i for i, _ in assignment}
     matched_model_indices = {j for _, j in assignment}
 
-    # Belirsizlik: aynı tespitleri BAŞKA deliklere atayan, neredeyse aynı
-    # iyilikte bir çözüm daha varsa kimlik güvenilmezdir. Simetrik parçada
-    # yönelim önceli yoksa tam olarak bu olur.
+    # Ambiguity: if there is another almost equally good solution assigning the same
+    # detections to other holes, identity is unreliable. This is exactly what happens
+    # with a symmetric part and no orientation prior.
     ambiguous = bool(
         best_distinct is not None
         and len(best.assignment) > 0
@@ -451,14 +453,14 @@ def _part_pose(
     detections: list[Detection],
     model: PartModel,
 ) -> Pose:
-    """Parça merkezinin dünya pozu.
+    """World pose of the part centre.
 
-    x-y çözümden gelir. z ölçülen bir büyüklük değildir: delik ağızları
-    plakanın ÜST yüzeyindedir, parça merkezi ise yarım kalınlık altındadır.
-    Bu çıkarma yapılmazsa poz sistematik olarak yarım kalınlık kadar yüksek
-    çıkar ve gerçek pozla karşılaştırıldığında tam o kadar "sapma" ölçülür —
-    ölçülen şey dedektörün hatası değil, iki farklı noktanın karşılaştırılması
-    olur.
+    x-y come from the solution. z is not a measured quantity: the hole mouths are on
+    the top surface of the plate and the part centre is half a thickness below.
+    Without this subtraction the pose comes out systematically high by half a
+    thickness, and compared with the true pose exactly that much "error" is measured:
+    what would be measured is not the detector's error but a comparison of two
+    different points.
     """
     top_surface_z = sum(t.pose_in_world.position_m[2] for t in detections) / len(detections)
     center_z = top_surface_z - model.body_size_m[2] / 2.0

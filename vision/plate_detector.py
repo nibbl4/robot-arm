@@ -1,22 +1,23 @@
-"""Delikli plaka dedektörü — klasik OpenCV.
+"""Drilled plate detector, classical OpenCV.
 
-Detector arayüzünün ilk uygulaması. Görüntüden plakayı ve delikleri bulur,
-her birini dünya koordinatına taşıyıp Tespit olarak döndürür.
+First implementation of the Detector interface. It finds the plate and holes in
+the image, takes each into world coordinates and returns them as Detections.
 
-İki kural bu dosyanın biçimini belirledi (PROJE.md §4):
+Two rules shaped this file (PROJE.md §4):
 
-  - Dönen hiçbir şeyde piksel yok. Piksel bu modülün içinde kalır.
-  - Burada robotun ne yapacağına dair bilgi yok. Hangi deliğe gidileceği,
-    hangi sırayla gidileceği bu modülün konusu değildir.
+  - Nothing returned contains pixels. Pixels stay inside this module.
+  - There is no information here about what the robot will do. Which hole to go
+    to and in what order is not this module's subject.
 
-Dedektörün parçayı tanıması ise gereklidir ve serbesttir: ne aradığını
-bilmeyen dedektör olmaz. Parça ölçüleri config/parts/*.yaml'dan gelir.
+The detector knowing the part is necessary and allowed: there is no detector
+that does not know what it looks for. Part dimensions come from
+config/parts/*.yaml.
 
-TASARIM NOTU — neden delik konumları plaka konturundan türetilmiyor:
-Plaka 6 mm kalındır. Eğik bakışta yan duvarı da siluete girer ve kontur uzak
-kenarda ~2.5 mm dışarı kayar. Bu yanlılık plakadan deliklere taşınmasın diye
-plaka konturu yalnızca "nerede delik arayayım" maskesi olarak kullanılır;
-her delik kendi ışınıyla, bağımsız olarak dünyaya taşınır.
+Design note, why hole positions are not derived from the plate contour: the plate
+is 6 mm thick. In a tilted view its side wall joins the silhouette and the contour
+shifts ~2.5 mm outwards at the far edge. So that this bias is not carried from the
+plate to the holes, the plate contour is used only as the "where to look for
+holes" mask; each hole is taken to the world independently with its own ray.
 """
 
 from __future__ import annotations
@@ -46,17 +47,17 @@ from vision.diagnostics import Diagnostics, HoleFiltering
 
 _logger = logging.getLogger(__name__)
 
-_PLANE_BOTTOM = "dip"
+_PLANE_BOTTOM = "bottom"
 _PLANE_MOUTH = "mouth"
 
 _THRESHOLD_OTSU = "otsu"
 
 
 class _PlateSearch(NamedTuple):
-    """Plaka aramasının sonucu — bulunan kutu ve aramanın kendisi.
+    """Result of the plate search: the box found and the search itself.
 
-    elenen_kutu, kutu None iken doludur: alan süzgecine takılan EN BÜYÜK
-    kontur. İkisi aynı anda dolu olmaz.
+    rejected_box is filled when box is None: the largest contour caught by the area
+    filter. The two are never filled at once.
     """
 
     box: Optional[np.ndarray]
@@ -65,7 +66,7 @@ class _PlateSearch(NamedTuple):
 
 
 def _empty_filtering() -> HoleFiltering:
-    """Delik aramasının hiç başlamadığı hâl — yüzey parlaklığı ölçülemedi."""
+    """The state where the hole search never started: surface brightness not measurable."""
     return HoleFiltering(
         contour=0, out_of_area=0, clipped=0, no_center=0,
         projection_error=0, accepted=0,
@@ -73,12 +74,11 @@ def _empty_filtering() -> HoleFiltering:
 
 
 class _HoleSearch(NamedTuple):
-    """Delik aramasının sonucu — bulunanlar VE elenenler.
+    """Result of the hole search: what was found and what was dropped.
 
-    `_PlakaAramasi`'nın ikizi ve aynı sebeple var: arama kendini
-    raporlamazsa "neden bulunamadı" sorusunun cevabı fonksiyonun içinde
-    kalır. Faz 18 PR 6a'ya kadar dört eleme kapısının üçü hiçbir iz
-    bırakmıyordu.
+    The twin of `_PlateSearch`, existing for the same reason: if a search does not
+    report itself, the answer to "why was it not found" stays inside the function.
+    Until phase 18 PR 6a, three of the four filtering gates left no trace.
     """
 
     detections: list
@@ -86,7 +86,7 @@ class _HoleSearch(NamedTuple):
 
 
 class PlateDetector(Detector):
-    """Açık renkli plaka üzerindeki koyu delikleri bulan klasik dedektör."""
+    """Classical detector finding dark holes on a light plate."""
 
     def __init__(
         self,
@@ -94,11 +94,11 @@ class PlateDetector(Detector):
         part_cfg: dict[str, Any],
         cell_cfg: dict[str, Any],
     ) -> None:
-        # Üç ayar üç ayrı soruyu cevaplar ve karıştırılmazlar:
-        #   vision_cfg  ALGILAMA eşikleri (nasıl bakılır)
-        #   parca_cfg   parçanın FİZİKSEL ölçüleri (ne aranır) — yalnız
-        #               parca.* okunur, simulasyon.* bölümüne BAKILMAZ
-        #   hucre_cfg   çalışma yüzeyinin yüksekliği (nereye bakılır)
+        # Three settings answer three separate questions and are not mixed:
+        #   vision_cfg  detection thresholds (how to look)
+        #   part_cfg    physical dimensions of the part (what to look for); only
+        #               part.* is read, the simulation.* section is not looked at
+        #   cell_cfg    height of the work surface (where to look)
         self._cfg = vision_cfg
         self._part_cfg = part_cfg
         self._cell_cfg = cell_cfg
@@ -111,16 +111,16 @@ class PlateDetector(Detector):
                 f"unknown hole projection plane: {self._projection_plane}"
             )
 
-        # Eşikleme yöntemi tek seçenekli ama ayardan DOĞRULANIR. Okunmasaydı
-        # 'esikleme: adaptif' yazan biri sessizce Otsu ile koşar ve ayarın
-        # yalan söylediğini ancak sonuçlar tutmayınca anlardı.
+        # The thresholding method has a single option but is verified from settings.
+        # If it were not read, someone writing 'thresholding: adaptive' would silently
+        # run with Otsu and only learn that the setting lies when results do not add up.
         self._thresholding = str(settings.get(vision_cfg, "detector.plate.thresholding"))
         if self._thresholding != _THRESHOLD_OTSU:
             raise DetectorError(
                 f"unknown plate thresholding method: {self._thresholding}"
             )
 
-    # --- arayüz ----------------------------------------------------------
+    # --- interface -------------------------------------------------------
 
     def find(
         self,
@@ -128,10 +128,10 @@ class PlateDetector(Detector):
         intrinsics_of: Intrinsics,
         camera_pose_in_world: Pose,
     ) -> list[Detection]:
-        """Detector sözleşmesi — tanıyı atan ince sarmalayıcı.
+        """The Detector contract: a thin wrapper that drops the diagnostics.
 
-        Asıl yol `bul_ve_tani`. Tanı isteğe bağlı bir yetenek olduğu için
-        (vision/diagnostics.py) arayüz metodu sade kalıyor.
+        The real path is `find_with_diagnostics`. Diagnostics being an optional ability
+        (vision/diagnostics.py), the interface method stays plain.
         """
         return self.find_with_diagnostics(frame, intrinsics_of, camera_pose_in_world)[0]
 
@@ -141,12 +141,12 @@ class PlateDetector(Detector):
         intrinsics_of: Intrinsics,
         camera_pose_in_world: Pose,
     ) -> tuple[list[Detection], Diagnostics]:
-        """Tespitleri ve karenin teşhis sayılarını birlikte üretir.
+        """Produces the detections and the diagnostic numbers of the frame together.
 
-        Tanı ÜRETİLİR AMA HİÇBİR KARARA GİRMEZ (Faz 18 PR 4). Buradan dönen
-        `Tani` yalnız operatör ekranına gider; tek bir eşiği, elemeyi ya da
-        sınıflandırmayı beslemez. Kararın değişmemesi, §3 rakamlarının bit
-        düzeyinde kıpırdamamasının da sebebidir.
+        Diagnostics are produced but enter no decision (phase 18 PR 4). The
+        `Diagnostics` returned here only goes to the operator screen; it feeds no
+        threshold, filter or classification. That the decision does not change is also
+        why the §3 numbers do not move at the bit level.
         """
         if frame.color is None or frame.color.size == 0:
             raise DetectorError("empty frame")
@@ -154,8 +154,8 @@ class PlateDetector(Detector):
         gray = cv2.cvtColor(frame.color, cv2.COLOR_BGR2GRAY)
         top_surface_z = self._top_surface_height_m()
 
-        # Ölçek: bir pikselin plaka yüzeyinde kaç metreye denk geldiği. Bütün
-        # boyut eşikleri buradan türetilir; ayarda piksel yazmıyoruz.
+        # Scale: how many metres one pixel corresponds to on the plate surface. All
+        # size thresholds are derived from it; no pixels are written in settings.
         scale_m = projection.metres_per_pixel(
             intrinsics_of, camera_pose_in_world, top_surface_z
         )
@@ -171,23 +171,23 @@ class PlateDetector(Detector):
                 )
             )
         elif not bool(settings.get(self._cfg, "detector.plate.search_whole_image_if_missing")):
-            # Delik hiç aranmayacak; tanı yine de üretilir. Operatörün
-            # sayılara en çok ihtiyaç duyduğu an tam olarak budur.
+            # Holes will not be searched for; diagnostics are produced anyway. This is
+            # exactly when the operator needs the numbers most.
             return detections, self._make_diagnostics(
                 gray, None, search_result, scale_m, intrinsics_of,
                 camera_pose_in_world, top_surface_z,
             )
 
         mask = self._hole_search_mask(gray.shape, plate_box, scale_m)
-        # Parlaklık REFERANSI arama bölgesinden AYRI bir maskeden gelir:
-        # arama maskesi kenardaki deliği kırpmamak için plakanın dışına
-        # bilerek taşıyor (`maske_payi_delik_capi_kati`), ama oradaki koyu
-        # masa yüzeyin parlaklığını tarif etmez.
+        # The brightness reference comes from a mask separate from the search
+        # region: the search mask deliberately extends beyond the plate so as not
+        # to clip a hole at the edge (`mask_margin_hole_diameters`), but the dark
+        # table there does not describe the brightness of the surface.
         reference_mask = self._plate_mask(gray.shape, plate_box)
-        # Yüzey parlaklığı `_delikleri_bul`dan BURAYA taşındı: tanının
-        # bildirdiği sayı, dedektörün fiilen kullandığı sayı olmalı.
-        # Argüman kimliği ve çağrı sırası korundu — arama maskesi, referans
-        # maske değil (aşağıdaki iki kullanım için gerekçesi orada).
+        # Surface brightness was moved here from `_find_holes`: the number the
+        # diagnostics report has to be the one the detector actually uses.
+        # Argument identity and call order were kept: the search mask, not the
+        # reference mask (the reason for the two uses below is given there).
         surface_brightness = self._surface_brightness(gray, mask)
         hole_search = self._find_holes(
             gray, mask, reference_mask, surface_brightness, scale_m,
@@ -195,10 +195,10 @@ class PlateDetector(Detector):
         )
         detections.extend(hole_search.detections)
 
-        # KARE BAŞINA TEK ÖZET SATIRI (Faz 18 PR 6a). Aday başına satır
-        # yazmak günlüğü kullanılamaz hâle getirirdi: bozulmamış sahnede
-        # bile kare başına onlarca leke eleniyor. Toplamlar ise elemenin
-        # hangi KAPIDA yoğunlaştığını tek bakışta söylüyor.
+        # One summary line per frame (phase 18 PR 6a). A line per candidate
+        # would make the log unusable: even in an undegraded scene dozens of
+        # blobs are dropped per frame. Totals tell at a glance at which gate
+        # the filtering concentrates.
         filtering = hole_search.filtering
         log.event(
             _logger, "hole_filtering",
@@ -215,19 +215,19 @@ class PlateDetector(Detector):
             camera_pose_in_world, top_surface_z, surface_brightness, filtering,
         )
 
-    # --- plaka -----------------------------------------------------------
+    # --- plate -----------------------------------------------------------
 
     def _find_plate(self, gray: np.ndarray, scale_m: float) -> "_PlateSearch":
-        """Plakanın köşe noktalarını (4x2 piksel) arar ve ARAMAYI raporlar.
+        """Searches for the corner points of the plate (4x2 pixels) and reports the search.
 
-        Plaka masadan açık renklidir; Otsu iki kümeyi ayırır.
+        The plate is lighter than the table; Otsu separates the two clusters.
 
-        Bulunamadığında eskiden yalnız None dönüyordu ve alan süzgecine
-        takılan en büyük kontur sessizce atılıyordu. Oysa operatörün beyan
-        hatasını gösteren tek kanıt odur: plaka boyu 0.12 yerine 12 yazılınca
-        beklenen alan 10000 kat büyür, gerçek plaka süzgece takılır ve
-        sistem "plaka yok" demekten başka bir şey söyleyemez
-        (ui/form.py:17-19). Aday artık atılmıyor, tanıya geçiyor.
+        When not found it used to return only None, and the largest contour caught by the
+        area filter was silently thrown away. Yet that is the only evidence of an
+        operator declaration error: if the plate size is typed as 12 instead of 0.12, the
+        expected area grows 10000x, the real plate is caught by the filter and the system
+        can say nothing but "no plate" (ui/form.py). The candidate is no longer thrown
+        away; it goes into the diagnostics.
         """
         _, binary = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
         contours, _ = cv2.findContours(binary, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
@@ -263,11 +263,11 @@ class PlateDetector(Detector):
         camera_pose_in_world: Pose,
         top_surface_z: float,
     ) -> Detection:
-        """Plaka pozunu dünya çerçevesinde üretir.
+        """Produces the plate pose in the world frame.
 
-        Açı, OpenCV'nin minAreaRect açı gelenekleriyle uğraşmadan hesaplanır:
-        dört köşe dünyaya taşınır, en uzun kenarın yönü yaw'ı verir. Böylece
-        perspektif de doğru hesaba katılmış olur.
+        The angle is computed without dealing with the angle conventions of OpenCV's
+        minAreaRect: the four corners are taken to the world and the direction of the
+        longest edge gives the yaw. That also accounts for perspective correctly.
         """
         corners_in_world = [
             projection.project_to_plane(
@@ -287,8 +287,8 @@ class PlateDetector(Detector):
                 longest, longest_length = edge, length
 
         yaw = math.atan2(longest[1], longest[0])
-        # Plaka dikdörtgeni 180 derecede simetriktir; yaw yarım tura indirgenir
-        # ki gerçek değerle karşılaştırma anlamlı olsun.
+        # The plate rectangle is 180 degree symmetric; yaw is reduced to half a turn
+        # so that comparison with the true value is meaningful.
         yaw = (yaw + math.pi / 2.0) % math.pi - math.pi / 2.0
 
         return Detection(
@@ -297,22 +297,21 @@ class PlateDetector(Detector):
             confidence=1.0,
             attributes={
                 "long_edge_m": longest_length,
-                # Dört köşe DÜNYA çerçevesinde bildirilir — piksel değil,
-                # yani dosya başındaki "dönen hiçbir şeyde piksel yok"
-                # kuralı duruyor. Zaten yukarıda hesaplanıyordu ve atılıyordu.
+                # The four corners are reported in the world frame, not pixels, so the
+                # "nothing returned contains pixels" rule at the top of the file holds.
+                # They were computed above anyway and thrown away.
                 #
-                # Merkez+yaw+kenar uzunluklarından yeniden kurulan dikdörtgen
-                # YETMEZ: o, dünya düzleminde kusursuz bir dikdörtgen olur.
-                # Gerçek kontur ise köşeleri tek tek ışınla düşürülmüş
-                # perspektif dörtgenidir ve operatörün önizlemeden alması
-                # gereken bilgi tam olarak aradaki farktır — plaka çarpık mı
-                # duruyor, bir köşesi kadrajdan taşıyor mu.
+                # A rectangle rebuilt from centre, yaw and edge lengths is not enough: it
+                # would be a perfect rectangle in the world plane. The real contour is
+                # the perspective quadrilateral whose corners were projected one by one,
+                # and the difference is exactly what the operator needs from the preview:
+                # is the plate lying askew, does a corner leave the frame.
                 "corners_in_world": tuple(
                     (float(corner[0]), float(corner[1]), float(corner[2]))
                     for corner in corners_in_world
                 ),
-                # Plaka pozu bilgilendirme içindir; delik konumları buradan
-                # türetilmez (dosya başındaki tasarım notu).
+                # The plate pose is informative; hole positions are not derived from
+                # it (design note at the top of the file).
                 "not_used_in_hole_computation": True,
             },
         )
@@ -321,19 +320,19 @@ class PlateDetector(Detector):
     def _plate_mask(
         size: tuple[int, int], plate_box: Optional[np.ndarray]
     ) -> np.ndarray:
-        """Yalnız plakanın kapladığı bölge — GENİŞLETİLMEMİŞ.
+        """Only the region the plate covers, undilated.
 
-        Arama maskesinden ayrı durmasının sebebi ölçüldü (2026-09-22):
-        parlaklık alanı genişletilmiş maskeden hesaplandığında kenar
-        bloklarının persentili masa ile plaka arasına düşüyor, eskiden TEK
-        PARÇA olup alan süzgecine takılan koyu masa halkası PARÇALANIYOR ve
-        parçalar delik boyutuna iniyordu. Bozulmamış sahnede 10 turda 13
-        yanlış tespit çıktı (merkeze 63-65 mm, yani plakanın dışında;
-        solidity 0.92, parlaklık oranı 0.76 — gerçek delikler 0.09 / 0.55).
+        The reason it is separate from the search mask was measured (2026-09-22): when
+        the brightness field was computed from the dilated mask, the percentile of edge
+        blocks fell between table and plate, the dark table ring that used to be one piece
+        caught by the area filter broke apart, and the pieces came down to hole size. In
+        an undegraded scene 13 false detections appeared in 10 rounds (63-65 mm from the
+        centre, that is outside the plate; solidity 0.92, brightness ratio 0.76, while
+        real holes are 0.09 / 0.55).
 
-        Arama bölgesi ile parlaklık referansının farklı şeyler olduğu
-        buradan görüldü: biri "nereye bakayım", diğeri "yüzey ne kadar
-        parlak". Plaka bulunamadıysa referans yoktur ve None döner.
+        This showed that the search region and the brightness reference are different
+        things: one is "where do I look", the other "how bright is the surface". With no
+        plate there is no reference and None is returned.
         """
         if plate_box is None:
             return None
@@ -347,7 +346,7 @@ class PlateDetector(Detector):
         plate_box: Optional[np.ndarray],
         scale_m: float,
     ) -> np.ndarray:
-        """Deliklerin aranacağı bölge. Plaka yoksa tüm görüntü."""
+        """Region to search for holes. The whole image if there is no plate."""
         mask = np.zeros(size, dtype=np.uint8)
         if plate_box is None:
             mask[:] = 255
@@ -355,7 +354,7 @@ class PlateDetector(Detector):
 
         cv2.fillPoly(mask, [plate_box.astype(np.int32)], 255)
 
-        # Kenara denk gelen delik kırpılmasın diye maske biraz genişletilir.
+        # The mask is widened a little so that a hole at the edge is not clipped.
         diameter_m = float(settings.get(self._part_cfg, "part.holes.diameter_m"))
         margin_px = int(
             round(
@@ -370,7 +369,7 @@ class PlateDetector(Detector):
             mask = cv2.dilate(mask, kernel)
         return mask
 
-    # --- delikler --------------------------------------------------------
+    # --- holes -----------------------------------------------------------
 
     def _find_holes(
         self,
@@ -383,19 +382,19 @@ class PlateDetector(Detector):
         camera_pose_in_world: Pose,
         top_surface_z: float,
     ) -> "_HoleSearch":
-        # `yuzey_parlakligi` artık çağırandan geliyor (bkz. `bul_ve_tani`);
-        # hesabı ve kullanımı değişmedi.
+        # `surface_brightness` now comes from the caller (see `find_with_diagnostics`);
+        # its computation and use are unchanged.
         if surface_brightness <= 0.0:
             return _HoleSearch([], _empty_filtering())
 
-        # Yüzey parlaklığı TEK SAYI DEĞİL, uzamsal bir alandır. Gerekçesi ve
-        # ölçümü `_yuzey_parlaklik_alani` docstring'inde.
+        # Surface brightness is not a single number but a spatial field. Reason and
+        # measurement are in the `_surface_brightness_region` docstring.
         diameter_px = float(settings.get(self._part_cfg, "part.holes.diameter_m")) / scale_m
         window_px = diameter_px * float(
             settings.get(self._cfg, "detector.hole.brightness_window_hole_diameters")
         )
-        # Alan PLAKADAN ölçülür, arama bölgesinden değil. Plaka bulunamadıysa
-        # referans yok; o durumda eski davranış (tek sayı) korunur.
+        # The field is measured from the plate, not the search region. With no plate
+        # there is no reference, and the old behaviour (single number) is kept.
         surface_region = self._surface_brightness_region(
             gray,
             mask if reference_mask is None else reference_mask,
@@ -406,17 +405,16 @@ class PlateDetector(Detector):
         blob_threshold = surface_region * float(
             settings.get(self._cfg, "detector.hole.blob_threshold_ratio")
         )
-        # `leke_esigi` artık dizi; karşılaştırma piksel piksel yayılıyor.
+        # `blob_threshold` is now an array; the comparison broadcasts pixel by pixel.
         blobs = ((gray < blob_threshold) & (mask > 0)).astype(np.uint8) * 255
-        # RETR_LIST, RETR_EXTERNAL değil: maske plakanın biraz dışına taştığı
-        # için etrafındaki koyu masa, plakayı çevreleyen bir halka lekesi
-        # oluşturuyor. RETR_EXTERNAL yalnız en dıştaki konturu alır ve
-        # halkanın İÇİNDE kalan bütün delikleri düşürür. RETR_LIST hepsini
-        # verir; halkayı zaten alan süzgeci eler.
+        # RETR_LIST, not RETR_EXTERNAL: because the mask extends a little beyond the
+        # plate, the dark table around it forms a ring blob enclosing the plate.
+        # RETR_EXTERNAL takes only the outermost contour and drops every hole inside
+        # the ring. RETR_LIST gives them all; the area filter removes the ring anyway.
         contours, _ = cv2.findContours(blobs, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)
 
-        # Kırpılmış lekeleri elemek için arama bölgesinin bir piksellik kenarı
-        # çıkarılır; bu bölgeye değen kontur eksik görülmüş demektir.
+        # To drop clipped blobs, a one pixel edge of the search region is taken off;
+        # a contour touching it has been seen incompletely.
         inner_region = self._unclipped_region(mask)
 
         diameter_m = float(settings.get(self._part_cfg, "part.holes.diameter_m"))
@@ -431,11 +429,10 @@ class PlateDetector(Detector):
         empty_ratio = float(settings.get(self._cfg, "detector.hole.empty_brightness_ratio"))
 
         detections: list[Detection] = []
-        # DÖRT ELEME KAPISI DA SAYILIYOR (Faz 18 PR 6a). Üçü buraya kadar
-        # hiçbir iz bırakmıyordu; kırpılma sayılıyordu ama DEBUG'a
-        # yazıldığı için INFO ayarında hiç basılmıyordu. Sayaçlar hiçbir
-        # eşiğe girmez, sıra ve koşullar da değişmedi -- eleme davranışı
-        # birebir eskisi.
+        # All four filtering gates are counted (phase 18 PR 6a). Three left no
+        # trace until here; clipping was counted but logged at DEBUG, so it was
+        # never printed at INFO. The counters enter no threshold, and neither
+        # order nor conditions changed: filtering behaves exactly as before.
         out_of_area = 0
         clipped = 0
         no_center = 0
@@ -446,8 +443,8 @@ class PlateDetector(Detector):
                 out_of_area += 1
                 continue
 
-            # Kırpılmış leke alan süzgecini GEÇER ve merkezi kayar; eleme
-            # burada, alan kontrolünden hemen sonra yapılır.
+            # A clipped blob passes the area filter and its centre shifts; it is
+            # dropped here, right after the area check.
             if self._is_clipped(contour, inner_region):
                 clipped += 1
                 continue
@@ -458,9 +455,10 @@ class PlateDetector(Detector):
                 no_center += 1
                 continue
 
-            # Payda da YEREL: lekenin durduğu yerdeki yüzey parlaklığı. Tek
-            # sayı kullanılsaydı gradyanın karanlık ucundaki DOLU delik, boş
-            # sanılırdı — kol vidanın üstüne inerdi (§3'ün en pahalı hatası).
+            # The denominator is local too: the surface brightness where the blob
+            # is. With a single number, a filled hole at the dark end of a
+            # gradient would be taken for empty and the arm would go down onto the
+            # screw (the most expensive error of §3).
             sample_x = min(max(int(round(center_pixel[0])), 0), gray.shape[1] - 1)
             sample_y = min(max(int(round(center_pixel[1])), 0), gray.shape[0] - 1)
             local_surface = float(surface_region[sample_y, sample_x])
@@ -475,17 +473,16 @@ class PlateDetector(Detector):
                     intrinsics_of, camera_pose_in_world, center_pixel, plane_z
                 )
             except projection.ProjectionError:
-                # BU SATIR 6a'NIN CIKIS NOKTASIYDI: aday hiçbir iz
-                # bırakmadan düşüyordu ve gerçek hücrede "delik neden
-                # bulunamadı" sorusunun cevabı burada kayboluyordu.
+                # This line was the starting point of 6a: the candidate dropped
+                # without any trace, and in a real cell the answer to "why was
+                # the hole not found" got lost here.
                 projection_error += 1
                 continue
 
-            # Işın hangi düzlemle kesilirse kesilsin, BİLDİRİLEN nokta deliğin
-            # AĞZIDIR: kol oraya inecek, sapma oraya göre ölçülecek. Kesişim
-            # düzlemi yalnız doğru x-y'yi elde etmek için kullanılan bir araçtır;
-            # onun z'sini dışarı sızdırmak, üst katmanın deliği yüzeyin altında
-            # sanmasına yol açardı.
+            # Whatever plane the ray is intersected with, the reported point is the
+            # mouth of the hole: the arm goes there and the error is measured against
+            # it. The intersection plane is only a tool to get the right x-y; leaking
+            # its z would make the upper layer think the hole is below the surface.
             position_in_world = (intersection[0], intersection[1], top_surface_z)
 
             detections.append(
@@ -500,20 +497,20 @@ class PlateDetector(Detector):
                         "diameter_m": 2.0 * math.sqrt(area / math.pi) * scale_m,
                         "solidity": solidity,
                         "brightness_ratio": brightness_ratio,
-                        # Dairesellik yalnız TEŞHİS için bildirilir, eleme
-                        # yapmaz ve kapatılamaz: kontur çevresi ayrıklaştırma
-                        # yüzünden fazla ölçülür, kusursuz bir dairede bile
-                        # 0.8'e düşer. Eskiden bunu açıp kapatan bir ayar
-                        # vardı ama kod onu hiç okumuyordu; ayar silindi,
-                        # davranış olduğu gibi bırakıldı.
+                        # Circularity is reported for diagnosis only; it filters
+                        # nothing and cannot be switched off: contour perimeter is
+                        # overestimated through discretisation and even a perfect
+                        # circle drops to 0.8. There used to be a setting to toggle
+                        # it but the code never read it; the setting was deleted and
+                        # the behaviour left as it is.
                         "circularity": self._circularity(contour, area),
                     },
                 )
             )
-        # Buradaki DEBUG satırı kalktı: aynı sayı artık kare başına tek
-        # özet satırında, INFO seviyesinde ve diğer üç kapıyla YAN YANA
-        # yazılıyor (`bul_ve_tani`). Tek kapının tek başına raporlanması,
-        # elemenin hangi kapıda yoğunlaştığını zaten söyleyemiyordu.
+        # The DEBUG line that was here is gone: the same number is now written in
+        # the per frame summary line, at INFO level and side by side with the
+        # other three gates (`find_with_diagnostics`). Reporting one gate alone
+        # could not say at which gate the filtering concentrates anyway.
         return _HoleSearch(
             detections,
             HoleFiltering(
@@ -526,53 +523,51 @@ class PlateDetector(Detector):
             ),
         )
 
-    # --- kırpılma ---------------------------------------------------------
+    # --- clipping ---------------------------------------------------------
 
     @staticmethod
     def _unclipped_region(mask: np.ndarray) -> np.ndarray:
-        """Arama bölgesinin, kenarı çıkarılmış hâli.
+        """The search region with its edge taken off.
 
-        borderValue=0 kasıtlı: aşınma görüntü sınırını da bölgenin kenarı
-        sayar, böylece kadraj dışına taşan leke de yakalanır. Maske tüm
-        görüntüyken (plaka bulunamadı dalı) tek kenar zaten budur.
+        borderValue=0 is deliberate: erosion also treats the image border as the region
+        edge, so a blob running out of the frame is caught too. When the mask is the whole
+        image (the no plate branch) that is the only edge there is.
         """
         kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3))
         return cv2.erode(mask, kernel, borderValue=0)
 
     @staticmethod
     def _is_clipped(contour: np.ndarray, inner_region: np.ndarray) -> bool:
-        """Kontur arama bölgesinin kenarına değiyor mu — yani eksik mi görüldü.
+        """Whether the contour touches the edge of the search region, i.e. was seen incompletely.
 
-        NEDEN GEREKLİ: kırpılmış leke mevcut süzgeçlerin İKİSİNİ DE geçer.
-        Alan süzgeci `min_area_ratio: 0.30` olduğu için lekenin %63'ü
-        kesilene kadar eleme yapmaz; solidity ise hiç eleme YAPAMAZ, çünkü
-        daireyi düz bir kenarla kesince kalan parça yine dışbükeydir.
-        Ölçüldü (0.542 mm/piksel, 12 mm delik = 22.1 piksel):
+        Why it is needed: a clipped blob passes both existing filters. The area filter,
+        with `min_area_ratio: 0.30`, does not drop it until 63% of the blob is cut;
+        solidity can never drop it, because cutting a circle with a straight edge leaves
+        a part that is still convex. Measured (0.542 mm/pixel, 12 mm hole = 22.1 pixels):
 
-            kırpma   alan oranı   solidity   ağırlık merkezi kayması
-             %27        0.735       0.979           1.08 mm
-             %45        0.525       0.976           2.17 mm
-             %63        0.306       0.959           3.36 mm   <- hâlâ geçiyor
+            clipped   area ratio   solidity   centroid shift
+              27%        0.735       0.979        1.08 mm
+              45%        0.525       0.976        2.17 mm
+              63%        0.306       0.959        3.36 mm   <- still passes
 
-        3.36 mm, §3'ün TOPLAM hata bütçesinin (3.0 mm) tamamıdır. Daha
-        sinsisi: kayma eşleştiricinin `max_residual_m` (3 mm) sınırının
-        altında kaldığı sürece tespit geçerli bir inlier sayılır, oturtmayı
-        içeriden bozar ve sapma istatistiğinde HİÇ görünmez.
+        3.36 mm is the whole of the total error budget of §3 (3.0 mm). Worse, as long as
+        the shift stays below the matcher's `max_residual_m` (3 mm), the detection counts
+        as a valid inlier, spoils the fit from inside and never appears in the error
+        statistics.
 
-        EŞİK YOK, olmamalı da. vision.yaml'ın başındaki kural piksel cinsinden
-        eşik yazmayı yasaklıyor; buradaki soru zaten bir büyüklük sorusu
-        değil: kontur bölgenin kenarına ya değer ya değmez. Teğet geçen
-        (kırpılmamış) bir delik de elenir ama bedeli sıfırdır — kayması
-        0.02 mm'dir ve tarama pozları yerleşim zarfının köşesinde bile
-        89 piksel kenar payı bırakıyor (cell.yaml, scan.poses), yani
-        sağlam bir delik kenara zaten değmiyor.
+        There is no threshold and there should not be one. The rule at the top of
+        vision.yaml forbids pixel thresholds, and the question here is not one of size:
+        the contour either touches the region edge or does not. A hole just tangent to it
+        (not clipped) is dropped too, but that costs nothing: its shift is 0.02 mm, and
+        the scan poses leave 89 pixels of margin even at the corner of the placement
+        envelope (cell.yaml, scan.poses), so a sound hole does not touch the edge anyway.
         """
         points = contour.reshape(-1, 2)
         return bool(np.any(inner_region[points[:, 1], points[:, 0]] == 0))
 
-    # --- ölçüm yardımcıları ----------------------------------------------
+    # --- measurement helpers ----------------------------------------------
 
-    # --- tanı -------------------------------------------------------------
+    # --- diagnostics ------------------------------------------------------
 
     def _make_diagnostics(
         self,
@@ -586,11 +581,11 @@ class PlateDetector(Detector):
         surface_brightness: Optional[float] = None,
         hole_filtering: Optional[HoleFiltering] = None,
     ) -> Diagnostics:
-        """Karenin teşhis sayılarını toplar. Hiçbir karara girmez.
+        """Collects the diagnostic numbers of the frame. Enters no decision.
 
-        `yuzey_parlakligi` verilmezse (delik hiç aranmadıysa) tüm kareden
-        ölçülür. Bu yol yalnız plaka bulunamadığında koşar, yani ölçüm
-        yoluna hiç değmez.
+        If `surface_brightness` is not given (holes were never searched for) it is
+        measured on the whole frame. That path runs only when no plate was found, so it
+        never touches the measurement path.
         """
         if surface_brightness is None:
             surface_brightness = self._surface_brightness(
@@ -610,27 +605,27 @@ class PlateDetector(Detector):
             plate_found=search_result.box is not None,
             plate_candidate_count=search_result.plate_candidate_count,
             largest_candidate_edges_m=edges_m,
-            # Delik hiç aranmadıysa None kalır: "aranmadı" ile "arandı,
-            # hepsi elendi" ayrı şeyler.
+            # Stays None if holes were never searched for: "not searched" and
+            # "searched, all dropped" are different things.
             hole_filtering=hole_filtering,
         )
 
     def _saturation_ratio(
         self, gray: np.ndarray, reference_mask: Optional[np.ndarray]
     ) -> float:
-        """Plaka yüzeyinin ne kadarının doygunluğa dayandığı, 0..1.
+        """How much of the plate surface reaches saturation, 0..1.
 
-        MASKE GENİŞLETİLMEMİŞ PLAKA MASKESİDİR, arama maskesi değil. Ayrım
-        `_plaka_maskesi`de ölçülmüş: arama maskesi kenardaki deliği kırpmamak
-        için plakanın dışına bilerek taşıyor ve oradaki koyu masa pikselleri,
-        PLAKADAKİ ışığın kırpılıp kırpılmadığı hakkında hiçbir şey söylemez.
-        Maske yoksa (plaka bulunamadı) tüm kareden ölçülür ve `plaka_bulundu`
-        bunu söyler — sessizce sıfır döndürmek yalan olurdu.
+        The mask is the undilated plate mask, not the search mask. The distinction is
+        measured in `_plate_mask`: the search mask deliberately extends beyond the plate
+        so as not to clip a hole at the edge, and the dark table pixels there say nothing
+        about whether the light on the plate is clipped. With no mask (no plate found) it
+        is measured on the whole frame and `plate_found` says so; silently returning zero
+        would be a lie.
 
-        ÖLÇÜLEN KANAL `gri`dir, yani dedektörün fiilen eşiklediği dizi. Tek
-        kanalı kırpılmış bir piksel gri'nin içinde saklanabilir; bu asimetri
-        gerçektir ama PR 3'ün (aydınlatmada oran sıkışması) sorusudur.
-        Burada ölçülen şey dedektörün GÖRDÜĞÜDÜR.
+        The channel measured is `gray`, the array the detector actually thresholds. A
+        pixel clipped in one channel can hide inside grey; that asymmetry is real but is
+        the question of PR 3 (ratio compression under lighting). What is measured here is
+        what the detector sees.
         """
         threshold_value = float(
             settings.get(self._cfg, "detector.diagnostics.saturation_threshold")
@@ -647,10 +642,10 @@ class PlateDetector(Detector):
         camera_pose_in_world: Pose,
         top_surface_z: float,
     ) -> Optional[tuple[float, float]]:
-        """Piksel kutusunun dünya ölçüsündeki (uzun, kısa) kenarı.
+        """(long, short) edge of a pixel box in world size.
 
-        Piksel dışarı SIZMAZ: kenarlar burada metreye çevrilir, dönen şey
-        iki fiziksel uzunluktur.
+        No pixels leak out: the edges are converted to metres here, and what is returned
+        is two physical lengths.
         """
         try:
             corners = [
@@ -660,8 +655,8 @@ class PlateDetector(Detector):
                 for corner in box
             ]
         except projection.ProjectionError:
-            # Kamera düzleme paralel bakıyor; ölçek tanımsız. Teşhis
-            # üretilemedi demek, teşhis çökertti demekten iyidir.
+            # The camera looks parallel to the plane; scale is undefined. Saying
+            # no diagnosis could be produced is better than saying it crashed.
             return None
 
         edges = sorted(
@@ -671,20 +666,20 @@ class PlateDetector(Detector):
             )
             for i in range(4)
         )
-        # Dikdörtgenin dört kenarı ikişer ikişer eşittir; ortadaki ikisi
-        # kısa ve uzun kenarın birer örneğidir.
+        # The four edges of a rectangle are equal in pairs; the middle two are one
+        # example each of the short and the long edge.
         return (float(edges[3]), float(edges[0]))
 
     @staticmethod
     def _surface_brightness(gray: np.ndarray, mask: np.ndarray) -> float:
-        """Plaka yüzeyinin TEK SAYILIK referans parlaklığı.
+        """Single number reference brightness of the plate surface.
 
-        Medyan değil üst çeyrek kullanılır: maskenin içinde delikler de var,
-        medyan onlardan etkilenir. Yüzey, maske içindeki açık kısımdır.
+        The upper quartile rather than the median: there are holes inside the mask too,
+        and the median is affected by them. The surface is the light part inside the mask.
 
-        Artık yalnız iki yerde kullanılıyor: alanın boş bloklarını doldurmak
-        ve "plaka hiç görünmüyor" kontrolü. Eşikleme ve sınıflandırma
-        `_yuzey_parlaklik_alani`na geçti — gerekçesi orada.
+        Now used in only two places: filling the empty blocks of the field and the "plate
+        not visible at all" check. Thresholding and classification moved to
+        `_surface_brightness_region`; the reason is there.
         """
         values = gray[mask > 0]
         if values.size == 0:
@@ -695,32 +690,31 @@ class PlateDetector(Detector):
     def _surface_brightness_region(
         gray: np.ndarray, mask: np.ndarray, window_px: float, global_value: float
     ) -> np.ndarray:
-        """Yüzey parlaklığının UZAMSAL alanı — her piksel için ayrı değer.
+        """Spatial field of surface brightness: a separate value for every pixel.
 
-        NEDEN TEK SAYI YETMİYOR (ölçüldü 2026-09-09, §3 dayanıklılık tablosu):
-        parlaklık gradyanı 0.4'te — yani plakanın bir kenarı %40 karanlıkken —
-        delik SAYISI doğru kalıyor ama konumlar **2.48 mm** kayıyor. Hata
-        bütçesinin %83'ü, ve sayıya bakan operatör hiçbir şeyin bozulmadığını
-        sanıyor. Sebep buydu: tek bir 75. persentil, bir ucu diğerinden
-        belirgin koyu olan plakayı tarif edemez. Karanlık uçta eşik fazla
-        yüksek kalıp leke şişer, aydınlık uçta fazla düşük kalıp leke incelir;
-        ağırlık merkezi iki uçta iki yöne kayar.
+        Why one number is not enough (measured 2026-09-09, §3 robustness table): at a
+        brightness gradient of 0.4, one edge of the plate 40% darker, the hole count stays
+        right but positions shift by 2.48 mm. That is 83% of the error budget, and an
+        operator looking at the count thinks nothing is wrong. This was the cause: a
+        single 75th percentile cannot describe a plate whose one end is clearly darker
+        than the other. At the dark end the threshold stays too high and blobs swell, at
+        the bright end too low and blobs thin; the centroid shifts in two directions at
+        the two ends.
 
-        BU, BOZUNUMA ÖZEL BİR YAMA DEĞİL. "Plaka her yerde aynı parlaklıkta"
-        varsayımı gerçek hücrede de yanlıştır: her aydınlatma bir miktar tek
-        yönlüdür. Düzeltilen şey bozunum değil, modelin kendisi.
+        This is not a patch for that particular degradation. The assumption "the plate is
+        equally bright everywhere" is wrong in a real cell too: all lighting is somewhat
+        one sided. What is fixed is the model, not the degradation.
 
-        YÖNTEM: görüntü `pencere_px` kenarlı bloklara bölünür, her blokta
-        maske içindeki piksellerin 75. persentili alınır, kaba ızgara
-        çift-doğrusal olarak tam boyuta yükseltilir. Yükseltme ŞART: blok
-        sınırlarında basamak kalsaydı eşik orada sıçrar ve o sınıra denk gelen
-        lekeyi ikiye bölerdi.
+        Method: the image is divided into blocks of side `window_px`, the 75th percentile
+        of the mask pixels is taken in each block, and the coarse grid is upsampled
+        bilinearly to full size. Upsampling is required: with steps left at block borders
+        the threshold would jump there and split a blob falling on the border in two.
 
-        Blokta hiç maske pikseli yoksa küresel değer konur (plakanın dışı).
-        Ayrı bir "yeterli örnek" eşiği KONMADI ve konmaması bilinçli: 75.
-        persentil koyu piksellere zaten dayanıklı, pencere birkaç delik çapı
-        genişliğinde olduğu için blok alanının ancak beşte birini delik
-        kaplayabiliyor. Eşik koymak, ölçülmemiş bir ayar daha demekti.
+        A block with no mask pixel gets the global value (outside the plate). No separate
+        "enough samples" threshold was added, deliberately: the 75th percentile already
+        withstands dark pixels, and with a window a few hole diameters wide, holes can
+        cover only about a fifth of a block. A threshold would mean one more unmeasured
+        setting.
         """
         height, width = gray.shape[:2]
         block_y = max(1, int(round(height / max(window_px, 1.0))))
@@ -782,25 +776,26 @@ class PlateDetector(Detector):
         min_solidity: float,
         empty_ratio: float,
     ) -> str:
-        """Lekenin durumu. Şekil testini geçemeyen 'hatali' sayılır.
+        """State of the blob. One failing the shape test counts as 'faulty'.
 
-        Sınıflandıramadığı deliği 'boş' saymak kolu dolu deliğe gönderir;
-        bilinmeyen durum güvenli tarafa yuvarlanır.
+        Taking a hole it cannot classify for 'empty' sends the arm to a filled hole; an
+        unknown state is rounded to the safe side.
         """
         if solidity < min_solidity:
             return STATE_FAULTY
         return STATE_EMPTY if brightness_ratio < empty_ratio else STATE_FILLED
 
     def _plane_height_m(self, state: str, top_surface_z: float) -> float:
-        """Işının kesileceği düzlem — sistematik hatanın giderildiği yer.
+        """Plane the ray is intersected with: where the systematic error is removed.
 
-        Görüntüdeki koyu leke deliğin ağzı değil DİBİDİR. Dip yüzeyden 4 mm
-        aşağıda olduğu için eğik bakışta görüntü merkezine doğru kayar
-        (eksenden 120 mm'de 1.73 mm). Ama dibin merkezi ağzın merkeziyle aynı
-        x-y'dedir; ışını dip düzlemiyle kesince kayma tam olarak sıfırlanır.
+        The dark blob in the image is not the mouth of the hole but its bottom. Since the
+        bottom is 4 mm below the surface, in a tilted view it shifts towards the image
+        centre (1.73 mm at 120 mm off axis). But the centre of the bottom has the same
+        x-y as the centre of the mouth; intersecting the ray with the bottom plane cancels
+        the shift exactly.
 
-        Dolu delikte görünen leke vida başının üstüdür, o da yüzeyin üstünde
-        durur; aynı mantıkla kendi düzlemine düşürülür.
+        In a filled hole the visible blob is the top of the screw head, which sits above
+        the surface; by the same logic it is projected onto its own plane.
         """
         if state == STATE_FILLED:
             return top_surface_z + float(
@@ -814,10 +809,10 @@ class PlateDetector(Detector):
 
     @staticmethod
     def _confidence(area: float, expected_area: float, solidity: float) -> float:
-        """0..1 arası güven: boyut ve şekil beklenene ne kadar uyuyor.
+        """Confidence in 0..1: how well size and shape match expectation.
 
-        Boyut oranı logaritmik değerlendirilir; iki katı büyük ile yarısı kadar
-        küçük olmak aynı ağırlıkta sapmadır.
+        The size ratio is judged logarithmically; being twice as large and half as small
+        are equally large deviations.
         """
         if expected_area <= 0 or area <= 0:
             return 0.0
@@ -825,16 +820,16 @@ class PlateDetector(Detector):
         return float(max(0.0, min(1.0, 0.5 * size_match + 0.5 * solidity)))
 
     def _top_surface_height_m(self) -> float:
-        """Plakanın üst yüzeyinin dünya z'si — ışının kesileceği ana düzlem.
+        """World z of the top surface of the plate, the main plane the ray is cut with.
 
-        İki ayrı kaynaktan türetilir ve ayrım kasıtlıdır: yüzeyin yüksekliği
-        HÜCRENİN bilgisidir (masa ne kadar yüksek), kalınlık ise PARÇANIN.
-        Aynı plaka başka yükseklikteki bir masaya konabilir; o gün yalnız
-        cell.yaml değişir, parça tarifi değişmez.
+        It is derived from two sources, deliberately separate: the surface height belongs
+        to the cell (how high the table is), the thickness to the part. The same plate can
+        be put on a table of another height; that day only cell.yaml changes, not the
+        part recipe.
 
-        sim/scene.py parçayı aynı anahtardan okuduğu yüksekliğe koyar. Sayı
-        tek yerde durduğu için ikisi ayrışamaz — ayrışsaydı ışın yanlış
-        düzlemle kesilir ve bütün delik konumları sessizce kayardı.
+        sim/scene.py places the part at the height it reads from the same key. Since the
+        number lives in one place, the two cannot diverge; if they did, the ray would be
+        cut with the wrong plane and every hole position would shift silently.
         """
         surface = float(
             settings.get(self._cell_cfg, "cell.work_surface_height_m")

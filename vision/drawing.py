@@ -1,18 +1,19 @@
-"""Kare üzerine tespit çizimi — operatör "sistem ne görüyor" sorusunu sorar.
+"""Drawing detections on the frame, for the operator's question "what does the system see".
 
-Modül **saf**tır: dizi alır, çizilmiş yeni dizi döndürür. `cv2.imshow`
-çağırmaz, pencere açmaz, tuş beklemez. Böylece simülatör açılmadan test
-edilebilir ve aynı çizim hem canlı pencerede hem PNG'ye kaydederken kullanılır.
+The module is pure: it takes an array and returns a new, drawn array. It does not
+call `cv2.imshow`, open a window or wait for a key. So it can be tested without
+the simulator, and the same drawing is used for the live window and for saving
+to PNG.
 
-`vision/` altında durmasının sebebi girdisinin bu katmanın veri tipleri
-olması: kare, `IcParametreler`, kamera pozu ve dünya koordinatları.
-Dünya→piksel dönüşümü `projeksiyon.piksele_dusur` ile yapılır — o
-fonksiyonun docstring'i zaten bu kullanımı öngörüyor.
+It lives under `vision/` because its inputs are the data types of this layer:
+frame, `Intrinsics`, camera pose and world coordinates. World to pixel conversion
+is done with `projection.project_to_pixel`, whose docstring already foresees this
+use.
 
-**Katman yönü:** burası yetenek katmanını TANIMAZ. Çizilecek şeyler sade
-`Isaret` nesneleri olarak gelir, panel satırları da (etiket, değer) çiftleri
-olarak. Çeviriyi uygulama katmanı yapar. Ters yönde bir bağımlılık
-(vision → yetenek) katman şemasını bozardı (PROJE.md §4).
+Layer direction: this does not know the skill layer. Things to draw arrive as
+plain `Mark` objects, and panel rows as (label, value) pairs. The application
+layer does the translation. A dependency the other way (vision → skills) would
+break the layer scheme (PROJE.md §4).
 """
 
 from __future__ import annotations
@@ -31,41 +32,41 @@ from vision import projection
 
 _logger = logging.getLogger(__name__)
 
-# İşaret sınıfları. Renkleri ayar dosyasından gelir; burada yalnız ad vardır.
+# Mark classes. Their colours come from the settings file; only names are here.
 CLASS_TARGET = "target"
 CLASS_SKIPPED = "skipped"
 CLASS_MISSING = "missing"
 CLASS_UNMATCHED = "unmatched"
-# Kalite denetimi sınıfları (Faz 20). Üç renk üç cevaptır: sağlam, kusurlu,
-# emin değilim. "Yok" (açılmamış delik) çarpıyla çizilir: oraya baktık ve
-# delik GÖRMEDİK.
+# Quality inspection classes (phase 20). Three colours are three answers: good,
+# defective, not sure. "None" (hole not drilled) is drawn as a cross: we looked
+# there and saw no hole.
 CLASS_QUALITY_OK = "quality_ok"
 CLASS_QUALITY_DEFECT = "quality_defect"
 CLASS_QUALITY_UNCERTAIN = "quality_uncertain"
 CLASS_QUALITY_NONE = "quality_none"
-# Önizleme sınıfları (Faz 18 PR 4): operatör ölçümden ÖNCE kameranın ne
-# gördüğüne bakar. Çevrim ekranındaki sınıflar orada anlamsızdır — daha
-# ortada bir model, bir hedef ya da bir atlama sebebi yoktur.
+# Preview classes (phase 18 PR 4): the operator looks at what the camera sees
+# before measuring. The classes of the cycle screen are meaningless there: there
+# is no model, target or skip reason yet.
 CLASS_PLATE = "plate"
 CLASS_CANDIDATE = "candidate"
 
 
 @dataclass(frozen=True)
 class Mark:
-    """Kare üzerine çizilecek tek bir işaret.
+    """A single mark to draw on the frame.
 
-    konum_dunyada: dünya çerçevesinde 3B nokta. Piksele burada çevrilir —
-        çağıran taraf piksel hesabı yapmaz (PROJE.md §4: üst katman görüntüyü
-        hiç görmez, koordinatla iş yapar).
-    etiket: deliğin kimliği; atlananlarda sebebi de içerir.
-    sinif: hangi renkle çizileceğini belirler.
-    no: verilirse işaret YAZILI ETİKET yerine deliğin yanında küçük NUMARALI
-        bir rozetle çizilir (kalite denetimi ekranı). Sebep ölçülü: komşu
-        deliklerin etiketleri (~80 px) delik aralığından (~96 px) uzundu,
-        sıralı çizim bile birbirinin üstüne biniyordu. Rozet 20 px; numara
-        ekrandaki delik tablosunda aynı satırı gösterir, yani ad tabloda
-        okunur, kadrajda yalnız işaret ve numara durur. `None` (varsayılan)
-        eski davranıştır — diğer ekranlar etkilenmez.
+    position_in_world: 3D point in the world frame. Converted to pixels here; the
+        caller does no pixel arithmetic (PROJE.md §4: the upper layer never sees the
+        image and works with coordinates).
+    label: identity of the hole; for skipped ones it includes the reason.
+    category: decides which colour it is drawn in.
+    no: if given, the mark is drawn with a small numbered badge beside the hole
+        instead of a written label (quality inspection screen). The reason is
+        measured: labels of neighbouring holes (~80 px) were longer than the hole
+        spacing (~96 px), and even drawn in order they overlapped. A badge is 20 px;
+        the number points to the same row of the on screen hole table, so the name
+        is read in the table and only the mark and number stay in the picture.
+        `None` (default) is the old behaviour, and other screens are unaffected.
     """
 
     position_in_world: tuple[float, float, float]
@@ -76,14 +77,13 @@ class Mark:
 
 @dataclass(frozen=True)
 class Polygon:
-    """Kare üzerine çizilecek kapalı çokgen — plaka konturu gibi.
+    """A closed polygon to draw on the frame, such as the plate outline.
 
-    `Isaret` tek bir noktadır ve bir şeyin NEREDE olduğunu söyler; çokgen
-    bir şeyin NE BİÇİMDE durduğunu söyler. Plaka için ayrım önemli: dört
-    köşe ayrı ayrı dünyaya düşürüldüğü için çizilen dörtgen perspektifi de
-    taşır, yani operatör plakanın çarpık durduğunu ya da bir köşesinin
-    kadrajdan taştığını GÖREBİLİR. Merkez ve açıdan yeniden kurulan
-    kusursuz bir dikdörtgen bu bilgiyi kaybederdi.
+    A `Mark` is a single point and says where something is; a polygon says what shape
+    it lies in. For the plate the distinction matters: since the four corners are
+    projected to the world separately, the drawn quadrilateral carries perspective,
+    so the operator can see that the plate lies askew or that a corner leaves the
+    frame. A perfect rectangle rebuilt from centre and angle would lose that.
     """
 
     points_in_world: tuple[tuple[float, float, float], ...]
@@ -99,26 +99,25 @@ def draw_marks(
     drawing_cfg: dict[str, Any],
     polygons: Sequence[Polygon] = (),
 ) -> np.ndarray:
-    """İşaretleri karenin bir KOPYASI üzerine çizer.
+    """Draws the marks on a copy of the frame.
 
-    Kaynak kare değiştirilmez: aynı kare hem çizim hem ölçüm için
-    kullanılabilsin diye. Yerinde çizmek, sonradan o kareyi işleyen bir
-    dedektörün kendi çizgilerini tespit etmesine yol açardı.
+    The source frame is not changed, so that the same frame can be used both for
+    drawing and measuring. Drawing in place would make a detector that processes the
+    frame later detect its own lines.
 
-    Kameranın arkasına düşen nokta çizilemez ve bu HATA DEĞİLDİR: kol
-    hareket hâlindeyken bir delik kadrajın dışında kalabilir. O işaret
-    atlanır, ekran çizilmeye devam eder.
+    A point falling behind the camera cannot be drawn, and that is not an error:
+    while the arm moves a hole can leave the frame. That mark is skipped and the
+    screen keeps drawing.
     """
     canvas = frame_color.copy()
     radius = int(settings.get(drawing_cfg, "mark.radius_px"))
     thickness_px = int(settings.get(drawing_cfg, "mark.thickness"))
     shift = settings.get(drawing_cfg, "mark.label_offset_px")
-    # Yerleşmiş etiket kutuları; yenisi çakışırsa aşağı kaydırılır.
+    # Placed label boxes; a new one that overlaps is shifted down.
     placed: list[tuple[int, int, int, int]] = []
 
-    # Çokgenler ÖNCE çizilir: plaka konturu bir çerçevedir, işaretler onun
-    # içinde durur. Sonra çizilseydi kontur çizgisi delik dairelerinin
-    # üstünden geçerdi.
+    # Polygons are drawn first: the plate outline is a frame and the marks sit inside
+    # it. Drawn later, the outline would cross the hole circles.
     for polygon in polygons:
         _draw_polygon(
             canvas, intrinsics_of, camera_pose_in_world, polygon,
@@ -138,8 +137,8 @@ def draw_marks(
         color = _color(drawing_cfg, mark.category)
 
         if mark.category in (CLASS_MISSING, CLASS_QUALITY_NONE):
-            # Modelde var, görüntüde yok: dolu daire yanıltıcı olurdu —
-            # oraya bakıp bir şey GÖRMEDİĞİMİZİ göstermek gerekiyor.
+            # In the model, not in the image: a filled circle would mislead; it has to
+            # show that we looked there and saw nothing.
             _draw_cross(canvas, center, radius, color, thickness_px)
         else:
             cv2.circle(canvas, center, radius, color, thickness_px, lineType=cv2.LINE_AA)
@@ -167,12 +166,12 @@ def _draw_number(
     ring_radius: int,
     drawing_cfg: dict[str, Any],
 ) -> None:
-    """Halkanın sağ üstüne, işaretin renginde dolu, numaralı küçük bir rozet.
+    """A small filled, numbered badge in the colour of the mark, at the top right of the ring.
 
-    Rozetin yazı rengi zemine göre seçilir: sarı gibi açık bir zeminde beyaz
-    rakam okunmaz (sarı/beyaz ~1.6:1), koyu rakam okunur. Karar zeminin
-    parlaklığından (BT.601) verilir, renk adından değil; ayardaki renk
-    değişirse rakam kendiliğinden uyar.
+    The text colour of the badge is chosen from the background: white digits cannot
+    be read on a light background such as yellow (yellow/white ~1.6:1), dark digits
+    can. The decision comes from the background brightness (BT.601), not the colour
+    name; if the colour in settings changes, the digit adapts by itself.
     """
     r = int(settings.get(drawing_cfg, "mark.number_radius_px"))
     shift = settings.get(drawing_cfg, "mark.number_offset_px")
@@ -204,17 +203,17 @@ def _draw_label(
     drawing_cfg: dict[str, Any],
     placed: list[tuple[int, int, int, int]],
 ) -> None:
-    """Etiketi okunur biçimde yazar: kontrast şeridi üstüne, çakışmadan.
+    """Writes a label legibly: on a contrast strip, without overlapping.
 
-    İki sorun da gerçek koşuda ölçüldü. Delik aralığı 70 mm, ekranda ~90
-    piksel; etiket ise ~80 piksel — komşu iki deliğin etiketi neredeyse
-    tamamen üst üste biniyor ve ikisi de okunmuyordu. Metnin doğrudan
-    görüntünün üstüne yazılması ayrı bir sorundu: plaka açık gri, delikler
-    koyu, ikisinin sınırında hiçbir renk okunmuyor.
+    Both problems were measured in a real run. Hole spacing is 70 mm, ~90 pixels on
+    screen; a label is ~80 pixels, so the labels of two neighbouring holes almost
+    fully overlapped and neither could be read. Writing text directly on the image
+    was a separate problem: the plate is light grey, the holes dark, and on their
+    border no colour reads.
 
-    Çözüm: metnin arkasına koyu bir şerit, ve yerleşmiş etiketlerle çakışan
-    yeni etiketi satır satır aşağı kaydırmak. Operatör ekranında okunmayan
-    bir etiket, olmayan etikettir.
+    The solution: a dark strip behind the text, and shifting a new label that
+    overlaps placed ones down line by line. A label that cannot be read on the
+    operator screen is no label.
     """
     scale = float(settings.get(drawing_cfg, "text.scale"))
     thickness_px = int(settings.get(drawing_cfg, "text.thickness"))
@@ -226,9 +225,9 @@ def _draw_label(
     )
     x, y = start
 
-    # Çakışan etiketi aşağı kaydır. Sınırlı deneme: hepsi çakışıyorsa
-    # sonuncusu olduğu yere çizilir — etiketi hiç çizmemektense üst üste
-    # binmesi yeğdir, operatör en azından bir şey olduğunu görür.
+    # Shift an overlapping label down. Limited tries: if all overlap, the last one is
+    # drawn where it is; overlapping is better than not drawing the label, since the
+    # operator at least sees that there is something.
     for _ in range(len(placed) + 1):
         box = (x - padding, y - height - padding, x + width + padding, y + base + padding)
         if not any(_overlaps(box, other) for other in placed):
@@ -251,7 +250,7 @@ def _write_with_strip(
     scale: float,
     thickness_px: int,
 ) -> None:
-    """Metni koyu bir şeridin üstüne yazar; şerit kadraj dışına taşmaz."""
+    """Writes text on a dark strip; the strip does not leave the frame."""
     y_size, x_size = canvas.shape[:2]
     x1, y1 = max(0, box[0]), max(0, box[1])
     x2, y2 = min(x_size, box[2]), min(y_size, box[3])
@@ -279,11 +278,11 @@ def _overlaps(a: tuple[int, int, int, int], b: tuple[int, int, int, int]) -> boo
 def needed_height(
     lines: Sequence[tuple[str, str]], drawing_cfg: dict[str, Any], title_text: str = ""
 ) -> int:
-    """Bütün satırların sığacağı panel yüksekliği.
+    """Panel height at which all rows fit.
 
-    panel_ciz() ile AYNI yerleşimi sayar; ikisi ayrışırsa panel ya boşuna
-    büyür ya satır gizler. Çağıran bunu görüntü yüksekliğiyle birlikte
-    max()'a sokar (app/panel.py).
+    It counts the same layout as draw_panel(); if the two diverge the panel either
+    grows for nothing or hides rows. The caller puts this into max() together with
+    the image height (app/panel.py).
     """
     clearance = int(settings.get(drawing_cfg, "text.margin_px"))
     line_h = int(settings.get(drawing_cfg, "text.line_height_px"))
@@ -301,13 +300,14 @@ def draw_panel(
     drawing_cfg: dict[str, Any],
     title_text: str = "",
 ) -> np.ndarray:
-    """Sayı panelini ayrı bir tuval olarak çizer.
+    """Draws the number panel as a separate canvas.
 
-    Satırlar (etiket, değer) çiftidir; hangi sayının ne anlama geldiğini
-    uygulama katmanı bilir. Boş değerli satır ayırıcı olarak kullanılır.
+    Rows are (label, value) pairs; the application layer knows what each number
+    means. A row with an empty value is used as a separator.
 
-    Değeri boş bırakılan ve etiketi ile başlayan satır uyarı sayılır ve
-    uyarı renginde çizilir — operatörün gözünün ilk gideceği yer orası olsun.
+    A row with an empty value whose label starts with "!" counts as a
+    warning and is drawn in the warning colour, so that the operator's eye goes there
+    first.
     """
     width_px = int(settings.get(drawing_cfg, "panel_width_px"))
     clearance = int(settings.get(drawing_cfg, "text.margin_px"))
@@ -331,12 +331,11 @@ def draw_panel(
 
     for order, (label, value) in enumerate(lines):
         if y > height_px - clearance:
-            # PANEL DOLDU. Eskiden kalan satırlar SESSİZCE düşerdi ve bu,
-            # gizlenecek ilk şeyin uyarılar olması demekti: uyarılar
-            # listenin SONUNDA duruyor (app/screen.py panel_satirlari).
-            # Operatörün görmesi en gerekli satır, görünmeyen ilk satırdı.
-            # Çağıran taraf gereken_yukseklik() ile paneli büyütebilir;
-            # büyütemiyorsa kaybın kendisi yazılır.
+            # The panel is full. Remaining rows used to drop silently, and that
+            # meant warnings were the first thing hidden: warnings are at the end
+            # of the list (app/screen.py panel_rows). The row the operator most
+            # needs to see was the first one not shown. The caller can grow the
+            # panel with needed_height(); if it cannot, the loss itself is written.
             cv2.putText(
                 canvas, f"+{len(lines) - order} rows hidden",
                 (clearance, height_px - clearance), cv2.FONT_HERSHEY_SIMPLEX,
@@ -367,7 +366,7 @@ def draw_panel(
 
 
 def side_by_side(left_side: np.ndarray, right_side: np.ndarray) -> np.ndarray:
-    """İki tuvali birleştirir; yükseklikleri farklıysa kısa olan altta doldurulur."""
+    """Joins two canvases; if heights differ the shorter one is padded below."""
     height = max(left_side.shape[0], right_side.shape[0])
     return np.hstack([_resize_to_height(left_side, height), _resize_to_height(right_side, height)])
 
@@ -390,13 +389,12 @@ def _draw_polygon(
     placed: list,
     shift,
 ) -> None:
-    """Çokgeni kapalı olarak çizer; bir köşesi bile düşerse HİÇ çizmez.
+    """Draws the polygon closed; if even one corner drops out, draws nothing.
 
-    İşaretlerde kadraj dışına düşen nokta sessizce atlanır ve bu doğrudur:
-    eksik bir işaret yalnız kendini kaybeder. Çokgende aynı şeyi yapmak
-    YANLIŞ olurdu — üç köşeden kurulan bir dörtgen, plakanın gerçekte
-    olmadığı bir biçimde durduğunu söyler. Eksik bilgiyi göstermemek,
-    yanlış bilgi göstermekten iyidir.
+    For marks, a point outside the frame is skipped silently, which is right: a
+    missing mark only loses itself. Doing the same with a polygon would be wrong: a
+    shape built from three corners says the plate lies in a way it does not. Not
+    showing incomplete information is better than showing wrong information.
     """
     points = []
     for point in polygon.points_in_world:
@@ -417,8 +415,8 @@ def _draw_polygon(
         lineType=cv2.LINE_AA,
     )
     if polygon.label:
-        # Etiket en ÜST köşeye yazılır: plaka konturunun içi deliklerle
-        # dolu, dışarı taşan bir etiket okunaklı kalır.
+        # The label is written at the topmost corner: the inside of the plate outline
+        # is full of holes, and a label sticking outwards stays legible.
         to_corner = min(points, key=lambda n: n[1])
         _draw_label(
             canvas, polygon.label,
@@ -438,6 +436,6 @@ def _draw_cross(
 
 
 def _color(drawing_cfg: dict[str, Any], name: str) -> tuple[int, int, int]:
-    """Ayardaki BGR üçlüsü. Renkler koda gömülmez (PROJE.md §4)."""
+    """BGR triple from settings. Colours are not buried in code (PROJE.md §4)."""
     value = settings.get(drawing_cfg, f"colors.{name}")
     return (int(value[0]), int(value[1]), int(value[2]))

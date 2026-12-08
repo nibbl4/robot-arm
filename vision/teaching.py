@@ -1,30 +1,32 @@
-"""Öğretilen parça tarifi — ölçülen tespitlerden model üretir.
+"""Taught part recipe: produces a model from measured detections.
 
-Eşleştiricinin TERS yönüdür ve aynı katmanda durur:
+It is the reverse direction of the matcher and lives in the same layer:
 
-    eslestirici → model + tespit  →  kimlik   ("bu leke vida_1_0")
-    ogretme     → tespit          →  model    ("bu parçada 6 delik var, şurada")
+    matcher  → model + detections → identity  ("this blob is screw_1_0")
+    teaching → detections         → model     ("this part has 6 holes, here")
 
-Bu modülün varlık sebebi PROJE.md §2 madde 8: *"Operatör yeni bir plaka
-tipini 10 dakika içinde tanıtabilir."* Bugüne kadar yeni parça tanıtmak
-config/parts/*.yaml dosyasını elle düzenlemekti ve delik konumları bir ızgara
-üreticisinden geliyordu — gerçek bir plakada delikler ızgarada olmayabilir,
-operatörün elinde de o sayılar yoktur.
+The reason this module exists is PROJE.md §2 item 8: the operator can introduce a
+new plate type within 10 minutes. Until now introducing a new part meant editing
+config/parts/*.yaml by hand, with hole positions coming from a grid generator; on
+a real plate the holes need not be on a grid, and the operator does not have
+those numbers.
 
-**Kılavuz ilke: ölçülen ile beyan edilen.**
+Guiding principle: measured versus declared.
 
-    ÖLÇÜLEN   delik konumları. Kamera deliğin nerede olduğunu görür.
-    BEYAN     plaka boyu, delik çapı, delik tipi. Kamera bunları söyleyemez:
-              plaka boyu tespitin ön koşuludur (dedektör alan filtresini
-              ondan türetir) ve pim deliği ile vida deliği optik olarak
-              AYNIDIR. Operatör kumpasla ölçer ve ürün bilgisinden beyan eder.
+    measured   hole positions. The camera sees where a hole is.
+    declared   plate size, hole diameter, hole kind. The camera cannot say
+               these: plate size is a precondition of detection (the detector
+               derives its area filter from it), and a pin hole and a screw hole
+               are optically identical. The operator measures with a caliper and
+               declares from product knowledge.
 
-Ayrımın karıştığı yerde sistem uydurmaya başlar: ölçemediği bir şeye sayı
-verir, o sayı tarife girer, altı ay sonra kimse nereden geldiğini bilemez.
+Where the distinction blurs, the system starts making things up: it gives a
+number to something it cannot measure, the number goes into the recipe, and six
+months later nobody knows where it came from.
 
-Modül **saf**tır: kol, kamera ve simülatör tanımaz, yalnız tespit listesi
-tüketir. Aracın kendisi app/teach.py'dir. Ayrım sayesinde öğretme mantığı
-render etmeden, saniyenin altında test edilebilir.
+The module is pure: it knows no arm, camera or simulator and consumes only a list
+of detections. The tool itself is app/teach.py. Thanks to the split the teaching
+logic can be tested without rendering, in under a second.
 """
 
 from __future__ import annotations
@@ -38,7 +40,7 @@ from driver.base import Pose
 from kinematics import frames
 from vision.detector import KIND_HOLE, KIND_PART, Detection
 
-# Öğretme neden başarısız — operatör ekranına aynen çıkar.
+# Why teaching failed: shown as it is on the operator screen.
 REASON_OK = "ok"
 REASON_NO_PLATE = "no_plate"
 REASON_NO_HOLES = "no_holes"
@@ -49,7 +51,7 @@ REASON_SPREAD_TOO_LARGE = "spread_too_large"
 
 @dataclass
 class _Cluster:
-    """Aynı deliği gösterdiği düşünülen ölçümler ve kümenin çapası."""
+    """Measurements thought to show the same hole, and the anchor of the cluster."""
 
     anchor: tuple[float, float]
     members: list[tuple[float, float, float]]
@@ -57,24 +59,25 @@ class _Cluster:
 
 @dataclass(frozen=True)
 class MeasuredHole:
-    """Bir deliğin öğretme turlarından çıkan ölçüsü.
+    """Measurement of one hole from the teaching rounds.
 
-    merkez_xy_parcada_m: turların ORTALAMASI. Tek kareden okumak gürültülüdür
-        (ölçüldü: ham tespit 0.078 mm ort / 0.297 mm en kötü); ortalama bunu
-        √n ile düşürür.
-    sacilma_m: turların ortalamadan RMS uzaklığı. Tarifin kendisine girmez —
-        operatöre "bu öğretme güvenilir mi" sorusunu cevaplar. Saçılma büyükse
-        sebep genelde titreşim, kötü aydınlatma ya da kayan parçadır ve
-        ortalama almak onu GİZLER; bildirilmezse kimse fark etmez.
-    olculen_cap_m: tespit alanından çıkan çap. Tarife GİRMEZ — oraya
-        operatörün kumpas değeri yazılır. Çapraz kontroldür: ikisi
-        uyuşmuyorsa ya yanlış parça masadadır ya ölçek yanlıştır.
-    ad: eşleştirme kimliği. `hole_0`, `hole_1`, ... biçimindedir ve TİPİ
-        TAŞIMAZ — elle yazılmış tariflerdeki `vida_0_0` / `pim_0_0` kalıbının
-        aksine. Sebebi: ad bir kimliktir, tip ise sonradan beyan edilen ve
-        değişebilen bir bilgidir. Ad tipi taşısaydı operatör bir deliği pim
-        diye işaretlediğinde adı da değişir, yani kimlik kırılırdı; üstelik
-        tipin beyan edildiği bayrak (--kind <ad>=<tip>) o adı kullanıyor.
+    center_xy_in_part_m: mean over the rounds. Reading from one frame is noisy
+        (measured: raw detection 0.078 mm mean / 0.297 mm worst); averaging lowers
+        it by √n.
+    spread_m: RMS distance of the rounds from the mean. It does not go into the
+        recipe; it answers the operator's question "is this teaching reliable". A
+        large spread usually means vibration, bad lighting or a sliding part, and
+        averaging hides it; unreported, nobody notices.
+    measured_diameter_m: diameter derived from the detection area. It does not go
+        into the recipe, where the operator's caliper value is written. It is a cross
+        check: if the two disagree, the wrong part is on the table or the scale is
+        wrong.
+    name: matching identity, of the form `hole_0`, `hole_1`, ... It does not carry
+        the kind, unlike the `screw_0_0` / `pin_0_0` pattern of hand written recipes.
+        The reason: a name is an identity, while the kind is information declared
+        later that can change. If the name carried the kind, marking a hole as a pin
+        would change its name and break the identity; also the flag that declares the
+        kind (--kind <name>=<kind>) uses that name.
     """
 
     name: str
@@ -87,11 +90,11 @@ class MeasuredHole:
 
 @dataclass(frozen=True)
 class TeachingResult:
-    """Bir öğretme koşusunun sonucu.
+    """Result of a teaching run.
 
-    Yetenek katmanının kalıbı (skills/results.py): istisna fırlatılmaz,
-    sebep döndürülür. Öğretmenin başarısız olması olağan bir olaydır —
-    plaka yamuk konmuştur, ışık kötüdür; operatör düzeltir ve tekrarlar.
+    Pattern of the skill layer (skills/results.py): no exception is raised, a reason
+    is returned. Teaching failing is an ordinary event: the plate was put down
+    askew or the light is bad; the operator fixes it and repeats.
     """
 
     valid: bool
@@ -105,19 +108,19 @@ class TeachingResult:
 def to_plate_frame(
     detections: Sequence[Detection],
 ) -> Optional[tuple[Pose, tuple[tuple[float, float, float], ...]]]:
-    """Bir karedeki delikleri plaka çerçevesine indirir.
+    """Brings the holes of a frame into the plate frame.
 
-    Delik konumları dünya çerçevesinde gelir ve parça masada nerede duruyorsa
-    ona göre değişir. Tarife girecek olan ise parçaya SABİT bağlı konumdur:
-    parça nereye konursa konsun aynı kalan sayı. Dönüşüm plaka tespitinin
-    pozuyla yapılır.
+    Hole positions arrive in the world frame and change with where the part is on the
+    table. What goes into the recipe is the position fixed to the part: the number
+    that stays the same wherever the part is put. The transform uses the pose of the
+    plate detection.
 
-    Plaka bulunamazsa None döner — çapa noktası olmadan delik konumları
-    hiçbir şey ifade etmez.
+    Returns None if no plate is found: without an anchor, hole positions mean
+    nothing.
 
-    Dönen çapa pozu z'siyle birlikte kullanılmaz; delikler zaten plakanın üst
-    yüzeyindedir ve tarif iki boyutludur (x, y). Üçüncü boyut plaka
-    kalınlığından türetilir, ölçülmez.
+    The z of the anchor pose is not used; the holes are already on the top surface
+    and the recipe is two dimensional (x, y). The third dimension is derived from the
+    plate thickness, not measured.
     """
     plates = [detection for detection in detections if detection.kind == KIND_PART]
     if not plates:
@@ -140,17 +143,17 @@ def to_plate_frame(
 
 
 def yaw_accepted(plate_pose_in_world: Pose, yaw_range_rad: Optional[Sequence[float]]) -> bool:
-    """Plakanın yönelimi beyan edilen aralıkta mı.
+    """Whether the plate orientation is in the declared range.
 
-    Öğretme sırasında bu kontrol ŞARTTIR ve eşleştiricidekinden farklı bir iş
-    yapar. Dikdörtgen plaka 180° dönme altında kendisiyle örtüşür; dedektör
-    yaw'ı yarım tura indirger (vision/plate_detector.py). Öğretme anında
-    plaka ters dururken ölçülen delik listesi kendi içinde tutarlı olur ama
-    parçanın gerçeğine göre 180° dönüktür — ve bu HİÇBİR YERDE hataya yol
-    açmaz, yalnızca her koşuda kimlikler ters atanır.
+    During teaching this check is required and does a different job from the one in
+    the matcher. A rectangular plate maps onto itself under 180°; the detector reduces
+    yaw to half a turn (vision/plate_detector.py). If the plate lies reversed at
+    teaching time, the measured hole list is self consistent but rotated 180°
+    relative to the truth of the part, and that causes no error anywhere; identities
+    are simply assigned reversed on every run.
 
-    Aralık null ise (besleme yönü bilinmiyorsa) kontrol yapılmaz; o durumda
-    eşleştirici zaten belirsizliği raporlayacaktır.
+    If the range is null (feed direction unknown) no check is made; in that case the
+    matcher will report the ambiguity anyway.
     """
     if yaw_range_rad is None:
         return True
@@ -161,31 +164,30 @@ def yaw_accepted(plate_pose_in_world: Pose, yaw_range_rad: Optional[Sequence[flo
 def is_symmetric(
     holes: Sequence[MeasuredHole], tolerance_m: float
 ) -> bool:
-    """Delik örüntüsü 180° dönme altında kendisiyle örtüşüyor mu.
+    """Whether the hole pattern maps onto itself under a 180° rotation.
 
-    NEDEN SORULUYOR: örtüşüyorsa görüntüde parçanın hangi ucunun ileri
-    baktığını söyleyen HİÇBİR ŞEY yoktur. Eşleştirici bunu uydurmaz,
-    belirsiz diye raporlar (`vision/matcher.py`, `_yaw_kabul`) — ama
-    operatör o raporu ancak kol çalışırken görür. Öğretme anında sormak
-    bedavadır ve düzeltmesi de bedavadır: besleme yönü yazılır, biter.
+    Why it is asked: if it does, nothing in the image says which end of the part
+    points forward. The matcher does not make it up and reports it as ambiguous
+    (`_yaw_allowed` in vision/matcher.py), but the operator only sees that report
+    while the arm is running. Asking at teaching time is free, and so is the fix:
+    write the feed direction and it is done.
 
-    Sorulmasaydı simetrik bir parça öncelsiz öğretilir, kol her turda
-    örüntünün 180° dönmüş hâline gidebilir ve **sapma ölçüsünde bu hiç
-    görünmez**: her delik bir deliğe oturur, yalnız YANLIŞ olanına.
+    Without the question a symmetric part would be taught without a prior, the arm
+    could go to the 180° rotated pattern on any round, and the error measure would
+    never show it: every hole lands on a hole, just the wrong one.
 
-    Tolerans eşleştiricinin `max_residual_m`'si ile aynı olmalı (3 mm):
-    orada "aynı delik" sayılan mesafe budur ve simetri testi daha sıkı
-    olsaydı, eşleştiricinin belirsiz bulacağı bir parçayı biz simetrik
-    saymazdık.
+    The tolerance must equal the matcher's `max_residual_m` (3 mm): that is the
+    distance counted there as "the same hole", and with a tighter symmetry test we
+    would not call symmetric a part that the matcher finds ambiguous.
 
-    Tek delikli ya da boş örüntü simetrik SAYILMAZ: orada zaten yönelim
-    çözülemez ve öğretme `min_holes` eşiğinde reddedilir.
+    A pattern with one hole or none does not count as symmetric: orientation cannot
+    be solved there anyway, and teaching rejects it at the `min_holes` threshold.
 
-    İKİ DELİKLİ ÖRÜNTÜ HER ZAMAN SİMETRİKTİR ve bu matematiksel bir
-    gerçektir, kusur değil: iki nokta kendi orta noktasına göre daima
-    örtüşür. `matcher.min_detections` 2 olduğu için iki delikli
-    bir parça öncelsiz öğretilirse uyarı DAİMA çıkar — doğrusu da budur,
-    iki delikten yönelim çözülemez.
+    A two hole pattern is always symmetric, which is a mathematical fact and not a
+    flaw: two points always map onto each other about their midpoint. Since
+    `matcher.min_detections` is 2, a two hole part taught without a prior always
+    raises the warning, which is correct, because orientation cannot be solved from
+    two holes.
     """
     if len(holes) < 2:
         return False
@@ -202,15 +204,16 @@ def is_symmetric(
 def reflected_points(
     holes: Sequence[MeasuredHole],
 ) -> tuple[tuple[float, float], ...]:
-    """Örüntünün ağırlık merkezine göre 180° döndürülmüş hâli.
+    """The pattern rotated 180° about its centroid.
 
-    `simetrik_mi` kararını tam olarak bu noktalar üzerinden veriyor ve
-    öğretme arayüzü simetri uyarısını ÇİZERKEN de bunları kullanıyor
-    (Faz 18 PR 5). Public olmasının tek sebebi bu: ayrı hesaplansaydı
-    uyarı "simetrik" derken çizim örtüşmeyen iki küme gösterebilir ve
-    operatör hangisine inanacağını bilemezdi.
+    `is_symmetric` decides on exactly these points, and the teaching interface uses
+    them when drawing the symmetry warning (phase 18 PR 5). That is the only reason
+    it is public: computed separately, the warning could say "symmetric" while the
+    drawing showed two sets that do not overlap, and the operator would not know
+    which to believe.
 
-    Sıra girdiyle AYNI: i'inci yansıma i'inci deliğin karşılığıdır.
+    The order is the same as the input: the i-th reflection corresponds to the i-th
+    hole.
     """
     if not holes:
         return ()
@@ -231,36 +234,36 @@ def merge(
     max_residual_m: float,
     min_sighting_ratio: float,
 ) -> TeachingResult:
-    """Turların delik ölçümlerini kümeleyip tek bir tarif listesine indirger.
+    """Clusters the hole measurements of the rounds into a single recipe list.
 
-    Turlar arası eşleme en yakın komşuyladır ve eşik `max_residual_m`'dir —
-    eşleştiricinin kullandığı sayının aynısı (3 mm). Delik yarıçapından (6 mm)
-    küçük olduğu için gürültüye rahat, komşu deliğe kapalıdır.
+    Matching across rounds is by nearest neighbour with threshold `max_residual_m`,
+    the same number the matcher uses (3 mm). Being smaller than the hole radius
+    (6 mm), it is comfortable with noise and closed to the neighbouring hole.
 
-    SINIR: bu tek geçişli bir kümelemedir ve saçılma eşiğin yarısını aşarsa
-    sonuç ölçümlerin geliş sırasına bağlı olur — iki ölçüm birbirinden
-    eşikten uzaksa hiçbir sıralama onları aynı deliğe koyamaz. Kusur değil,
-    yöntemin matematiksel sınırı. Bu yüzden config/vision.yaml'daki
-    `teaching.thresholds.max_spread_mm`, `matcher.max_residual_m`'nin
-    yarısından küçük tutulur. Ölçülen saçılma 0.084 mm, yani o bölgeye hiç
-    girilmiyor (marj ~18 kat).
+    Limit: this is single pass clustering, and if the spread exceeds half the
+    threshold the result depends on the order of measurements; if two measurements
+    are further apart than the threshold, no ordering can put them in one hole. That
+    is not a flaw but the mathematical limit of the method. So
+    `teaching.thresholds.max_spread_mm` in config/vision.yaml is kept below half of
+    `matcher.max_residual_m`. The measured spread is 0.084 mm, so that region is
+    never entered (margin ~18x).
 
-    `min_sighting_ratio` altında kalan kümeler ATILIR. Sebebi: tek bir
-    karede beliren bir yansıma ya da gölge de küme kurar. Gerçek bir delik
-    her turda görünür; bir kez görünen şey delik değildir. Bu eleme olmadan
-    öğretilen tarife hayalet delik girer ve kol boşluğa iner.
+    Clusters below `min_sighting_ratio` are discarded, because a reflection or shadow
+    appearing in a single frame also forms a cluster. A real hole shows in every
+    round; something seen once is not a hole. Without this filter a ghost hole enters
+    the taught recipe and the arm goes down into nothing.
 
-    Delikler plaka çerçevesinde satır satır (önce y, sonra x) dizilir. Sıra
-    belirlenimci OLMAK ZORUNDA: ad eşleştirme kimliğidir ve aynı plaka iki
-    kez öğretildiğinde aynı adlar çıkmalıdır.
+    Holes are ordered row by row in the plate frame (y first, then x). The order has
+    to be deterministic: the name is the matching identity, and teaching the same
+    plate twice must give the same names.
 
-    Ham (y, x) sıralaması bunu SAĞLAMAZ ve ölçüldü: aynı satırdaki altı
-    deliğin y'leri gürültü yüzünden birbirine eşit çıkmıyor (-0.040024 /
-    -0.039998 / -0.039968 m), dolayısıyla karşılaştırma daha ilk alanda
-    biter ve x hiç devreye girmez — sıra deliklerin gerçek dizilişini değil
-    gürültünün sırasını yansıtır. y bu yüzden `max_residual_m` genişliğinde
-    bir banda yuvarlanır: o eşikten yakın iki delik zaten aynı delik sayılır,
-    yani banttan dar bir satır ayrımı hiçbir durumda anlamlı olamaz.
+    Raw (y, x) sorting does not achieve this, as measured: the y values of six holes
+    in one row are not equal because of noise (-0.040024 / -0.039998 / -0.039968 m),
+    so the comparison ends at the first field and x never comes into play; the order
+    reflects the order of the noise, not the layout of the holes. y is therefore
+    rounded into bands of width `max_residual_m`: two holes closer than that count as
+    the same hole anyway, so a row separation narrower than the band can never be
+    meaningful.
     """
     if not rounds:
         return TeachingResult(False, REASON_TOO_FEW_ROUNDS)
@@ -323,17 +326,17 @@ def to_recipe(
     declaration: dict[str, Any],
     kinds: dict[str, Any],
 ) -> dict[str, Any]:
-    """Ölçüm sonucunu config/parts/*.yaml biçimine çevirir.
+    """Converts the measurement result into the config/parts/*.yaml format.
 
-    Delikler `extra_holes` listesinde AÇIKÇA durur ve `izgara` null'dır:
-    gerçek plakada delikler ızgarada olmak zorunda değildir. Bu biçim mevcut
-    hatta değişiklik gerektirmeden geçer — common/part_model.py ızgara
-    yoksa boş liste döndürür ve eşleştirici satır/sütun bilgisine hiç bakmaz.
+    Holes are listed explicitly in `extra_holes` and `grid` is null: on a real plate
+    holes need not be on a grid. This format goes through the existing pipeline
+    unchanged: common/part_model.py returns an empty list when there is no grid, and
+    the matcher does not look at row or column information at all.
 
-    Üretilen tarifte `simulasyon` bölümü YOKTUR: öğretme gerçek bir parçayı
-    ölçer, sahne süslemesi üretmez. Bu tarifle simülasyon koşulacaksa o bölüm
-    elle eklenir — ve eklenmesi gerektiği gerçeği tam da parca.* / simulasyon.*
-    ayrımının işe yaradığının kanıtıdır.
+    The produced recipe has no `simulation` section: teaching measures a real part
+    and produces no scene decoration. To run this recipe in simulation, the section
+    is added by hand, and the fact that it has to be added is itself proof that the
+    part.* / simulation.* split works.
     """
     return {
         "part": {
@@ -343,7 +346,7 @@ def to_recipe(
                 "diameter_m": declaration["diameter_m"],
                 "depth_m": declaration["depth_m"],
                 "filled_protrusion_m": declaration["filled_protrusion_m"],
-                # Izgara YOK: konumlar ölçüldü, türetilmedi.
+                # No grid: the positions were measured, not derived.
                 "grid": None,
                 "default_kind": declaration["default_kind"],
                 "kinds": kinds,
@@ -373,7 +376,7 @@ def to_recipe(
     }
 
 
-# --- küçük yardımcılar ---------------------------------------------------
+# --- small helpers --------------------------------------------------------
 
 
 def _nearest_cluster(
@@ -381,18 +384,19 @@ def _nearest_cluster(
     point: tuple[float, float, float],
     max_residual_m: float,
 ) -> Optional["_Cluster"]:
-    """Noktanın katılacağı küme — eşik kümenin ÇAPASINA göre uygulanır.
+    """Cluster the point joins; the threshold is applied against the cluster anchor.
 
-    Çapa kümenin ilk noktasıdır ve sabittir. Kayan ortalamaya göre ölçmek
-    caziptir (merkez gerçeğe yakınsar) ama kümenin kabul yarıçapını üyeler
-    katıldıkça kaydırır: aynı üç ölçüm farklı sırayla geldiğinde farklı
-    kümelenir. Ölçüldü — 0.070 / 0.072 / 0.068 dizisinde ilk ikisi birleşip
-    merkezi 0.071'e taşıyor, üçüncüsü tam eşiğe düşüp float yuvarlamasıyla
-    dışarıda kalıyor ve tek delik üç kümeye bölünüyor.
+    The anchor is the first point of the cluster and is fixed. Measuring against a
+    moving mean is tempting (the centre converges to the truth), but it shifts the
+    acceptance radius as members join: the same three measurements arriving in
+    another order cluster differently. Measured: in the sequence 0.070 / 0.072 /
+    0.068 the first two merge and move the centre to 0.071, the third falls exactly
+    on the threshold, stays out through float rounding, and one hole splits into
+    three clusters.
 
-    Çapa gürültülü bir ilk ölçümdür, ama pratikte önemsiz: gerçek saçılma
-    0.08 mm mertebesinde ölçüldü, eşik ise 3 mm — arada 37 kat marj var.
-    Önemli olan davranışın sıradan bağımsız ve açıklanabilir olması.
+    The anchor is a noisy first measurement, but that does not matter in practice:
+    real spread was measured at the order of 0.08 mm and the threshold is 3 mm, a 37x
+    margin. What matters is that the behaviour is order independent and explainable.
     """
     best, best_distance = None, max_residual_m
     for cluster in clusters:
@@ -410,7 +414,7 @@ def _center(cluster: Sequence[tuple[float, float, float]]) -> tuple[float, float
 
 
 def _rpy(pose: Pose) -> tuple[float, float, float]:
-    """Kuaterniyondan roll-pitch-yaw. Yalnız yaw kullanılıyor."""
+    """Roll-pitch-yaw from a quaternion. Only yaw is used."""
     x, y, z, w = pose.orientation_quat
     return (
         math.atan2(2.0 * (w * x + y * z), 1.0 - 2.0 * (x * x + y * y)),

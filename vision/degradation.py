@@ -1,18 +1,18 @@
-"""Sentetik görüntü bozunumları — dedektörün nerede koptuğunu ÖLÇMEK için.
+"""Synthetic image degradations, used to measure where the detector breaks.
 
-**BU MODÜL ÜRETİM YOLUNDA KOŞMAZ.** `app/measure_robustness.py` dışında
-kimse çağırmaz; dedektör ve yetenek katmanı varlığından habersizdir. Burada
-durmasının sebebi test edilebilir olması: fonksiyonlar saf, girdi bir dizi
-çıktı bir dizi, simülatör gerekmiyor.
+This module does not run on the production path. Nothing calls it except
+`app/measure_robustness.py`; the detector and the skill layer do not know it
+exists. It lives here so that it can be tested: the functions are pure, an array
+goes in and an array comes out, and no simulator is needed.
 
-NEDEN GEREKLİ (PROJE.md §3, Faz 15): bugünkü bütün eşikler PyBullet'ın
-gürültüsüz, gölgesiz, tek parçalı sahnesine göre ayarlı. Gerçek kamera
-geldiğinde hangi sürprizin çıkacağını **önceden** bilmek, o gün "kalibrasyon
-mu yanlış, mercek mi kötü, kod mu eksik" sorusunu aynı anda sormaktan
-ucuzdur.
+Why it is needed (PROJE.md §3, phase 15): all current thresholds are tuned to
+PyBullet's scene, which has no noise, no shadows and a single part. Knowing in
+advance what surprises a real camera brings is cheaper than asking "is the
+calibration wrong, is the lens bad or is code missing" all at once on that day.
 
-BOZUNUMLAR DÜZELTİLMEZ, ÖLÇÜLÜR. Hangisinin düzeltileceği ayrı ve sonraki
-bir karardır; ölçmeden düzeltmek, simülasyonda kazanıp gerçekte kaybetmektir.
+Degradations are measured, not corrected. Which ones to correct is a separate,
+later decision; correcting without measuring means winning in simulation and
+losing in reality.
 """
 
 from __future__ import annotations
@@ -20,31 +20,31 @@ from __future__ import annotations
 import cv2
 import numpy as np
 
-# Bozunum adları — ayar dosyası, ölçüm çıktısı ve testler aynı sabiti kullanır.
+# Degradation names: the settings file, the measurement output and the tests use the same constant.
 BRIGHTNESS_GRADIENT = "brightness_gradient"
-# Gamanın iki yönü AYRI süpürülür: tek listede karışsalardı "ilk kopmada
-# dur" mantığı anlamını yitirirdi — karartma dayanırken aydınlatma
-# kopuyor ve tek bir kopma noktası ikisini birden anlatamaz (ölçüldü).
+# The two directions of gamma are swept separately: mixed in one list, "stop at
+# the first break" would lose its meaning, since darkening holds while
+# brightening breaks, and one breaking point cannot describe both (measured).
 GAMMA_DARKEN = "gamma_darken"
 GAMMA_BRIGHTEN = "gamma_brighten"
 GLARE = "glare"
 GAUSSIAN_NOISE = "gaussian_noise"
 OCCLUSION = "occlusion"
 FRAMING_SHIFT = "framing_shift"
-# Gerçek kameranın üç tipik kusuru (Faz 20). İlk üçü simülasyonda hiç yoktu:
-# PyBullet keskin, sıkıştırmasız ve bükülmesiz görüntü verir.
+# Three typical faults of a real camera (phase 20). The first three did not exist
+# in simulation at all: PyBullet gives a sharp, uncompressed, undistorted image.
 BLUR = "blur"
 JPEG_COMPRESSION = "jpeg_compression"
-# Mercek bükülmesi İKİ AYRI soru: (1) bükülme var ve dedektör bilmiyor =
-# kalibrasyon yapılmamış ya da bozulmuş; (2) bükülme var ve kalibrasyon onu
-# biliyor = olağan çalışma. Görüntü ikisinde de aynı, fark dedektöre verilen
-# iç parametrelerde (app/measure_robustness.py).
+# Lens distortion is two separate questions: (1) there is distortion and the
+# detector does not know it, meaning calibration was not done or went bad;
+# (2) there is distortion and the calibration knows it, meaning normal
+# operation. The image is the same in both; the difference is in the intrinsics
+# given to the detector (app/measure_robustness.py).
 LENS_DISTORTION = "lens_distortion"
 LENS_DISTORTION_CALIBRATED = "lens_distortion_calibrated"
 
-# Görüntü alanında uygulananlar. Kadraj kayması BURADA YOKTUR ve olmamalı:
-# o, parçanın dünyadaki yerini değiştirir, pikselleri değil (aşağıdaki nota
-# bakınız).
+# The ones applied in image space. Framing shift is not here and must not be:
+# it moves the part in the world, not the pixels (see the note below).
 IMAGE_DEGRADATIONS = (
     BRIGHTNESS_GRADIENT,
     GAMMA_DARKEN,
@@ -62,13 +62,14 @@ IMAGE_DEGRADATIONS = (
 def apply(
     image: np.ndarray, name: str, severity: float, intrinsics_of=None
 ) -> np.ndarray:
-    """Kareye bir bozunum uygular ve YENİ dizi döndürür.
+    """Applies a degradation to the frame and returns a new array.
 
-    ic_parametreler yalnız mercek bükülmesi için kullanılır: bükülme, kameranın
-    odak uzaklığına göre tanımlıdır.
+    intrinsics_of is used only for lens distortion: distortion is defined relative
+    to the focal length of the camera.
 
-    Girdiyi yerinde değiştirmemek kasıtlı: aynı kare birden çok şiddette
-    denenecek ve bozunum birikirse süpürme anlamını yitirir.
+    Not modifying the input in place is deliberate: the same frame is tried at
+    several severities, and if degradations accumulated the sweep would lose its
+    meaning.
     """
     if name == BRIGHTNESS_GRADIENT:
         return brightness_gradient(image, severity)
@@ -90,16 +91,16 @@ def apply(
 
 
 def brightness_gradient(image: np.ndarray, severity: float) -> np.ndarray:
-    """Tek yönlü aydınlatma: soldan sağa doğrusal olarak kararan kare.
+    """One sided lighting: a frame darkening linearly from left to right.
 
-    siddet: en karanlık kenarda kalan parlaklık ORANI kadar düşüş
-            (0.0 = değişiklik yok, 0.6 = sağ kenar %60 karanlık).
+    severity: how much brightness is lost, as a ratio, at the darkest edge
+              (0.0 = no change, 0.6 = right edge 60% darker).
 
-    BUGÜNKÜ SAVUNMA YOK ve sebebi ölçülebilir: dedektör yüzey parlaklığını
-    maskenin TAMAMINDAN tek bir sayı olarak alıyor (75. persentil,
-    `_yuzey_parlakligi`). Plakanın karanlık ucu o tek eşiğin altına düşerse
-    topluca "leke" olur; aydınlık ucundaki gerçek delik ise eşiğin üstünde
-    kalıp kaybolur.
+    There is no defence against this today, for a measurable reason: the detector
+    takes the surface brightness of the whole mask as a single number (75th
+    percentile, `_surface_brightness`). If the dark end of the plate falls below
+    that one threshold it becomes one "blob", while a real hole at the bright end
+    stays above the threshold and is lost.
     """
     height, width = image.shape[:2]
     ramp = 1.0 - severity * (np.arange(width, dtype=np.float32) / max(width - 1, 1))
@@ -110,16 +111,17 @@ def brightness_gradient(image: np.ndarray, severity: float) -> np.ndarray:
 
 
 def gamma(image: np.ndarray, severity: float) -> np.ndarray:
-    """Ortam ışığı değişimi. siddet = gama üssü (1.0 = değişiklik yok).
+    """Change of ambient light. severity = gamma exponent (1.0 = no change).
 
-    >1 kareyi karartır, <1 aydınlatır. Dedektörün eşikleri ORANSAL olduğu
-    için (blob_threshold_ratio, empty_brightness_ratio) buna dayanması BEKLENİYORDU.
+    >1 darkens the frame, <1 brightens it. Because the detector's thresholds are
+    ratios (blob_threshold_ratio, empty_brightness_ratio), it was expected to
+    withstand this.
 
-    ÖLÇÜM BEKLENTİYİ YALANLADI ve asimetrik çıktı (§3 dayanıklılık
-    tablosu): karartma 4.0'a kadar kopmuyor, AYDINLATMA 0.6'da kopuyor.
-    PR 2'den sonra belirti değişti — delik kaybolmuyor, doygunlukta yanlış
-    leke çıkıyor (2026-09-22). Gerçek hücrede "ışığı biraz artırdık" en
-    olası müdahale olduğu için kopan yön tam da pahalı olan yön.
+    Measurement refuted the expectation and the result is asymmetric (§3 robustness
+    table): darkening does not break up to 4.0, brightening breaks at 0.6. After
+    PR 2 the symptom changed: holes no longer disappear, false blobs appear in
+    saturation (2026-09-22). Since "we turned the light up a bit" is the most likely
+    intervention in a real cell, the direction that breaks is the expensive one.
     """
     if severity <= 0.0:
         raise ValueError("gamma must be greater than zero")
@@ -128,14 +130,14 @@ def gamma(image: np.ndarray, severity: float) -> np.ndarray:
 
 
 def glare(image: np.ndarray, severity: float) -> np.ndarray:
-    """Metal yüzeyden yansıyan parlak leke (specular).
+    """Bright spot reflected from a metal surface (specular).
 
-    siddet: tepe noktasında eklenen parlaklık (gri seviye).
+    severity: brightness added at the peak (grey levels).
 
-    Kare merkezine konur çünkü orası plakanın durduğu yerdir; kenara
-    konsaydı ölçüm çoğu turda hiçbir şeye denk gelmezdi. Yarıçap görüntü
-    yüksekliğinin altıda biri — delik çapının birkaç katı, yani bir deliği
-    yutacak ama plakayı yutmayacak büyüklük.
+    It is placed at the frame centre because that is where the plate sits; at the
+    edge the measurement would hit nothing in most rounds. The radius is one sixth
+    of the image height, a few times the hole diameter: large enough to swallow a
+    hole but not the plate.
     """
     height, width = image.shape[:2]
     radius = height / 6.0
@@ -149,15 +151,15 @@ def glare(image: np.ndarray, severity: float) -> np.ndarray:
 
 
 def gaussian_noise(image: np.ndarray, severity: float, seed: int = 0) -> np.ndarray:
-    """Sensör gürültüsü. siddet = standart sapma (gri seviye).
+    """Sensor noise. severity = standard deviation (grey levels).
 
-    Tohum SABİT: aynı şiddet aynı gürültüyü üretsin ki süpürme
-    tekrarlanabilir olsun. Rastgele tohum, kopma noktasını koşudan koşuya
-    oynatır ve sayı karşılaştırılamaz hâle gelir.
+    The seed is fixed: the same severity should produce the same noise so that the
+    sweep is repeatable. A random seed moves the breaking point from run to run and
+    the numbers cannot be compared.
 
-    Dedektörde hiçbir ön işleme YOK — `GaussianBlur` ya da `morphologyEx`
-    aramak sıfır sonuç veriyor. Yani gürültüye karşı tek savunma alan ve
-    solidity süzgeçleridir.
+    The detector has no preprocessing at all; searching for `GaussianBlur` or
+    `morphologyEx` returns nothing. The only defence against noise is the area and
+    solidity filters.
     """
     generator = np.random.default_rng(seed)
     noise = generator.normal(0.0, severity, size=image.shape).astype(np.float32)
@@ -165,13 +167,13 @@ def gaussian_noise(image: np.ndarray, severity: float, seed: int = 0) -> np.ndar
 
 
 def occlusion(image: np.ndarray, severity: float) -> np.ndarray:
-    """Kolun gölgesi ya da üstünden geçen bir nesne: koyu dikdörtgen.
+    """Shadow of the arm or an object passing above: a dark rectangle.
 
-    siddet: karenin KISA kenarının bu oranı kadar kenarı olan kare bir
-            örtü (0.0 = yok, 0.5 = kısa kenarın yarısı).
+    severity: a square cover whose side is this ratio of the short side of the frame
+              (0.0 = none, 0.5 = half the short side).
 
-    Merkezin biraz solunda durur: tam merkezde olsaydı simetrik plakada
-    her deliği eşit örter ve "hangi delik kayboldu" sorusu anlamsızlaşırdı.
+    It sits slightly left of centre: at the exact centre it would cover every hole
+    of a symmetric plate equally and "which hole was lost" would be meaningless.
     """
     if severity <= 0.0:
         return image.copy()
@@ -189,10 +191,10 @@ def occlusion(image: np.ndarray, severity: float) -> np.ndarray:
 
 
 def blur(image: np.ndarray, severity: float) -> np.ndarray:
-    """Odak kayması / hareket yumuşaması. siddet = Gauss çekirdeğinin sigması (piksel).
+    """Focus drift or motion softening. severity = sigma of the Gaussian kernel (pixels).
 
-    0 = değişiklik yok. Delik kenarlarını yumuşatır; leke eşiği kenar
-    pikselleri üzerinde kurulu olduğu için ölçülen çap ve merkez oynayabilir.
+    0 = no change. It softens hole edges; since the blob threshold rests on edge
+    pixels, the measured diameter and centre can move.
     """
     if severity <= 0.0:
         return image.copy()
@@ -200,10 +202,10 @@ def blur(image: np.ndarray, severity: float) -> np.ndarray:
 
 
 def jpeg_compression(image: np.ndarray, severity: float) -> np.ndarray:
-    """Telefonun JPEG sıkıştırması. siddet = kalite kaybı (0-95); kalite = 100 - siddet.
+    """JPEG compression of the phone. severity = quality loss (0-95); quality = 100 - severity.
 
-    0 = değişiklik yok (JPEG'e hiç girmez). Yüksek kayıpta 8x8 blok izleri ve
-    kenar çevresinde halka kalıntısı çıkar.
+    0 = no change (JPEG is not applied at all). At high loss 8x8 block artefacts and
+    ringing around edges appear.
     """
     if severity <= 0.0:
         return image.copy()
@@ -215,12 +217,12 @@ def jpeg_compression(image: np.ndarray, severity: float) -> np.ndarray:
 
 
 def lens_distortion(image: np.ndarray, severity: float, intrinsics_of=None) -> np.ndarray:
-    """Fıçı (barrel) tipi radyal bükülme. siddet = -k1 (OpenCV modelinde k1 negatif).
+    """Barrel type radial distortion. severity = -k1 (k1 is negative in the OpenCV model).
 
-    0 = değişiklik yok. Telefon kameralarında tipik değerler 0.05-0.3
-    arasındadır. Çıktının her pikseli için bükülmüş koordinattan İDEAL görüntüye
-    bakılır (cv2.undistortPoints), yani sonuç OpenCV'nin projeksiyon modeliyle
-    BİREBİR tutarlıdır: aynı k1 dedektöre verilirse bükülme tam geri alınır.
+    0 = no change. Typical values for phone cameras are 0.05-0.3. For every output
+    pixel the ideal image is sampled at the undistorted coordinate
+    (cv2.undistortPoints), so the result is exactly consistent with the OpenCV
+    projection model: given the same k1, the detector undoes the distortion fully.
     """
     if severity == 0.0:
         return image.copy()
@@ -239,9 +241,9 @@ def lens_distortion(image: np.ndarray, severity: float, intrinsics_of=None) -> n
     remap_table = ideal.reshape(height, width, 2).astype(np.float32)
     return cv2.remap(
         image, remap_table[..., 0], remap_table[..., 1], cv2.INTER_LINEAR,
-        # Fıçı bükülmesinde köşeler kareden DIŞARIDAKİ içeriğe bakar. Siyah
-        # doldurmak (ilk deneme) köşede koyu bir leke üretiyor ve dedektör onu
-        # delik sanıyordu — gerçek bir kamerada o köşe zaten sensörün
-        # gördüğü içeriktir, siyah değil. Kenar pikselini uzatmak daha dürüst.
+        # With barrel distortion the corners look at content outside the frame.
+        # Filling with black (first attempt) made a dark blob in the corner that
+        # the detector took for a hole; on a real camera that corner is content
+        # the sensor sees, not black. Extending the edge pixel is more honest.
         borderMode=cv2.BORDER_REPLICATE,
     )
