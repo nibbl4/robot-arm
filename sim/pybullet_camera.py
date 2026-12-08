@@ -1,9 +1,10 @@
-"""Camera arayüzünün PyBullet uygulaması — sanal kamera.
+"""PyBullet implementation of the Camera interface: a virtual camera.
 
-Görüntü ekibi donanım gelmeden çalışabilsin diye vardır (PROJE.md §8, adım 5).
+It exists so that vision work can proceed before the hardware arrives
+(PROJE.md §8, step 5).
 
-Kamera çerçevesi OpenCV düzenindedir: +Z bakış yönü, +X sağa, +Y aşağı.
-Bu, dedektörün ilerde gerçek kamerada da aynı varsayımla çalışması içindir.
+The camera frame follows OpenCV: +Z along the view, +X right, +Y down. That way
+the detector works with the same assumption on a real camera later.
 """
 
 from __future__ import annotations
@@ -31,14 +32,14 @@ _RENDERER_OPENGL = "opengl"
 
 
 class PyBulletCamera(Camera):
-    """Simülasyon içindeki sanal kamera.
+    """Virtual camera inside the simulation.
 
-    İki modda çalışır:
-      - sabit: dünyada verilen pozda durur
-      - ucta: her karede robotun uç pozunu takip eder
+    It works in two modes:
+      - fixed: stays at the pose given in the world
+      - on_tip: follows the robot tip pose on every frame
 
-    'ucta' modunda kola somut sınıf üzerinden değil, RobotDriver arayüzü
-    üzerinden erişilir; kamera altında hangi sürücünün olduğunu bilmez.
+    In 'on_tip' mode the arm is accessed through the RobotDriver interface, not the
+    concrete class; the camera does not know which driver is underneath.
     """
 
     def __init__(
@@ -70,7 +71,7 @@ class PyBulletCamera(Camera):
             str(settings.get(cell_cfg, "camera.renderer"))
         )
 
-    # --- yaşam döngüsü ---------------------------------------------------
+    # --- life cycle ------------------------------------------------------
 
     def connect(self) -> None:
         self._is_open = True
@@ -87,25 +88,24 @@ class PyBulletCamera(Camera):
         self._is_open = False
         log.event(_logger, "camera_disconnected", name=settings.get(self._cell_cfg, "camera.name"))
 
-    # --- veri ------------------------------------------------------------
+    # --- data ------------------------------------------------------------
 
     def intrinsics_of(self) -> Intrinsics:
-        """İç parametreler görüş açısı ve çözünürlükten türetilir.
+        """Intrinsics are derived from the field of view and resolution.
 
-        Render ile iç parametreler aynı ayarlardan üretildiği için ikisi
-        tanım gereği tutarlıdır. Simülasyon ideal pinhole olduğundan
-        distorsiyon sıfırdır.
+        Rendering and intrinsics come from the same settings, so the two are consistent
+        by definition. The simulation is an ideal pinhole, so distortion is zero.
         """
         focal_y = (self._height / 2.0) / math.tan(
             math.radians(self._fov_deg) / 2.0
         )
-        # Asal nokta ideal merkezde değil: render'ın satır düzeninden gelen
-        # ölçülmüş bir kayma var (cell.yaml'daki açıklamaya bakınız). Kayma
-        # burada uygulanır çünkü oluşturucunun davranışını bilen katman
-        # burasıdır; projeksiyon matematiği ve dedektör bundan habersiz kalır.
+        # The principal point is not at the ideal centre: there is a measured shift
+        # from the row layout of the renderer (see the note in cell.yaml). The shift
+        # is applied here because this is the layer that knows how the renderer
+        # behaves; the projection maths and the detector stay unaware of it.
         offset_u, offset_v = settings.get(self._cell_cfg, "camera.principal_point_offset_px")
         return Intrinsics(
-            fx=focal_y,  # kare piksel varsayımı
+            fx=focal_y,  # square pixels assumed
             fy=focal_y,
             cx=self._width / 2.0 + float(offset_u),
             cy=self._height / 2.0 + float(offset_v),
@@ -115,25 +115,25 @@ class PyBulletCamera(Camera):
         )
 
     def get_pose_in_world(self) -> Pose:
-        """Kameranın dünya çerçevesindeki pozu.
+        """Pose of the camera in the world frame.
 
-        Simülasyonda tam olarak bilinir: sabit modda ayar dosyasından, uçta
-        modunda kolun anlık durumundan hesaplanır. Gerçek kamerada aynı değer
-        el-göz kalibrasyonundan gelecek; arayüz aynı kalır.
+        In simulation it is known exactly: from the settings file in fixed mode, from
+        the current arm state in on_tip mode. On a real camera the same value comes
+        from hand-eye calibration; the interface stays the same.
         """
         if self._mode == _MODE_FIXED:
             return self._pose_from_settings(
                 settings.get(self._cell_cfg, "camera.fixed.pose_in_world")
             )
 
-        # 'ucta': FLANŞ pozu robot tabanı çerçevesinde gelir, dünyaya taşınır,
-        # sonra braket ofseti eklenir.
+        # 'on_tip': the flange pose comes in the robot base frame, is taken into
+        # the world, and then the bracket offset is added.
         #
-        # OFSET FLANŞA GÖREDİR, TCP'YE GÖRE DEĞİL. Braket flanşa cıvatalanır;
-        # uçtaki alet değiştiğinde kamera kıpırdamaz. Bu kod bir zamanlar
-        # TCP'ye zincirleniyordu ve o hâliyle "tornavida ucunu 60 mm'den
-        # 200 mm'ye çıkar" gibi bir ayar değişikliği kamerayı da 140 mm
-        # oynatıyordu — gerçekte braket yerinde durduğu hâlde.
+        # The offset is relative to the flange, not the tool tip. The bracket is
+        # bolted to the flange, so changing the tool does not move the camera. This
+        # code was once chained to the tool tip, and then a settings change such as
+        # lengthening the screwdriver bit from 60 mm to 200 mm also moved the camera
+        # by 140 mm, although the real bracket stays put.
         assert self._arm is not None
         flange_pose_in_world = frames.compose(
             self._robot_base_in_world(),
@@ -148,8 +148,8 @@ class PyBulletCamera(Camera):
         if not self._is_open:
             raise DriverError("camera is not connected; call connect() first")
 
-        # Poz ve görüntü aynı anda alınır; kol hareket hâlindeyken ikisinin
-        # arası açılırsa dünya koordinatları kayar.
+        # Pose and image are taken at the same moment; if they drift apart while
+        # the arm is moving, the world coordinates shift.
         camera_pose_in_world = self.get_pose_in_world()
         view_matrix = self._view_matrix(camera_pose_in_world)
         projection_matrix = self._client.computeProjectionMatrixFOV(
@@ -183,14 +183,13 @@ class PyBulletCamera(Camera):
             timestamp_s=self._timestamp_s(),
         )
 
-    # --- iç yardımcılar ---------------------------------------------------
+    # --- internal helpers -------------------------------------------------
 
     def _view_matrix(self, camera_pose_in_world: Pose) -> list[float]:
-        """Kamera pozundan PyBullet görüş matrisini üretir.
+        """Builds the PyBullet view matrix from the camera pose.
 
-        Kamera çerçevesi OpenCV düzenindedir (+Z bakış, +Y aşağı); PyBullet
-        ise göz/hedef/yukarı vektörü ister. Dönüş matrisinin sütunları bu
-        vektörleri verir.
+        The camera frame follows OpenCV (+Z view, +Y down), while PyBullet wants an
+        eye, target and up vector. The columns of the rotation matrix give them.
         """
         _, down, forward = frames.axes(camera_pose_in_world)
 
@@ -204,7 +203,7 @@ class PyBulletCamera(Camera):
         )
 
     def _depth_to_metres(self, depth_buffer: Any) -> np.ndarray:
-        """OpenGL derinlik tamponunu metre cinsine açar."""
+        """Converts the OpenGL depth buffer to metres."""
         buffer = np.reshape(
             np.asarray(depth_buffer, dtype=np.float32),
             (self._height, self._width),
@@ -213,11 +212,11 @@ class PyBulletCamera(Camera):
         return (far * near) / (far - (far - near) * buffer)
 
     def _timestamp_s(self) -> float:
-        """Kare zamanı.
+        """Frame time.
 
-        Kol verilmişse onun sim zamanı kullanılır; böylece görüntü ile robot
-        durumu aynı zaman tabanında karşılaştırılabilir. Kol yoksa kameranın
-        kendi monoton saati kullanılır.
+        If an arm is given its simulation time is used, so the image and the robot
+        state can be compared on the same time base. Without an arm the camera's own
+        monotonic clock is used.
         """
         if self._arm is not None:
             return self._arm.get_state().timestamp_s

@@ -266,8 +266,8 @@ def merge(
         return TeachingResult(False, REASON_TOO_FEW_ROUNDS)
 
     clusters: list[_Cluster] = []
-    for round_no in rounds:
-        for point in round_no:
+    for round_points in rounds:
+        for point in round_points:
             target = _nearest_cluster(clusters, point, max_residual_m)
             if target is None:
                 clusters.append(_Cluster(anchor=(point[0], point[1]), members=[point]))

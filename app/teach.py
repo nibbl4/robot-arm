@@ -146,7 +146,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         "teaching_done",
         name=options.name,
         hole=len(result.holes),
-        round_no=result.round_count,
+        rounds=result.round_count,
         rejected_clusters=result.teaching.rejected_clusters,
         max_spread_mm=round(result.max_spread_mm, 4),
         # Kumpas beyanı ile ölçülen çapın en büyük farkı — çapraz kontrol.

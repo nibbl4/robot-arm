@@ -141,7 +141,7 @@ class MeasurementWorker(QThread):
     def measure(self, declaration: "core.Declaration") -> None:
         self._send_request(measurement_process.REQUEST_MEASURE, declaration, PENDING_MEASUREMENT)
 
-    def _send_request(self, round_no: str, declaration: "core.Declaration", pending: str) -> None:
+    def _send_request(self, kind: str, declaration: "core.Declaration", pending: str) -> None:
         # BAYAT DURDURMA SONRAKİ İSTEĞİ ZEHİRLEMEZ. Olay kurulu kalsaydı yeni
         # ölçüm ilk hareket yoklamasında anında durur ve operatör "Ölç"e
         # basmasına rağmen hiçbir şey olmadığını görürdü.
@@ -153,7 +153,7 @@ class MeasurementWorker(QThread):
             # sürede bitmezse" diyor ve ölçüm operatör düğmeye bastığında
             # başlıyor. Kurulum bedeli de bu bütçenin içindedir.
             self._deadline_s = time.monotonic() + self._max_s(pending)
-        self._request_queue.put((round_no, declaration))
+        self._request_queue.put((kind, declaration))
 
     def shut_down(self) -> None:
         """Süreci düzgünce kapatır — iptal DEĞİL.
@@ -290,18 +290,18 @@ class MeasurementWorker(QThread):
 
     def _dispatch(self, message) -> bool:
         """Mesajı doğru sinyale yollar. True dönerse pompa biter."""
-        round_no = message[0]
+        kind = message[0]
 
-        if round_no == measurement_process.MESSAGE_PROGRESS:
+        if kind == measurement_process.MESSAGE_PROGRESS:
             self.progressed.emit(message[1], message[2], message[3])
             return False
 
-        if round_no == measurement_process.MESSAGE_READY:
+        if kind == measurement_process.MESSAGE_READY:
             log.event(_logger, "measurement_process_ready", setup_s=message[1])
             self.ready.emit(float(message[1]))
             return False
 
-        if round_no == measurement_process.MESSAGE_PREVIEW:
+        if kind == measurement_process.MESSAGE_PREVIEW:
             self._clear_pending()
             preview = message[1]
             log.event(
@@ -315,12 +315,12 @@ class MeasurementWorker(QThread):
             self.preview_ready.emit(preview)
             return False
 
-        if round_no == measurement_process.MESSAGE_RESULT:
+        if kind == measurement_process.MESSAGE_RESULT:
             self._clear_pending()
             self.completed.emit(message[1], message[2])
             return False
 
-        if round_no == measurement_process.MESSAGE_ERROR:
+        if kind == measurement_process.MESSAGE_ERROR:
             self._clear_pending()
             log.error(
                 _logger,
@@ -335,7 +335,7 @@ class MeasurementWorker(QThread):
         # `else` dalıydı ve yeni bir mesaj tipi eklenip dağıtımı unutulursa
         # ölçümü SESSİZCE hata sayıp sonlandırırdı. Artık pompa ayakta
         # kalıyor ve sorun kendi adıyla loglanıyor.
-        log.warning(_logger, "unknown_measurement_message", round_no=str(round_no))
+        log.warning(_logger, "unknown_measurement_message", kind=str(kind))
         return False
 
     def _expired(self) -> bool:

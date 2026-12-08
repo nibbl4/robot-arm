@@ -389,6 +389,6 @@ class PageStack(QStackedWidget):
     def page(self, key: str) -> Page:
         return self._pages[key]
 
-    def light(self) -> Optional[str]:
+    def current_key(self) -> Optional[str]:
         w = self.currentWidget()
         return w.key if isinstance(w, Page) else None

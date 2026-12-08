@@ -1,16 +1,18 @@
-"""Simülasyon sahnesine parça yerleştirme.
+"""Placing parts into the simulated scene.
 
-Sürücü bu modülü tanımaz. PROJE.md §4'ün yasak kalıplarından biri "robot
-kodunun parçayı tanıması"dır: PyBulletDriver hangi ürünün işlendiğini bilmez,
-yalnız hücre mobilyasını (zemin, masa) kurar. Parça buraya aittir.
+The driver does not know this module. One of the forbidden patterns in
+PROJE.md §4 is "robot code knowing the part": PyBulletDriver does not know
+which product is being processed, it only builds the cell furniture (ground,
+table). The part belongs here.
 
-Modül iki iş yapar:
-  1. config/parts/*.yaml tarifinden gövdeyi prosedürel üretir
-  2. parçayı rastgele bir poza koyar ve **gerçek** delik konumlarını bildirir
+The module does two things:
+  1. generates the body procedurally from a config/parts/*.yaml recipe
+  2. puts the part at a random pose and reports the true hole positions
 
-İkinci madde ölçümün temelidir: dedektörün bulduğu delik ile buradan dönen
-gerçek delik arasındaki fark, PROJE.md §3'teki birincil başarı ölçütüdür.
-Bu değerler yalnızca test ve ölçüm içindir — dedektör bunlara bakmaz.
+The second is the basis of measurement: the difference between a hole found by
+the detector and the true hole returned here is the primary success criterion
+in PROJE.md §3. These values are for testing and measurement only; the
+detector never looks at them.
 """
 
 from __future__ import annotations
@@ -38,18 +40,19 @@ STATE_FILLED = "filled"
 
 @dataclass(frozen=True)
 class Hole:
-    """Bir deliğin gerçek (ground truth) tanımı.
+    """The true (ground truth) description of one hole.
 
-    merkez_pozu_dunyada: delik ağzının merkezi, plaka üst yüzeyinde. Uç bu
-        noktanın üstüne inecek; sapma buna göre ölçülür.
-    merkez_pozu_parcada: aynı nokta, parça çerçevesinde. Parça nereye konursa
-        konsun değişmez — dedektörün bulması gereken plaka pozuyla birleşince
-        dünya koordinatını verir.
-    tip: vida | pim | gecis. Modelden gelir. Dedektör bunu ÜRETEMEZ (optik
-        olarak aynı görünürler); eşleştirmeyle atanır. Burada gerçek değer
-        olarak durur ki kimlik atamanın doğruluğu ölçülebilsin.
-    durum: bos | dolu
-    satir/sutun: ızgaradan gelen delikler için doludur, ek delikler için None.
+    center_pose_in_world: centre of the hole mouth, on the top face of the plate.
+        The tip descends onto this point and the error is measured against it.
+    center_pose_in_part: the same point in the part frame. It does not change
+        wherever the part is put; combined with the plate pose the detector has to
+        find, it gives the world coordinate.
+    kind: screw | pin | through. Comes from the model. The detector cannot produce
+        it (they look the same optically); it is assigned by matching. It is kept
+        here as a true value so that the correctness of identity assignment can be
+        measured.
+    state: empty | filled
+    row/col: set for holes from the grid, None for extra holes.
     """
 
     name: str
@@ -63,26 +66,26 @@ class Hole:
 
 
 DEFECT_NOT_DRILLED = "not_drilled"
-DEFECT_SHIFTED = "shifted"  # değer: parça x ekseninde metre cinsinden kayma
-DEFECT_OVERSIZED = "oversized"  # değer: yarıçap çarpanı
+DEFECT_SHIFTED = "shifted"  # value: shift along the part x axis in metres
+DEFECT_OVERSIZED = "oversized"  # value: radius multiplier
 
 
 def _read_defects(
     records: Sequence[dict[str, Any]],
 ) -> dict[tuple[int, int], tuple[str, float]]:
-    """[{row_col: [r, c], tur: ..., deger: ...}] -> {(r, c): (tur, deger)}."""
+    """[{row_col: [r, c], type: ..., value: ...}] -> {(r, c): (type, value)}."""
     result: dict[tuple[int, int], tuple[str, float]] = {}
     for record in records:
-        round_no = str(record["type"])
-        if round_no not in (DEFECT_NOT_DRILLED, DEFECT_SHIFTED, DEFECT_OVERSIZED):
-            raise ValueError(f"unknown defect type: {round_no}")
+        defect_type = str(record["type"])
+        if defect_type not in (DEFECT_NOT_DRILLED, DEFECT_SHIFTED, DEFECT_OVERSIZED):
+            raise ValueError(f"unknown defect type: {defect_type}")
         row, col = record["row_col"]
-        result[(int(row), int(col))] = (round_no, float(record.get("value", 0.0)))
+        result[(int(row), int(col))] = (defect_type, float(record.get("value", 0.0)))
     return result
 
 
 class PartScene:
-    """Simülasyona parça koyar ve gerçek konumlarını bildirir."""
+    """Puts the part into the simulation and reports the true positions."""
 
     def __init__(
         self,
@@ -90,16 +93,16 @@ class PartScene:
         cell_cfg: dict[str, Any],
         client: bullet_client.BulletClient,
     ) -> None:
-        # İki ayrı ayar okunur ve karıştırılmaz:
-        #   parca_cfg  parçanın fiziksel gerçeği + simulasyon.* çizim bölümü
-        #   hucre_cfg  çalışma yüzeyinin yüksekliği (parçanın değil hücrenin
-        #              bilgisi; aynı plaka başka masaya konabilir)
+        # Two separate settings are read and not mixed:
+        #   part_cfg  physical facts of the part plus the simulation.* drawing block
+        #   cell_cfg  height of the work surface (a fact of the cell, not of the
+        #             part; the same plate can go on another table)
         self._cfg = part_cfg
         self._cell_cfg = cell_cfg
         self._client = client
-        # Model tek yerden okunur (common/part_model.py); eşleştirici ve
-        # görev katmanı da aynı modeli görür. Sahne onun üzerine yalnız
-        # sim'e özgü gerçek değerleri (durum, dünya pozu) ekler.
+        # The model is read in one place (common/part_model.py), and the matcher
+        # and task layer see the same one. The scene only adds the sim specific
+        # true values (state, world pose) on top.
         self._model = part_model_module.load(part_cfg)
         self._filled_set = {
             (int(row), int(col))
@@ -107,9 +110,9 @@ class PartScene:
                 part_cfg, "simulation.holes.filled_ones", []
             )
         }
-        # Kasıtlı kusurlar: kalite kontrolün yakalaması gereken test verisi.
-        # `dolu_olanlar` gibi yalnız simülasyona aittir; gerçek hücrede
-        # kusuru parça getirir, biz çizmeyiz.
+        # Deliberate defects: test data the quality check has to catch. Like the
+        # filled holes it belongs to the simulation only; in a real cell the part
+        # brings the defect, we do not draw it.
         self._defects = _read_defects(
             settings.if_present(part_cfg, "simulation.defects", []) or []
         )
@@ -117,33 +120,33 @@ class PartScene:
         self._part_pose_in_world: Optional[Pose] = None
         self._holes: list[Hole] = []
 
-        # Üreteç bir kez kurulur. Her yerlestir() çağrısında yeniden tohumlansaydı
-        # parça her seferinde aynı yere konardı ve arka arkaya yüz tur çeviren
-        # ölçüm tek bir yerleşimi yüz kez ölçmüş olurdu. Tohum burada verildiği
-        # için tekrarlanabilirlik korunur: aynı tohum aynı **diziyi** üretir.
+        # The generator is created once. If it were reseeded on every place()
+        # call, the part would go to the same spot each time, and a measurement
+        # running a hundred rounds would measure one placement a hundred times.
+        # Since the seed is given here, repeatability is kept: the same seed
+        # produces the same sequence.
         self._picker = random.Random(
             settings.if_present(part_cfg, "simulation.placement.seed")
         )
 
-    # --- sim ayarları -----------------------------------------------------
+    # --- sim settings ----------------------------------------------------
 
     def _sim_setting(self, path: str):
-        """Tarifin simulasyon.* alanı; yoksa hücrenin varsayılanı.
+        """The recipe's simulation.* field, or the cell default.
 
-        ÖĞRETİLEN TARİFTE BU BÖLÜM YOKTUR ve olmaması doğrudur: öğretme
-        gerçek bir parçayı ölçer, sahne süslemesi üretmez (vision/teaching.py).
-        Operatör kumpasla renk ya da kütle ölçemez.
+        A taught recipe has no such block, and that is correct: teaching measures a
+        real part, it does not produce scene decoration (vision/teaching.py). An
+        operator cannot measure colour or mass with a caliper.
 
-        Ama zorunlu okunduğu sürece öğretilen tarif sahnenin parçası
-        YAPILAMIYORDU: altı alanın altısı da AyarHatasi veriyordu ve
-        operatörün YAML'ı elle düzenlemesi gerekiyordu — §2 madde 8'in
-        "programcılık bilmeyen operatör" şartıyla açıkça çelişir.
+        But while the block was read as required, a taught recipe could not be made
+        part of the scene: all six fields raised SettingsError and the operator had to
+        edit YAML by hand, which plainly contradicts the "operator who does not
+        program" condition of §2 item 8.
 
-        Varsayılanların HÜCREDE durması kasıtlı: bunlar parçanın değil
-        simülatörün bilgisidir. Gezinme zarfı da öyle — kolun nereye
-        uzanabildiği hücrenin gerçeğidir, plakanın değil. Sayılar koda
-        gömülmez; eksikse cell.yaml'dan AyarHatasi gelir, sessiz varsayılan
-        yoktur.
+        Keeping the defaults in the cell is deliberate: they are knowledge of the
+        simulator, not of the part. So is the touring envelope: where the arm can reach
+        is a fact of the cell, not of the plate. The numbers are not buried in code; if
+        missing, cell.yaml gives SettingsError, there is no silent default.
         """
         value = settings.if_present(self._cfg, f"simulation.{path}")
         if value is not None:
@@ -157,23 +160,23 @@ class PartScene:
         filled_ones: Sequence[tuple[int, int]],
         defects: Sequence[dict[str, Any]] = (),
     ) -> None:
-        """Bir sonraki `yerlestir()` için hangi deliklerin dolu/kusurlu çizileceği.
+        """Which holes the next `place()` draws filled or defective.
 
-        Ölçüm araçları içindir: kusurlu parçayı tarif dosyasını düzenlemeden
-        kurar. Gerçek konumlar (`delikler()`) tarifteki yerinde kalır; kusur
-        yalnız ÇİZİMİ değiştirir, yani sahne kusuru dedektöre hiç söylemez.
+        For measurement tools: builds a defective part without editing the recipe file.
+        The true positions (`holes()`) stay where the recipe has them; a defect only
+        changes the drawing, so the scene never tells the detector about it.
         """
         self._filled_set = {(int(r), int(c)) for r, c in filled_ones}
         self._defects = _read_defects(defects)
 
-    # --- kurulum ----------------------------------------------------------
+    # --- setup -----------------------------------------------------------
 
     def place(self, pose_in_world: Optional[Pose] = None) -> Pose:
-        """Parçayı sahneye koyar ve dünya çerçevesindeki pozunu döndürür.
+        """Puts the part into the scene and returns its pose in the world frame.
 
-        Poz verilmezse ayar dosyasındaki aralıklardan rastgele seçilir —
-        parçanın masaya elle, her seferinde farklı konması budur.
-        Yeniden çağrılırsa önceki gövde kaldırılır.
+        Without a pose, one is chosen at random from the ranges in settings: this is
+        the part being put on the table by hand, differently each time. Calling again
+        removes the previous body.
         """
         self.remove_part()
 
@@ -192,55 +195,55 @@ class PartScene:
         return self._part_pose_in_world
 
     def remove_part(self) -> None:
-        """Parçayı sahneden çıkarır. Konmamışsa hata değildir."""
+        """Removes the part from the scene. Not an error if none is there."""
         if self._body_id is not None:
             self._client.removeBody(self._body_id)
             self._body_id = None
         self._part_pose_in_world = None
         self._holes = []
 
-    # --- gerçek değerler (ölçüm için) -------------------------------------
+    # --- true values (for measurement) ------------------------------------
 
     def part_pose_in_world(self) -> Pose:
-        """Parçanın gerçek pozu. Dedektörün bulduğu pozla karşılaştırılır."""
+        """The true pose of the part, compared with the pose the detector found."""
         if self._part_pose_in_world is None:
             raise DriverError("the part has not been placed yet")
         return self._part_pose_in_world
 
     def model(self) -> PartModel:
-        """Parçanın tarifi — eşleştiricinin oturtacağı model.
+        """The part recipe, the model the matcher fits.
 
-        Bu gerçek değer DEĞİLDİR: üretimde de bilinen bilgidir (tarif
-        dosyasından gelir), o yüzden dedektör hattına verilmesi meşrudur.
-        Gerçek değerler delikler() ve parca_pozu_dunyada()'dır.
+        This is not a true value: it is known in production too (it comes from the
+        recipe file), so giving it to the detection pipeline is legitimate. The true
+        values are holes() and part_pose_in_world().
         """
         return self._model
 
     def holes(self) -> tuple[Hole, ...]:
-        """Bütün deliklerin gerçek tanımı."""
+        """True description of all holes."""
         return tuple(self._holes)
 
     def empty_holes(self) -> tuple[Hole, ...]:
-        """Kolun gitmesi beklenen delikler."""
+        """Holes the arm is expected to visit."""
         return tuple(hole for hole in self._holes if hole.state == STATE_EMPTY)
 
-    # --- üretim -----------------------------------------------------------
+    # --- generation ------------------------------------------------------
 
     def _random_pose(self) -> Pose:
-        """Ayardaki aralıklardan bir yerleşim seçer.
+        """Picks a placement from the ranges in settings.
 
-        Ardışık çağrılar farklı yerleşimler üretir; tohum sabitse üretilen
-        dizi tekrarlanabilirdir. Plaka yüzeyin üstüne oturur, z kalınlıktan
-        türetilir — ayarda ikinci kez yazılmaz.
+        Successive calls give different placements; with a fixed seed the sequence is
+        repeatable. The plate sits on the surface, and z is derived from the thickness,
+        not written a second time in settings.
         """
         picker = self._picker
 
         x_min, x_max = self._sim_setting("placement.random.x_range_m")
         y_min, y_max = self._sim_setting("placement.random.y_range_m")
-        # Yaw aralığı yerleşimin değil PARÇANIN bilgisidir (besleme yönü) ve
-        # eşleştirici de aynı aralığı öncel olarak kullanır. Aynı sayı iki
-        # yerde durursa biri güncellenip diğeri unutulur, ölçüm sessizce
-        # anlamsızlaşır.
+        # The yaw range is knowledge of the part, not of the placement (feed
+        # direction), and the matcher uses the same range as its prior. If the same
+        # number lived in two places, one would be updated and the other forgotten,
+        # and the measurement would silently become meaningless.
         yaw_min, yaw_max = settings.get(self._cfg, "part.orientation_prior.yaw_range_rad")
 
         return Pose.from_rpy(
@@ -263,8 +266,8 @@ class PartScene:
             rgbaColor=self._sim_setting("body.color_rgba"),
         )
 
-        # Delikler ve vida başları gövdenin çocuk şekilleridir; tek gövde
-        # olarak yerleştirilince parça hareket ettiğinde birlikte hareket eder.
+        # Holes and screw heads are child shapes of the body; placed as one body,
+        # they move together when the part moves.
         child_visuals, child_positions = self._hole_visuals()
 
         return self._client.createMultiBody(
@@ -286,16 +289,16 @@ class PartScene:
         )
 
     def _hole_visuals(self) -> tuple[list[int], list[tuple[float, float, float]]]:
-        """Her delik için görsel şekil ve parça çerçevesindeki yerini üretir.
+        """Produces a visual shape and its place in the part frame for each hole.
 
-        Boş delik: yüzeye gömülü koyu silindir (delik ağzı gibi görünür).
-        Dolu delik: yüzeyden çıkan açık renkli silindir (vida başı).
+        Empty hole: a dark cylinder sunk into the surface (looks like a hole mouth).
+        Filled hole: a light cylinder sticking out of the surface (a screw head).
 
-        DİKKAT: pim deliği ile vida deliği AYNI çizilir. Bu kasıtlıdır —
-        gerçekte de optik olarak ayırt edilemezler; ayrımı yapan şey görüntü
-        değil parça modelidir. Sahne ikisini farklı renkte çizseydi dedektöre
-        gerçek hayatta olmayan bir ipucu vermiş olurduk ve kimlik atamayı
-        test etmek yerine kandırırdık.
+        Note that a pin hole and a screw hole are drawn the same. This is deliberate:
+        in reality they cannot be told apart optically either; what separates them is
+        the part model, not the image. Had the scene drawn them in different colours,
+        the detector would get a clue that does not exist in real life, and we would be
+        fooling identity assignment instead of testing it.
         """
         depth = float(settings.get(self._cfg, "part.holes.depth_m"))
         protrusion = float(settings.get(self._cfg, "part.holes.filled_protrusion_m"))
@@ -313,20 +316,19 @@ class PartScene:
             color = filled_color if filled else empty_color
             shift_x = 0.0
             if defect is not None:
-                round_no, value = defect
-                if round_no == DEFECT_NOT_DRILLED:
-                    # Delik hiç açılmamış. Gövde renginde tam boy silindir
-                    # denendi: gölgeleme yüzeyde koyu bir halka bırakıyor ve
-                    # dedektör yarım bir delik görüyordu (ölçüldü, 8.3 mm,
-                    # 'hatali'). Çocuk şekil listesi hizalı kalmak zorunda
-                    # olduğu için şekil duruyor ama binde bir yarıçapta.
+                defect_type, value = defect
+                if defect_type == DEFECT_NOT_DRILLED:
+                    # The hole was never drilled. A full size cylinder in body colour was
+                    # tried: shading left a dark ring on the surface and the detector saw
+                    # half a hole (measured, 8.3 mm, 'defective'). The child shape list has
+                    # to stay aligned, so the shape remains, at a thousandth of the radius.
                     color = self._sim_setting("body.color_rgba")
                     filled = False
                     height = depth
                     radius *= 0.001
-                elif round_no == DEFECT_OVERSIZED:
+                elif defect_type == DEFECT_OVERSIZED:
                     radius *= value
-                elif round_no == DEFECT_SHIFTED:
+                elif defect_type == DEFECT_SHIFTED:
                     shift_x = value
             visuals.append(
                 self._client.createVisualShape(
@@ -336,7 +338,7 @@ class PartScene:
                     rgbaColor=color,
                 )
             )
-            # Boş delik yüzeyin altına gömülür, dolu delik üstüne çıkar.
+            # An empty hole is sunk below the surface, a filled one sticks out.
             center_z = top_surface_z + (height / 2.0 if filled else -height / 2.0)
             positions.append(
                 (
@@ -348,10 +350,10 @@ class PartScene:
         return visuals, positions
 
     def _make_holes(self, part_pose_in_world: Pose) -> list[Hole]:
-        """Deliklerin gerçek konumlarını hesaplar.
+        """Computes the true positions of the holes.
 
-        Delik ağzı plakanın üst yüzeyindedir; uç oraya inecek. Yönelim parçanın
-        yönelimidir — delik ekseni plaka normaliyle aynıdır.
+        The hole mouth is on the top face of the plate, where the tip descends. The
+        orientation is that of the part: the hole axis is the plate normal.
         """
         top_surface_z = self._body_thickness_m() / 2.0
 
@@ -382,30 +384,30 @@ class PartScene:
         return holes
 
     def _state(self, hole: HoleModel) -> str:
-        """Deliğin sim'deki gerçek durumu: bos | dolu.
+        """True state of a hole in the sim: empty | filled.
 
-        Durum MODELE AİT DEĞİLDİR ve bilerek orada tutulmaz: gerçek üretimde
-        hangi deliğin dolu olduğu önceden bilinmez, görüntüden gelir.
-        simulation.holes.filled_ones sahnenin test verisidir — gerçek
-        hücrede karşılığı yoktur, tıpkı parçayı ışınlamak gibi. Parça
-        tarifinin simulasyon.* bölümünde durmasının sebebi budur.
+        The state does not belong to the model and is deliberately not kept there: in
+        real production which hole is filled is not known beforehand, it comes from the
+        image. simulation.holes.filled_ones is test data of the scene and has no
+        counterpart in a real cell, much like teleporting the part. That is why it
+        lives in the simulation.* block of the part recipe.
         """
         if hole.row is None or hole.col is None:
             return STATE_EMPTY
         return STATE_FILLED if (hole.row, hole.col) in self._filled_set else STATE_EMPTY
 
-    # --- küçük yardımcılar ------------------------------------------------
+    # --- small helpers ---------------------------------------------------
 
     def _body_thickness_m(self) -> float:
         return float(settings.get(self._cfg, "part.body.size_m")[2])
 
     def _center_height_m(self) -> float:
-        """Plaka merkezinin dünya z'si: çalışma yüzeyi + yarım kalınlık.
+        """World z of the plate centre: work surface plus half thickness.
 
-        Yüzey yüksekliği HÜCRE ayarından gelir, parça tarifinden değil: aynı
-        plaka başka yükseklikteki bir masaya konabilir. Dedektör de ışını
-        aynı anahtardan okuduğu düzlemle keser (vision/plate_detector.py);
-        sayı tek yerde durduğu için ikisi ayrışamaz.
+        The surface height comes from the cell settings, not the part recipe: the same
+        plate can go on a table of another height. The detector intersects the ray with
+        the plane read from the same key (vision/plate_detector.py); the number lives
+        in one place, so the two cannot diverge.
         """
         surface = float(
             settings.get(self._cell_cfg, "cell.work_surface_height_m")
@@ -413,28 +415,27 @@ class PartScene:
         return surface + self._body_thickness_m() / 2.0
 
     def top_surface_height_m(self) -> float:
-        """Plakanın üst yüzeyinin dünya z'si.
+        """World z of the top face of the plate.
 
-        Piksel→dünya projeksiyonunda ışının kesileceği düzlem budur
-        (vision/projection.py). Ayardan türetilir, kodda sabit değildir.
+        This is the plane the ray is intersected with in pixel to world projection
+        (vision/projection.py). Derived from settings, not a constant in code.
         """
         return self._center_height_m() + self._body_thickness_m() / 2.0
 
 
 class Chessboard:
-    """Kalibrasyon hedefini simülasyona koyar — yalnız simülasyonda.
+    """Puts the calibration target into the simulation (simulation only).
 
-    Gerçek hücrede operatör basılı bir tahtayı masaya koyar; orada bu işin
-    yazılım karşılığı yoktur. `app/calibrate_intrinsics.py` iki ortamda da aynı
-    kodu koşar: kareyi alır, köşeleri bulur, cv2.calibrateCamera'ya verir.
-    Değişen tek şey tahtanın nereden geldiğidir.
+    In a real cell the operator puts a printed board on the table; there is no
+    software counterpart. `app/calibrate_intrinsics.py` runs the same code in both
+    environments: grab a frame, find the corners, pass them to
+    cv2.calibrateCamera. The only difference is where the board comes from.
 
-    Tahta beyaz bir taban ve üstüne oturan koyu karelerden üretilir. Doku
-    dosyası kullanılmaz: prosedürel üretim, kare boyutunun ayar dosyasındaki
-    METRE değeriyle birebir aynı olmasını garanti eder. Doku kullanılsaydı
-    gerçek kare boyutu dokunun ölçeğine bağlı kalırdı ve kalibrasyonun
-    referans uzunluğu sessizce yanlış olabilirdi — kalibrasyonda ölçek
-    hatası doğrudan mesafe hatasıdır.
+    The board is made of a white base with dark squares on top. No texture file is
+    used: procedural generation guarantees that the square size matches the metre
+    value in the settings file exactly. With a texture the real square size would
+    depend on the texture scale, and the reference length of the calibration could
+    be silently wrong; in calibration a scale error is directly a distance error.
     """
 
     def __init__(
@@ -449,30 +450,30 @@ class Chessboard:
         inner_corners = settings.get(calibration_cfg, "inner_corners")
         self._inner_corners = (int(inner_corners[0]), int(inner_corners[1]))
         self._square_m = float(settings.get(calibration_cfg, "square_m"))
-        # İç köşe sayısı kare sayısının bir eksiğidir: 9x6 iç köşe = 10x7 kare.
+        # The inner corner count is one less than the square count: 9x6 = 10x7.
         self._square_count = (self._inner_corners[0] + 1, self._inner_corners[1] + 1)
 
-    # --- arayüz ----------------------------------------------------------
+    # --- interface -------------------------------------------------------
 
     def inner_corners(self) -> tuple[int, int]:
-        """cv2.findChessboardCorners'ın beklediği (sutun, satir) iç köşe sayısı."""
+        """The (col, row) inner corner count that cv2.findChessboardCorners expects."""
         return self._inner_corners
 
     def square_m(self) -> float:
         return self._square_m
 
     def object_points(self) -> np.ndarray:
-        """İç köşelerin tahta çerçevesindeki 3B konumları (z = 0).
+        """3D positions of the inner corners in the board frame (z = 0).
 
-        Hesap common/calibration.py'de: gerçek hücrede tahta NESNESİ yoktur
-        (operatör masaya koyar) ve ölçüm araçları aynı sayıları oradan alır.
-        İki kopya olsaydı ayrışabilirlerdi ve sonuç metre mertebesinde hata
-        olurdu (o dosyadaki açıklama).
+        The computation is in common/calibration.py: a real cell has no board object
+        (the operator puts it on the table) and the measurement tools take the same
+        numbers from there. Two copies could diverge, and the result would be an error
+        of the order of metres (see the note in that file).
         """
         return calibration.object_points(self._cfg)
 
     def place(self, pose_in_world: Pose) -> Pose:
-        """Tahtayı sahneye koyar. Yeniden çağrılırsa öncekini kaldırır."""
+        """Puts the board into the scene. Calling again removes the previous one."""
         self.remove_part()
 
         width_m = self._square_count[0] * self._square_m
@@ -517,12 +518,12 @@ class Chessboard:
             self._client.removeBody(self._body_id_of)
             self._body_id_of = None
 
-    # --- üretim ----------------------------------------------------------
+    # --- generation ------------------------------------------------------
 
     def _square_visuals(
         self, width_m: float, height_m: float, thickness_m: float
     ) -> tuple[list[int], list[tuple[float, float, float]]]:
-        """Koyu kareler tabanın üstüne, satranç düzeninde oturur."""
+        """Dark squares sit on the base in a checkerboard pattern."""
         dark_color = settings.get(self._cfg, "dark_color_rgba")
         relief = float(settings.get(self._cfg, "square_relief_m"))
 

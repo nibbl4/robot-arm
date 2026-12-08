@@ -1,43 +1,49 @@
-"""Taşınabilir çarpışma modeli — PyBullet'siz (Faz 10, adım 2).
+"""Portable collision model without PyBullet (phase 10, step 2).
 
-NEDEN PYBULLET'SİZ. Koruma `skills/` katmanında çalışacak ve o katman hangi
-sürücünün bağlı olduğunu bilmez (docs/CODING_RULES.md: "sim/ ve driver/ aynı arayüzü
-uygular"). Gerçek kolda PyBullet yoktur; model orada da aynı cevabı vermek
-zorundadır. Bu yüzden burada yalnız NumPy ve kolun kendi geometrisi var.
+Why without PyBullet. The guard runs in the `skills/` layer, which does not
+know which driver is connected (docs/CODING_RULES.md: sim/ and driver/
+implement the same interface). The real arm has no PyBullet, and the model must
+give the same answer there. So only NumPy and the arm's own geometry are used.
 
---- MODEL KARAMSAR, VE BU BİLİNÇLİ ---
+The model is pessimistic, on purpose
+------------------------------------
 
-Her gövde bir KAPSÜL (doğru parçası + yarıçap), her engel bir YÖNLENMİŞ
-KUTUDUR. Kolun kutu kesitli uzuvları (link_2, link_3) kesitin ÇEVREL
-yarıçapıyla sarılır, yani modeldeki uzuv gerçeğinden kalındır:
+Every body is a capsule (line segment plus radius) and every obstacle an
+oriented box. The box section links of the arm (link_2, link_3) are wrapped by
+the circumscribed radius of the section, so in the model a link is thicker than
+in reality:
 
-    link_2  kesit 50x40 mm -> çevrel yarıçap 32.0 mm (gerçek yarı-en 25.0)
-    link_3  kesit 44x36 mm -> çevrel yarıçap 28.4 mm (gerçek yarı-en 22.0)
+    link_2  section 50x40 mm -> circumscribed radius 32.0 mm (real half width 25.0)
+    link_3  section 44x36 mm -> circumscribed radius 28.4 mm (real half width 22.0)
 
-Kabul ölçütü "YANLIŞ-TEMİZ SIFIR"dır: model, PyBullet'in çarpışma dediği
-hiçbir duruşa temiz diyemez. Karamsar model bu yönde asla yanılmaz; bedeli
-yanlış alarmdır ve o bedel ölçülüp raporlanır (app/measure_collision.py
---validate-model).
+The acceptance criterion is zero false clears: the model must never call clean
+a posture that PyBullet calls a collision. A pessimistic model cannot err in
+that direction; the price is false alarms, and that price is measured and
+reported (app/measure_collision.py --validate-model).
 
---- KAPSÜL-KUTU MESAFESİ: ÖRNEKLEME AMA TAHMİN DEĞİL ---
+Capsule to box distance: sampled, but not a guess
+-------------------------------------------------
 
-Doğru parçası ile kutu arasındaki mesafe kapalı formda çözülebilir ama
-kod ağırlaşır. Bunun yerine parça Δ aralıklı noktalarla örneklenir, her nokta
-için kapalı form nokta-kutu mesafesi alınır ve sonuçtan **Δ/2 düşülür**.
+The distance between a segment and a box can be solved in closed form, but the
+code gets heavy. Instead the segment is sampled at points Δ apart, the closed
+form point to box distance is taken for each, and Δ/2 is subtracted from the
+result.
 
-Bu bir yaklaşıklık değil, KANITLANMIŞ ALT SINIRDIR: mesafe fonksiyonu doğru
-parçası boyunca 1-Lipschitz'tir (parametrede bir birim gidince mesafe en çok
-bir birim değişir), dolayısıyla iki örnek arasında kalan gerçek en küçük
-değer, örneklerin en küçüğünden en fazla Δ/2 aşağıda olabilir. Yani
-örnekleme kirliyi temiz gösteremez — yalnız temizi kirli gösterebilir.
+This is not an approximation but a proven lower bound: the distance function is
+1-Lipschitz along the segment (moving one unit in the parameter changes the
+distance by at most one unit), so the true minimum between two samples can be
+at most Δ/2 below the smallest sample. Sampling can therefore never show dirty
+as clean, only clean as dirty.
 
---- YAPISAL ÇİFTLER ZİNCİRDEN TÜRETİLİR ---
+Structural pairs are derived from the chain
+-------------------------------------------
 
-Uç noktasını paylaşan gövdeler (komşu uzuvlar, aynı eklem merkezindeki
-link_4/link_5, flanşa oturan alet ve braket) hiçbir duruşta ayrılmaz; onlar
-çarpışma değil, gövdelerin eklemde üst üste binmesidir. Liste elle yazılmaz,
-zincirden çıkar — ve tests/test_collision.py bu kümenin app/measure_collision.py'nin
-PyBullet'te ÖLÇEREK bulduğu kümeyle aynı olduğunu doğrular.
+Bodies that share an end point (neighbouring links, link_4/link_5 at the same
+joint centre, the tool and bracket seated on the flange) never separate in any
+posture; that is not a collision but bodies overlapping at the joint. The list
+is not written by hand, it comes out of the chain, and tests/test_collision.py
+verifies that this set is the same one app/measure_collision.py finds by
+measuring in PyBullet.
 """
 
 from __future__ import annotations
@@ -55,26 +61,28 @@ from kinematics.analytic import ArmGeometry
 
 
 class CollisionError(Exception):
-    """Model kurulamadı ya da tutarsız."""
+    """The model could not be built or is inconsistent."""
 
 
 @dataclass(frozen=True)
 class Capsule:
-    """Doğru parçası + yarıçap. Kolun gövdeleri böyle taşınır.
+    """A line segment plus a radius. The bodies of the arm are carried this way.
 
-    `duz_uc=True` ise gövde bir KAPSÜL DEĞİL, DÜZ UÇLU SİLİNDİRDİR ve kutulara
-    olan mesafesi yüzey örneklemesiyle hesaplanır (kapsül formülü ucun
-    altına yarıçap kadar küre ekler).
+    With `flat_end=True` the body is not a capsule but a flat ended cylinder, and
+    its distance to boxes is computed by sampling the surface (the capsule formula
+    adds a half sphere of the radius below the end).
 
-    NEDEN VAR — ölçüldü, tasarlanmadı: alet 16 mm çapında düz uçlu bir
-    tornavida ucudur ve görevi plakanın yüzeyine DEĞMEKTİR. Kapsül olarak
-    modellenince küresel ucu TCP'nin 8 mm altına sarkıyor; uç plakaya
-    dokunduğunda model "alet masanın 1 mm içinde" diyor (plaka 6 mm kalın,
-    yani gerçek uç masanın 6 mm üstünde). Koruma bu yüzden HER inişi
-    reddediyordu. Sarkma gerçek değil, gövdenin yanlış modellenmesiydi.
+    Why this exists, measured rather than designed: the tool is a flat ended
+    screwdriver bit 16 mm across, and its job is to touch the surface of the plate.
+    Modelled as a capsule, its rounded end hangs 8 mm below the tool tip; when the
+    tip touched the plate the model said "the tool is 1 mm inside the table" (the
+    plate is 6 mm thick, so the real tip is 6 mm above the table). The guard
+    therefore rejected every descent. The overhang was not real, the body was
+    modelled wrongly.
 
-    Kolun uzuvlarında bu sorun yok ve orada kapsül bilinçli olarak korunuyor:
-    onlar hiçbir yüzeye yaklaşmıyor, kapsülün fazlası da güvenli yönde.
+    The arm links do not have this problem, and the capsule is kept there on
+    purpose: they approach no surface, and the capsule's excess errs on the safe
+    side.
     """
 
     name: str
@@ -86,7 +94,7 @@ class Capsule:
 
 @dataclass(frozen=True)
 class Box:
-    """Yönlenmiş kutu — masa ve plaka. Dönme matrisi satır düzeninde saklanır."""
+    """An oriented box: table and plate. The rotation matrix is stored row wise."""
 
     name: str
     center_m: np.ndarray
@@ -103,17 +111,17 @@ class Box:
         )
 
 
-# --- kapalı form mesafeler ------------------------------------------------
+# --- closed form distances ------------------------------------------------
 
 
 def _segment_segment_distance_m(
     p1: np.ndarray, q1: np.ndarray, p2: np.ndarray, q2: np.ndarray
 ) -> np.ndarray:
-    """İki doğru PARÇASI arasındaki en kısa mesafe. Girdiler (..., 3), çıktı (...).
+    """Shortest distance between two line segments. Inputs (..., 3), output (...).
 
-    Ericson, Real-Time Collision Detection §5.1.9'daki kapalı form. Paralel
-    ve dejenere (sıfır boylu) durumlar ayrıca ele alınır: kolun bilek
-    uzuvlarında sıfır boylu parça olabilir.
+    Closed form from Ericson, Real-Time Collision Detection §5.1.9. Parallel and
+    degenerate (zero length) cases are handled separately: the wrist links of the
+    arm can have a zero length segment.
     """
     d1 = q1 - p1
     d2 = q2 - p2
@@ -141,18 +149,18 @@ def _segment_segment_distance_m(
 
 
 def _point_box_distance_m(points: np.ndarray, box: Box) -> np.ndarray:
-    """Noktaların yönlenmiş kutuya uzaklığı. İÇERİDE NEGATİF döner.
+    """Distance of points to an oriented box. Negative inside.
 
-    Nokta kutunun kendi çerçevesine alınır. Dışarıda: eksen başına taşma
-    miktarlarının normu. İçeride: en yakın yüzeye uzaklığın eksisi — böylece
-    girme derinliği de ölçülür ve "biraz çakıştı" ile "içinden geçti" ayrılır.
+    The point is taken into the box's own frame. Outside: the norm of the overflow
+    per axis. Inside: minus the distance to the nearest face, so the penetration
+    depth is measured too and "slightly overlapping" differs from "went through".
     """
-    # `@` DEĞİL `einsum` ve sebebi ölçüldü: macOS'un Accelerate BLAS'ı bu
-    # boyuttaki matmul'de sahte kayan nokta uyarıları veriyor ("divide by
-    # zero", "overflow", "invalid") — girdi tamamen sonluyken ve sonuç
-    # einsum'unkiyle BİREBİR aynıyken. Uyarıyı susturmak yerine sebebi
-    # kaldırıldı: gerçek olmayan bir uyarı, uyarıları görmezden gelmeyi
-    # öğretir ve bir gün gerçek olanı da kaçırtır.
+    # `einsum` rather than `@`, for a measured reason: the Accelerate BLAS of
+    # macOS raises spurious floating point warnings for a matmul of this size
+    # ("divide by zero", "overflow", "invalid") while the input is entirely
+    # finite and the result is identical to einsum's. Instead of silencing the
+    # warning its cause was removed: a warning that is not real teaches people
+    # to ignore warnings, and one day the real one is missed.
     local = np.einsum("...i,ij->...j", points - box.center_m, box.rotation_matrix)
     overflow = np.abs(local) - box.half_size_m
     outside = np.linalg.norm(np.maximum(overflow, 0.0), axis=-1)
@@ -161,17 +169,18 @@ def _point_box_distance_m(points: np.ndarray, box: Box) -> np.ndarray:
 
 
 def _cylinder_surface_points(cylinder: Capsule, step_m: float) -> np.ndarray:
-    """Düz uçlu silindirin yüzeyini örnekleyen noktalar — (N, 3).
+    """Points sampling the surface of a flat ended cylinder, (N, 3).
 
-    Üç küme: iki uç DİSKİ (polar ızgara) ve YAN yüzey. Dışbükey bir kutuya en
-    yakın nokta silindirin sınırındadır, sınır da bu üç kümedir. Örnekler
-    arası en büyük boşluk `adim_m` ile sınırlı tutulur; çağıran onun yarısını
-    pay olarak düşer (1-Lipschitz gerekçesi dosya başlığında).
+    Three sets: the two end discs (polar grid) and the side surface. The point of a
+    cylinder closest to a convex box is on the cylinder's boundary, and the
+    boundary is these three sets. The largest gap between samples is kept within
+    `step_m`; the caller subtracts half of it as margin (1-Lipschitz argument in
+    the file header).
     """
     axis = cylinder.end_b_m - cylinder.end_a_m
     length = float(np.linalg.norm(axis))
     unit = axis / length if length > 0.0 else np.array([0.0, 0.0, 1.0])
-    # Eksene dik iki birim vektör.
+    # Two unit vectors perpendicular to the axis.
     helper = np.array([1.0, 0.0, 0.0]) if abs(unit[0]) < 0.9 else np.array([0.0, 1.0, 0.0])
     e1 = np.cross(unit, helper)
     e1 /= np.linalg.norm(e1)
@@ -183,24 +192,26 @@ def _cylinder_surface_points(cylinder: Capsule, step_m: float) -> np.ndarray:
     circle_points = np.outer(np.cos(angles), e1) + np.outer(np.sin(angles), e2)
 
     points = [cylinder.end_a_m[None, :], cylinder.end_b_m[None, :]]
-    # Uç diskleri: merkezden kenara halkalar.
+    # End discs: rings from the centre to the rim.
     for radius in np.linspace(0.0, r, max(2, int(math.ceil(r / step_m)) + 1))[1:]:
         for end in (cylinder.end_a_m, cylinder.end_b_m):
             points.append(end + circle_points * radius)
-    # Yan yüzey: eksen boyunca halkalar.
+    # Side surface: rings along the axis.
     for ratio in np.linspace(0.0, 1.0, max(2, int(math.ceil(length / step_m)) + 1)):
         points.append(cylinder.end_a_m + axis * ratio + circle_points * r)
     return np.vstack(points)
 
 
 def capsule_box_distance_m(capsule: Capsule, box: Box, step_m: float) -> float:
-    """Kapsül ile kutu arasındaki boşluk — KANITLANMIŞ ALT SINIR.
+    """Clearance between a capsule and a box, a proven lower bound.
 
-    Örnekleme payı (adim_m / 2) sonuçtan düşülür; gerekçesi dosya başlığında.
+    The sampling margin (step_m / 2) is subtracted from the result; the reason is
+    in the file header.
     """
     if capsule.flat_end:
-        # Düz uçlu silindir: yüzey örneklenir, yarıçap DÜŞÜLMEZ (noktalar
-        # zaten yüzeydedir). Pay yalnız örnekleme aralığıdır.
+        # Flat ended cylinder: the surface is sampled and the radius is not
+        # subtracted (the points are already on the surface). The only margin is
+        # the sampling spacing.
         points = _cylinder_surface_points(capsule, step_m)
         return float(np.min(_point_box_distance_m(points, box))) - step_m / 2.0
 
@@ -214,7 +225,7 @@ def capsule_box_distance_m(capsule: Capsule, box: Box, step_m: float) -> float:
 
 
 def capsule_capsule_distance_m(left_side: Capsule, right_side: Capsule) -> float:
-    """İki kapsül arasındaki boşluk. Kapalı form, pay düşülmez."""
+    """Clearance between two capsules. Closed form, no margin subtracted."""
     distance = float(
         _segment_segment_distance_m(
             left_side.end_a_m, left_side.end_b_m, right_side.end_a_m, right_side.end_b_m
@@ -223,21 +234,21 @@ def capsule_capsule_distance_m(left_side: Capsule, right_side: Capsule) -> float
     return distance - left_side.radius_m - right_side.radius_m
 
 
-# --- kol modeli -----------------------------------------------------------
+# --- arm model ------------------------------------------------------------
 
 
 def _circumradius_m(section_m: Sequence[float]) -> float:
-    """Kutu kesitini saran dairenin yarıçapı — modelin karamsar olduğu yer."""
+    """Radius of the circle around a box section: where the model is pessimistic."""
     return math.hypot(float(section_m[0]), float(section_m[1])) / 2.0
 
 
 class ArmModel:
-    """Kolun gövdeleri: ayardan kurulur, duruştan hesaplanır.
+    """The bodies of the arm: built from settings, computed from the posture.
 
-    Geometrinin tek kaynağı config/arm_design.yaml'dır — URDF de oradan
-    üretilir (kinematics/generate_urdf.py), yani model ile simülasyon aynı
-    sayılara bakar. Alet ise robotun tarifinde değildir ve ayrı gelir
-    (config/tools/*.yaml), tıpkı URDF'te olduğu gibi.
+    The only source of the geometry is config/arm_design.yaml, from which the URDF
+    is generated too (kinematics/generate_urdf.py), so the model and the
+    simulation look at the same numbers. The tool is not part of the robot
+    description and comes separately (config/tools/*.yaml), as in the URDF.
     """
 
     def __init__(
@@ -278,9 +289,9 @@ class ArmModel:
 
         bracket = settings.get(design, "camera_bracket")
         bracket_size = [float(o) for o in settings.get(bracket, "body_size_m")]
-        # Kutuyu saran kapsül: eksen uzun kenar boyunca, yarıçap kesitin
-        # çevrel yarıçapı. Kutunun sekiz köşesi de tam olarak bu kapsülün
-        # yüzeyinde kalır (daha büyük değil, daha küçük de değil).
+        # Capsule around the box: axis along the long edge, radius equal to the
+        # circumscribed radius of the section. All eight corners of the box lie
+        # exactly on the surface of this capsule (no larger, no smaller).
         bracket_offset = Pose.from_rpy(
             [float(settings.get(bracket, "lateral_radius_m")), 0.0, 0.0], [0.0, 0.0, 0.0]
         )
@@ -301,7 +312,7 @@ class ArmModel:
             upper_arm_radius_m=_circumradius_m(settings.get(body, "upper_arm_section_m")),
             forearm_radius_m=_circumradius_m(settings.get(body, "forearm_section_m")),
             wrist_radius_m=float(settings.get(body, "wrist_radius_m")),
-            # URDF üreticisiyle AYNI kural (urdf_uret.uret, egim_boyu).
+            # Same rule as the URDF generator (the pitch housing length in generate()).
             pitch_length_m=round(min(0.025, geom.wrist_m / 3.0), 6),
             bracket_offset_in_flange=bracket_offset,
             bracket_radius_m=_circumradius_m(bracket_size[:2]),
@@ -312,14 +323,14 @@ class ArmModel:
 
     @property
     def tool_radius_m(self) -> float:
-        """Aletin kaba gövde yarıçapı — koruma izin silindirini bundan daraltır."""
+        """Rough body radius of the tool; the guard narrows its allowance cylinder with it."""
         return self._tool_r
 
     def bodies(self, joint_angles_rad: Sequence[float]) -> list[Capsule]:
-        """Verilen duruşta bütün gövdeler, ROBOT TABANI çerçevesinde.
+        """All bodies in the given posture, in the robot base frame.
 
-        Adlar URDF'teki uzuv adlarıyla birebir aynıdır; PyBullet'e karşı
-        doğrulama çiftleri ada göre eşleştiriyor.
+        The names are exactly the link names in the URDF; validation against PyBullet
+        matches pairs by name.
         """
         points = analytic.chain_points(self._geom, joint_angles_rad)
         base, shoulder, elbow, wrist, flange = (points[i] for i in range(5))
@@ -330,7 +341,7 @@ class ArmModel:
             Capsule("link_1", base, shoulder, self._pedestal_r),
             Capsule("link_2", shoulder, elbow, self._upper_arm_r),
             Capsule("link_3", elbow, wrist, self._forearm_r),
-            # link_4 bileğin kısa eğim gövdesi, link_5 ise flanşa uzanan tüp.
+            # link_4 is the short pitch housing of the wrist, link_5 the tube to the flange.
             Capsule("link_4", wrist, wrist + flange_z * self._pitch_length, self._wrist_r),
             Capsule("link_5", wrist, flange, self._wrist_r),
         ]
@@ -351,19 +362,20 @@ class ArmModel:
             end = np.asarray(
                 frames.compose(flange_pose, self._tool_offset).position_m, dtype=float
             )
-            # Alet DÜZ UÇLUDUR (duz_uc=True) — Kapsul açıklamasındaki ölçüme
-            # bakınız. Kapsül-kapsül karşılaştırmalarında yine kapsül gibi
-            # davranır; orada fazlalık güvenli yöndedir ve o çiftler dar değil.
+            # The tool has a flat end (flat_end=True); see the measurement in the
+            # Capsule description. In capsule to capsule comparisons it still behaves
+            # like a capsule; the excess is on the safe side there and those pairs are
+            # not tight.
             bodies.append(Capsule("tool", flange, end, self._tool_r, flat_end=True))
         return bodies
 
     def structural_pairs(self, joint_angles_rad: Sequence[float]) -> set[str]:
-        """Uç noktasını paylaşan — yani hiçbir duruşta ayrılmayan — çiftler.
+        """Pairs that share an end point, and so never separate in any posture.
 
-        Elle yazılmaz: gövdelerin uçları karşılaştırılır. link_4 ile link_5
-        aynı eklem merkezinden başlar, alet ve braket flanşa oturur; kural
-        bunların hepsini kendiliğinden bulur (komşuluk indeksiyle bulunamazdı,
-        PROJE.md §3'teki ölçüm bunu gösterdi).
+        Not written by hand: the ends of the bodies are compared. link_4 and link_5
+        start at the same joint centre, and the tool and bracket sit on the flange; the
+        rule finds all of these by itself (a neighbour index could not, as the
+        measurement in PROJE.md §3 showed).
         """
         bodies = self.bodies(joint_angles_rad)
         structural: set[str] = set()
@@ -381,11 +393,11 @@ class ArmModel:
 
 
 def pair_name(left_side: str, right_side: str) -> str:
-    """Çift adı — app/measure_collision.py'nin raporladığı biçimin aynısı."""
+    """Pair name, in the same form app/measure_collision.py reports."""
     return f"{left_side} <-> {right_side}"
 
 
-# --- boşluk hesabı --------------------------------------------------------
+# --- clearance computation ------------------------------------------------
 
 
 def clearances(
@@ -395,11 +407,11 @@ def clearances(
     step_m: float,
     structural: Optional[set[str]] = None,
 ) -> dict[str, float]:
-    """Verilen duruşta bütün çiftlerin boşluğu. Negatif = iç içe.
+    """Clearance of every pair in the given posture. Negative means overlapping.
 
-    Yapısal çiftler (uç noktasını paylaşanlar) atlanır; verilmezse duruştan
-    hesaplanır. Gövde-gövde kapalı form, gövde-engel örneklemeli alt sınırdır
-    (dosya başlığı).
+    Structural pairs (sharing an end point) are skipped; if not given they are
+    computed from the posture. Body to body is closed form, body to obstacle is the
+    sampled lower bound (file header).
     """
     bodies = model.bodies(joint_angles_rad)
     to_skip = structural if structural is not None else model.structural_pairs(joint_angles_rad)
@@ -426,9 +438,10 @@ def tightest(
     step_m: float,
     structural: Optional[set[str]] = None,
 ) -> tuple[str, float]:
-    """Bir yol boyunca en dar çift ve boşluğu.
+    """The tightest pair along a path and its clearance.
 
-    Korumanın sorduğu soru budur: "bu yolu izlersem en çok neye yaklaşırım".
+    This is what the guard asks: "if I follow this path, what do I come closest
+    to".
     """
     tightest_name, tightest_m = "", math.inf
     for angles in configurations:
@@ -444,17 +457,17 @@ def bolted_pairs(
     mount_box: Box,
     step_m: float,
 ) -> set[str]:
-    """Robotun cıvatalandığı mobilyaya değen gövdeler — temas çifti sayılmaz.
+    """Bodies touching the furniture the robot is bolted to; not counted as contact.
 
-    Sürücüdeki kuralın aynısı (sim/pybullet_driver.py,
-    `_civatali_temaslari_ele`): hangi uzuvların süzüleceği elle yazılmaz,
-    başlangıç duruşunda montaj kutusuna değenler taranır. İki yerde aynı
-    kuralın iki farklı listeyi vermesi, korumanın sürücünün görmediği bir
-    "çarpışma" uydurması demek olurdu.
+    Same rule as in the driver (`_filter_bolted_contacts` in
+    sim/pybullet_driver.py): which links to filter is not written by hand, those
+    touching the mounting box in the start posture are found by scanning. If the
+    same rule gave two different lists in two places, the guard would invent a
+    "collision" the driver does not see.
 
-    Fiziksel gerekçe: cıvatalı bağlantıda sürtünen, çarpan, ayrılan bir yüzey
-    yoktur. Bunu temas olarak modellemek fazladan gerçekçilik değil, yanlış
-    modellemedir — ve bedeli ölçüldü (PROJE.md §3, Faz 10 adım 1c).
+    The physical reason: at a bolted joint there is no surface that rubs, hits or
+    separates. Modelling it as contact is not extra realism but wrong modelling,
+    and its price was measured (PROJE.md §3, phase 10 step 1c).
     """
     bolted: set[str] = set()
     for body in model.bodies(start_joint_angles_rad):

@@ -203,7 +203,7 @@ class _QueueChannel:
             # ebeveyndeki bir hatayı "operatör cevap vermiyor" gibi
             # gösterirdi ve kapı sonsuza kadar beklerdi.
             log.warning(
-                _logger, "unexpected_gate_message", round_no=str(message[0] if message else None)
+                _logger, "unexpected_gate_message", kind=str(message[0] if message else None)
             )
             return None
         return (int(message[1]), str(message[2]))
@@ -368,14 +368,14 @@ def _serve_requests(
 ) -> None:
     while True:
         request = request_queue.get()
-        round_no = request[0]
-        if round_no == REQUEST_SHUTDOWN:
+        kind = request[0]
+        if kind == REQUEST_SHUTDOWN:
             return
 
         try:
-            if round_no == REQUEST_CALIBRATION:
+            if kind == REQUEST_CALIBRATION:
                 _serve_calibration(reply_queue, cell, cell_cfg)
-            elif round_no == REQUEST_ROUNDS:
+            elif kind == REQUEST_ROUNDS:
                 _serve_rounds(
                     reply_queue,
                     cell,
@@ -385,7 +385,7 @@ def _serve_requests(
                     int(request[1]),
                 )
             else:
-                reply_queue.put((MESSAGE_ERROR, f"unknown request: {round_no}"))
+                reply_queue.put((MESSAGE_ERROR, f"unknown request: {kind}"))
         except BaseException as error:  # noqa: BLE001 — gerekçe `kos`ta
             reply_queue.put((MESSAGE_ERROR, f"{type(error).__name__}: {error}"))
 
@@ -432,10 +432,10 @@ def _serve_rounds(
         if part_scene is not None:
             part_scene.place()
 
-        round_no = cycle.run_one_round(cell, dict(scenario_cfg))
+        outcome = cycle.run_one_round(cell, dict(scenario_cfg))
         # Koruma durumu HER TUR bildiriliyor: sayaçlar seans boyu birikiyor,
         # yani son turun özeti seansın tamamını anlatır.
-        summary = summary_module.summarize(round_no, guard_module.summary(cell.guard))
+        summary = summary_module.summarize(outcome, guard_module.summary(cell.guard))
 
         log.event(
             _logger,
@@ -445,26 +445,26 @@ def _serve_rounds(
             reason=summary.reason,
             found_holes=summary.found_holes,
             processed=summary.processed,
-            fatal=round_no.fatal,
+            fatal=outcome.fatal,
         )
 
         reply_queue.put(
             (
                 MESSAGE_ROUND,
-                _make_packet(round_no, summary, cell, operator_cfg, round_number, round_count),
+                _make_packet(outcome, summary, cell, operator_cfg, round_number, round_count),
             )
         )
-        if round_no.fatal:
+        if outcome.fatal:
             return
 
     reply_queue.put((MESSAGE_FINISHED,))
 
 
 def _make_packet(
-    round_no, summary, cell, operator_cfg: dict, round_number: int, round_count: int
+    outcome, summary, cell, operator_cfg: dict, round_number: int, round_count: int
 ) -> RoundPacket:
     """Turu arayüze geçecek düz veriye çevirir — kare piksel, metin veri."""
-    scan = screen.scan_to_show(round_no)
+    scan = screen.scan_to_show(outcome)
     frame = screen.draw_frame(
         scan, cell.model, cell.camera.intrinsics_of(), operator_cfg
     )
@@ -474,7 +474,7 @@ def _make_packet(
         annotated_frame_bgr=frame,
         panel_lines=screen.panel_lines(summary, scan, round_number, round_count),
         status_lines=_status_lines(cell),
-        fatal=bool(round_no.fatal),
+        fatal=bool(outcome.fatal),
         completed=bool(summary.completed),
         reason=str(summary.reason),
     )

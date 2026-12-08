@@ -103,7 +103,7 @@ class OperatorSummary:
 
 
 def summarize(
-    round_no: RoundResult, guard_summary: Optional[GuardSummary] = None
+    outcome: RoundResult, guard_summary: Optional[GuardSummary] = None
 ) -> OperatorSummary:
     """Bir turun ham sonucunu operatör ekranının sayılarına çevirir.
 
@@ -117,8 +117,8 @@ def summarize(
     Varsayılanı None olması da bilinçli: bütün eski `ozetle(tur)`
     çağrıları çalışmaya devam ediyor ve §3 ölçüm araçları kıpırdamıyor.
     """
-    if round_no.failed_scan is not None:
-        scan = round_no.failed_scan
+    if outcome.failed_scan is not None:
+        scan = outcome.failed_scan
         return OperatorSummary(
             found_holes=_found(scan),
             skipped_items=_skipped_items(scan),
@@ -126,7 +126,7 @@ def summarize(
             missing_holes=_missing(scan),
             unmatched_detection_count=_unmatched(scan),
             scan_duration_s=scan.duration_s,
-            round_duration_s=round_no.round_duration_s,
+            round_duration_s=outcome.round_duration_s,
             fit_residual_mm=_residual_mm(scan),
             identity_ambiguous=_ambiguous(scan),
             completed=False,
@@ -135,11 +135,11 @@ def summarize(
             **_diagnostic_fields(scan),
         )
 
-    record = round_no.last_record()
+    record = outcome.last_record()
     if record is None:
         return OperatorSummary(
-            round_duration_s=round_no.round_duration_s,
-            completed=round_no.completed,
+            round_duration_s=outcome.round_duration_s,
+            completed=outcome.completed,
             guard=guard_summary,
         )
 
@@ -165,15 +165,15 @@ def summarize(
         unmatched_detection_count=_unmatched(scan),
         mean_error_mm=_rounded(statistics.mean(errors_mm)) if errors_mm else None,
         worst_error_mm=_rounded(max(errors_mm)) if errors_mm else None,
-        round_duration_s=round_no.round_duration_s,
+        round_duration_s=outcome.round_duration_s,
         time_per_hole_s=(
             round(statistics.mean(durations_s), 2) if durations_s else None
         ),
         scan_duration_s=scan.duration_s,
         fit_residual_mm=_residual_mm(scan),
         identity_ambiguous=_ambiguous(scan),
-        completed=round_no.completed,
-        reason=round_no.reason if not round_no.completed else REASON_OK,
+        completed=outcome.completed,
+        reason=outcome.reason if not outcome.completed else REASON_OK,
         guard=guard_summary,
         **_diagnostic_fields(scan),
     )

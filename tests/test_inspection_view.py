@@ -106,7 +106,7 @@ def test_metrics_follow_packet_and_dash_without_packet() -> None:
 def test_event_rows_and_counters() -> None:
     passed = InspectionPacket(None, quality.VERDICT_PASS, "ok", "", (), 0.0, 0.5)
     s = g.event_row(passed)
-    assert (s.round_no, s.tone) == ("Verdict", "good") and "PASS" in s.text
+    assert (s.kind, s.tone) == ("Verdict", "good") and "PASS" in s.text
     recheck = InspectionPacket(
         None, quality.VERDICT_RECHECK, quality.REASON_SATURATION, "", (), 0.0, 0.5
     )

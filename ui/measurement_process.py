@@ -298,8 +298,8 @@ def _serve_requests(
 ) -> None:
     while True:
         request = request_queue.get()
-        round_no = request[0]
-        if round_no == REQUEST_SHUTDOWN:
+        kind = request[0]
+        if kind == REQUEST_SHUTDOWN:
             return
 
         try:
@@ -308,14 +308,14 @@ def _serve_requests(
             # senkronlamamaktır.
             core.refresh_detector(cell, request[1])
 
-            if round_no == REQUEST_PREVIEW:
+            if kind == REQUEST_PREVIEW:
                 _serve_preview(
                     reply_queue, cell, cell_cfg, setup_s, request[1]
                 )
-            elif round_no == REQUEST_MEASURE:
+            elif kind == REQUEST_MEASURE:
                 _serve_measurement(reply_queue, cell, cell_cfg, request[1])
             else:
-                reply_queue.put((MESSAGE_ERROR, f"unknown request: {round_no}", None))
+                reply_queue.put((MESSAGE_ERROR, f"unknown request: {kind}", None))
         except BaseException as error:  # noqa: BLE001 — gerekçe `kos`ta
             reply_queue.put((MESSAGE_ERROR, f"{type(error).__name__}: {error}", None))
 

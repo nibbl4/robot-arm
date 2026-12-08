@@ -1,22 +1,25 @@
-"""El-göz denkleminin çözümü: AX = XB (Tsai-Lenz).
+"""Solution of the hand-eye equation AX = XB (Tsai-Lenz).
 
-Aranan X, **kameranın uç çerçevesindeki pozudur**. Doğrudan ölçülemez:
-kimse kameranın merceğinin optik merkezini kumpasla bulamaz. Ama dolaylı
-olarak çözülebilir — kol bilinen miktarlarda hareket ederken kamera sabit bir
-hedefi izlerse, iki hareket zinciri arasındaki tutarsızlık X'i verir.
+The unknown X is the pose of the camera in the tip frame. It cannot be measured
+directly: nobody can find the optical centre of the lens with a caliper. It can
+be solved indirectly: if the camera watches a fixed target while the arm moves
+by known amounts, the inconsistency between the two motion chains gives X.
 
-NEDEN KENDİMİZ YAZIYORUZ: OpenCV 5.0'da `cv2.calibrateHandEye` Python
-bağlarından kaldırılmış (CALIB_HAND_EYE_* sabitleri duruyor ama fonksiyon
-yok). Seçenekler sabitlenmiş bir bağımlılığı düşürmek ya da algoritmayı
-yazmaktı; ikincisi seçildi çünkü doğru cevap simülasyonda **biliniyor** ve
-uygulama sentetik veriyle tam olarak sınanabiliyor (PROJE.md §14).
+Why we wrote it ourselves: OpenCV 5.0 removed `cv2.calibrateHandEye` from the
+Python bindings (the CALIB_HAND_EYE_* constants remain but the function does
+not). The options were to downgrade a pinned dependency or to write the
+algorithm; the second was chosen because the correct answer is known in
+simulation and the implementation can be tested exactly with synthetic data
+(PROJE.md §14).
 
-Yöntem, Tsai & Lenz (1989): önce dönme, sonra öteleme. Dönme çözülmeden
-öteleme çözülemez — öteleme denklemi dönmeyi girdi olarak alır.
+Method, Tsai & Lenz (1989): rotation first, then translation. Translation
+cannot be solved before rotation, since its equation takes the rotation as
+input.
 
-SINIRI: çözüm, kolun **dönme** çeşitliliğine dayanır. Bütün kareler aynı
-yönelimden alınırsa denklem tek türlü değildir ve sonuç gürültüye oturur.
-Bu yüzden çağıran taraf pozları eğim bakımından çeşitlendirmek zorundadır.
+Its limit: the solution relies on variety in the rotation of the arm. If all
+frames are taken from the same orientation, the equation has no unique solution
+and the result settles on noise. So the caller has to vary the tilt of the
+poses.
 """
 
 from __future__ import annotations
@@ -31,18 +34,20 @@ from kinematics import frames
 
 
 class HandEyeError(DriverError):
-    """El-göz denklemi çözülemedi: veri yetersiz ya da dönme çeşitliliği yok."""
+    """The hand-eye equation could not be solved: too little data or rotation variety."""
 
 
-# Bir poz çiftinin dönme farkı bu açının altındaysa denkleme katkısı
-# gürültüden ibarettir ve çözümü bozar. Tsai-Lenz'in bilinen davranışı:
-# neredeyse paralel dönme eksenleri katsayı matrisini tekilleştirir.
+# If the rotation between a pair of poses is below this angle, its
+# contribution to the equation is only noise and spoils the solution. Known
+# behaviour of Tsai-Lenz: nearly parallel rotation axes make the coefficient
+# matrix singular.
 _MIN_ROTATION_RAD = math.radians(5.0)
 
-# Üst sınır: 180 dereceye yakın dönmede Rodrigues gösterimi tekilleşir
-# (antisimetrik kısım sıfıra gider). Böyle çiftler ELENİR, hata verilmez —
-# çok pozlu bir taramada iyi çift boldur ve tek bir uç çift yüzünden bütün
-# kalibrasyonu düşürmek yanlış olur.
+# Upper bound: near a 180 degree rotation the Rodrigues representation
+# becomes singular (the antisymmetric part goes to zero). Such pairs are
+# dropped without raising an error: a sweep with many poses has plenty of
+# good pairs, and failing the whole calibration over one extreme pair would
+# be wrong.
 _MAX_ROTATION_RAD = math.radians(175.0)
 
 
@@ -50,14 +55,14 @@ def solve(
     bracket_poses_in_base: Sequence[Pose],
     board_poses_in_camera: Sequence[Pose],
 ) -> Pose:
-    """Kameranın uç çerçevesindeki pozunu çözer.
+    """Solves the pose of the camera in the tip frame.
 
-    braket_pozlari_tabanda: her karede ucun robot tabanındaki pozu (koldan)
-    tahta_pozlari_kamerada: her karede tahtanın kameradaki pozu (solvePnP'den)
+    bracket_poses_in_base: pose of the tip in the robot base for each frame (from the arm)
+    board_poses_in_camera: pose of the board in the camera for each frame (from solvePnP)
 
-    İkisi aynı sırada ve aynı uzunlukta olmak zorundadır; i'inci poz ile
-    i'inci tahta pozu AYNI kareye ait olmalıdır. Karışırlarsa çözüm sessizce
-    anlamsız çıkar — bu yüzden uzunluk denetimi burada yapılır.
+    Both must be in the same order and of the same length; the i-th pose and the
+    i-th board pose must belong to the same frame. If they get mixed up the result
+    is silently meaningless, so the length is checked here.
     """
     if len(bracket_poses_in_base) != len(board_poses_in_camera):
         raise HandEyeError(
@@ -70,9 +75,9 @@ def solve(
     bracket = [_matrix(pose) for pose in bracket_poses_in_base]
     board = [_matrix(pose) for pose in board_poses_in_camera]
 
-    # Hareket çiftleri: A braket hareketi, B kamera hareketi.
-    # Hedef tabanda sabit olduğu için  braket_i X tahta_i = braket_j X tahta_j,
-    # yani (braket_j^-1 braket_i) X = X (tahta_j tahta_i^-1).
+    # Motion pairs: A is the bracket motion, B the camera motion.
+    # The target is fixed in the base, so  bracket_i X board_i = bracket_j X board_j,
+    # that is (bracket_j^-1 bracket_i) X = X (board_j board_i^-1).
     motions: list[tuple[np.ndarray, np.ndarray]] = []
     for i in range(len(bracket)):
         for j in range(i + 1, len(bracket)):
@@ -93,20 +98,20 @@ def solve(
     return frames.from_matrix(rotation_matrix, translation)
 
 
-# --- dönme ---------------------------------------------------------------
+# --- rotation ------------------------------------------------------------
 
 
 def _solve_rotation(motions: Sequence[tuple[np.ndarray, np.ndarray]]) -> np.ndarray:
-    """Tsai-Lenz dönme adımı.
+    """The rotation step of Tsai-Lenz.
 
-    Her hareket çifti için dönmeler "değiştirilmiş Rodrigues" vektörüne
-    çevrilir (P = 2 sin(teta/2) * eksen) ve şu doğrusal denklem kurulur:
+    For each motion pair the rotations are turned into "modified Rodrigues" vectors
+    (P = 2 sin(theta/2) * axis) and the linear equation
 
         skew(P_A + P_B) P' = P_B - P_A
 
-    Bütün çiftler üst üste yığılıp en küçük karelerle çözülür; tek bir çift
-    yeterli olmadığı için (üç bilinmeyen, çift başına üç denklemin rütbesi 2)
-    en az iki bağımsız çift şarttır.
+    is set up. All pairs are stacked and solved by least squares. One pair is not
+    enough (three unknowns, and the three equations of a pair have rank 2), so at
+    least two independent pairs are required.
     """
     coefficients: list[np.ndarray] = []
     rhs: list[np.ndarray] = []
@@ -118,7 +123,7 @@ def _solve_rotation(motions: Sequence[tuple[np.ndarray, np.ndarray]]) -> np.ndar
 
     solution, *_ = np.linalg.lstsq(np.vstack(coefficients), np.hstack(rhs), rcond=None)
 
-    # Ölçek geri alınır: P' -> P -> R
+    # Undo the scaling: P' -> P -> R
     scale = 2.0 * solution / math.sqrt(1.0 + float(np.dot(solution, solution)))
     frame = float(np.dot(scale, scale))
     if frame > 4.0:
@@ -133,7 +138,7 @@ def _solve_rotation(motions: Sequence[tuple[np.ndarray, np.ndarray]]) -> np.ndar
 def _solve_translation(
     motions: Sequence[tuple[np.ndarray, np.ndarray]], rotation_matrix: np.ndarray
 ) -> np.ndarray:
-    """Dönme bilindikten sonra öteleme doğrusaldır: (R_A - I) t = R_X t_B - t_A."""
+    """Once the rotation is known, translation is linear: (R_A - I) t = R_X t_B - t_A."""
     coefficients: list[np.ndarray] = []
     rhs: list[np.ndarray] = []
     for A, B in motions:
@@ -144,11 +149,11 @@ def _solve_translation(
     return solution
 
 
-# --- küçük yardımcılar ----------------------------------------------------
+# --- small helpers -------------------------------------------------------
 
 
 def _matrix(pose: Pose) -> np.ndarray:
-    """Pozun 4x4 homojen dönüşüm matrisi."""
+    """4x4 homogeneous transform matrix of a pose."""
     matrix = np.eye(4)
     matrix[:3, :3] = frames.rotation_from_quat(pose)
     matrix[:3, 3] = np.asarray(pose.position_m, dtype=np.float64)
@@ -156,17 +161,17 @@ def _matrix(pose: Pose) -> np.ndarray:
 
 
 def _rotation_angle(rotation_matrix: np.ndarray) -> float:
-    """Dönme matrisinin açısı. İz, sayısal taşmaya karşı kırpılır."""
+    """Angle of a rotation matrix. The trace is clipped against numerical overflow."""
     trace_value = float(np.trace(rotation_matrix))
     return math.acos(max(-1.0, min(1.0, (trace_value - 1.0) / 2.0)))
 
 
 def _rodrigues_vector(rotation_matrix: np.ndarray) -> np.ndarray:
-    """P = 2 sin(teta/2) * eksen — Tsai-Lenz'in kullandığı gösterim.
+    """P = 2 sin(theta/2) * axis, the representation Tsai-Lenz uses.
 
-    Eksen, dönme matrisinin antisimetrik kısmından alınır. Açı pi'ye
-    yaklaştığında bu kısım sıfıra gider; öyle çiftler coz() içinde
-    _AZAMI_DONME_RAD ile elendiği için buraya hiç gelmez.
+    The axis comes from the antisymmetric part of the rotation matrix. As the angle
+    approaches pi this part goes to zero; such pairs are removed in solve() by
+    _MAX_ROTATION_RAD and never reach here.
     """
     angle = _rotation_angle(rotation_matrix)
     if angle < 1e-12:
@@ -183,6 +188,6 @@ def _rodrigues_vector(rotation_matrix: np.ndarray) -> np.ndarray:
 
 
 def _skew(vector: np.ndarray) -> np.ndarray:
-    """Vektörün çapraz çarpım matrisi."""
+    """Cross product matrix of a vector."""
     x, y, z = vector
     return np.array([[0.0, -z, y], [z, 0.0, -x], [-y, x, 0.0]])

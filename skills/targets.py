@@ -153,9 +153,9 @@ def hole_pose(part_pose_in_world: Pose, hole: HoleModel, top_surface_z_in_part: 
     return frames.compose(part_pose_in_world, hole_pose_in_part)
 
 
-def _order_key(target: Target, area: str):
-    if area == "model_name":
+def _order_key(target: Target, field: str):
+    if field == "model_name":
         return target.model_name
-    if area == "position":
+    if field == "position":
         return (target.pose_in_world.position_m[0], target.pose_in_world.position_m[1])
-    raise ValueError(f"unknown sort field: {area}")
+    raise ValueError(f"unknown sort field: {field}")

@@ -1,44 +1,48 @@
-"""Kendi kolumuzun kapalı form kinematiği — FK ve IK.
+"""Closed form kinematics of our own arm, forward and inverse.
 
-NEDEN SAYISAL ÇÖZÜCÜ KULLANMIYORUZ. PyBullet'in `calculateInverseKinematics`i
-sönümlü en küçük kareler çözücüsüdür ve 6 boyutlu bir hedefe bakar. 5 eklemli
-bir kolda hedef genel bir yönelim taşıdığında artık sıfıra inmez; çözücü
-"yaklaştım" der, sürücünün kabul kontrolü reddeder. PROJE.md §3'te ölçülen
-**%47.5 çözümsüz** oranı (hedeflerin çözümü OLDUĞU bilinirken) bu sınıf
-arızanın 7 eksende bile göründüğünün kanıtıdır.
+Why there is no numerical solver. PyBullet's `calculateInverseKinematics` is a
+damped least squares solver that works on a 6 dimensional target. On a 5 joint
+arm, when the target carries a general orientation the residual does not go to
+zero; the solver says "close enough" and the driver's acceptance check rejects
+it. The 47.5% unsolved rate measured in PROJE.md §3 (on targets known to have a
+solution) shows that this class of failure appears even with 7 axes.
 
-Kapalı form bunu yapısal olarak ortadan kaldırır: ya çözüm vardır ve bulunur,
-ya hedef gerçekten erişilemezdir. "Çözücü pes etti" diye üçüncü bir hâl yoktur.
+A closed form removes it structurally: either a solution exists and is found,
+or the target really is unreachable. There is no third case where "the solver
+gave up".
 
-Ayrıca gerçek kol için ZORUNLUDUR: `driver/` PyBullet'e bağımlı olamaz.
+It is also required for the real arm: `driver/` cannot depend on PyBullet.
 
---- KİNEMATİK DÜZEN ---
+Kinematic layout
+----------------
 
-    J1  z ekseni,  taban dönüşü          q1
-    J2  y ekseni,  omuz                  q2   (sıfır = üst kol dik yukarı)
-    J3  y ekseni,  dirsek                q3   (sıfır = ön kol üst kolla aynı doğrultuda)
-    J4  y ekseni,  bilek eğimi           q4   (sıfır = aynı doğrultu)
-    J5  alet ekseni, bilek dönüşü        q5
-    tool0  sabit eklem, flanş yüzü
+    J1  z axis,    base rotation         q1
+    J2  y axis,    shoulder              q2   (zero = upper arm straight up)
+    J3  y axis,    elbow                 q3   (zero = forearm in line with upper arm)
+    J4  y axis,    wrist pitch           q4   (zero = in line)
+    J5  tool axis, wrist roll            q5
+    tool0  fixed joint, flange face
 
-Uzuvlar arası mesafeler: kaide (taban→J2), üst kol (J2→J3), ön kol (J3→J4),
-bilek (J4→tool0).
+Link distances: pedestal (base→J2), upper arm (J2→J3), forearm (J3→J4), wrist
+(J4→tool0).
 
---- FLANŞTAKİ SABİT Rz(pi) ---
+The fixed Rz(pi) at the flange
+------------------------------
 
-`flange_joint` çerçevesinde sabit bir Rz(pi) vardır ve keyfi DEĞİLDİR. Onsuz,
-"alet yaw'ı kolun uzanma yönüyle hizalı" hâli (skills/motion.py'nin bütün
-iniş hedefleri) q5 = -pi verir, yani eklemin limit ucu. Sabitle q5 = 0 olur,
-yani aralığın tam ortası. Aynı fiziksel duruş, kullanılabilir eklem aralığı
-iki katı.
+The `flange_joint` frame has a fixed Rz(pi), and it is not arbitrary. Without
+it, the case "tool yaw aligned with the reach direction of the arm" (every
+descent target in skills/motion.py) gives q5 = -pi, the end of the joint range.
+With it, q5 = 0, the middle of the range. Same physical posture, twice the
+usable joint range.
 
---- 5 EKSENİN YAPISAL SINIRI ---
+The structural limit of 5 axes
+------------------------------
 
-Alet ekseni DAİMA kol düzleminin içindedir (J1'in belirlediği düşey düzlem).
-Dik aşağı bakan hedeflerde bu kısıt hiç bağlamaz: dik bir vektör her düşey
-düzlemin içindedir. Kol düzleminden çıkan bir yönelim istenirse çözüm yoktur
-ve bu bir arıza değil, kolun tanımıdır — 6. eksen tam olarak bunun için
-eklenir (PROJE.md §8 adım 2 notları).
+The tool axis is always inside the arm plane (the vertical plane set by J1).
+For targets pointing straight down this never binds: a vertical vector lies in
+every vertical plane. An orientation that leaves the arm plane has no solution,
+and that is not a fault but what this arm is; the 6th axis is added for exactly
+that (PROJE.md §8 step 2 notes).
 """
 
 from __future__ import annotations
@@ -55,32 +59,33 @@ from kinematics import frames
 
 AXIS_COUNT = 5
 
-# Bir dalın geçerli sayılması için ileri kinematiğinin hedefe bu kadar yakın
-# olması gerekir. Kabul eşiği DEĞİLDİR — o sürücüde, config/robot.yaml'da
-# durur. Bu yalnızca "kapalı form kendi içinde tutarlı mı" kontrolüdür ve
-# çift duyarlıklı aritmetiğin gürültü tabanının birkaç katıdır.
-# ÖLÇÜLDÜ, seçilmedi (20000 tur x 4 dal):
-#   geçerli dalların gerçek artığı : 2.05e-13 m · 2.00e-15 rad
-#   düzlem dışı hedefte artık      : 2.00e-01 m
-# Arada 12 mertebe var. Eşik ikisinin ortasına, ama gürültüye YAKIN DEĞİL
-# konur: hedef pozu ayar dosyasından geldiğinde pi gibi sayılar kırpılmış
-# olabilir (ör. 3.14159265, gerçeğinden 3.6e-9 rad uzak) ve bu kırpma
-# hesaba girer. Eşik 1e-9'dayken bu, geçerli tarama pozlarının SESSİZCE
-# reddedilmesine yol açıyordu.
+# For a branch to count as valid, its forward kinematics must be this close
+# to the target. This is not the acceptance threshold, which lives in the
+# driver and in config/robot.yaml. It only checks that the closed form is
+# consistent with itself, a few times above the noise floor of double
+# precision arithmetic.
+# Measured, not chosen (20000 rounds x 4 branches):
+#   true residual of valid branches : 2.05e-13 m · 2.00e-15 rad
+#   residual of out of plane target : 2.00e-01 m
+# There are 12 orders of magnitude between them. The threshold sits in that
+# gap but not near the noise: when a target pose comes from a settings file,
+# numbers like pi may be truncated (3.14159265 is 3.6e-9 rad from the real
+# value), and the truncation counts. With the threshold at 1e-9, valid scan
+# poses were silently rejected.
 _CONSISTENCY_M = 1e-6
 _CONSISTENCY_RAD = 1e-6
 
 
 class GeometryError(DriverError):
-    """Kol geometrisi tanımsız ya da tutarsız."""
+    """The arm geometry is undefined or inconsistent."""
 
 
 @dataclass(frozen=True)
 class ArmGeometry:
-    """Kolun uzuv uzunlukları. Birim metre.
+    """Link lengths of the arm, in metres.
 
-    Tek kaynağı config/arm_design.yaml'dır; URDF de oradan üretilir, yani
-    aynı sayı iki yerde durmaz (PROJE.md §4).
+    The only source is config/arm_design.yaml; the URDF is generated from it too,
+    so no number lives in two places (PROJE.md §4).
     """
 
     pedestal_m: float
@@ -100,7 +105,7 @@ class ArmGeometry:
 
     @property
     def reach_m(self) -> float:
-        """Omuzdan tool0'a azami mesafe — kol tam açıkken."""
+        """Maximum distance from the shoulder to tool0, with the arm fully extended."""
         return self.upper_arm_m + self.forearm_m + self.wrist_m
 
     def __post_init__(self) -> None:
@@ -118,15 +123,15 @@ def _ry(angle: float) -> np.ndarray:
     return np.array([[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]])
 
 
-# Flanştaki sabit dönme. Yukarıdaki modül açıklamasına bakınız.
+# Fixed rotation at the flange. See the module description above.
 _FLANGE_ROTATION = _rz(math.pi)
 
 
 def forward(geom: ArmGeometry, joint_angles_rad: Sequence[float]) -> Pose:
-    """tool0'ın robot tabanı çerçevesindeki pozu. Kolu hareket ettirmez.
+    """Pose of tool0 in the robot base frame. Does not move the arm.
 
-    Uç eleman ofseti UYGULANMAZ: bu flanşın pozudur, TCP'nin değil. TCP'ye
-    çeviren yer sürücüdür (driver/base.py, uc_ofseti_ayarla).
+    The tool offset is not applied: this is the flange pose, not the tool tip. The
+    driver converts to the tip (set_tip_offset in driver/base.py).
     """
     if len(joint_angles_rad) != AXIS_COUNT:
         raise GeometryError(
@@ -142,22 +147,23 @@ def forward(geom: ArmGeometry, joint_angles_rad: Sequence[float]) -> Pose:
 def chain_points(
     geom: ArmGeometry, joint_angles_rad: Sequence[float]
 ) -> np.ndarray:
-    """Zincirin eklem noktaları, robot tabanı çerçevesinde — (5, 3) dizi.
+    """Joint points of the chain in the robot base frame, a (5, 3) array.
 
-        [0] taban   (j1 ekseni, yüzey)
-        [1] omuz    (j2 ekseni)
-        [2] dirsek  (j3 ekseni)
-        [3] bilek   (j4 ekseni)
-        [4] flanş   (tool0 yüzü)
+        [0] base     (j1 axis, surface)
+        [1] shoulder (j2 axis)
+        [2] elbow    (j3 axis)
+        [3] wrist    (j4 axis)
+        [4] flange   (tool0 face)
 
-    NEDEN AYRI: çarpışma modeli (kinematics/collision.py) uzuvları bu noktalar
-    arasındaki DOĞRU PARÇALARI olarak taşır. `ileri()` yalnız son noktayı
-    döndürüyordu ve ara noktalar hiçbir yerde yoktu; model kendi zincirini
-    yazsaydı aynı geometri iki yerde durur ve er geç ayrışırdı.
+    Why it is separate: the collision model (kinematics/collision.py) carries the
+    links as line segments between these points. `forward()` returned only the last
+    point and the intermediate ones existed nowhere; had the model written its own
+    chain, the same geometry would live in two places and diverge sooner or later.
 
-    `ileri()` de bu fonksiyonu kullanır — toplama sırası bilinçli olarak
-    korunmuştur, yani sonuç bit düzeyinde eskisiyle aynıdır (tests/
-    test_kinematik.py FK'yi PyBullet'e karşı 2.7e-8 m'de sınıyor).
+    `forward()` uses this function too. The order of the additions is kept on
+    purpose, so the result is bit for bit the same as before
+    (tests/test_kinematics.py checks forward kinematics against PyBullet at
+    2.7e-8 m).
     """
     if len(joint_angles_rad) != AXIS_COUNT:
         raise GeometryError(
@@ -166,7 +172,7 @@ def chain_points(
     q1, q2, q3, q4, _ = (float(a) for a in joint_angles_rad)
     t2, t3, t4 = q2, q2 + q3, q2 + q3 + q4
 
-    # Kol düzlemi içinde: r yatay, z düşey. Toplama soldan sağa birikir.
+    # Inside the arm plane: r horizontal, z vertical. Sums accumulate left to right.
     r_elbow = geom.upper_arm_m * math.sin(t2)
     r_wrist = r_elbow + geom.forearm_m * math.sin(t3)
     r_flange = r_wrist + geom.wrist_m * math.sin(t4)
@@ -192,36 +198,37 @@ def inverse(
     limits_rad: Sequence[tuple[float, float]] | None = None,
     seed_angles_rad: Sequence[float] | None = None,
 ) -> list[tuple[float, ...]]:
-    """Hedef tool0 pozu için bütün eklem çözümlerini döndürür.
+    """Returns every joint solution for a target tool0 pose.
 
-    Dönen liste tohuma yakınlığa göre sıralıdır (tohum verilmezse sıfır duruşa).
-    Boş liste "hedef erişilemez" demektir — çözücünün pes etmesi diye bir hâl
-    yoktur.
+    The list is sorted by closeness to the seed (to the zero posture without one).
+    An empty list means the target is unreachable; there is no "solver gave up"
+    case.
 
-    limits_rad verilirse limit dışı dallar elenir. Dönen açılar, döner
-    eklemlerde 2*pi eşdeğerleri denenerek limite sokulur.
+    With limits_rad, branches outside the limits are dropped. Returned angles of
+    revolute joints are brought into the limits by trying their 2*pi equivalents.
 
-    5 eksenin yapısal sınırı burada görünür: alet ekseni kol düzleminden
-    çıkıyorsa hiçbir dal tutarlılık kontrolünü geçemez ve liste boş döner.
+    The structural limit of 5 axes shows here: if the tool axis leaves the arm
+    plane, no branch passes the consistency check and the list is empty.
     """
     target_rotation = frames.rotation_from_quat(target_pose_in_robot_base)
     px, py, pz = target_pose_in_robot_base.position_m
-    tool_axis = target_rotation[:, 2]          # tool0'ın +z'si: yaklaşma yönü
+    tool_axis = target_rotation[:, 2]          # +z of tool0: the approach direction
 
     candidates: list[tuple[float, ...]] = []
     for q1 in _q1_candidates(px, py, tool_axis):
         plane = _rz(-q1)
         p_in_plane = plane @ np.array([px, py, pz])
         a_in_plane = plane @ tool_axis
-        # Alet ekseninin düşeyden sapması. t4 = q2+q3+q4.
+        # Angle of the tool axis from vertical. t4 = q2+q3+q4.
         t4 = math.atan2(a_in_plane[0], a_in_plane[2])
-        # Bilek noktası: tool0'dan alet ekseni boyunca geriye.
+        # Wrist point: back from tool0 along the tool axis.
         wr = p_in_plane[0] - geom.wrist_m * math.sin(t4)
         wz = p_in_plane[2] - geom.pedestal_m - geom.wrist_m * math.cos(t4)
 
         for q2, q3 in _two_link(geom.upper_arm_m, geom.forearm_m, wr, wz):
             q4 = t4 - q2 - q3
-            # q5: kalan dönme. R = Rz(q1) Ry(t4) Rz(q5) F  ->  Rz(q5) = Ry(-t4) Rz(-q1) R F^T
+            # q5: the remaining rotation.
+            # R = Rz(q1) Ry(t4) Rz(q5) F  ->  Rz(q5) = Ry(-t4) Rz(-q1) R F^T
             remaining = _ry(-t4) @ plane @ target_rotation @ _FLANGE_ROTATION.T
             q5 = math.atan2(remaining[1, 0], remaining[0, 0])
             candidates.append((q1, q2, q3, q4, q5))
@@ -243,23 +250,23 @@ def inverse(
 
 
 def _q1_candidates(px: float, py: float, tool_axis: np.ndarray) -> list[float]:
-    """Taban dönüşünün adayları.
+    """Candidates for the base rotation.
 
-    İki bağımsız kaynak var ve hangisinin belirleyici olduğu hedefe bağlıdır:
+    There are two independent sources, and which one decides depends on the target:
 
-      - YÖNELİM: alet ekseninin yatay bileşeni varsa kol düzlemi onunla
-        hizalanmak zorundadır.
-      - KONUM: alet ekseni dik ise (bizim bütün iniş ve tarama hedeflerimiz)
-        yönelim q1'i belirlemez; belirleyen TCP'nin azimutudur.
+      - Orientation: if the tool axis has a horizontal component, the arm plane has
+        to line up with it.
+      - Position: if the tool axis is vertical (all our descent and scan targets),
+        orientation does not determine q1; the azimuth of the tool tip does.
 
-    İKİSİ DE DENENİR, ARALARINDA SEÇİM YAPILMAZ. Önceki sürüm "yatay bileşen
-    1e-9'dan büyük mü" diye sorup birini seçiyordu ve bu ÖLÇÜLMÜŞ bir arızaya
-    yol açtı: ayar dosyasındaki `3.14159265` gerçek pi'den 3.6e-9 rad uzak
-    olduğu için dik aşağı bakan bir alet "eğik" sayılıyor, kol düzlemi
-    gürültünün gösterdiği rastgele bir azimuta kilitleniyor ve geçerli tarama
-    pozları çözümsüz görünüyordu. Fiziksel bir büyüklüğe kayan nokta
-    gürültüsü mertebesinde eşik konmaz; hangi adayın doğru olduğuna zaten
-    tutarlılık kontrolü karar veriyor.
+    Both are tried, and no choice is made between them. An earlier version asked
+    "is the horizontal component larger than 1e-9" and picked one, which caused a
+    measured failure: `3.14159265` in a settings file is 3.6e-9 rad away from the
+    real pi, so a tool pointing straight down counted as tilted, the arm plane
+    locked onto a random azimuth indicated by noise, and valid scan poses appeared
+    unsolvable. A physical quantity does not get a threshold at the level of
+    floating point noise; the consistency check already decides which candidate is
+    right.
     """
     candidates: list[float] = []
     if math.hypot(float(tool_axis[0]), float(tool_axis[1])) > 0.0:
@@ -267,31 +274,31 @@ def _q1_candidates(px: float, py: float, tool_axis: np.ndarray) -> list[float]:
     if math.hypot(px, py) > 0.0:
         candidates.append(math.atan2(py, px))
     if not candidates:
-        # Hedef J1 ekseninin tam üstünde ve alet dik: omuz tekilliği.
-        # q1 gerçekten serbesttir; sıfır seçilir. Çözüm doğrudur, yalnız
-        # tek türlü değildir.
+        # The target is right above the J1 axis with the tool vertical: shoulder
+        # singularity. q1 really is free; zero is chosen. The solution is correct,
+        # only not unique.
         candidates.append(0.0)
     return [angle + extra for angle in candidates for extra in (0.0, math.pi)]
 
 
 def _two_link(a2: float, a3: float, r: float, z: float) -> list[tuple[float, float]]:
-    """Düzlemde iki uzuvlu ters kinematik. Dirsek yukarı ve aşağı dalları.
+    """Two link inverse kinematics in the plane: elbow up and elbow down branches.
 
-    Açılar dikeyden ölçülür: q2 = 0 üst kol dik yukarı demektir.
+    Angles are measured from vertical: q2 = 0 means the upper arm points up.
     """
     distance_sq = r * r + z * z
     distance = math.sqrt(distance_sq)
     if distance > a2 + a3 or distance < abs(a2 - a3):
-        return []                                    # erişilemez: gerçekten
+        return []                                    # unreachable, truly
     if distance < 1e-12:
-        return []                                    # bilek omuzda: tanımsız
+        return []                                    # wrist at the shoulder: undefined
 
     cos_elbow = (distance_sq - a2 * a2 - a3 * a3) / (2.0 * a2 * a3)
     cos_shoulder = (distance_sq + a2 * a2 - a3 * a3) / (2.0 * a2 * distance)
     elbow = math.acos(max(-1.0, min(1.0, cos_elbow)))
     shoulder = math.acos(max(-1.0, min(1.0, cos_shoulder)))
 
-    direction = math.atan2(r, z)                           # bilek noktasının dikeyden açısı
+    direction = math.atan2(r, z)                           # angle of the wrist point from vertical
     return [(direction - shoulder, elbow), (direction + shoulder, -elbow)]
 
 
@@ -300,22 +307,22 @@ def _wrap_into_limits(
     limits_rad: Sequence[tuple[float, float]] | None,
     seed_angles_rad: Sequence[float] | None,
 ) -> tuple[float, ...] | None:
-    """Açıları limitlere sokar; sokulamıyorsa None döner.
+    """Brings angles into the limits; returns None if that is not possible.
 
-    Döner eklemde açıya 2*pi eklemek aynı fiziksel duruştur. Eşdeğerler
-    arasından TOHUMA EN YAKIN olan seçilir — aksi hâlde bilek aynı duruşa
-    varmak için 360 derece döner ve kol savrulur (sim/pybullet_driver.py'deki
-    aynı adlı metotla bilinçli olarak aynı kural).
+    Adding 2*pi to a revolute joint gives the same physical posture. Among the
+    equivalents the one closest to the seed is chosen; otherwise the wrist turns
+    360 degrees to reach the same posture and the arm swings about (deliberately
+    the same rule as the method of the same name in sim/pybullet_driver.py).
     """
     seed = seed_angles_rad if seed_angles_rad is not None else (0.0,) * len(candidate)
 
     if limits_rad is None:
-        # Limit yokken bile 2*pi eşdeğerleri arasından seçim YAPILIR.
-        # Sebebi ölçülmüş bir arıza: alet tam dik aşağı bakarken alet
-        # ekseninin yatay bileşeni ±1e-17 mertebesinde oynar ve atan2 açıyı
-        # +pi ile -pi arasında zıplatır; q4 de 2*pi sıçrar. Aynı fiziksel
-        # duruştur ama ölçülen eklem aralığını 172 dereceden 439 dereceye
-        # çıkarır. Kanonik hâl: tohuma en yakın eşdeğer.
+        # The choice among 2*pi equivalents is made even without limits. The
+        # reason is a measured failure: with the tool pointing straight down, the
+        # horizontal component of the tool axis wobbles around ±1e-17 and atan2
+        # jumps between +pi and -pi, so q4 jumps by 2*pi as well. It is the same
+        # physical posture, but it inflates the measured joint range from 172 to
+        # 439 degrees. The canonical form is the equivalent closest to the seed.
         return tuple(
             min((angle + k * 2.0 * math.pi for k in (-1, 0, 1)), key=lambda e: abs(e - target))
             for angle, target in zip(candidate, seed)
@@ -326,16 +333,16 @@ def _wrap_into_limits(
         equivalents = [angle + k * 2.0 * math.pi for k in (-1, 0, 1)]
         inside = [e for e in equivalents if lower <= e <= upper]
         if not inside:
-            return None                              # bu dal fiilen erişilemez
+            return None                              # this branch is in fact unreachable
         result.append(min(inside, key=lambda e: abs(e - target)))
     return tuple(result)
 
 
 def _consistent(geom: ArmGeometry, angles: Sequence[float], target: Pose) -> bool:
-    """Dalın ileri kinematiği hedefi tutuyor mu.
+    """Whether the forward kinematics of a branch hits the target.
 
-    Kapalı formun kendi tutarlılık kontrolüdür. Buradan geçemeyen bir dal
-    yanlış dal demektir (ör. alet ekseni kol düzleminden çıkmış).
+    This is the closed form's own consistency check. A branch that fails it is the
+    wrong branch (for example the tool axis has left the arm plane).
     """
     found = forward(geom, angles)
     return (

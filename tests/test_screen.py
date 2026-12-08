@@ -180,12 +180,12 @@ def test_summary_produced_when_scan_fails() -> None:
 
     Masada parça olmaması olağan bir durumdur, arıza değil.
     """
-    round_no = RoundResult(
+    outcome = RoundResult(
         completed=False,
         round_duration_s=3.2,
         failed_scan=_scan(success=False, pose_fit=None, targets=(), skipped_items=()),
     )
-    summary = summary_module.summarize(round_no)
+    summary = summary_module.summarize(outcome)
 
     assert not summary.completed
     assert summary.reason == REASON_NO_DETECTION

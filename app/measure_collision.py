@@ -939,7 +939,7 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     log.event(
         _logger, "collision_measurement_started",
-        round_no=options.rounds, sampling=options.sampling,
+        rounds=options.rounds, sampling=options.sampling,
         scan_distance_mm=options.scan_distance * 1000.0,
         measured_pair=len(twin.pairs()) - len(structural),
     )
@@ -948,11 +948,11 @@ def main(argv: Optional[list[str]] = None) -> int:
         for round_index in range(options.rounds):
             part_pose = part_scene.place()
             twin.put_part(part_pose)
-            round_no = cycle.run_one_round(cell, scenario_cfg)
-            if round_no.failed_scan is not None:
+            outcome = cycle.run_one_round(cell, scenario_cfg)
+            if outcome.failed_scan is not None:
                 log.warning(
                     _logger, "round_left_unfinished",
-                    round_no=round_index + 1, reason=round_no.failed_scan.reason,
+                    round_no=round_index + 1, reason=outcome.failed_scan.reason,
                 )
     except DriverError as error_of:
         log.error(

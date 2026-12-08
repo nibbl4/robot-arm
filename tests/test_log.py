@@ -17,13 +17,13 @@ import pytest
 from common import log
 
 
-def _log_cfg(directory: Path, light: bool = True, retention_days: int = 30) -> dict:
+def _log_cfg(directory: Path, enabled: bool = True, retention_days: int = 30) -> dict:
     return {
         "level": "INFO",
         "format": "%(asctime)s %(levelname)s pid=%(process)d %(name)s %(message)s",
         "time_format": "%Y-%m-%d %H:%M:%S",
         "file": {
-            "light": light,
+            "enabled": enabled,
             "directory": str(directory),
             "name_format": "%Y-%m-%d",
             "retention_days": retention_days,
@@ -78,7 +78,7 @@ def test_directory_resolved_from_repo_root(tmp_path, monkeypatch):
 
 def test_disabled_writes_no_file(tmp_path):
     """`acik: false` ölçüm koşularının kapısı: log altyapısı devre dışı."""
-    log.setup(_log_cfg(tmp_path, light=False))
+    log.setup(_log_cfg(tmp_path, enabled=False))
     log.event(logging.getLogger("test.source"), "event")
 
     assert list(tmp_path.glob("*.log")) == []

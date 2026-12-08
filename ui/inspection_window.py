@@ -746,7 +746,7 @@ class InspectionWindow(QWidget):
 
     def _inspect_requested(self) -> None:
         # Enter kısayolu pencere geneli: başka sayfa açıkken denetim BAŞLAMAZ.
-        if self._stack.light() != "inspection":
+        if self._stack.current_key() != "inspection":
             return
         if not self._ready or self._busy:
             return

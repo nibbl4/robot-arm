@@ -1,33 +1,34 @@
-"""config/arm_design.yaml -> urdf/arm.urdf üreticisi.
+"""Generator from config/arm_design.yaml to urdf/arm.urdf.
 
-NEDEN ÜRETİLİYOR. docs/CODING_RULES.md: "Kodda sabit sayı olmaz; hepsi config/ altındaki
-YAML dosyalarında." Elle yazılmış bir URDF tam olarak bunun ihlalidir — ve
-daha kötüsü, aynı uzuv uzunluğunu hem URDF'te hem tasarım dosyasında tutar.
-İki yerde duran sayı er geç ayrışır. xacro seçenek değil: ROS 2 kullanmıyoruz.
+Why it is generated. docs/CODING_RULES.md: "No numeric constants in code. Every
+tunable value lives in a YAML file under config/." A hand written URDF breaks
+exactly that, and worse, keeps the same link length both in the URDF and in the
+design file. A number kept in two places diverges sooner or later. xacro is not
+an option: we do not use ROS 2.
 
-Üretilen dosya DEPOYA GİRER. Sebep: PyBullet onu okuyor ve CI'ın her koşuda
-üretici çalıştırmak zorunda kalması gereksiz bir bağımlılık olurdu. Elle
-düzenlenmesini engelleyen şey tests/test_urdf.py'dir: üreticinin bugünkü
-çıktısı depodaki dosyayla birebir aynı olmak zorunda.
+The generated file is committed: PyBullet reads it, and making CI run the
+generator on every build would be a needless dependency. What stops it being
+edited by hand is tests/test_urdf.py: the committed file must be identical to
+the generator's current output.
 
-ATALETLER TÜRETİLİR, UYDURULMAZ. Her uzuv bir primitif (kutu ya da silindir)
-olarak modellenir, kütlesi hacim x etkin yoğunluktur, ataleti primitifin
-kapalı form ataletidir. Motorlar NOKTA KÜTLE olarak eklenir ve birleşik atalet
-paralel eksen teoremiyle bulunur. Faz 12'de CAD çıkınca ölçülen değerlerle
-değiştirilecek (PROJE.md §8).
+Inertias are derived, not made up. Each link is modelled as a primitive (box or
+cylinder), its mass is volume times effective density and its inertia the
+closed form inertia of the primitive. Motors are added as point masses and the
+combined inertia follows from the parallel axis theorem. When the CAD exists in
+phase 12 they will be replaced by measured values (PROJE.md §8).
 
-MOTORUN DURDUĞU YER SÜRDÜĞÜ EKLEMDEN AYRIDIR ve config'den gelir
-(design.drive.motor_placement). 2026-09-07'ye kadar her motor sürdüğü
-eklemin merkezindeydi; PROJE.md §5 ise "motorlar mümkün olduğunca tabana
-yakın, kayış redüksiyonla sürülür" diyor. Bir uzvun başlangıcında birden çok
-motor toplanabilir — uzaktan sürmenin bütün anlamı budur.
+Where a motor sits is separate from the joint it drives and comes from config
+(design.drive.motor_placement). Until 2026-09-07 every motor sat at the centre
+of the joint it drove, while PROJE.md §5 says "motors as close to the base as
+possible, driven through a belt reduction". Several motors may gather at the
+start of one link; that is the whole point of remote drive.
 
-BİLEK TİPİ:
-  pr  -> J4 pitch + J5 roll             = 5 eksen (bugün inşa edilen)
-  rpr -> J4 roll + J5 pitch + J6 roll   = 6 eksen (küresel bilek)
+Wrist type:
+  pr  -> J4 pitch + J5 roll             = 5 axes (what is being built)
+  rpr -> J4 roll + J5 pitch + J6 roll   = 6 axes (spherical wrist)
 
-Koşumu:  .venv/bin/python -m kinematics.generate_urdf          (ekrana basar)
-         .venv/bin/python -m kinematics.generate_urdf --write    (urdf/arm.urdf)
+Run:  .venv/bin/python -m kinematics.generate_urdf          (prints to screen)
+      .venv/bin/python -m kinematics.generate_urdf --write  (urdf/arm.urdf)
 """
 
 from __future__ import annotations
@@ -40,17 +41,17 @@ from common import settings
 
 OUTPUT_PATH = "urdf/arm.urdf"
 
-# tool0 ve link_5 arasındaki sabit dönme. Keyfi DEĞİLDİR — kinematics/analytic.py
-# modül açıklamasına bakınız: onsuz "alet yaw'ı kolun uzanma yönünde" hâli
-# J5'i limit ucuna, bu sabitle aralığın ortasına düşürüyor.
+# Fixed rotation between link_5 and tool0. Not arbitrary; see the module
+# description of kinematics/analytic.py: without it the case "tool yaw along
+# the reach direction" puts J5 at the end of its range, with it in the middle.
 FLANGE_RPY = (0.0, 0.0, math.pi)
 
 
 class UrdfError(Exception):
-    """Tasarım dosyası URDF'e çevrilemedi."""
+    """The design file could not be turned into a URDF."""
 
 
-# --- atalet ---------------------------------------------------------------
+# --- inertia --------------------------------------------------------------
 
 
 def _box_inertia(mass: float, dimensions: Sequence[float]) -> tuple[float, float, float]:
@@ -71,10 +72,10 @@ def _combine(
     point_mass: float,
     point_z: float,
 ) -> tuple[float, float, tuple[float, float, float]]:
-    """Gövde + uzvun başlangıcındaki motor nokta kütlesi. Paralel eksen teoremi.
+    """Body plus a motor point mass at the start of the link. Parallel axis theorem.
 
-    Uzuvlar z ekseni boyunca uzandığı için birleşik ağırlık merkezi de z
-    üzerindedir; kayma yalnız x ve y ataletlerini büyütür.
+    The links extend along z, so the combined centre of mass is on z too; the shift
+    only increases the x and y inertias.
     """
     total = body_mass + point_mass
     if total <= 0.0:
@@ -94,16 +95,16 @@ def _motor_point_masses(
     motor: float,
     wrist_motor: float,
 ) -> dict[str, float]:
-    """Her uzvun BAŞLANGICINDA biriken motor nokta kütlesi.
+    """Motor point masses accumulated at the start of each link.
 
-    Anahtar URDF uzuv adıdır ve link_N = jN'in sürdüğü uzuvdur. Bir uzuvda
-    birden çok motor toplanabilir; uzaktan sürmenin bütün anlamı budur.
+    The key is the URDF link name, and link_N is the link driven by jN. Several
+    motors may gather on one link; that is the whole point of remote drive.
 
-    İki kural sınanır ve ikisi de fizikseldir:
-      - adı verilen eklem var olmalı (yazım hatası sessizce kimliğe düşmesin),
-      - motor süreceği eklemin ÖTESİNDE duramaz. "j2: j4" demek, J2'yi süren
-        motorun J2'nin taşıdığı bir uzva monte edilmesi demektir; o motor
-        kendini kaldırmaya çalışırdı.
+    Two rules are checked, both physical:
+      - the named joint must exist (a typo must not silently fall back to identity),
+      - a motor cannot sit beyond the joint it drives. "j2: j4" would mean the
+        motor driving J2 is mounted on a link carried by J2; it would be trying to
+        lift itself.
     """
     order = {name: i for i, name in enumerate(expected)}
     masses = {f"link_{i + 1}": 0.0 for i in range(len(expected))}
@@ -120,9 +121,9 @@ def _motor_point_masses(
                 "is beyond "
                 "the joint it drives"
             )
-        # Bilek eksenleri daha hafif tahrik edilir (govde.bilek_motor_kutlesi_kg);
-        # hangi motorun takildigi SURULEN eklemin isidir, motorun nerede
-        # oturduguyla ilgisi yok.
+        # Wrist axes are driven more lightly (design.body.wrist_motor_mass_kg);
+        # which motor is fitted depends on the joint it drives, not on where the
+        # motor sits.
         masses[f"link_{order[seated] + 1}"] += motor if order[driven] < 3 else wrist_motor
     return masses
 
@@ -130,20 +131,20 @@ def _motor_point_masses(
 def _drive_limits(
     expected: Sequence[str], drive_cfg: dict[str, Any]
 ) -> dict[str, tuple[float, float]]:
-    """Eklem başına (hız rad/s, kuvvet Nm) — motordan ve redüksiyondan TÜRETİLİR.
+    """(speed rad/s, effort Nm) per joint, derived from the motor and gear ratio.
 
-    2026-09-07'ye kadar bu ikisi elle yazılmış iki BAĞIMSIZ sayıydı. Oysa
-    aynı fiziksel seçimden gelirler ve ZIT yönde hareket ederler: aynı
-    motordan daha çok tork almak, aynı oranda hız kaybetmektir. Ayrı sayılar
-    olarak birbiriyle çelişen bir çift yazılabiliyordu ve hiçbir şey itiraz
-    etmezdi (config/arm_design.yaml, tahrik bloğu).
+    Until 2026-09-07 these were two independent hand written numbers. They come
+    from the same physical choice and move in opposite directions: getting more
+    torque from the same motor means losing speed by the same ratio. As separate
+    numbers a contradictory pair could be written and nothing would object
+    (config/arm_design.yaml, drive block).
 
-        kuvvet(j) = yuvarla(motor_torque_nm * reduksiyon[j])
-        hiz(j)    = min(yuvarla(2*pi * motor_max_rev_s / reduksiyon[j]),
+        effort(j) = round(motor_torque_nm * gear_ratio[j])
+        speed(j)  = min(round(2*pi * motor_max_rev_s / gear_ratio[j]),
                         max_speed_limit_rad_s)
 
-    Hız sınırı ÖLÇÜLMEMİŞ bir marjdır ve ayar dosyasında öyle işaretlidir;
-    burada uygulanıyor, savunulmuyor.
+    The speed limit is an unmeasured margin and is marked as such in the settings
+    file; it is applied here, not defended.
     """
     motor_nm = float(settings.get(drive_cfg, "motor_torque_nm"))
     turn_s = float(settings.get(drive_cfg, "motor_max_rev_s"))
@@ -172,7 +173,7 @@ def _drive_limits(
     return limits
 
 
-# --- XML parçaları --------------------------------------------------------
+# --- XML pieces -----------------------------------------------------------
 
 
 def _number(value: float) -> str:
@@ -207,10 +208,10 @@ def _shape_block(label: str, shape: str, center_z: float, color: str | None = No
 
 
 def _empty_inertia(name: str) -> str:
-    """Kütlesiz çerçeve uzvu — açıkça sıfır, boş değil.
+    """A massless frame link: explicitly zero, not empty.
 
-    base_link ve tool0 fiziksel gövde değil çerçevedir. Boş <link> bırakmak
-    PyBullet'te 1 kg'a dönüşür (yukarıdaki nota bakınız).
+    base_link and tool0 are frames, not physical bodies. Leaving an empty <link>
+    turns into 1 kg in PyBullet (see the note above).
     """
     return (
         f'  <link name="{name}">\n'
@@ -262,39 +263,40 @@ def _joint(name: str, upper: str, lower: str, xyz: Sequence[float], axis: Sequen
     )
 
 
-# --- kamera braketi -------------------------------------------------------
+# --- camera bracket -------------------------------------------------------
 
 
 def _camera_bracket(bracket_cfg: dict[str, Any]) -> str:
-    """Kamera gövdesinin kaba kutusu — tool0'a cıvatalı.
+    """Rough box of the camera body, bolted to tool0.
 
-    NEDEN ROBOTUN TARİFİNDE: braket flanşa cıvatalıdır, alete değil. Alet
-    değiştiğinde kamera kıpırdamaz (driver/base.py'deki flans_pozu / uc_pozu
-    ayrımının sebebi de budur). Bu yüzden alet geometrisi config/tools/*.yaml'da
-    kalırken braket URDF'e girer.
+    Why it is in the robot description: the bracket is bolted to the flange, not to
+    the tool. Changing the tool does not move the camera (that is also why
+    driver/base.py separates flange_pose and tip_pose). So the tool geometry stays
+    in config/tools/*.yaml while the bracket goes into the URDF.
 
-    ÇERÇEVE: eklem başlangıcı config/cell.yaml'daki
-    camera.on_tip.offset_in_flange_frame ile AYNI sayıdır ve AYNI çerçevededir
-    (tool0'daki sabit Rz(pi) zaten uygulanmış durumda). İki dosyada duran aynı
-    sayıyı tests/test_cell_layout.py birbirine bağlar; ayrışırsa kamera
-    modelde bir yerde, URDF'te başka yerde olur ve hiçbir şey patlamaz.
+    Frame: the joint origin is the same number as
+    camera.on_tip.offset_in_flange_frame in config/cell.yaml, in the same frame
+    (the fixed Rz(pi) at tool0 is already applied). tests/test_cell_layout.py ties
+    the two copies together; if they diverged, the camera would be in one place in
+    the model and another in the URDF, and nothing would blow up.
 
-    KUTUNUN MERKEZİ MERCEK NOKTASIDIR — Faz 8 ve Faz 10 adım 0'daki bütün
-    braket boşluk ölçümlerinin varsaydığı düzen (config/arm_design.yaml,
-    camera_bracket.body_size_m açıklaması). Boyut sırası [radyal, yanal,
-    eksenel], yani tool çerçevesinde x, y, z.
+    The centre of the box is the lens point, the layout assumed by all bracket
+    clearance measurements in phase 8 and phase 10 step 0
+    (config/arm_design.yaml, comment on camera_bracket.body_size_m). The size order
+    is [radial, lateral, axial], that is x, y, z in the tool frame.
 
-    GÖRSEL GÖVDE YOK, YALNIZ ÇARPIŞMA. Ölçülmüş bir arızadır, tercih değil:
-    kameranın kendi origin'i tam bu kutunun merkezindedir, yani görsel gövde
-    konsaydı kamera kendi mesh'inin İÇİNDE kalırdı. TinyRenderer'ın Linux
-    derlemesi o düzende getCameraImage'da kilitleniyor — CI'ı 20 dakika
-    donduran arıza buydu ve yakın düzlemi 0.05 -> 0.15 m büyütmek ÇÖZMEMİŞTİ
-    (PROJE.md §3). Çarpışma gövdesi oluşturucuya görünmez, bu yüzden güvenli.
+    There is no visual body, only collision. This is a measured failure, not a
+    preference: the camera's own origin is exactly at the centre of this box, so a
+    visual body would put the camera inside its own mesh. The Linux build of
+    TinyRenderer locks up in getCameraImage in that arrangement. That was the fault
+    that froze CI for 20 minutes, and moving the near plane from 0.05 to 0.15 m had
+    not fixed it (PROJE.md §3). A collision body is invisible to the renderer and
+    therefore safe.
 
-    KÜTLE 2026-09-06'da (Faz 10 adım 1c) eklendi. Ondan önce braket yalnızca
-    app/measure_collision.py'nin ölçüm ikizinde, kütlesiz bir kutu olarak vardı;
-    yani üretim sahnesinde ne gövdesi ne ağırlığı vardı ve §5'in yük tablosu
-    kolun fiilen taşıdığı bir kütleyi hesaba katmıyordu.
+    Mass was added on 2026-09-06 (phase 10 step 1c). Before that the bracket only
+    existed as a massless box in the measurement twin of app/measure_collision.py,
+    so the production scene had neither its body nor its weight and the load table
+    of §5 ignored a mass the arm actually carried.
     """
     size = [float(o) for o in settings.get(bracket_cfg, "body_size_m")]
     mass = float(settings.get(bracket_cfg, "mass_kg"))
@@ -314,11 +316,11 @@ def _camera_bracket(bracket_cfg: dict[str, Any]) -> str:
     )
 
 
-# --- üretici --------------------------------------------------------------
+# --- generator ------------------------------------------------------------
 
 
 def generate(design_cfg: dict[str, Any]) -> str:
-    """Tasarım ayarından tam URDF metni üretir."""
+    """Generates the full URDF text from the design settings."""
     design = settings.get(design_cfg, "design")
     arm = settings.get(design_cfg, "arm")
     body = settings.get(design, "body")
@@ -329,10 +331,11 @@ def generate(design_cfg: dict[str, Any]) -> str:
     if wrist_kind not in ("pr", "rpr"):
         raise UrdfError(f"unknown wrist type: {wrist_kind} (must be pr or rpr)")
 
-    # Kol eklemleri (j1-j3) her iki bilek tipinde ORTAKTIR; bilek eklemleri
-    # modulden gelir. Ayrim bilincli: 6 eksene gecis flansa eklenen bir eksen
-    # degil, bilegin komple degismesidir ve eksenler de degisir (pr'de j4
-    # pitch, rpr'de j4 roll). Tek liste ikisini birden tasiyamaz.
+    # The arm joints (j1-j3) are shared by both wrist types; the wrist joints
+    # come from the module. The split is deliberate: going to 6 axes is not an
+    # axis added on the flange but a replacement of the whole wrist, and the
+    # axes change too (j4 is pitch in pr and roll in rpr). One list cannot
+    # carry both.
     joints = {str(settings.get(e, "name")): e for e in settings.get(arm, "joints")}
     wrist_module = settings.get(settings.get(arm, "wrist_joints"), wrist_kind)
     joints.update({str(settings.get(e, "name")): e for e in wrist_module})
@@ -362,7 +365,7 @@ def generate(design_cfg: dict[str, Any]) -> str:
     section_fore = [float(v) for v in settings.get(body, "forearm_section_m")]
     r_wrist = float(settings.get(body, "wrist_radius_m"))
 
-    # J4 gövdesi kısa bir eğim kutusudur; bilek uzunluğu J5 tüpündedir.
+    # The J4 body is a short pitch housing; the wrist length is in the J5 tube.
     pitch_length = round(min(0.025, wrist / 3.0), 6)
 
     def box(dimensions: Sequence[float], length: float, point: float):
@@ -402,7 +405,7 @@ def generate(design_cfg: dict[str, Any]) -> str:
         lines.append(text.rstrip("\n"))
 
     def limits_of(name: str) -> tuple[float, float, list[float], float, float]:
-        """Eklemin açı limitleri, ekseni ve TÜRETİLMİŞ tahrik limitleri."""
+        """Angle limits, axis and derived drive limits of a joint."""
         e = joints[name]
         speed, effort = drive_limits[name]
         return (
@@ -413,25 +416,25 @@ def generate(design_cfg: dict[str, Any]) -> str:
             effort,
         )
 
-    # J1 + kaide sutunu
+    # J1 + pedestal column
     lower, upper, axis, speed, effort = limits_of("j1")
     add(_joint("j1", "base_link", "link_1", (0, 0, 0), axis, lower, upper, speed, effort))
     k, mz, at = cylinder(r_pedestal, pedestal, point["link_1"])
     add(_cylinder_link("link_1", r_pedestal, pedestal, k, at, mz, "body"))
 
-    # J2 + ust kol
+    # J2 + upper arm
     lower, upper, axis, speed, effort = limits_of("j2")
     add(_joint("j2", "link_1", "link_2", (0, 0, pedestal), axis, lower, upper, speed, effort))
     k, mz, at = box(section_upper, upper_arm, point["link_2"])
     add(_box_link("link_2", section_upper, upper_arm, k, at, mz, "link"))
 
-    # J3 + on kol
+    # J3 + forearm
     lower, upper, axis, speed, effort = limits_of("j3")
     add(_joint("j3", "link_2", "link_3", (0, 0, upper_arm), axis, lower, upper, speed, effort))
     k, mz, at = box(section_fore, forearm, point["link_3"])
     add(_box_link("link_3", section_fore, forearm, k, at, mz, "link"))
 
-    # Bilek modulu
+    # Wrist module
     if wrist_kind == "pr":
         lower, upper, axis, speed, effort = limits_of("j4")
         add(_joint("j4", "link_3", "link_4", (0, 0, forearm), axis, lower, upper, speed, effort))
@@ -444,9 +447,10 @@ def generate(design_cfg: dict[str, Any]) -> str:
         add(_cylinder_link("link_5", r_wrist, wrist, k, at, mz, "wrist"))
         last_link = "link_5"
     else:
-        # Kuresel bilek: roll - pitch - roll. Uc eksen tek noktada kesisir,
-        # kapali form IK (Pieper) bunu ister. 5 eksenli surumden farki, J4'un
-        # flansa EKLENEN bir eksen degil, bilegin ICINE giren bir eksen olmasi.
+        # Spherical wrist: roll - pitch - roll. The three axes intersect at one
+        # point, which the closed form inverse kinematics (Pieper) requires. The
+        # difference from the 5 axis version is that J4 is not an axis added on
+        # the flange but one that goes inside the wrist.
         roll_length = round(wrist / 2.0, 6)
         lower, upper, axis, speed, effort = limits_of("j4")
         add(_joint("j4", "link_3", "link_4", (0, 0, forearm), axis, lower, upper, speed, effort))

@@ -73,7 +73,7 @@ def setup(log_cfg: dict[str, Any]) -> None:
     handlers: list[logging.Handler] = [logging.StreamHandler()]
     file_cfg = settings.get(log_cfg, "file")
     directory = None
-    if bool(settings.get(file_cfg, "light")):
+    if bool(settings.get(file_cfg, "enabled")):
         directory = _directory(file_cfg)
         handlers.append(
             logging.FileHandler(_daily_file(directory, file_cfg), encoding="utf-8")

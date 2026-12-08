@@ -464,17 +464,17 @@ def _fatal_round(monkeypatch, cfgs, reason=results.REASON_DRIVER_ERROR):
     scenario_cfg = settings.load("scenarios/hole_tour.yaml")
     scenario_cfg["scenario"]["error_classes"] = {"fatal": [reason]}
 
-    round_no = cycle_module.run_one_round(_cell(SlowArm(), cfgs), scenario_cfg)
-    return round_no, returned
+    outcome = cycle_module.run_one_round(_cell(SlowArm(), cfgs), scenario_cfg)
+    return outcome, returned
 
 
 def test_fatal_error_cuts_round_and_marks_it(monkeypatch, cfgs) -> None:
     """Tur ölümcül bitmeli: tamamlandi=False ve olumcul=True."""
-    round_no, _ = _fatal_round(monkeypatch, cfgs)
+    outcome, _ = _fatal_round(monkeypatch, cfgs)
 
-    assert round_no.fatal is True, "the fatal flag was not set"
-    assert round_no.completed is False, "a round that ended fatally counted as completed"
-    assert round_no.reason == results.REASON_DRIVER_ERROR
+    assert outcome.fatal is True, "the fatal flag was not set"
+    assert outcome.completed is False, "a round that ended fatally counted as completed"
+    assert outcome.reason == results.REASON_DRIVER_ERROR
 
 
 def test_no_command_to_arm_after_fatal_error(monkeypatch, cfgs) -> None:
@@ -498,17 +498,17 @@ def test_non_fatal_error_round_finishes_normally(monkeypatch, cfgs) -> None:
     """
     from skills import cycle as cycle_module
 
-    round_no, returned = _fatal_round(
+    outcome, returned = _fatal_round(
         monkeypatch, cfgs, reason=results.REASON_IK_UNSOLVABLE
     )
     # Sebep 'olumcul' listesine kondu; onu kurtarılabilir yapmak için
     # sınıflandırmayı boşaltıp yeniden koşuyoruz.
     scenario_cfg = settings.load("scenarios/hole_tour.yaml")
     scenario_cfg["scenario"]["error_classes"] = {"recoverable": ["ik_unsolvable"]}
-    round_no = cycle_module.run_one_round(_cell(SlowArm(), cfgs), scenario_cfg)
+    outcome = cycle_module.run_one_round(_cell(SlowArm(), cfgs), scenario_cfg)
 
-    assert round_no.fatal is False
-    assert round_no.completed is True, "a recoverable error must not cut the round"
+    assert outcome.fatal is False
+    assert outcome.completed is True, "a recoverable error must not cut the round"
 
 
 def test_session_can_go_from_ready_to_error() -> None:

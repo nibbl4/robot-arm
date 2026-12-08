@@ -72,7 +72,7 @@ class Strategy:
         # Hedefin yarıçapı — kırılım için sapmalarla aynı sırada tutulur.
         self.radii_m: list[float] = []
         self.unsolved = 0
-        self.round_no = 0
+        self.trials = 0
 
     def record_success(
         self,
@@ -81,22 +81,22 @@ class Strategy:
         configuration_jump_rad: float,
         radius_m: float,
     ) -> None:
-        self.round_no += 1
+        self.trials += 1
         self.position_errors_mm.append(position_error_m * 1000.0)
         self.orientation_errors_mrad.append(orientation_error_rad * 1000.0)
         self.configuration_jumps_rad.append(configuration_jump_rad)
         self.radii_m.append(radius_m)
 
     def record_unsolved(self) -> None:
-        self.round_no += 1
+        self.trials += 1
         self.unsolved += 1
 
     def unsolved_ratio(self) -> float:
-        return self.unsolved / self.round_no if self.round_no else 0.0
+        return self.unsolved / self.trials if self.trials else 0.0
 
     def report(self) -> dict[str, Any]:
         report: dict[str, Any] = {
-            "round": self.round_no,
+            "round": self.trials,
             "unsolved": self.unsolved,
             "unsolved_ratio": round(self.unsolved_ratio(), 4),
         }
@@ -325,7 +325,7 @@ def main() -> int:
     arm = factory.make_robot_driver(robot_cfg, cell_cfg)
     arm.connect()
     log.event(
-        _logger, "kinematics_measurement_started", round_no=round_count, random_seed=random_seed
+        _logger, "kinematics_measurement_started", rounds=round_count, random_seed=random_seed
     )
 
     try:

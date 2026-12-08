@@ -297,7 +297,7 @@ class Panel:
         self._part_scene = factory.make_part_scene(self._cell_cfg, self._arm)
         log.event(
             _logger, "panel_started",
-            part=self._cell.model.name, round_no=self._options.rounds,
+            part=self._cell.model.name, rounds=self._options.rounds,
             gate=type(self._gate).__name__,
         )
 
@@ -446,13 +446,13 @@ class Panel:
                 self._part_scene.place()
 
             self._session.transition(SessionState.RUNNING)
-            round_no = cycle.run_one_round(self._cell, self._scenario_cfg)
+            outcome = cycle.run_one_round(self._cell, self._scenario_cfg)
             # Koruma durumu HER TUR bildiriliyor: sayaçlar seans boyu
             # birikiyor, yani son turun özeti seansın tamamını anlatır.
             # `Hucre.koruma` None olabilir ve o zaman ekran bunu UYARI
             # satırı olarak basar (skills/cell.py:41-44).
             summary = summary_module.summarize(
-                round_no, guard_module.summary(self._cell.guard)
+                outcome, guard_module.summary(self._cell.guard)
             )
 
             # ÖLÜMCÜL HATA — §4: "dur ve kilitlen". 2026-09-21'e kadar bu
@@ -464,13 +464,13 @@ class Panel:
             # Kilitlenme seans durumuyla yapılır: HATA'dan çıkış yalnız
             # KAPALI'ya (app/session.py). Operatör sebebi giderip seansı
             # yeniden başlatır.
-            if round_no.fatal:
+            if outcome.fatal:
                 self._session.transition(SessionState.ERROR, summary.reason)
                 log.error(
                     _logger, "panel_locked_after_fatal_error",
                     round_no=round_number, reason=summary.reason,
                 )
-                self._present_screen(round_no, summary, round_number)
+                self._present_screen(outcome, summary, round_number)
                 self._wait_on_last_screen()
                 return 1
 
@@ -483,7 +483,7 @@ class Panel:
                 _logger, "round_done", round_no=round_number, **_log_fields(summary)
             )
 
-            self._present_screen(round_no, summary, round_number)
+            self._present_screen(outcome, summary, round_number)
             if self._has_exited():
                 break
 
@@ -498,11 +498,11 @@ class Panel:
 
     # --- sunum -----------------------------------------------------------
 
-    def _present_screen(self, round_no, summary, round_number: int) -> None:
+    def _present_screen(self, outcome, summary, round_number: int) -> None:
         view = None
-        if round_no is not None and summary is not None:
+        if outcome is not None and summary is not None:
             view = screen.draw_screen(
-                round_no, summary, self._cell.model, self._camera.intrinsics_of(),
+                outcome, summary, self._cell.model, self._camera.intrinsics_of(),
                 self._operator_cfg, round_number, self._options.rounds,
                 extra_lines=self._status_lines(),
             )

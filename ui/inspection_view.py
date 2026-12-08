@@ -274,8 +274,8 @@ class InspectionCounter:
     def most_common_defect(self) -> Optional[str]:
         if not self.defect_kinds:
             return None
-        round_no, _ = self.defect_kinds.most_common(1)[0]
-        return _DEFECT_NAME[round_no]
+        kind, _ = self.defect_kinds.most_common(1)[0]
+        return _DEFECT_NAME[kind]
 
     def fields(self) -> list[tuple[str, str, str]]:
         """Sayaç şeridinin alanları: (etiket, değer, ton). Ton boşsa nötr."""
@@ -321,7 +321,7 @@ def dimensions(packet: Optional[InspectionPacket]) -> list[tuple[str, str, str]]
 class EventRow:
     """Olay kaydının bir satırı. `tur`: "Hüküm", "Hata" ya da "Bilgi"."""
 
-    round_no: str
+    kind: str
     tone: str
     text: str
 

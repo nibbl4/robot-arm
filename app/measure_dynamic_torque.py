@@ -452,9 +452,9 @@ def run_one_margin(
     try:
         for _ in range(options.rounds):
             part_scene.place()
-            round_no = cycle.run_one_round(cell, scenario_cfg)
-            rounds.append(round_no)
-            for record in round_no.tours:
+            outcome = cycle.run_one_round(cell, scenario_cfg)
+            rounds.append(outcome)
+            for record in outcome.tours:
                 touches.extend(record.tour.touches)
     finally:
         measurement.shut_down()
@@ -559,7 +559,7 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     log.event(
         _logger, "torque_sweep_started",
-        margin=list(options.margin), ratio=list(options.ratio), round_no=options.rounds,
+        margin=list(options.margin), ratio=list(options.ratio), rounds=options.rounds,
         watched_joint=options.watched_joint,
     )
 

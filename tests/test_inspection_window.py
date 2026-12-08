@@ -371,7 +371,7 @@ def test_pages_come_from_config_and_have_nav_buttons(qapp):
     ]
     assert window_obj._nav.keys_list() == from_config
     assert from_config == ["inspection", "teaching", "events"]
-    assert window_obj._stack.light() == "inspection"
+    assert window_obj._stack.current_key() == "inspection"
     window_obj.close()
 
 
@@ -380,12 +380,12 @@ def test_nav_button_changes_page_and_action_area(qapp):
     window_obj, _ = _window(qapp)
     # Offscreen pencere gösterilmemiş: `isVisible` yerine açıkça gizlenmedi mi.
     window_obj._nav.button("events").click()
-    assert window_obj._stack.light() == "events"
+    assert window_obj._stack.current_key() == "events"
     assert window_obj._nav.button("events").isChecked()
     assert window_obj._inspect_button.isHidden() and window_obj._reset_button.isHidden()
     assert window_obj._nav.action_area.isHidden()
     window_obj._nav.button("inspection").click()
-    assert window_obj._stack.light() == "inspection"
+    assert window_obj._stack.current_key() == "inspection"
     assert not window_obj._inspect_button.isHidden() and not window_obj._reset_button.isHidden()
     window_obj.close()
 
@@ -413,7 +413,7 @@ def test_event_log_and_alarm_counters_agree(qapp):
     worker.failed.emit("camera lost")
 
     events = window_obj._events
-    assert [s.round_no for s in events.lines()] == [
+    assert [s.kind for s in events.lines()] == [
         "Info",
         "Verdict",
         "Verdict",
@@ -433,7 +433,7 @@ def test_event_log_and_alarm_counters_agree(qapp):
 def test_clicking_alarm_counter_opens_events(qapp):
     window_obj, _ = _window(qapp)
     window_obj._top_bar.alarm_bad.click()
-    assert window_obj._stack.light() == "events"
+    assert window_obj._stack.current_key() == "events"
     window_obj.close()
 
 
@@ -561,7 +561,7 @@ def _ready(window_obj, worker):
 def test_tab_order_inspection_teaching_events(qapp):
     window_obj, _, _ = _single_window(qapp)
     assert window_obj._nav.keys_list() == ["inspection", "teaching", "events"]
-    assert window_obj._stack.light() == "inspection"
+    assert window_obj._stack.current_key() == "inspection"
 
 
 @requires_qt
@@ -571,13 +571,13 @@ def test_teaching_tab_closes_inspection_and_return_reopens(qapp):
 
     window_obj._page_requested("teaching")
     assert workers[0].was_closed
-    assert window_obj._stack.light() == "teaching"
+    assert window_obj._stack.current_key() == "teaching"
     assert window_obj._worker is None  # hiçbir an iki bağlantı yok
 
     window_obj._page_requested("inspection")
     assert fake_content.was_closed == 1
     assert len(workers) == 2 and window_obj._worker is workers[1]
-    assert window_obj._stack.light() == "inspection"
+    assert window_obj._stack.current_key() == "inspection"
     assert not window_obj._inspect_button.isEnabled()  # yeni bağlantı kurulana kadar
 
 
@@ -598,7 +598,7 @@ def test_teaching_tab_locked_while_inspecting(qapp):
     assert not window_obj._nav.button("teaching").isEnabled()
     assert window_obj._nav.button("events").isEnabled()  # olaylar hep açık
     window_obj._page_requested("teaching")  # tıklama gelse bile geçmez
-    assert window_obj._stack.light() == "inspection" and not workers[0].was_closed
+    assert window_obj._stack.current_key() == "inspection" and not workers[0].was_closed
     workers[0].result.emit(_packet(quality.VERDICT_PASS))
     assert window_obj._nav.button("teaching").isEnabled()
 
@@ -614,7 +614,7 @@ def test_inspection_tab_locked_while_measuring(qapp):
     assert window_obj._machine_word.text() == "MEASURING"
     assert not window_obj._nav.button("inspection").isEnabled()
     window_obj._page_requested("inspection")
-    assert window_obj._stack.light() == "teaching"
+    assert window_obj._stack.current_key() == "teaching"
     fake_content.busy = False
     fake_content.busy_changed.emit(False)
     assert window_obj._nav.button("inspection").isEnabled()

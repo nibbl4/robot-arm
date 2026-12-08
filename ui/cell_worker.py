@@ -309,19 +309,19 @@ class CellWorker(QThread):
 
     def _dispatch(self, message) -> bool:
         """Mesajı doğru sinyale yollar. True dönerse pompa biter."""
-        round_no = message[0]
+        kind = message[0]
 
-        if round_no == cell_process.MESSAGE_ROUND:
+        if kind == cell_process.MESSAGE_ROUND:
             self._clear_stop()
             self.round_finished.emit(message[1])
             return False
 
-        if round_no == cell_process.MESSAGE_READY:
+        if kind == cell_process.MESSAGE_READY:
             log.event(_logger, "cycle_process_ready", setup_s=message[1])
             self.ready.emit(float(message[1]))
             return False
 
-        if round_no == cell_process.MESSAGE_CALIBRATION:
+        if kind == cell_process.MESSAGE_CALIBRATION:
             self._clear_stop()
             log.event(
                 _logger, "calibration_check", passed=message[1], state=message[2]
@@ -329,27 +329,27 @@ class CellWorker(QThread):
             self.calibration.emit(bool(message[1]), str(message[2]), message[3])
             return False
 
-        if round_no == cell_process.MESSAGE_WAITING:
+        if kind == cell_process.MESSAGE_WAITING:
             self.waiting_state.emit(int(message[1]), message[2])
             return False
 
-        if round_no == cell_process.MESSAGE_QUESTION:
+        if kind == cell_process.MESSAGE_QUESTION:
             log.event(
                 _logger, "operator_asked", reason=str(message[2]), hole=str(message[3])
             )
             self.asked.emit(int(message[1]), str(message[2]), str(message[3]), message[4])
             return False
 
-        if round_no == cell_process.MESSAGE_ANSWERED:
+        if kind == cell_process.MESSAGE_ANSWERED:
             self.answered.emit(int(message[1]), str(message[2]))
             return False
 
-        if round_no == cell_process.MESSAGE_FINISHED:
+        if kind == cell_process.MESSAGE_FINISHED:
             self._clear_stop()
             self.rounds_done.emit()
             return False
 
-        if round_no == cell_process.MESSAGE_ERROR:
+        if kind == cell_process.MESSAGE_ERROR:
             self._clear_stop()
             log.error(
                 _logger, "cycle_interrupted", reason="cell_process", message=str(message[1])
@@ -361,7 +361,7 @@ class CellWorker(QThread):
         # "ne gelirse hata" diyen bir `else` dalıydı ve yeni bir mesaj tipi
         # eklenip dağıtımı unutulursa çevrimi SESSİZCE hata sayıp
         # sonlandırırdı. Sorun kendi adıyla loglanıyor, pompa ayakta kalıyor.
-        log.warning(_logger, "unknown_cycle_message", round_no=str(round_no))
+        log.warning(_logger, "unknown_cycle_message", kind=str(kind))
         return False
 
     def _should_force_stop(self) -> bool:

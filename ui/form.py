@@ -126,12 +126,12 @@ def build_declaration(
 
     values: dict[str, float] = {}
     fields = list(DIMENSION_FIELDS) + (list(YAW_FIELDS) if yaw_known else [])
-    for area in fields:
-        value, error = _read_number(texts.get(area.key, ""), area)
+    for spec in fields:
+        value, error = _read_number(texts.get(spec.key, ""), spec)
         if error:
-            errors[area.key] = error
+            errors[spec.key] = error
         else:
-            values[area.key] = value
+            values[spec.key] = value
 
     if yaw_known and YAW_MIN in values and YAW_MAX in values:
         if values[YAW_MIN] >= values[YAW_MAX]:
@@ -175,7 +175,7 @@ def assign_kinds(
     return dataclasses.replace(declaration, kind_assignments=valid)
 
 
-def _read_number(text: str, area: FieldSpec) -> tuple[float, str]:
+def _read_number(text: str, spec: FieldSpec) -> tuple[float, str]:
     raw = str(text).strip().replace(",", ".")
     if not raw:
         return 0.0, ERROR_EMPTY
@@ -185,6 +185,6 @@ def _read_number(text: str, area: FieldSpec) -> tuple[float, str]:
         return 0.0, ERROR_NOT_NUMBER
     if not math.isfinite(value):
         return 0.0, ERROR_NOT_NUMBER
-    if area.positive and value <= 0.0:
+    if spec.positive and value <= 0.0:
         return 0.0, ERROR_NOT_POSITIVE
-    return value * area.factor, ""
+    return value * spec.factor, ""

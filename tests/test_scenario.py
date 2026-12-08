@@ -77,7 +77,7 @@ def _step(scenario_cfg: dict, skill_name: str) -> dict:
 
 
 @pytest.fixture(scope="module")
-def round_no(cell_and_scene, scenario_cfg: dict):
+def one_round(cell_and_scene, scenario_cfg: dict):
     """Bir tam tur koşar: parça yerleşir, taranır, hedefler dolaşılır."""
     cell, part_scene = cell_and_scene
     part_scene.place()
@@ -93,8 +93,8 @@ def round_no(cell_and_scene, scenario_cfg: dict):
     return cell, part_scene, scan_result, tour
 
 
-def test_arm_actually_reaches_every_target(round_no) -> None:
-    _, _, scan_result, tour = round_no
+def test_arm_actually_reaches_every_target(one_round) -> None:
+    _, _, scan_result, tour = one_round
 
     assert len(tour.touches) == len(scan_result.targets)
     assert tour.failed_count == 0, f"failed touch: {tour.reason}"
@@ -103,13 +103,13 @@ def test_arm_actually_reaches_every_target(round_no) -> None:
         assert touch_record.tip_pose_in_world is not None
 
 
-def test_pin_and_filled_holes_not_visited(round_no) -> None:
+def test_pin_and_filled_holes_not_visited(one_round) -> None:
     """Sapma ölçüsünde görünmeyen hata: doğru yere değil, YANLIŞ deliğe gitmek.
 
     Uç konumları gerçek delik konumlarıyla karşılaştırılır; kol hangi deliğin
     üstünde durduysa o deliğin hedef olması gerekir.
     """
-    _, part_scene, _, tour = round_no
+    _, part_scene, _, tour = one_round
     truths = list(part_scene.holes())
     off_target = [d for d in truths if d.kind != "screw" or d.state != "empty"]
     assert off_target, "the recipe has no non-target hole; the test is meaningless"
@@ -126,7 +126,7 @@ def test_pin_and_filled_holes_not_visited(round_no) -> None:
         assert nearest.name == touch_record.model_name, "identity and actual position disagree"
 
 
-def test_tip_stops_over_hole_center(round_no) -> None:
+def test_tip_stops_over_hole_center(one_round) -> None:
     """§3'ün birincil ölçütü: uç indiğinde delik merkezinden sapma.
 
     Eşik ölçülerek konuldu. ÖLÇÜM 2026-09-05'te YENİ KOLLA TEKRARLANDI
@@ -145,7 +145,7 @@ def test_tip_stops_over_hole_center(round_no) -> None:
     BOZULMAYI yakalamaktır (ör. yaw hizalaması kaybolursa hedefler hiç
     çözülemez, doğrusal hız eski değerine dönerse iniş yolu 16 mm sapar).
     """
-    _, part_scene, _, tour = round_no
+    _, part_scene, _, tour = one_round
     truths = {d.name: d for d in part_scene.holes()}
 
     for touch_record in tour.touches:
@@ -163,9 +163,9 @@ def test_tip_stops_over_hole_center(round_no) -> None:
         )
 
 
-def test_tip_stops_at_hole_mouth_without_entering(round_no) -> None:
+def test_tip_stops_at_hole_mouth_without_entering(one_round) -> None:
     """Uç delik ağzında durur (descent_depth_m = 0); plakanın içine girmez."""
-    _, part_scene, _, tour = round_no
+    _, part_scene, _, tour = one_round
     top_surface_z = part_scene.top_surface_height_m()
 
     for touch_record in tour.touches:
@@ -173,9 +173,9 @@ def test_tip_stops_at_hole_mouth_without_entering(round_no) -> None:
         assert z == pytest.approx(top_surface_z, abs=0.005), f"{touch_record.model_name}: z={z:.5f}"
 
 
-def test_returns_to_start_after_round(round_no) -> None:
+def test_returns_to_start_after_round(one_round) -> None:
     """Bilinen bir noktadan başlamak ters kinematiği belirlenimci kılar."""
-    cell, _, _, _ = round_no
+    cell, _, _, _ = one_round
 
     assert scan_skill.return_to_start(cell) == REASON_OK
     state = cell.arm.get_state()
@@ -186,8 +186,8 @@ def test_returns_to_start_after_round(round_no) -> None:
         assert abs(current - target) <= tolerance
 
 
-def test_scan_skips_non_target_holes_with_reason(round_no) -> None:
-    _, _, scan_result, _ = round_no
+def test_scan_skips_non_target_holes_with_reason(one_round) -> None:
+    _, _, scan_result, _ = one_round
     reasons = {skipped.reason for skipped in scan_result.skipped_items}
 
     assert scan_result.skipped_items, "no hole was skipped; the test is meaningless"

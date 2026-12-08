@@ -574,7 +574,7 @@ def collect_rounds(
 
         reason = scan_skill.go_to_scan_pose(cell, scan_pose)
         if reason == REASON_OPERATOR_STOPPED:
-            log.event(_logger, "teaching_stopped", pose=name, round_no=len(rounds))
+            log.event(_logger, "teaching_stopped", pose=name, rounds=len(rounds))
             return rounds, plate_poses, REASON_OPERATOR_STOPPED
         if reason != REASON_OK:
             log.warning(_logger, "scan_pose_not_reached", pose=name, reason=reason)
@@ -593,7 +593,7 @@ def collect_rounds(
             if cell.gate.poll() is not Decision.CONTINUE:
                 log.event(
                     _logger, "teaching_stopped",
-                    pose=name, frame=frame_number, round_no=len(rounds),
+                    pose=name, frame=frame_number, rounds=len(rounds),
                 )
                 return rounds, plate_poses, REASON_OPERATOR_STOPPED
 
@@ -612,7 +612,7 @@ def collect_rounds(
             plate_poses.append(plate_pose_in_world)
             rounds.append(points)
 
-        log.event(_logger, "teaching_pose_done", pose=name, round_no=len(rounds))
+        log.event(_logger, "teaching_pose_done", pose=name, rounds=len(rounds))
 
     return rounds, plate_poses, REASON_OK
 

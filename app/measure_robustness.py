@@ -298,7 +298,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             return 1
         log.event(
             _logger, "robustness_started",
-            degradation=len(chosen), round_no=setting["round_count"],
+            degradation=len(chosen), rounds=setting["round_count"],
         )
         summary = {}
         for name in chosen:

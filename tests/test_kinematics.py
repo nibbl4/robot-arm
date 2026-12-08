@@ -130,7 +130,7 @@ def test_joint_limits_consistent_with_urdf(arm: RobotDriver, robot_cfg: dict) ->
 def test_sweep_measures_both_strategies(scan: dict, robot_cfg: dict) -> None:
     round_count = int(settings.get(robot_cfg, "ik.verification.test_round_count"))
     assert set(scan) == {FAR_SEED, NEAR_SEED}
-    assert all(strategy.round_no == round_count for strategy in scan.values())
+    assert all(strategy.trials == round_count for strategy in scan.values())
 
 
 def test_thresholds_not_exceeded(scan: dict, robot_cfg: dict) -> None:

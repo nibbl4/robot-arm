@@ -1,17 +1,18 @@
-"""Koordinat çerçeveleri arasındaki dönüşümler — tek merkezi yer.
+"""Transforms between coordinate frames, kept in one central place.
 
-PROJE.md §4: "Dönüşümler tek merkezi yerde tutulur." Bu modül o yerdir.
-Sürücü, kamera ve dedektör aynı matematiği kendi içinde tekrar etmez.
+PROJE.md §4: "Transforms are kept in one central place." This module is it.
+The driver, camera and detector do not repeat the same maths themselves.
 
-Tanımlı çerçeveler: dunya, robot_tabani, uc, kamera, tepsi, parca.
-Her poz hangi çerçevede olduğunu değişken adında taşır.
+Defined frames: world, robot_base, tip, camera, tray, part. Every pose carries
+its frame in the variable name.
 
-Modül saf NumPy'dır; PyBullet'e bağımlı **değildir**. Gerçek donanımda
-simülatör kurulu olmayacak ama bu dönüşümler yine gerekecek.
+The module is pure NumPy and does not depend on PyBullet: real hardware has no
+simulator installed but still needs these transforms.
 
-Poz'un anlamı: bir çerçevenin, üst çerçevesi içindeki yeri. ``uc_pozu_dunyada``
-hem "ucun dünyadaki pozu" hem de "uç çerçevesindeki bir noktayı dünyaya taşıyan
-dönüşüm" demektir. İkisi aynı şeydir; bu modülün tamamı bu okumaya dayanır.
+What a Pose means: the place of a frame inside its parent frame.
+``tip_pose_in_world`` is both "the pose of the tip in the world" and "the
+transform that takes a point in the tip frame into the world". The two are the
+same thing, and the whole module rests on that reading.
 """
 
 from __future__ import annotations
@@ -27,12 +28,12 @@ IDENTITY = Pose(position_m=(0.0, 0.0, 0.0), orientation_quat=(0.0, 0.0, 0.0, 1.0
 
 
 def compose(outer_pose: Pose, inner_pose: Pose) -> Pose:
-    """İki dönüşümü zincirler.
+    """Chains two transforms.
 
-    carp(uc_pozu_dunyada, kamera_pozu_ucta) -> camera_pose_in_world
+    compose(tip_pose_in_world, camera_pose_in_tip) -> camera_pose_in_world
 
-    Yani ikinci argüman, birincinin çerçevesinde ifade edilmiştir; sonuç
-    birincinin çerçevesinin üstündedir.
+    The second argument is expressed in the frame of the first; the result is in
+    the parent frame of the first.
     """
     rotated_position = _rotate(outer_pose.orientation_quat, inner_pose.position_m)
     return Pose(
@@ -42,9 +43,9 @@ def compose(outer_pose: Pose, inner_pose: Pose) -> Pose:
 
 
 def inverse(pose: Pose) -> Pose:
-    """Dönüşümün tersini verir.
+    """Returns the inverse of a transform.
 
-    ters(camera_pose_in_world) -> dünyayı kamera çerçevesine taşıyan dönüşüm.
+    inverse(camera_pose_in_world) -> the transform from world into camera frame.
     """
     inverse_quat = _quat_conjugate(pose.orientation_quat)
     rotated_position = _rotate(inverse_quat, pose.position_m)
@@ -55,33 +56,33 @@ def inverse(pose: Pose) -> Pose:
 
 
 def express_in_frame(pose_in_parent_frame: Pose, target_frame_pose_in_parent: Pose) -> Pose:
-    """Bir pozu üst çerçeveden başka bir çerçeveye taşır.
+    """Moves a pose from the parent frame into another frame.
 
-    cerceveye_al(parca_pozu_dunyada, robot_tabani_pozu_dunyada)
-        -> parca_pozu_robot_tabaninda
+    express_in_frame(part_pose_in_world, robot_base_pose_in_world)
+        -> part_pose_in_robot_base
     """
     return compose(inverse(target_frame_pose_in_parent), pose_in_parent_frame)
 
 
 def transform_point(pose: Pose, point_m: Sequence[float]) -> tuple[float, float, float]:
-    """Tek bir noktayı dönüşümden geçirir (yönelimi olmayan koordinat için).
+    """Transforms a single point (for a coordinate without orientation).
 
-    nokta_donustur(camera_pose_in_world, nokta_kamerada) -> nokta_dunyada
+    transform_point(camera_pose_in_world, point_in_camera) -> point_in_world
     """
     rotated = _rotate(pose.orientation_quat, point_m)
     return tuple(float(k + d) for k, d in zip(pose.position_m, rotated))
 
 
 def transform_direction(pose: Pose, direction: Sequence[float]) -> tuple[float, float, float]:
-    """Bir yön vektörünü döndürür; öteleme uygulanmaz.
+    """Rotates a direction vector; no translation is applied.
 
-    Işın yönü, yüzey normali gibi büyüklükler için kullanılır.
+    Used for quantities such as a ray direction or a surface normal.
     """
     return tuple(float(component) for component in _rotate(pose.orientation_quat, direction))
 
 
 def rotation_from_quat(pose: Pose) -> np.ndarray:
-    """Pozun 3x3 dönme matrisi. Sütunları çerçevenin x, y, z eksenleridir."""
+    """3x3 rotation matrix of a pose. Its columns are the x, y, z axes of the frame."""
     x, y, z, w = pose.orientation_quat
     return np.array(
         [
@@ -94,15 +95,15 @@ def rotation_from_quat(pose: Pose) -> np.ndarray:
 
 
 def from_matrix(rotation_matrix: np.ndarray, position_m: Sequence[float]) -> Pose:
-    """3x3 dönme matrisi ve konumdan Poz kurar — donme_matrisi'nin tersi.
+    """Builds a Pose from a 3x3 rotation matrix and a position, the inverse of rotation_from_quat.
 
-    Kalibrasyon dünyasının çıktısı matristir (cv2.Rodrigues, cv2.solvePnP,
-    cv2.calibrateHandEye hep matris ya da rotasyon vektörü döndürür); bu
-    projenin dili ise Poz'dur. Çevrimi tek yerde yapmak, her kalibrasyon
-    aracının kendi kuaterniyon matematiğini yazmasını önler.
+    The calibration world produces matrices (cv2.Rodrigues, cv2.solvePnP and
+    cv2.calibrateHandEye all return a matrix or a rotation vector), while this
+    project speaks in Pose. Converting in one place stops every calibration tool
+    from writing its own quaternion maths.
 
-    Shepperd yöntemi: dört köşegen adayından en büyüğü seçilir. Doğrudan
-    formül, matrisin izi negatife yaklaştığında sıfıra bölünmeye gider.
+    Shepperd's method: the largest of the four diagonal candidates is chosen. The
+    direct formula tends to divide by zero as the trace approaches negative values.
     """
     matrix = np.asarray(rotation_matrix, dtype=np.float64).reshape(3, 3)
     trace_value = float(np.trace(matrix))
@@ -140,16 +141,16 @@ def from_matrix(rotation_matrix: np.ndarray, position_m: Sequence[float]) -> Pos
 
 
 def axes(pose: Pose) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Çerçevenin x, y, z birim eksenlerini üst çerçevede verir.
+    """Gives the x, y, z unit axes of a frame in its parent frame.
 
-    Kamera çerçevesi OpenCV düzenindedir (+X sağa, +Y aşağı, +Z bakış yönü);
-    bakış yönü için z ekseni kullanılır.
+    The camera frame follows OpenCV (+X right, +Y down, +Z along the view); the z
+    axis is the view direction.
     """
     matrix = rotation_from_quat(pose)
     return matrix[:, 0], matrix[:, 1], matrix[:, 2]
 
 
-# --- kuaterniyon matematiği (x, y, z, w sırası — PyBullet ile aynı) --------
+# --- quaternion maths (x, y, z, w order, same as PyBullet) -----------------
 
 
 def _quat_multiply(
@@ -167,13 +168,13 @@ def _quat_multiply(
 
 
 def _quat_conjugate(quat: Sequence[float]) -> tuple[float, float, float, float]:
-    """Birim kuaterniyonun eşleniği — tersi ile aynıdır."""
+    """Conjugate of a unit quaternion, which equals its inverse."""
     x, y, z, w = quat
     return (float(-x), float(-y), float(-z), float(w))
 
 
 def _rotate(quat: Sequence[float], vector: Sequence[float]) -> tuple[float, float, float]:
-    """Vektörü kuaterniyonla döndürür: v' = q v q*."""
+    """Rotates a vector by a quaternion: v' = q v q*."""
     x, y, z, w = quat
     vx, vy, vz = (float(component) for component in vector)
 

@@ -45,7 +45,7 @@ from vision.detector import STATE_EMPTY  # noqa: E402
 
 
 def draw_screen(
-    round_no: cycle.RoundResult,
+    outcome: cycle.RoundResult,
     summary: summary_module.OperatorSummary,
     model: Any,
     intrinsics_of: Any,
@@ -61,7 +61,7 @@ def draw_screen(
     makinesini göster" maddesi, operatörün gözünün ilk gittiği yerde
     olmadıkça karşılanmış sayılmaz.
     """
-    scan = scan_to_show(round_no)
+    scan = scan_to_show(outcome)
     view = draw_frame(scan, model, intrinsics_of, operator_cfg)
     if view is None:
         return None
@@ -80,7 +80,7 @@ def draw_screen(
     return drawing.side_by_side(view, panel)
 
 
-def scan_to_show(round_no: cycle.RoundResult) -> Any:
+def scan_to_show(outcome: cycle.RoundResult) -> Any:
     """Operatöre gösterilecek tarama: turu bozan, o yoksa en son başarılı olan.
 
     Bir SATIR ama bir KARAR, ve ayrı durmasının sebebi ikinci bir tüketicisi
@@ -88,8 +88,8 @@ def scan_to_show(round_no: cycle.RoundResult) -> Any:
     çizilir, çünkü pencere o süreçte yoktur. İki yerde ayrı yazılsaydı
     pencerenin gösterdiği kare ile çocuğun çizdiği kare sessizce ayrışabilirdi.
     """
-    last = round_no.last_record()
-    return round_no.failed_scan or (last.scan if last is not None else None)
+    last = outcome.last_record()
+    return outcome.failed_scan or (last.scan if last is not None else None)
 
 
 def draw_frame(

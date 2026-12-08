@@ -190,7 +190,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     wait_s = float(settings.get(cell_cfg, "scan.wait_s"))
 
     result = Result()
-    log.event(_logger, "measurement_started", round_no=round_count, scan_pose=len(scan_poses))
+    log.event(_logger, "measurement_started", rounds=round_count, scan_pose=len(scan_poses))
 
     try:
         # Dış döngü tarama pozu, iç döngü tur. Bu sıralama kasıtlı: kol her

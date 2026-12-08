@@ -53,7 +53,7 @@ class Result:
 
     name: str
     expected: Optional[str]
-    round_no: int = 0
+    trials: int = 0
     passed: int = 0
     failed_parts: int = 0
     recheck: int = 0
@@ -76,7 +76,7 @@ def _grab_frame(camera, condition):
 
 
 def _run_scenarios(
-    camera, detector, scene, model, vision_cfg, round_no: int, condition
+    camera, detector, scene, model, vision_cfg, trials: int, condition
 ) -> tuple[list[Result], list[float], list[float]]:
     results: list[Result] = []
     healthy_residual: list[float] = []
@@ -86,7 +86,7 @@ def _run_scenarios(
         result = Result(name, expected)
         # Kusur deliği: pim senaryosunda pim, ötekilerde vida.
         defective_name = "pin_0_0" if name == "pin_missing" else "screw_1_1"
-        for _ in range(round_no):
+        for _ in range(trials):
             scene.place()
             frame, intrinsics = _grab_frame(camera, condition)
             detections, diagnostics = detector.find_with_diagnostics(
@@ -97,7 +97,7 @@ def _run_scenarios(
             verdict = quality.evaluate(
                 pose_fit, model, vision_cfg, saturation_ratio=diagnostics.saturation_ratio
             )
-            result.round_no += 1
+            result.trials += 1
             if verdict.verdict == quality.VERDICT_PASS:
                 result.passed += 1
             elif verdict.verdict == quality.VERDICT_FAIL:
@@ -128,7 +128,7 @@ def _write_detailed(results, healthy_residual, healthy_diameter) -> None:
     print(f"{'scenario':<18}{'round':>4} {'PASS':>6} {'FAIL':>6} {'RECHECK':>7} "
           f"{'correct_findings':>12} {'false_flags':>13}")
     for s in results:
-        print(f"{s.name:<18}{s.round_no:>4} {s.passed:>6} {s.failed_parts:>6} {s.recheck:>7} "
+        print(f"{s.name:<18}{s.trials:>4} {s.passed:>6} {s.failed_parts:>6} {s.recheck:>7} "
               f"{(str(s.correct) if s.expected else '-'):>12} {s.innocent:>13}")
     if healthy_residual and healthy_diameter:
         print(
@@ -145,7 +145,7 @@ def _summary_line(condition_name: str, results) -> str:
     """Koşul başına tek satır: sağlam parça ne oldu, kusurlular ne oldu."""
     healthy = next(s for s in results if s.expected is None)
     defective_ones = [s for s in results if s.expected is not None]
-    total = sum(s.round_no for s in defective_ones)
+    total = sum(s.trials for s in defective_ones)
     caught = sum(s.failed_parts for s in defective_ones)
     missed = sum(s.passed for s in defective_ones)
     recheck = sum(s.recheck for s in defective_ones)

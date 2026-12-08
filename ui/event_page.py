@@ -93,7 +93,7 @@ class EventPage(Page):
             "caution": self._r["caution_text"],
             "good": self._r["good_text"],
         }.get(row.tone, self._r["text_secondary"])
-        values = (time.strftime("%H:%M:%S"), row.round_no, row.text)
+        values = (time.strftime("%H:%M:%S"), row.kind, row.text)
         for j, text in enumerate(values):
             item = QTableWidgetItem(text)
             item.setTextAlignment(Qt.AlignLeft | Qt.AlignVCenter)

@@ -1,15 +1,16 @@
-"""Simülasyonda kusurlu parça senaryoları — kalite denetimini sınamak için.
+"""Defective part scenarios in simulation, for testing the quality inspection.
 
-Bu tablo SİMÜLASYONA aittir: gerçek hücrede kusuru parça getirir, biz
-çizmeyiz. İki tüketicisi var: `app/measure_quality.py` (ölçüm) ve ekran süreci
-(operatörün simülasyonda "kusurlu parça getir" demesi).
+This table belongs to the simulation: in a real cell the part brings the
+defect, we do not draw it. It has two users: `app/measure_quality.py`
+(measurement) and the screen process (the operator saying "bring a defective
+part" in simulation).
 
-Delik adresleri `plaka_kucuk` tarifine göredir: (0,0) pim deliği, (1,1) bir
-vida deliği. Başka bir parça için tablo o parçanın adreslerine göre yazılır.
+Hole addresses follow the `plate_small` recipe: (0,0) is the pin hole, (1,1) a
+screw hole. Another part gets a table written for its own addresses.
 
-`beklenen` alanı kalite hükmünün koyması gereken bulgu adıdır
-(`skills/quality.py: BULGU_*`); sim katmanı yetenek katmanını import etmez,
-bu yüzden düz metin. `tests/test_quality.py` ikisinin aynı kaldığını sınar.
+The `expected` field is the finding name the quality verdict has to report
+(`skills/quality.py: FINDING_*`). The sim layer does not import the skill layer,
+hence plain text; `tests/test_quality.py` checks that the two stay the same.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ from typing import Optional
 PIN = [0, 0]
 SCREW = [1, 1]
 
-# (ad, dolu_olanlar, kusurlar, beklenen bulgu | None = sağlam)
+# (name, filled_holes, defects, expected finding | None = good)
 SCENARIOS: list[tuple[str, list, list, Optional[str]]] = [
     ("intact", [PIN], [], None),
     ("screw_not_drilled", [PIN], [{"row_col": SCREW, "type": "not_drilled"}], "not_drilled"),

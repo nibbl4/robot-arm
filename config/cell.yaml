@@ -1064,7 +1064,7 @@ log:
     # Kapatılabilir olması ölçüm koşuları içindir: log altyapısının hiçbir
     # sayıyı değiştirmediği, bunu kapatıp §3 rakamlarının aynı çıktığı
     # gösterilerek kanıtlanır (PR 4'te doygunluk_esigi ile yapılanın aynısı).
-    light: true
+    enabled: true
     # Depo köküne göre çözülür (common/log.LOG_KOKU); mutlak yol da yazılabilir.
     directory: logs
     # GÜNLÜK dosya. Ad tarihten türediği için iki süreç aynı anda dosya

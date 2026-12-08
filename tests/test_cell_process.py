@@ -292,10 +292,10 @@ def _in_process_round(cfgs):
             # Tekrarlanabilirlik buna dayanıyor, varsayıma değil.
             if part_scene is not None:
                 part_scene.place()
-            round_no = cycle.run_one_round(cell, cfgs["scenario_cfg"])
+            outcome = cycle.run_one_round(cell, cfgs["scenario_cfg"])
             return (
-                summary_module.summarize(round_no, guard_module.summary(cell.guard)),
-                screen.scan_to_show(round_no),
+                summary_module.summarize(outcome, guard_module.summary(cell.guard)),
+                screen.scan_to_show(outcome),
             )
         finally:
             camera.disconnect()

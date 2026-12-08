@@ -50,7 +50,7 @@ class Result:
     """Bir senaryo koşusunun biriktirilmiş ölçümleri."""
 
     def __init__(self) -> None:
-        self.round_no = 0
+        self.rounds_run = 0
         self.completed_rounds = 0
         self.failed_scans = 0
 
@@ -82,9 +82,9 @@ class Result:
 
     def report(self) -> dict[str, Any]:
         if not self.total_errors:
-            return {"status": "no hole was approached", "round": self.round_no}
+            return {"status": "no hole was approached", "round": self.rounds_run}
         return {
-            "round": self.round_no,
+            "round": self.rounds_run,
             "completed_rounds": self.completed_rounds,
             "failed_scan_count": self.failed_scans,
             "touches": self.touch_record,
@@ -168,7 +168,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         _logger,
         "scenario_started",
         name=settings.get(scenario_cfg, "scenario.name"),
-        round_no=options.rounds,
+        rounds=options.rounds,
     )
 
     try:
@@ -179,7 +179,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         # fikstürsüzlüğü kapatmak gerekir.
         fixed_pose = part_scene.place() if options.fixed_part else None
         for _ in range(options.rounds):
-            result.round_no += 1
+            result.rounds_run += 1
             part_scene.place(fixed_pose)
             _run_round(cell, scenario_cfg, part_scene, result)
     except DriverError as error_of:
@@ -205,21 +205,21 @@ def _run_round(cell: Cell, scenario_cfg: dict, part_scene: Any, result: Result) 
     ekranı (app/panel.py) aynı çevrimi ölçüm olmadan koşabiliyor — gerçek
     hücrede ölçülecek bir "gerçek konum" yoktur.
     """
-    round_no = cycle.run_one_round(cell, scenario_cfg)
+    outcome = cycle.run_one_round(cell, scenario_cfg)
 
-    if round_no.failed_scan is not None:
+    if outcome.failed_scan is not None:
         result.failed_scans += 1
-        result.reasons[round_no.failed_scan.reason] += 1
+        result.reasons[outcome.failed_scan.reason] += 1
         return
 
-    for record in round_no.tours:
+    for record in outcome.tours:
         _measure_touches(
             record.tour, record.scan, part_scene, result, cell.vision_cfg
         )
 
-    if round_no.completed:
+    if outcome.completed:
         result.completed_rounds += 1
-        result.round_durations_s.append(round_no.round_duration_s)
+        result.round_durations_s.append(outcome.round_duration_s)
 
 
 def _measure_touches(

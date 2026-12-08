@@ -464,8 +464,8 @@ class TeachingWindow(QWidget):
 
         dimensions = QGroupBox("Measured with a caliper")
         dimension_layout = QFormLayout(dimensions)
-        for area in form.DIMENSION_FIELDS:
-            dimension_layout.addRow(*self._row(area.key, area.label, area.unit))
+        for spec in form.DIMENSION_FIELDS:
+            dimension_layout.addRow(*self._row(spec.key, spec.label, spec.unit))
         layout_box.addWidget(dimensions)
 
         direction = QGroupBox("Feed direction")
@@ -477,8 +477,8 @@ class TeachingWindow(QWidget):
         self._yaw_known.setChecked(True)
         self._yaw_known.toggled.connect(self._refresh_yaw_fields)
         direction_layout.addRow(self._yaw_known)
-        for area in form.YAW_FIELDS:
-            direction_layout.addRow(*self._row(area.key, area.label, area.unit))
+        for spec in form.YAW_FIELDS:
+            direction_layout.addRow(*self._row(spec.key, spec.label, spec.unit))
         layout_box.addWidget(direction)
 
         layout_box.addStretch(1)
@@ -513,9 +513,9 @@ class TeachingWindow(QWidget):
         horizontal.addWidget(error, 3)
         return label, wrapper
 
-    def _refresh_yaw_fields(self, light: bool) -> None:
-        for area in form.YAW_FIELDS:
-            self._boxes[area.key].setEnabled(light)
+    def _refresh_yaw_fields(self, enabled: bool) -> None:
+        for spec in form.YAW_FIELDS:
+            self._boxes[spec.key].setEnabled(enabled)
 
     # --- sayfa 2: ölçüm ---------------------------------------------------
 
