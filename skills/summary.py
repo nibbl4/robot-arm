@@ -1,27 +1,29 @@
-"""Operatör ekranının verisi — PROJE.md §2 madde 7'nin karşılığı.
+"""Data of the operator screen, answering PROJE.md §2 item 7.
 
-    "Ekranda gösterir: bulunan delik sayısı, işlenen, atlanan ve sebebi,
-     ortalama sapma, çevrim süresi."
+    "Shows on screen: number of holes found, processed, skipped and why,
+     mean error, cycle time."
 
-Bu modül **saf**tır: cv2 tanımaz, pencere bilmez, biçimlendirme yapmaz.
-Yalnız sayı üretir. Sunumun ayrı tutulması bilinçli — §6 ilerde FastAPI +
-tarayıcı öngörüyor; o gün gelirse yalnız yeni bir sunum yazılır, bu katman
-aynen kalır.
+This module is pure: it knows no cv2, no window and does no formatting. It only
+produces numbers. Keeping presentation apart is deliberate: §6 foresees FastAPI
+plus a browser later; if that day comes only a new presentation is written and
+this layer stays.
 
-**EN ÖNEMLİ KURAL: yalnız gerçek hücrede de elde edilebilen sayı.**
+The most important rule: only numbers that can be obtained in a real cell too.
 
-app/scenario.py TOPLAM sapmayı ölçer: ucun fiili konumu ile deliğin GERÇEK
-merkezi arasındaki fark. O sayı sim/scene.py'den gelir ve gerçek hücrede
-YOKTUR — bilinseydi görmeye gerek kalmazdı.
+app/scenario.py measures the total error, the difference between where the tip
+actually is and the true centre of the hole. That number comes from
+sim/scene.py and does not exist in a real cell; if it were known there would be
+no need to see.
 
-Buradaki sapma başka bir şeydir: komutlanan hedef ile ucun fiilen vardığı yer
-arasındaki fark (DokunSonucu.sapma_m). Bu KOL bileşenidir ve gerçek hücrede
-de eklem geri beslemesi + ileri kinematikle ölçülebilir.
+The error here is something else: the difference between the commanded target
+and where the tip actually arrived (TouchResult.error_m). It is the arm
+component and can be measured in a real cell too, from joint feedback and
+forward kinematics.
 
-Ayrım şart. Ölçüm için gereken bilgiyi operatör yoluna sokmak, simülasyonda
-dolu görünüp gerçek hücrede yarısı boş kalan bir ekran üretir: orada
-`parca_sahnesi` None'dur (common/factory.py) ve gerçek konum diye bir şey
-gelmez.
+The distinction matters. Putting information needed for measurement on the
+operator path produces a screen that is full in simulation and half empty in a
+real cell: there `part_scene` is None (common/factory.py) and no true position
+ever arrives.
 """
 
 from __future__ import annotations
@@ -38,23 +40,22 @@ from skills.results import REASON_OK
 
 @dataclass(frozen=True)
 class OperatorSummary:
-    """Bir turun operatöre gösterilecek hâli.
+    """One round as shown to the operator.
 
-    bulunan_delik: görüntüde bulunup modele oturan delik sayısı. Modelde olup
-        bulunamayanlar buraya girmez, `eksik_delikler`de sayılır.
-    islenen: kolun inip kalktığı delik sayısı.
-    atlananlar: model adı -> sebep. Sebepler skills/targets.py ve
-        skills/results.py'deki SEBEP_* sabitleridir; metin koda gömülmez,
-        ekranda aynen bu değerler görünür.
-    mean_error_mm / worst_error_mm: KOL sapması (komutlanan ↔ varılan).
-        Gerçeğe karşı ölçülen toplam sapma DEĞİLDİR — modül docstring'ine
-        bakınız.
-    oturtma_artigi_mm: tespitlerin modele ne kadar oturduğu (RMS). Gerçek
-        hücrede de elde edilir ve "bu parça bu model mi" sorusunun cevabıdır.
-    ambiguous_identity: aynı tespitleri BAŞKA deliklere atayan rakip bir çözüm
-        var. Simetrik parçada olur ve kimlikler güvenilmez demektir; operatör
-        bunu görmezse kol her turda yanlış deliğe gider ve sapma ölçüsünde
-        bu HİÇ görünmez.
+    found_holes: holes found in the image and fitted to the model. Holes in the
+        model that were not found are not counted here but in `missing_holes`.
+    processed: holes the arm went down to and back.
+    skipped_items: model name -> reason. Reasons are the REASON_* constants in
+        skills/targets.py and skills/results.py; no text is buried in code, the
+        screen shows these values as they are.
+    mean_error_mm / worst_error_mm: arm error (commanded ↔ reached). Not the total
+        error measured against the truth; see the module docstring.
+    fit_residual_mm: how well the detections fit the model (RMS). Obtainable in a
+        real cell too, and the answer to "is this part this model".
+    ambiguous_identity: a rival solution assigns the same detections to other
+        holes. It happens with a symmetric part and means identities are
+        unreliable; if the operator does not see it, the arm goes to the wrong hole
+        every round and the error measure never shows it.
     """
 
     found_holes: int = 0
@@ -78,24 +79,24 @@ class OperatorSummary:
     completed: bool = False
     reason: str = REASON_OK
 
-    # Çarpışma koruması. None = çağıran hiç bildirmedi (eski çağrı biçimi);
-    # `KorumaOzeti(kurulu=False)` = bildirdi ve koruma YOK. İkisi ayrı
-    # şeylerdir ve ekran yalnız ikincisini uyarı olarak basar — bilinmeyen
-    # bir şeyi "kapalı" diye göstermek yanlış alarm olurdu.
+    # Collision guard. None = the caller did not report it at all (old call
+    # form); `GuardSummary(installed=False)` = reported, and there is no guard.
+    # These differ, and the screen shows a warning only for the second: showing
+    # something unknown as "off" would be a false alarm.
     guard: Optional[GuardSummary] = None
 
-    # Karenin teşhis sayıları (vision/diagnostics.py). Dedektörün tanı üretmesi
-    # İSTEĞE BAĞLI, o yüzden hepsi None olabilir.
+    # Diagnostic numbers of the frame (vision/diagnostics.py). Producing them is
+    # optional for a detector, so all of them can be None.
     #
-    # Dördü de modülün §11-24'teki kuralına uyuyor: GERÇEK HÜCREDE DE elde
-    # edilebilir. Yüzey parlaklığı, doygunluk ve ölçek kameranın gördüğünden
-    # ölçülüyor; eleme sayaçları dedektörün kendi kapılarından geliyor.
+    # All four obey the module rule above: obtainable in a real cell too. Surface
+    # brightness, saturation and scale are measured from what the camera sees,
+    # and the filtering counters come from the detector's own gates.
     surface_brightness: Optional[float] = None
     saturation_ratio: Optional[float] = None
     scale_mm: Optional[float] = None
-    # Sözlük DEĞİL sıralı çift: sunum katmanı sıralama varsayımı yapmasın.
-    # Yalnız sıfırdan büyük kapılar taşınır — "0 eleme" satırı bilgi değil
-    # gürültüdür.
+    # Ordered pairs, not a dictionary, so the presentation layer assumes no order.
+    # Only gates above zero are carried: a "0 dropped" line is noise, not
+    # information.
     hole_filtering: tuple[tuple[str, int], ...] = field(default_factory=tuple)
 
     def skipped_count(self) -> int:
@@ -105,17 +106,17 @@ class OperatorSummary:
 def summarize(
     outcome: RoundResult, guard_summary: Optional[GuardSummary] = None
 ) -> OperatorSummary:
-    """Bir turun ham sonucunu operatör ekranının sayılarına çevirir.
+    """Turns the raw result of a round into the numbers of the operator screen.
 
-    Tarama başarısız olduğunda bile özet üretilir — boş bir ekran "sistem
-    dondu mu" sorusunu doğurur, oysa masada parça olmaması olağan bir
-    durumdur ve sebebi söylenmelidir.
+    A summary is produced even when the scan failed: an empty screen raises "has the
+    system frozen", whereas no part on the table is a normal situation whose reason
+    should be stated.
 
-    `koruma_ozeti` AYRI PARAMETRE, `TurSonucu`nun alanı DEĞİL. İki sebep:
-    `TurSonucu` ham ve yorumlanmamış sonuçtur (skills/cycle.py:59-61),
-    koruma sayaçları ise SEANS boyu birikir — bir turun ham sonucu değil.
-    Varsayılanı None olması da bilinçli: bütün eski `ozetle(tur)`
-    çağrıları çalışmaya devam ediyor ve §3 ölçüm araçları kıpırdamıyor.
+    `guard_summary` is a separate parameter, not a field of `RoundResult`, for two
+    reasons: `RoundResult` is the raw, uninterpreted result (skills/cycle.py), while
+    guard counters accumulate over the whole session and are not the raw result of
+    one round. Its None default is deliberate too: all old `summarize(round)` calls
+    keep working and the §3 measurement tools do not move.
     """
     if outcome.failed_scan is not None:
         scan = outcome.failed_scan
@@ -180,12 +181,12 @@ def summarize(
 
 
 def _diagnostic_fields(scan) -> dict:
-    """Tanıyı özetin alanlarına çevirir — yokluğu olağan.
+    """Turns diagnostics into summary fields; their absence is normal.
 
-    `getattr` ile okunuyor, `isinstance` ile değil: bu modül `vision/`
-    katmanını TANIMAMALI (PROJE.md §4 katman yönü yetenek → vision ve
-    tests/test_screen.py:248 ters yönü yasaklıyor). Tanı buraya yolcu
-    olarak geliyor ve alanları ördek tipiyle okunuyor.
+    Read with `getattr`, not `isinstance`: this module must not know the `vision/`
+    layer (the layer direction in PROJE.md §4 is skill → vision, and
+    tests/test_screen.py forbids the reverse). Diagnostics arrive here as a
+    passenger and their fields are read by duck typing.
     """
     diagnostics = getattr(scan, "diagnostics", None)
     if diagnostics is None:
@@ -200,15 +201,15 @@ def _diagnostic_fields(scan) -> dict:
 
 
 def _filtering_pairs(filtering) -> tuple[tuple[str, int], ...]:
-    """Eleme sayaçlarını (ad, sayı) çiftlerine çevirir.
+    """Turns the filtering counters into (name, count) pairs.
 
-    Delik hiç aranmadıysa (plaka bulunamadı) `None` gelir ve boş dönülür:
-    "hiç aranmadı" ile "arandı, hepsi elendi" ayrı şeylerdir ve sıfır
-    göstermek ikincisini söylerdi (vision/diagnostics.py).
+    If holes were never searched for (no plate found), `None` comes in and the
+    result is empty: "never searched" and "searched, all dropped" are different, and
+    showing zero would claim the second (vision/diagnostics.py).
 
-    Sıra SABİT ve kaynak sırasıdır, sayıya göre değil: bunlar bir
-    histogram değil bir HUNİ — kontur girer, kapılardan geçer, kabul
-    çıkar. Sayıya göre dizmek huniyi okunmaz kılardı.
+    The order is fixed and is the source order, not by count: these are not a
+    histogram but a funnel (contours go in, pass the gates, accepted ones come out).
+    Sorting by count would make the funnel unreadable.
     """
     if filtering is None:
         return ()
@@ -220,10 +221,11 @@ def _filtering_pairs(filtering) -> tuple[tuple[str, int], ...]:
     return tuple(pairs)
 
 
-# --- oturtmadan okunanlar ------------------------------------------------
+# --- read from the fit ----------------------------------------------------
 #
-# Oturtma tarama başarısızken None olabilir; her erişim ona göre korunur.
-# Ekranın çökmemesi, sistemin bir şey bulamadığı anda en çok gereken şeydir.
+# The fit can be None when the scan failed; every access guards for that.
+# The screen not crashing matters most at the moment the system finds
+# nothing.
 
 
 def _found(scan) -> int:

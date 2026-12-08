@@ -1,13 +1,14 @@
-"""Denetim: kameradan bir kare alıp parçanın kalite hükmünü üretir.
+"""Inspection: takes one camera frame and produces the quality verdict of the part.
 
-Kol bu yolda HAREKET ETTİRİLMEZ. Kamera kolun ucundaysa kol oturumun başında
-bir kez tarama pozuna götürülür (çağıran yapar) ve denetim boyunca orada
-durur; parçalar kameranın önüne gelir. Gerçek hücrede kamera sabitse bu yol
-aynen kalır. Böylece "denetim modu" için ayrı bir kamera kodu yazılmıyor.
+The arm is not moved on this path. If the camera is on the arm tip, the arm is
+taken to the scan pose once at the start of the session (by the caller) and
+stays there during inspection; parts come in front of the camera. With a fixed
+camera in a real cell this path stays as it is, so no separate camera code is
+written for an "inspection mode".
 
-`DenetimPaketi` TURŞULANABİLİRDİR ve öyle kalmak zorundadır: ekran süreci bunu
-çocuk süreçten kuyrukla alır (ui/measurement_process.py'deki gerekçe). Alanlar
-yalnız ndarray, str, float, int ve bunların demetleridir.
+`InspectionPacket` is picklable and has to stay so: the screen process receives
+it from the child process over a queue (reason in ui/measurement_process.py).
+The fields are only ndarray, str, float, int and tuples of these.
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ _logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class FindingRow:
-    """Bir deliğin ekranda gösterilecek bulgusu — yalnız sade türler."""
+    """Finding for one hole to show on screen, plain types only."""
 
     name: str
     kind: str
@@ -40,13 +41,13 @@ class FindingRow:
 
 @dataclass(frozen=True)
 class InspectionPacket:
-    """Bir parçanın denetim sonucu.
+    """Inspection result of one part.
 
-    kare_cizilmis_bgr: delikleri renkli işaretlenmiş kare (H, W, 3) uint8 BGR.
-    hukum: kalite.HUKUM_* değerlerinden biri.
-    sebep: hüküm TEKRAR_BAK ise nedeni (kalite.SEBEP_*), yoksa "tamam".
-    doygunluk_orani: plakanın ne kadarı beyaza dayanmış (0..1).
-    sure_s: kareyi alıp hükmü vermenin toplam süresi, saniye. Küçük iyi.
+    annotated_frame_bgr: frame with the holes marked in colour, (H, W, 3) uint8 BGR.
+    verdict: one of the quality.VERDICT_* values.
+    reason: why, if the verdict is RECHECK (quality.REASON_*), otherwise "ok".
+    saturation_ratio: how much of the plate is clipped to white (0..1).
+    duration_s: total time to grab the frame and decide, in seconds. Lower is better.
     """
 
     annotated_frame_bgr: Any
@@ -60,10 +61,10 @@ class InspectionPacket:
 
 @dataclass(frozen=True)
 class MarkData:
-    """Bir deliğin kare üzerine işaretlenmesi için gereken bilgi (dünya çerçevesinde).
+    """What is needed to mark one hole on the frame (world frame).
 
-    Çizimi YAPMAZ: `skills/` cv2 görmez (tests/test_architecture.py). Çizimi
-    çağıran yapar (ui/inspection_process.py).
+    It does not draw: `skills/` does not see cv2 (tests/test_architecture.py). The
+    caller draws (ui/inspection_process.py).
     """
 
     position_in_world: tuple[float, float, float]
@@ -73,7 +74,7 @@ class MarkData:
 
 @dataclass(frozen=True)
 class InspectionResult:
-    """`denetle()`nin çıktısı: paket + çizime yetecek ham girdiler."""
+    """Output of `inspect()`: the packet plus the raw inputs needed for drawing."""
 
     packet: InspectionPacket
     frame_color: Any
@@ -83,7 +84,7 @@ class InspectionResult:
 
 
 class Inspector:
-    """Bir hücrenin kamerasıyla parça denetler. Durumu yalnız dedektör ve modeldir."""
+    """Inspects parts with the camera of a cell. Its only state is detector and model."""
 
     def __init__(
         self,
@@ -119,7 +120,7 @@ class Inspector:
 
         duration_s = time.monotonic() - start
         packet = InspectionPacket(
-            annotated_frame_bgr=None,  # çağıran çizip doldurur
+            annotated_frame_bgr=None,  # the caller draws and fills it
             verdict=verdict.verdict,
             reason=verdict.reason,
             summary=verdict.summary(),
@@ -137,7 +138,7 @@ class Inspector:
         return InspectionResult(packet, frame.color, intrinsics, camera_pose, tuple(marks))
 
     def _marks(self, pose_fit, verdict) -> list[MarkData]:
-        """Her model deliği için bir işaret. Bulgusu olmayan delik çizilmez."""
+        """One mark per model hole. A hole without a finding is not drawn."""
         if pose_fit.part_pose_in_world is None:
             return []
         z = self._top_surface_z(pose_fit)
@@ -153,7 +154,7 @@ class Inspector:
 
     @staticmethod
     def _top_surface_z(pose_fit) -> float:
-        """Delik ağzının dünya yüksekliği: eşleşen herhangi bir tespitinki."""
+        """World height of the hole mouth: that of any matched detection."""
         if pose_fit.matches:
             return float(pose_fit.matches[0].detection.pose_in_world.position_m[2])
         return float(pose_fit.part_pose_in_world.position_m[2])

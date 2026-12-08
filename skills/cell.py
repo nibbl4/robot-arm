@@ -1,13 +1,14 @@
-"""Yeteneklerin çalıştığı bağlam: kol, kamera, dedektör, model ve çerçeveler.
+"""The context skills work in: arm, camera, detector, model and frames.
 
-Her yeteneğe altı ayrı nesne ve üç ayar sözlüğü geçirmek yerine tek bir
-bağlam verilir. Asıl kazancı parametre sayısı değil, **çerçeve
-dönüşümünün tek yerde durması** (PROJE.md §4: "Dönüşümler tek merkezi yerde
-tutulur").
+Instead of passing six objects and three settings dictionaries to every skill,
+one context is given. The real gain is not the parameter count but that the
+frame conversion lives in one place (PROJE.md §4: "Transforms are kept in one
+central place").
 
-Dönüşüm neden burada: dedektör dünya çerçevesinde koordinat üretir, sürücü
-ise robot tabanı çerçevesinde poz ister. Aradaki çeviriyi yapan katman
-yetenek katmanıdır — dedektör robotu tanımaz, sürücü de parçayı tanımaz.
+Why the conversion is here: the detector produces coordinates in the world
+frame, while the driver wants a pose in the robot base frame. The skill layer
+translates between them; the detector does not know the robot and the driver
+does not know the part.
 """
 
 from __future__ import annotations
@@ -27,7 +28,7 @@ from vision.detector import Detector
 
 @dataclass
 class Cell:
-    """Bir çevrimi koşmak için gereken her şey."""
+    """Everything needed to run one cycle."""
 
     arm: RobotDriver
     camera: Optional[Camera]
@@ -37,20 +38,20 @@ class Cell:
     cell_cfg: dict[str, Any]
     vision_cfg: dict[str, Any]
 
-    # Çarpışma koruması (Faz 10 adım 3). Ayardan kendisi kurulur; `carpisma`
-    # bölümü yoksa None kalır ve yetenekler korumasız koşar — testlerin
-    # elle kurmak zorunda kalmaması için. None olması SESSİZ değildir:
-    # skills/motion.py korumasız koştuğunu bilir ve öyle davranır.
+    # Collision guard (phase 10 step 3). It builds itself from settings; without
+    # a `collision` section it stays None and skills run unguarded, so that
+    # tests do not have to build one by hand. None is not silent:
+    # skills/motion.py knows it is running unguarded and behaves accordingly.
     guard: Optional["Guard"] = None
 
-    # Operatör kapısı (Faz 11). None ise OtomatikKapi takılır: hiç bloklamaz,
-    # hiç durdurmaz — yani kapısız hücrenin davranışı bugünküyle birebir aynı
-    # kalır. app/scenario.py, CI ve testler bu yoldan koşar; pencereli koşuda
-    # app/panel.py kendi kapısını verir.
+    # Operator gate (phase 11). If None, an AutoGate is installed: it never
+    # blocks and never stops, so a cell without a gate behaves exactly as
+    # before. app/scenario.py, CI and the tests run this way; in a windowed run
+    # app/panel.py supplies its own gate.
     gate: Optional["OperatorGate"] = None
 
-    # Parçanın OTURTMADAN gelen pozu — simülasyonun bildiği gerçek poz değil.
-    # Çevrim her taramadan sonra yazar (skills/cycle.py).
+    # Pose of the part from the fit, not the true pose the simulation knows.
+    # The cycle writes it after every scan (skills/cycle.py).
     part_pose_in_world: Optional[Pose] = None
 
     def __post_init__(self) -> None:
@@ -60,11 +61,11 @@ class Cell:
             self.gate = AutoGate()
 
     def report_part(self, part_pose_in_world: Optional[Pose]) -> None:
-        """Oturtmanın bulduğu parça pozunu korumaya taşır.
+        """Passes the part pose found by the fit on to the guard.
 
-        Poz DÜNYA çerçevesinde gelir (dedektörün çerçevesi), korumaya TABAN
-        çerçevesinde verilir (modelin çerçevesi). Dönüşümün burada olması
-        Hucre'nin var oluş sebebidir (modül açıklaması).
+        The pose arrives in the world frame (the detector's) and is given to the guard
+        in the base frame (the model's). Doing the conversion here is why Cell exists
+        (module description).
         """
         self.part_pose_in_world = part_pose_in_world
         if self.guard is None:
@@ -86,9 +87,9 @@ class Cell:
         return frames.compose(self.robot_base_in_world(), pose_in_robot_base)
 
     def tip_pose_in_world(self) -> Pose:
-        """Ucun (TCP) FİİLİ pozu, dünya çerçevesinde.
+        """Actual pose of the tool tip in the world frame.
 
-        Komutlanan hedef değil, kolun gerçekten durduğu yer. İkisinin farkı
-        kol doğruluğudur ve ölçülen şey odur.
+        Not the commanded target but where the arm really is. The difference between
+        the two is the accuracy of the arm, which is what gets measured.
         """
         return self.base_to_world(self.arm.get_state().tip_pose_in_robot_base)

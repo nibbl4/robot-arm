@@ -1,12 +1,12 @@
-"""Yeteneklerin döndürdüğü sonuç nesneleri ve başarısızlık sebepleri.
+"""Result objects returned by skills, and the failure reasons.
 
-Yetenekler istisna fırlatmaz. Sanayi yazılımında bir deliğin başarısız
-olması olağan bir olaydır, olağanüstü değil: kol atlar, sayar, devam eder.
-İstisna fırlatmak çağıranı try/except'e boğar ve "kaç delik neden atlandı"
-sorusunu cevapsız bırakır.
+Skills do not raise. In industrial software a hole failing is an ordinary event,
+not an exceptional one: the arm skips, counts and carries on. Raising would
+bury the caller in try/except and leave "how many holes were skipped and why"
+unanswered.
 
-Sebep sabitleri operatör ekranına ve loga aynen çıkar (PROJE.md §2 madde 7:
-"atlanan ve sebebi").
+The reason constants appear as they are on the operator screen and in the log
+(PROJE.md §2 item 7: "skipped and why").
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from typing import Optional
 
 from driver.base import Pose
 
-# --- başarısızlık sebepleri ---------------------------------------------
+# --- failure reasons ------------------------------------------------------
 
 REASON_OK = "ok"
 REASON_IK_UNSOLVABLE = "ik_unsolvable"
@@ -29,31 +29,33 @@ REASON_INVALID_FIT = "invalid_fit"
 REASON_NO_TARGET = "no_target"
 REASON_COULD_NOT_RETRACT = "could_not_retract"
 
-# Koruma (Faz 10 adım 3) hareketi BAŞLAMADAN reddetti: taranan yolun bir ara
-# noktasında bir çift, payın altına iniyordu. Kol hiç kıpırdamadı.
+# The guard (phase 10 step 3) refused the motion before it started: at some
+# waypoint of the scanned path a pair came below the margin. The arm never
+# moved.
 REASON_COLLISION_RISK = "collision_risk"
 
-# Operatör hareketin ORTASINDA durdurdu (Faz 11). Bir arıza değil bir
-# KARARDIR ve öyle raporlanır: kol durduruldu, alet güvenli yüksekliğe
-# çekildi, tur orada bitti. `atla_devam_et` bu sebepte uygulanmaz — operatör
-# durdurduktan sonra bir sonraki deliğe gitmek tuşun anlamını yok ederdi
-# (skills/tour.py).
+# The operator stopped in the middle of a motion (phase 11). It is a decision,
+# not a fault, and is reported as one: the arm was stopped, the tool retracted
+# to a safe height and the round ended there. `skip_and_continue` does not
+# apply to this reason: going to the next hole after the operator stopped
+# would destroy the meaning of the key (skills/tour.py).
 REASON_OPERATOR_STOPPED = "stopped_by_operator"
 
-# Uç plakaya bütçeden fazla bastırdı. Koruma bunu ÖNCEDEN göremez (bastırma
-# hareket sırasında oluşur); iniş bittikten sonra ölçülen dikey sapma
-# bütçeyle karşılaştırılır. Bir sonraki deliğe geçmeden görünür olsun diye.
+# The tip pressed into the plate more than the budget. The guard cannot see
+# this in advance (pressing happens during motion); the vertical error measured
+# after the descent is compared with the budget, so that it shows before moving
+# on to the next hole.
 REASON_PRESS_BUDGET = "press_budget_exceeded"
 
 
 @dataclass(frozen=True)
 class MoveResult:
-    """Bir noktaya gitme girişiminin sonucu.
+    """Result of an attempt to go to a point.
 
-    varilan_poz_dunyada: kolun FİİLEN durduğu yer — komutlanan hedef değil.
-        İkisinin farkı kol doğruluğudur ve ölçülen şey odur.
-    sure_s: sürücünün kendi zaman tabanında geçen süre (sim zamanı ya da
-        kontrol kartı zamanı); duvar saati değildir.
+    reached_pose_in_world: where the arm actually is, not the commanded target.
+        The difference is the arm accuracy, which is what gets measured.
+    duration_s: time on the driver's own time base (sim time or controller time),
+        not wall clock time.
     """
 
     success: bool
@@ -64,31 +66,33 @@ class MoveResult:
 
 @dataclass(frozen=True)
 class TouchResult:
-    """Bir deliğe inip kalkma girişiminin sonucu — birincil ölçütün kaynağı.
+    """Result of going down to a hole and back: the source of the primary criterion.
 
-    sapma_m: uç indiğinde komutlanan hedeften YATAY uzaklık. PROJE.md §3'ün
-        birincil ölçütünün KOL bileşenidir. Gerçek delik merkezine olan
-        uzaklık (toplam sapma) burada hesaplanamaz: yetenek katmanı gerçek
-        değerleri bilmez ve bilmemelidir — o ölçüm app/scenario.py'nin işidir.
+    error_m: horizontal distance from the commanded target when the tip is down. It
+        is the arm component of the primary criterion in PROJE.md §3. The distance
+        to the true hole centre (total error) cannot be computed here: the skill
+        layer does not know the true values and must not; that measurement is the
+        job of app/scenario.py.
 
-    dikey_sapma_m: aynı anın DİKEY bileşeni. **İŞARETLİ ve öyle kalmalı:**
+    vertical_error_m: the vertical component at the same moment. It is signed and
+        has to stay so:
 
-            negatif  uç komutlanan düzlemin ALTINDA — plakaya bastırıyor
-            pozitif  uç düzlemin ÜSTÜNDE — hedefe hiç değmemiş
+            negative  tip below the commanded plane, pressing into the plate
+            positive  tip above the plane, never touched the target
 
-        İkisi bambaşka arızalardır. Bastırma gerçek hücrede kolu eğer, plakayı
-        kaydırır ya da motoru kilitler; değmemek ise işin yapılmadığı anlamına
-        gelir. Mutlak değer alınırsa bu ayrım kaybolur ve iki arıza tek sayıda
-        birbirini götürür — bu yüzden `abs()` uygulanmaz.
+        These are entirely different faults. Pressing bends the arm on a real cell,
+        moves the plate or stalls a motor; not touching means the job was not done.
+        Taking the absolute value loses the distinction and lets two faults cancel
+        in one number, so no `abs()` is applied.
 
-        AYRI ALAN OLMASININ SEBEBİ: `sapma_m` yatay kalmak zorunda. §3'teki
-        bütün geçmiş ölçümler yataydır ve ölçüt değiştirilirse hiçbiri
-        eskisiyle karşılaştırılamaz. Dikey bileşen bu yüzden yerine değil
-        YANINA konuyor (PROJE.md §14).
+        Why it is a separate field: `error_m` has to stay horizontal. All the
+        historical measurements in §3 are horizontal, and changing the criterion
+        would make none comparable. So the vertical component is placed beside it,
+        not instead of it (PROJE.md §14).
 
-        Bu bileşen 2026-09-06'ya kadar HİÇ ÖLÇÜLMEMİŞTİ ve ölçüldüğünde
-        en derin bastırma 3.124 mm çıktı — en kötü yatay kol bileşeninin
-        (0.488 mm) altı katı. Temas kuvvetini belirleyen bileşen budur.
+        This component was not measured at all until 2026-09-06, and when it was,
+        the deepest press came out at 3.124 mm, six times the worst horizontal arm
+        component (0.488 mm). It is the component that sets the contact force.
     """
 
     success: bool
@@ -103,27 +107,27 @@ class TouchResult:
 
 @dataclass(frozen=True)
 class ScanResult:
-    """Bir tarama turunun sonucu: hedef listesi ve nasıl elde edildiği.
+    """Result of a scan: the target list and how it was obtained.
 
-    kare / camera_pose_in_world: kararın çıktığı GÖRÜNTÜ ve o anki kamera pozu.
-        Sunum verisi değil, kararın girdisidir — "sistem neye bakarak böyle
-        dedi" sorusunun cevabı. Operatör ekranı tespitleri bu karenin üstüne
-        çizer (app/screen.py) ve bir sapma büyüdüğünde bakılacak ilk yer
-        burasıdır.
+    frame / camera_pose_in_world: the image the decision came from and the camera
+        pose at that moment. Not presentation data but the input of the decision,
+        the answer to "what did the system look at to say this". The operator screen
+        draws the detections on this frame (app/screen.py), and it is the first
+        place to look when an error grows.
 
-        Karar bunlardan TÜREMEZ: hedefler ve oturtma zaten hesaplanmıştır,
-        bu ikisi yalnızca beraberinde taşınır. İkisi de None olabilir —
-        tarama poza hiç gidemediyse ortada kare de yoktur.
+        The decision is not derived from these: targets and fit are already
+        computed, and these two only travel along. Both can be None: if the scan
+        never reached a pose there is no frame.
 
-    tani: o karenin teşhis sayıları (vision/diagnostics.py `Tani`) — `kare` ile
-        aynı sınıftan bir YOLCU, karara girmez. Dedektörün tanı üretmesi
-        İSTEĞE BAĞLI bir yetenektir (`TaniVerebilen`), o yüzden None
-        olabilir ve olması olağandır.
+    diagnostics: diagnostic numbers of that frame (`Diagnostics` in
+        vision/diagnostics.py), a passenger of the same kind as `frame` that does not
+        enter the decision. Producing diagnostics is an optional ability of a
+        detector (`DiagnosticsProvider`), so it can be None and that is normal.
 
-        En değerli dalı `SEBEP_TESPIT_YOK`: "delik neden bulunamadı"
-        sorusunun cevabı (yüzey parlaklığı, doygunluk, ölçek, hangi
-        kapıda kaç aday elendi) tam orada üretiliyordu ve bugüne kadar
-        yalnız loga gidiyordu.
+        Its most valuable branch is `REASON_NO_DETECTION`: the answer to "why was no
+        hole found" (surface brightness, saturation, scale, how many candidates were
+        dropped at which gate) was produced right there and until now only went to
+        the log.
     """
 
     success: bool
@@ -141,7 +145,7 @@ class ScanResult:
 
 @dataclass(frozen=True)
 class TourResult:
-    """Hedef listesinin tamamının dolaşılması."""
+    """Visiting the whole target list."""
 
     success: bool
     reason: str

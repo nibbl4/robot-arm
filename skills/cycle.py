@@ -1,19 +1,22 @@
-"""Bir çevrimin yürütülmesi — tarifteki adımları sırayla koşar.
+"""Running one cycle: executes the steps of the recipe in order.
 
-Bu modül **ölçüm yapmaz ve ekran bilmez.** Yalnız tarifi yürütür ve ne olduğunu
-sonuç nesnesiyle bildirir. Sebebi iki ayrı tüketicisi olması:
+This module does not measure and does not know about screens. It only executes
+the recipe and reports what happened in a result object. The reason is that it
+has two separate consumers:
 
-    app/scenario.py  → sonuca GERÇEK delik konumlarını katıp sapmayı ölçer
-                      (yalnız simülasyonda mümkün, §3'ün birincil ölçütü)
-    app/panel.py    → aynı sonucu operatör ekranına çevirir
-                      (gerçek hücrede de çalışmak zorunda)
+    app/scenario.py → adds the true hole positions to the result and measures
+                      the error (possible only in simulation, the primary
+                      criterion of §3)
+    app/panel.py    → turns the same result into the operator screen
+                      (has to work in a real cell too)
 
-Çevrim ikisinde ayrı ayrı yazılsaydı biri değişip diğeri unutulduğunda ekran
-ile ölçüm sessizce ayrışırdı: operatör bir şey görür, rapor başka şey söyler.
+Had the cycle been written separately in both, a change in one that was
+forgotten in the other would silently split screen from measurement: the
+operator would see one thing and the report would say another.
 
-Tarifte döngü ve koşul YOKTUR (PROJE.md §4). "tour_targets" bir yetenektir,
-döngü onun içindedir. Buradaki döngü tarifin adımları üzerindedir, tekrar
-üzerinde değil — tur sayısını çağıran belirler.
+A recipe has no loops or conditions (PROJE.md §4). "tour_targets" is a skill and
+the loop is inside it. The loop here is over the steps of the recipe, not over
+repetitions; the caller decides the number of rounds.
 """
 
 from __future__ import annotations
@@ -43,12 +46,13 @@ _SKILL_TOUR = "tour_targets"
 
 @dataclass(frozen=True)
 class TourRecord:
-    """Bir dolaşma ve onu besleyen tarama.
+    """One tour and the scan that feeds it.
 
-    İkisi birlikte taşınır çünkü dolaşmadaki her iniş, o taramanın ürettiği
-    bir hedefe aittir: hedefin komutlanan pozu tarama sonucunda, ucun fiilen
-    vardığı yer dolaşma sonucunda. Sapma ikisinin farkıdır ve çiftten ayrı
-    düşen bir dolaşmayla hesaplanamaz.
+    The two travel together because every descent in a tour belongs to a target
+    that scan produced: the commanded pose of the target is in the scan result and
+    where the tip actually arrived is in the tour result. The error is the
+    difference of the two and cannot be computed from a tour separated from its
+    pair.
     """
 
     scan: ScanResult
@@ -57,17 +61,17 @@ class TourRecord:
 
 @dataclass(frozen=True)
 class RoundResult:
-    """Bir turun ham sonucu — yorumlanmamış.
+    """Raw result of one round, not interpreted.
 
-    tamamlandi: bütün adımlar koşuldu mu. Tarama hedef üretemediğinde tur
-        yarıda kalır ve bu False olur; çağıran tarafın onu nasıl sayacağı
-        (hata mı, olağan mı) kendi kararıdır.
-    failed_scans: turu yarıda bırakan tarama. Dolu olması tek başına
-        "arıza" demek değildir — masada parça olmayabilir.
-    sebep: tur tamamlanmadıysa NİÇİN. Tarama sebebinden ayrı bir alan olması
-        şart: operatör turun sonunda, tarama çoktan başarıyla bittikten sonra
-        da durdurabilir. O anda `tarama.sebep` "tamam" der ve turun neden
-        yarım kaldığını söyleyemez.
+    completed: whether all steps ran. When the scan produces no target the round
+        stops partway and this is False; whether to count that as a fault or as
+        normal is the caller's decision.
+    failed_scan: the scan that cut the round short. Being set does not by itself
+        mean "fault"; there may be no part on the table.
+    reason: why, if the round did not complete. It has to be separate from the
+        scan reason: the operator can also stop at the end of a round, long after
+        the scan succeeded. At that point `scan.reason` says "ok" and cannot say
+        why the round was left unfinished.
     """
 
     completed: bool
@@ -76,23 +80,23 @@ class RoundResult:
     failed_scan: Optional[ScanResult] = None
     reason: str = REASON_OK
 
-    # Tur ÖLÜMCÜL bir hatayla kesildi mi (§4: "dur ve kilitlen"). Sınıflandırma
-    # tarifte durduğu için kararı BURADA veriyoruz ve bayrak olarak taşıyoruz:
-    # çağıranın (app/panel.py) tarifi yeniden okuyup sınıflandırmayı ikinci kez
-    # türetmesi, iki yerin ayrışabileceği bir kopya olurdu.
+    # Whether the round was cut by a fatal error (§4: "stop and lock"). The
+    # classification is in the recipe, so the decision is made here and carried
+    # as a flag: having the caller (app/panel.py) reread the recipe and derive
+    # the classification a second time would be a copy that could diverge.
     fatal: bool = False
 
     def last_record(self) -> Optional[TourRecord]:
-        """En son tarama+dolaşma çifti — operatör ekranının gösterdiği şey."""
+        """The last scan and tour pair, which is what the operator screen shows."""
         return self.tours[-1] if self.tours else None
 
 
 def run_one_round(cell: Cell, scenario_cfg: dict[str, Any]) -> RoundResult:
-    """Tarifteki adımları sırayla koşar.
+    """Runs the steps of the recipe in order.
 
-    Tarama hedef üretemezse tur ORADA biter: dolaşacak bir şey yoktur ve
-    başlangıç duruşuna dönüş de yapılmaz — kol zaten tarama pozundadır ve
-    bir sonraki tur oraya kendi gidecektir.
+    If a scan produces no target the round ends there: there is nothing to visit,
+    and the arm does not return to the start posture either. It is already at the
+    scan pose and the next round will go there itself.
     """
     round_start_s = cell.arm.get_state().timestamp_s
     error_behaviour = str(settings.get(scenario_cfg, "scenario.on_error"))
@@ -106,10 +110,10 @@ def run_one_round(cell: Cell, scenario_cfg: dict[str, Any]) -> RoundResult:
 
         if skill_name == _SKILL_SCAN:
             scan_result = scan_skill.scan_part(cell, step)
-            # Parçanın yeri korumaya BURADAN gider: oturtmanın bulduğu poz,
-            # sahnenin bildiği gerçek poz değil. Tarama düşse bile bildirilir
-            # (None geçer) — eski bir parça pozuyla korumak, korumamaktan
-            # kötüdür: engel artık orada olmayabilir.
+            # The part position goes to the guard from here: the pose found by the
+            # fit, not the true pose the scene knows. It is reported even if the scan
+            # failed (None is passed): guarding with a stale part pose is worse than
+            # not guarding it, since the obstacle may no longer be there.
             pose_fit = getattr(scan_result, "pose_fit", None)
             cell.report_part(
                 getattr(pose_fit, "part_pose_in_world", None) if pose_fit else None
@@ -139,8 +143,8 @@ def run_one_round(cell: Cell, scenario_cfg: dict[str, Any]) -> RoundResult:
                 TourRecord(scan=scan_result, tour=tour_result)
             )
             if tour_result.reason == REASON_OPERATOR_STOPPED:
-                # Tur ORADA biter ve başlangıç duruşuna dönüş de yapılmaz:
-                # dönüş bir harekettir ve operatör kolun durmasını istedi.
+                # The round ends here and there is no return to the start posture:
+                # returning is a motion, and the operator asked the arm to stop.
                 return RoundResult(
                     completed=False,
                     round_duration_s=_elapsed_s(cell, round_start_s),
@@ -148,19 +152,19 @@ def run_one_round(cell: Cell, scenario_cfg: dict[str, Any]) -> RoundResult:
                     reason=REASON_OPERATOR_STOPPED,
                 )
 
-            # ÖLÜMCÜL SINIF — §4: "dur ve kilitlen". 2026-09-21'e kadar bu
-            # kontrol YOKTU ve belgeyle kod ayrışıyordu: `skills/tour.py`
-            # ölümcül sebepte yalnız HEDEF döngüsünü kırıyor, tur ise aşağıda
-            # `tur_sonunda_baslangica_don` ile KOLU HAREKET ETTİRİP
-            # `tamamlandi=True` dönüyordu. Panel de onu HAZIR sayıp bir
-            # sonraki tura giriyordu — yani sürücüyle haberleşme koptuğunda
-            # sistem koşmaya devam ediyordu.
+            # Fatal class, §4: "stop and lock". Until 2026-09-21 this check did not
+            # exist and the document and the code had diverged: on a fatal reason
+            # `skills/tour.py` only broke out of the target loop, while the round went
+            # on below with `return_to_start_after_round`, moved the arm and returned
+            # `completed=True`. The panel then took it as ready and entered the next
+            # round, so the system kept running after communication with the driver was
+            # lost.
             #
-            # Dönüş YAPILMAZ, çünkü dönüş bir harekettir ve ölümcül hata tam
-            # olarak "artık bu kola komut verme" demektir.
+            # No return is made, because returning is a motion and a fatal error means
+            # exactly "send this arm no more commands".
             if classes.category(tour_result.reason) == CLASS_FATAL:
-                # Hangi delikte koptuğu son dokunuştan gelir: `DolasmaSonucu`
-                # sebebi taşır ama deliği taşımaz.
+                # Which hole it broke on comes from the last touch: `TourResult` carries
+                # the reason but not the hole.
                 last_touch = (
                     tour_result.touches[-1]
                     if tour_result.touches
@@ -189,10 +193,10 @@ def run_one_round(cell: Cell, scenario_cfg: dict[str, Any]) -> RoundResult:
         return_reason = scan_skill.return_to_start(cell)
 
     return RoundResult(
-        # Başlangıca dönüş DURDURULDUYSA tur tamamlanmış sayılmaz: kol
-        # bilinmeyen bir yerde duruyor ve sonraki tur oraya kendi gideceğini
-        # varsayamaz. Sürücü hatası eski davranışta da turu düşürmüyordu ve
-        # düşürmemeye devam eder — orada kol en azından komutu almıştı.
+        # If the return to start was stopped, the round does not count as completed:
+        # the arm is somewhere unknown and the next round cannot assume it will get
+        # there itself. A driver error did not fail the round before and still does
+        # not; there the arm at least received the command.
         completed=return_reason != REASON_OPERATOR_STOPPED,
         reason=return_reason,
         round_duration_s=_elapsed_s(cell, round_start_s),
@@ -201,9 +205,9 @@ def run_one_round(cell: Cell, scenario_cfg: dict[str, Any]) -> RoundResult:
 
 
 def _elapsed_s(cell: Cell, start_s: float) -> float:
-    """Sürücünün kendi zaman tabanında geçen süre — duvar saati değil.
+    """Time elapsed on the driver's own time base, not wall clock time.
 
-    Simülasyon gerçek zamansız koşabilir; duvar saatiyle ölçmek makinenin
-    hızını ölçmek olurdu, çevrimin süresini değil.
+    The simulation can run unpaced; measuring with the wall clock would measure the
+    speed of the machine, not the duration of the cycle.
     """
     return cell.arm.get_state().timestamp_s - start_s

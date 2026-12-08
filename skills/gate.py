@@ -1,23 +1,24 @@
-"""Operatör kapısı — yetenek katmanının operatöre bakan tek sözleşmesi.
+"""Operator gate: the only contract of the skill layer facing the operator.
 
-PROJE.md §4'ün katman şemasında en üstte "Operatör arayüzü" duruyor ve §10
-Faz 11'i bu yüzden ayrı bir faz yaptı: bugün orada yalnız okunur bir pencere
-var. Kolun hareket ederken durdurulabilmesi, yetenek katmanının bekleme
-döngülerinin bir yere SORMASINI gerektirir.
+The layer diagram in PROJE.md §4 has "Operator interface" on top, and §10 made
+it a separate phase 11 for that reason: today there is only a read-only window
+there. Being able to stop the arm while it moves requires the waiting loops of
+the skill layer to ask someone.
 
-**Bu dosyada cv2 yoktur ve olmayacak.** Yetenek katmanı sunum bilmez; burada
-tanımlanan yalnızca sözleşmedir. Onu uygulayan cv2 penceresi app/panel.py'de
-durur. FastAPI günü gelirse değişecek yer yalnız o dosyadır.
+There is no cv2 in this file and there never will be. The skill layer does not
+know about presentation; only the contract is defined here. The cv2 window that
+implements it is in app/panel.py. If FastAPI arrives one day, only that file
+changes.
 
-**Neden `dur()` ile "duraklat" arasında fark var:** sürücünün `dur()` metodu
-aktif komutu İPTAL eder (driver/base.py) — kaldığı yerden sürdürme diye bir
-şey yoktur. Bu yüzden "devam et", hareketi yeniden komutlamak demektir ve
-yeniden komutlamadan önce çarpışma koruması YENİDEN koşar: durulan noktadan
-hedefe olan doğru, ilk taranan doğru değildir (skills/motion.py).
+Why `stop()` differs from "pause": the driver's `stop()` cancels the active
+command (driver/base.py); there is no resuming where it left off. So "continue"
+means commanding the motion again, and before that the collision guard runs
+again: the line from where the arm stopped to the target is not the line that
+was first checked (skills/motion.py).
 
-**Acil stop burada YOKTUR ve olmayacak.** Acil stop donanımsaldır ve
-yazılımdan bağımsızdır (PROJE.md §5, §13; driver/base.py `dur()`). Buradaki
-durdurma onun yerine geçmez, yanında durur.
+There is no emergency stop here and there never will be. The emergency stop is
+in hardware and independent of software (PROJE.md §5, §13; `stop()` in
+driver/base.py). Stopping here does not replace it, it stands beside it.
 """
 
 from __future__ import annotations
@@ -34,16 +35,16 @@ _logger = logging.getLogger(__name__)
 
 
 class Decision(Enum):
-    """Bekleme döngüsünün operatörden aldığı cevap."""
+    """The answer a waiting loop gets from the operator."""
 
     CONTINUE = "resume"
     PAUSE = "pause_request"
     STOP = "stop"
 
 
-# Müdahale gerektiren hatada operatöre sunulan seçenekler (PROJE.md §4:
-# "Müdahale gerektiren → operatöre sor"). Metin değil SABİT: ekrana, loga ve
-# ayar dosyasına aynı değer çıkar.
+# Options offered to the operator for an error that needs intervention
+# (PROJE.md §4: "needs intervention → ask the operator"). Constants rather
+# than text: the same value goes to the screen, the log and the settings.
 ANSWER_RETRY = "retry"
 ANSWER_SKIP = "skip"
 ANSWER_END_ROUND = "end_round"
@@ -54,11 +55,11 @@ ANSWERS = (ANSWER_RETRY, ANSWER_SKIP, ANSWER_END_ROUND, ANSWER_STOP)
 
 @dataclass(frozen=True)
 class Question:
-    """Operatöre sorulan şey: ne oldu, nerede oldu, hangi cevaplar geçerli.
+    """What the operator is asked: what happened, where, and which answers are valid.
 
-    Soru metni burada ÜRETİLMEZ. `sebep` skills/results.py'deki SEBEP_*
-    sabitlerinden biridir ve ekrana aynen çıkar; cümleye çevirmek sunum
-    katmanının işidir.
+    No question text is produced here. `reason` is one of the REASON_* constants in
+    skills/results.py and goes to the screen as it is; turning it into a sentence
+    is the job of the presentation layer.
     """
 
     reason: str
@@ -72,49 +73,49 @@ class Answer:
 
 
 class OperatorGate(ABC):
-    """Yetenek katmanı ile operatör arasındaki kapı.
+    """The gate between the skill layer and the operator.
 
-    Üç metot, üç ayrı bloklama sözleşmesi — karıştırılırsa ya kol
-    durdurulamaz ya çevrim donar:
+    Three methods with three different blocking contracts; mixing them up means
+    either the arm cannot be stopped or the cycle freezes:
 
-      yokla()       ASLA bloklamaz. Hareket sürerken saniyede çok kez çağrılır.
-      devam_bekle() BLOKLAR. Yalnız kol DURDURULDUKTAN sonra çağrılır.
-      sor()         BLOKLAR. Yalnız kol duruyorken çağrılır.
+      poll()           never blocks. Called many times a second during motion.
+      wait_to_resume() blocks. Called only after the arm has been stopped.
+      ask()            blocks. Called only while the arm is standing still.
     """
 
     @abstractmethod
     def poll(self) -> Decision:
-        """Operatör bir şeye bastı mı. Bloklamaz.
+        """Has the operator pressed something. Does not block.
 
-        Bekleme döngüsünün içinden çağrıldığı için maliyeti çevrim süresine
-        doğrudan yazılır; kısma (throttle) gerekiyorsa UYGULAMANIN işidir,
-        yetenek katmanının değil.
+        It is called from inside the waiting loop, so its cost goes straight into cycle
+        time; if throttling is needed, that is the implementation's job, not the skill
+        layer's.
         """
 
     @abstractmethod
     def wait_to_resume(self) -> Decision:
-        """Kol durmuş hâlde operatörün kararını bekler.
+        """Waits for the operator's decision with the arm stopped.
 
-        DEVAM dönerse hareket yeniden komutlanır; DURDUR dönerse hareket
-        başarısız sayılır ve kol güvenli yüksekliğe çekilir.
+        CONTINUE commands the motion again; STOP counts the motion as failed and the
+        arm retracts to the safe height.
         """
 
     @abstractmethod
     def ask(self, question: Question) -> Answer:
-        """Müdahale gerektiren hatada operatöre sorar (PROJE.md §4)."""
+        """Asks the operator about an error that needs intervention (PROJE.md §4)."""
 
 
 class AutoGate(OperatorGate):
-    """Operatörsüz koşu: hiç bloklamaz, hiç durdurmaz.
+    """A run without an operator: never blocks, never stops.
 
-    VARSAYILAN BUDUR ve öyle olması şart. `app/scenario.py` ölçüm koşar, CI
-    başsız koşar, testler pencere açmaz — üçü de operatör tuşu bekleyemez.
-    Kapı takılmamış bir hücrede yetenekler bugünkü davranışlarını birebir
-    sürdürür; §3'ün ölçüm sayıları bu yüzden kıpırdamaz.
+    This is the default, and it has to be. `app/scenario.py` runs measurements, CI
+    runs headless and tests open no window; none of the three can wait for a key
+    press. In a cell with no gate the skills behave exactly as before, which is why
+    the measurement numbers of §3 do not move.
 
-    `varsayilan_cevap` müdahale sınıfı bir hatada ne yapılacağını söyler ve
-    ayar dosyasından gelir (scenario.auto_answer). Kodda karşılığı yoktur:
-    sessizce "atla" varsaymak, tarifte "sor" yazan bir hatayı görünmez kılardı.
+    `default_answer` says what to do on an intervention class error and comes from
+    the settings file (scenario.auto_answer). There is no counterpart in code:
+    silently assuming "skip" would hide an error the recipe says to ask about.
     """
 
     def __init__(self, default_answer: str = ANSWER_SKIP) -> None:
@@ -126,9 +127,9 @@ class AutoGate(OperatorGate):
         return Decision.CONTINUE
 
     def wait_to_resume(self) -> Decision:
-        # Buraya hiç gelinmemeli: yokla() DEVAM'dan başka bir şey dönmediği
-        # için duraklatma da olmaz. Gelinirse hareket sürsün — operatörsüz bir
-        # koşuda beklemek, çevrimi sonsuza kadar dondurmak olurdu.
+        # Should never be reached: poll() returns nothing but CONTINUE, so there is
+        # no pause either. If it is reached, let the motion go on; waiting in a run
+        # without an operator would freeze the cycle forever.
         return Decision.CONTINUE
 
     def ask(self, question: Question) -> Answer:
@@ -136,10 +137,10 @@ class AutoGate(OperatorGate):
 
 
 def from_settings(scenario_cfg: Optional[dict]) -> AutoGate:
-    """Tariften otomatik kapıyı kurar. Tarif yoksa sabit varsayılan.
+    """Builds the automatic gate from the recipe. A fixed default without one.
 
-    `scenario.auto_answer` bulunamazsa `atla` kullanılır: bugünkü davranış
-    budur ve kapı eklenirken davranışın sessizce değişmemesi şarttır.
+    If `scenario.auto_answer` is not found, `skip` is used: that is today's
+    behaviour, and adding a gate must not change it silently.
     """
     from common import settings
 
@@ -149,23 +150,22 @@ def from_settings(scenario_cfg: Optional[dict]) -> AutoGate:
 
 
 class FlagGate(OperatorGate):
-    """Tek bir boole'a bakan kapı — durdurmanın süreç sınırını geçen hâli.
+    """A gate that looks at a single boolean: stopping that crosses a process boundary.
 
-    ÖĞRETME ÖLÇÜMÜ İÇİN YAZILDI (Faz 18 PR 5). Öğretme ayrı bir süreçte
-    koşuyor (ui/measurement_process.py) ve orada tuş okuyacak bir pencere yok;
-    operatörün "Durdur"u ana süreçte bir olayı kurar, çocuk süreç bu kapıdan
-    onu görür. Kolu durduran kod yeniden yazılmıyor: skills/waiting.py
-    zaten her hareket yoklama döngüsünün İÇİNDE `yokla()` çağırıyor.
+    Written for the teaching measurement (phase 18, PR 5). Teaching runs in a
+    separate process (ui/measurement_process.py) with no window to read keys from;
+    the operator's "Stop" sets an event in the main process and the child sees it
+    through this gate. The code that stops the arm is not rewritten:
+    skills/waiting.py already calls `poll()` inside every motion polling loop.
 
-    ÇAĞRILABİLİR ALIR, `multiprocessing.Event` DEĞİL. Bu dosyanın kuralı
-    "burada yalnız sözleşme durur" (modül açıklaması); `multiprocessing`
-    import etmek yetenek katmanına bir taşıma teknolojisi sokardı. Çağrılabilir
-    olunca aynı kapı `threading.Event().is_set`, `multiprocessing.Event().is_set`,
-    bir ağ yoklaması ya da testte `lambda: True` ile çalışır.
+    It takes a callable, not a `multiprocessing.Event`. The rule of this file is
+    that only the contract lives here (module description); importing
+    `multiprocessing` would bring a transport technology into the skill layer. With
+    a callable the same gate works with `threading.Event().is_set`,
+    `multiprocessing.Event().is_set`, a network poll, or `lambda: True` in a test.
 
-    MALİYET: `yokla()` hareket döngüsünde saniyede çok kez çağrılıyor
-    (OperatorKapisi sözleşmesi). `Event.is_set` bir bayrak okumasıdır;
-    kısma gerekmiyor.
+    Cost: `poll()` is called many times a second in the motion loop (OperatorGate
+    contract). `Event.is_set` reads a flag; no throttling is needed.
     """
 
     def __init__(self, is_stopped: Callable[[], bool]) -> None:
@@ -175,96 +175,92 @@ class FlagGate(OperatorGate):
         return Decision.STOP if self._is_stopped() else Decision.CONTINUE
 
     def wait_to_resume(self) -> Decision:
-        """DURDUR döner — bu kapıda DURAKLATMA YOKTUR.
+        """Returns STOP: this gate has no pause.
 
-        `yokla()` hiç `DURAKLA` üretmediği için buraya normalde gelinmez
-        (skills/motion.py kısa devre yapıyor). Gelinirse durulur: DEVAM
-        dönseydi kol durdurulduktan sonra yeniden komutlanırdı, yani
-        operatörün bastığı düğme kolu yeniden başlatırdı. Beklemek de
-        seçenek değil — çocuk süreçte operatörden cevap alacak kanal yok,
-        bloklamak ölçümü sonsuza kadar dondururdu.
+        `poll()` never produces `PAUSE`, so this is normally not reached
+        (skills/motion.py short-circuits). If it is, stop: returning CONTINUE would
+        command the arm again after it was stopped, so the button the operator pressed
+        would restart it. Waiting is not an option either: the child process has no
+        channel to receive an answer, and blocking would freeze the measurement
+        forever.
         """
         return Decision.STOP
 
     def ask(self, question: Question) -> Answer:
-        """Müdahale gerektiren hatada da durdurur.
+        """Stops on an error that needs intervention too.
 
-        Öğretme ölçümünde bu yola girilmiyor (soru soran yetenek
-        skills/tour.py). Yine de doğru cevap `durdur`: operatörsüz bir
-        kanalda "yeniden dene" demek, kimsenin bakmadığı bir döngü kurmaktır.
+        The teaching measurement does not take this path (the skill that asks is
+        skills/tour.py). Still, the right answer is `stop`: saying "retry" on a channel
+        without an operator builds a loop nobody is watching.
 
-        **BU SINIRI `KanalKapisi` KALDIRIYOR** — aşağıda. `BayrakKapisi`
-        tek yönlüdür (yalnız okur); iki yönlü kanalı olan bir kapı
-        operatöre gerçekten sorabilir.
+        `ChannelGate` below removes this limit. `FlagGate` is one way (it only reads);
+        a gate with a two way channel can really ask the operator.
         """
         return Answer(ANSWER_STOP)
 
 
 @runtime_checkable
 class OperatorChannel(Protocol):
-    """Kapının süreç sınırını geçme yolu — TAŞIMA TEKNOLOJİSİ BİLİNMEZ.
+    """How the gate crosses a process boundary; the transport is not known.
 
-    `BayrakKapisi`nin `durduruldu_mu` için koyduğu kuralın aynısı
-    (bkz. oradaki açıklama): bu dosya `multiprocessing` import etmez, çünkü
-    yetenek katmanına bir taşıma teknolojisi sokardı. Kanal ÖRDEK TİPLİDİR;
-    `multiprocessing.Queue` sarmalayıcısı uygulama katmanında durur, testte
-    yerine düz bir liste geçer.
+    Same rule `FlagGate` follows for its stop check (see the note there): this file
+    does not import `multiprocessing`, since that would bring a transport technology
+    into the skill layer. The channel is duck typed; the `multiprocessing.Queue`
+    wrapper lives in the application layer and tests substitute a plain list.
     """
 
     def send_waiting(self, token: int, options: tuple[str, ...]) -> None:
-        """Operatöre "kol durdu, karar bekliyorum" der."""
+        """Tells the operator "the arm has stopped, I am waiting for a decision"."""
 
     def send_question(
         self, token: int, reason: str, model_name: str, options: tuple[str, ...]
     ) -> None:
-        """Müdahale sorusunu operatöre iletir."""
+        """Passes the intervention question to the operator."""
 
     def receive_answer(self, timeout_s: float) -> Optional[tuple[int, str]]:
-        """`(jeton, secim)` ya da süre dolduysa None. BLOKLAR, ama kısa."""
+        """`(token, choice)`, or None if time ran out. Blocks, but briefly."""
 
     def waiting_done(self, token: int, decision: str) -> None:
-        """Beklemenin kapandığını bildirir — cevapla da, durdurmayla da.
+        """Reports that the wait is over, whether by an answer or by stopping.
 
-        Operatör pencereyi kapatarak durdurduğunda cevap HİÇ gelmez; bu
-        çağrı olmasaydı ekranda cevaplanmış bir soru asılı kalırdı.
+        When the operator stops by closing the window, no answer ever comes; without
+        this call an answered question would stay hanging on the screen.
         """
 
 
 class ChannelGate(OperatorGate):
-    """Süreç sınırını İKİ YÖNLÜ geçen kapı — operatöre gerçekten sorabilen.
+    """A gate that crosses the process boundary both ways and can really ask.
 
-    `BayrakKapisi` tek yönlüdür ve docstring'i sınırı adıyla söylüyor:
-    *"çocuk süreçte operatörden cevap alacak kanal yok"*. Bu sınıf o kanalı
-    kuruyor, böylece çevrim ayrı bir süreçte koşarken bile duraklatma ve
-    müdahale sorusu ÇALIŞIYOR.
+    `FlagGate` is one way, and its docstring names the limit: the child process has
+    no channel to receive an answer. This class builds that channel, so pausing and
+    the intervention question work even when the cycle runs in a separate process.
 
-    Çevrimin ayrı süreçte koşması tercih değil ZORUNLULUK: PyBullet'ın
-    yazılım oluşturucusu render boyunca GIL'i bırakmıyor, `QThread` ile
-    arayüz 7.2 saniyenin 6.56'sında bloklu kalıyordu (ölçüldü, Faz 17).
+    Running the cycle in a separate process is not a preference but a necessity:
+    PyBullet's software renderer does not release the GIL while rendering, and with
+    a `QThread` the interface was blocked for 6.56 of 7.2 seconds (measured,
+    phase 17).
 
-    DÖRT KARAR:
+    Four decisions:
 
-    1. **`yokla()` KUYRUĞA DOKUNMAZ.** Hareket döngüsünün içinden saniyede
-       çok kez çağrılıyor (tur başına ~1370 kez ölçüldü). İki bayrak
-       okuması; kısma (throttle) da YOK ve gerekmiyor — `CviKapisi`deki
-       kısmanın sebebi `cv2.waitKey`in ~1 ms sürmesi ve yalnız canlı
-       pencereyle çalışmasıydı; burada pencere başka süreçte ve olay
-       döngüsü zaten canlı.
+    1. `poll()` does not touch the queue. It is called many times a second from
+       inside the motion loop (about 1370 times per round, measured). Two flag
+       reads, and no throttling, which is not needed: `CvGate` throttles because
+       `cv2.waitKey` takes about 1 ms and only works with a live window; here the
+       window is in another process and its event loop is already alive.
 
-    2. **Kesinti KUYRUK DEĞİL BAYRAK.** Beklerken pencere kapanırsa cevap
-       hiç gelmez. Çıplak bloklayan bir okuma orada sonsuza kadar asılırdı;
-       döngü kısa zaman aşımıyla okuyup HER TURDA durdurma bayrağını
-       yokluyor.
+    2. The interruption is a flag, not a queue. If the window closes while waiting,
+       no answer ever comes. A bare blocking read would hang forever there; the
+       loop reads with a short timeout and polls the stop flag every time.
 
-    3. **Beklemeye TOPLAM SON TARİH YOK, bilinçli.** `devam_bekle()` yalnız
-       kol DURMUŞKEN çağrılıyor (sözleşme yukarıda). Son tarih koymak "N
-       saniyede karar ver, yoksa kol kendiliğinden devam etsin / iş iptal
-       olsun" demek olurdu; iki yön de güvensiz ve o N kimsenin ölçmediği
-       bir sayı olurdu. Operatör kola bakarken geçen süre bir arıza değil.
+    3. There is deliberately no overall deadline for waiting. `wait_to_resume()` is
+       only called while the arm is stopped (contract above). A deadline would mean
+       "decide in N seconds, or the arm carries on by itself / the job is
+       cancelled"; both directions are unsafe, and that N would be a number nobody
+       measured. Time spent by an operator looking at the arm is not a fault.
 
-    4. **JETON ŞART.** Jetonsuz, 1. soru için tıklanan ama geç ulaşan bir
-       cevabı 2. soru yerdi. Eşleşmeyen cevap DÜŞÜRÜLÜR ve LOGLANIR, yani
-       yarış görünür olur; sessizce yutulmaz.
+    4. The token is required. Without it, an answer clicked for question 1 that
+       arrives late would be taken by question 2. A mismatched answer is dropped
+       and logged, so the race is visible and not swallowed silently.
     """
 
     def __init__(
@@ -274,9 +270,10 @@ class ChannelGate(OperatorGate):
         poll_interval_s: float,
         is_paused: Optional[Callable[[], bool]] = None,
     ) -> None:
-        """`poll_interval_s` ZORUNLU: varsayılanı olsaydı kodda sabit sayı olurdu.
+        """`poll_interval_s` is required: a default would be a constant in code.
 
-        Ayar `operator.poll_interval_s`den geliyor ve anlamı orada yazılı.
+        The setting comes from `operator.poll_interval_s` and its meaning is written
+        there.
         """
         self._channel = channel
         self._is_stopped = is_stopped
@@ -319,10 +316,10 @@ class ChannelGate(OperatorGate):
         options: tuple[str, ...],
         stop_answer: str = Decision.STOP.value,
     ) -> str:
-        """Operatörün cevabını bekler; durdurma bayrağı onu her an kesebilir.
+        """Waits for the operator's answer; the stop flag can cut it at any moment.
 
-        Daha SORMADAN durdurulmuşsa hiç sorulmaz: operatör kararını zaten
-        vermiş ve ekranda bir an için beliren soru kafa karıştırırdı.
+        If stopped before even asking, nothing is asked: the operator has already
+        decided, and a question flashing on screen would confuse.
         """
         if self._is_stopped():
             return stop_answer
@@ -336,11 +333,11 @@ class ChannelGate(OperatorGate):
 
             answer = self._channel.receive_answer(self._poll_interval_s)
             if answer is None:
-                continue  # süre dolması BURADA başarısızlık değil, nabız
+                continue  # a timeout here is not a failure, it is the heartbeat
 
             incoming_token, choice = answer
             if incoming_token != token:
-                # Bayat cevap: önceki bir soruya aitti ve geç ulaştı.
+                # Stale answer: it belonged to an earlier question and arrived late.
                 log.warning(
                     _logger,
                     "stale_operator_answer",
@@ -350,9 +347,9 @@ class ChannelGate(OperatorGate):
                 )
                 continue
             if choice not in options:
-                # Tahmin EDİLMEZ. `CviKapisi.sor` da geçerli tuşu bekliyor;
-                # burada "herhâlde durdur demek istedi" demek, operatörün
-                # vermediği bir kararı ona atfetmek olurdu.
+                # No guessing. `CvGate.ask` also waits for a valid key; saying "they
+                # probably meant stop" here would attribute to the operator a decision
+                # they did not make.
                 log.warning(
                     _logger,
                     "invalid_operator_answer",

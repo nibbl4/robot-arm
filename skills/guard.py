@@ -1,38 +1,42 @@
-"""Hareket öncesi çarpışma koruması (Faz 10, adım 3).
+"""Collision guard before motion (phase 10, step 3).
 
-NEDEN VAR — ölçülmüş bir sayı: sürücünün hareket öncesinde yaptığı tek kontrol
-eklem limitidir ve **limitlerin İÇİNDE 5000 duruşun %42.1'i çarpışıyor**, en
-derin girme −157.7 mm (PROJE.md §3, Faz 10 adım 0). Görev yolunun bugüne kadar
-temiz kalmasını sağlayan hiçbir mekanizma yoktu; yalnız hedeflerin nereye
-düştüğünün tesadüfüydü.
+Why it exists, in a measured number: the only check the driver makes before a
+motion is the joint limit, and inside the limits 42.1% of 5000 postures
+collide, the deepest by -157.7 mm (PROJE.md §3, phase 10 step 0). Nothing had
+been keeping the task path clean; it was only luck of where the targets fell.
 
---- KOMUT VERİLMEDEN ÖNCE ---
+Before the command is given
+---------------------------
 
-Koruma yolu ÖNCEDEN tarar ve riskliyse kol hiç kıpırdamaz; hareket sırasında
-gözcülük yapmaz. Gerekçe: hareket başladıktan sonra durdurmak, gerçek kolda
-frenleme mesafesi kadar geç kalır ve o mesafe modellenmemiştir. Hiç
-başlamamak, ölçülebilen tek garantidir.
+The guard scans the path in advance, and if it is risky the arm does not move at
+all; it does not watch during motion. The reason: stopping after a motion has
+started is late on a real arm by the braking distance, which is not modelled.
+Not starting is the only guarantee that can be measured.
 
---- İKİ SINIF ÇİFT, ÇÜNKÜ TEMAS GÖREVİN KENDİSİ ---
+Two classes of pairs, because contact is the task
+-------------------------------------------------
 
-`descent_depth_m: 0.0` — uç plaka yüzeyine DOKUNUR (§2, vida sıkılmıyor).
-Yani tek bir "boşluk ≥ pay" kuralı yazılamaz:
+`descent_depth_m: 0.0` means the tip touches the plate surface (§2, no screw is
+driven). So a single rule "clearance ≥ margin" cannot be written:
 
-  1. HİÇ DEĞMEMELİ — uzuv↔mobilya, uzuv↔uzuv, braket↔her şey, alet↔masa.
-  2. DEĞMESİ GÖREV — alet↔parça. Ama çift taramadan ÇIKARILMAZ: plaka
-     **delikli** modellenir ve muafiyet yalnız KOMUTLANAN HEDEF DELİĞİN
-     silindiridir.
+  1. Must never touch: link↔furniture, link↔link, bracket↔everything,
+     tool↔table.
+  2. Touching is the task: tool↔part. The pair is not removed from the scan,
+     though: the plate is modelled with holes, and the exemption is only the
+     cylinder of the commanded target hole.
 
-İkinci maddenin gerekçesi bir kör noktadır: çift tamamen muaf tutulsaydı,
-oturtma kaydığında ya da hedef dolu yüzeye düştüğünde koruma "bu çift zaten
-muaf" derdi ve alet plakanın çeperine dalardı. Delikli modelde o durum
-hareket ÖNCESİNDE yakalanır.
+The reason for the second is a blind spot: had the pair been exempted entirely,
+then when the fit drifted or a target landed on solid surface the guard would
+say "that pair is exempt anyway" and the tool would dive into the plate. With
+the holed model that case is caught before motion.
 
---- NEYİ KAPSAMADIĞI (yazılımda taklit edilmez) ---
+What it does not cover (and software does not pretend to)
+---------------------------------------------------------
 
-Masadaki yabancı cisim, plakanın kayması ve motor stall'ı bu koruma tarafından
-ÖNLENMEZ: hareket öncesi kontrol yalnız modellediği dünyayı bilir. Bunların
-sigortası akım/kuvvet ölçümüdür ve §5'in elektroniğine aittir (Faz 13/14).
+A foreign object on the table, the plate slipping and a motor stalling are not
+prevented by this guard: a check before motion only knows the world it models.
+Their safeguard is current or force measurement, which belongs to the
+electronics of §5 (phases 13/14).
 """
 
 from __future__ import annotations
@@ -54,27 +58,28 @@ _logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class AllowedHole:
-    """Aletin plakaya DEĞMESİNE izin verilen tek yer: komutlanan hedef delik.
+    """The only place the tool is allowed to touch the plate: the commanded hole.
 
-    "Girmesine" değil "değmesine" — ve bu ayrım ÖLÇÜLEREK öğrenildi. İlk
-    tasarım aleti deliğin içinden geçiriyor sanıyordu ve izin yarıçapını
-    `delik/2 - alet/2` diye hesaplıyordu. Gerçek sayılar:
+    To touch, not to enter, and that difference was learned by measurement. The
+    first design assumed the tool went through the hole and computed the allowance
+    radius as `hole/2 - tool/2`. The real numbers:
 
-        delik çapı 12 mm  -> yarıçap 6.0 mm
-        alet çapı  16 mm  -> yarıçap 8.0 mm
+        hole diameter 12 mm  -> radius 6.0 mm
+        tool diameter 16 mm  -> radius 8.0 mm
 
-    Yani UÇ DELİĞE SIĞMIYOR ve sığmaması doğru: §2 vida sıkmıyor, uç delik
-    AĞZINDA duruyor (`descent_depth_m: 0.0`). Formül negatif yarıçap verip
-    muafiyeti tamamen kapatıyordu ve koruma her inişi reddediyordu.
+    So the tip does not fit into the hole, and that is correct: §2 drives no screw,
+    the tip stops at the hole mouth (`descent_depth_m: 0.0`). The formula gave a
+    negative radius, which switched the exemption off entirely, and the guard
+    rejected every descent.
 
-    Doğru ölçüt ucun NEREDE değdiğidir: alet ekseni deliğin ağzının içinde
-    kaldığı sürece temas görevin kendisidir. Plakanın başka bir yerine
-    değiyorsa — oturtma kaymış, hedef dolu yüzeye düşmüş, öğretilen poz
-    yanlış — o temas görev değildir ve hareket reddedilir.
+    The right criterion is where the tip touches: as long as the tool axis stays
+    within the hole mouth, contact is the task. If it touches elsewhere on the plate
+    (the fit drifted, the target landed on solid surface, the taught pose is wrong),
+    that contact is not the task and the motion is rejected.
 
-    Derinlik bu sınıfın işi DEĞİLDİR: onu bastırma bütçesi ölçer
-    (skills/motion.py), çünkü bastırma hareket sırasında oluşur ve yol
-    taramasıyla önceden görülemez.
+    Depth is not this class's job: the press budget measures it (skills/motion.py),
+    because pressing arises during motion and cannot be seen by scanning the path
+    beforehand.
     """
 
     center_in_base: np.ndarray
@@ -83,7 +88,7 @@ class AllowedHole:
 
 @dataclass(frozen=True)
 class GuardResult:
-    """Bir yol taramasının sonucu."""
+    """Result of one path scan."""
 
     safe: bool
     pair: str
@@ -92,7 +97,7 @@ class GuardResult:
 
 
 class Guard:
-    """Yolu taşınabilir modelle tarar. PyBullet bilmez, sürücü tipini bilmez."""
+    """Scans a path with the portable model. Knows neither PyBullet nor the driver."""
 
     def __init__(
         self,
@@ -122,8 +127,8 @@ class Guard:
                 model, start_angles, mount, sampling_step_m
             )
 
-        # Görev yolunda fiilen görülen en dar boşluk — payın ölçülerek
-        # seçilebilmesi için biriktirilir (varsayımla değil).
+        # The tightest clearance actually seen on the task path, accumulated so
+        # the margin can be chosen from measurement rather than assumption.
         self.observed_tightest_m = math.inf
         self.observed_tightest_pair = ""
         self.checked_moves = 0
@@ -135,19 +140,19 @@ class Guard:
         robot_cfg: dict[str, Any],
         cell_cfg: dict[str, Any],
     ) -> Optional["Guard"]:
-        """Ayardan kurar; `collision.enabled` kapalıysa None döner.
+        """Builds from settings; returns None if `collision.enabled` is off.
 
-        None dönmesi "koruma yok" demektir ve çağıran bunu bilerek karşılar:
-        korumanın sessizce devre dışı kalması, olmamasından kötüdür.
+        None means "no guard", and the caller meets that knowingly: a guard that is
+        silently disabled is worse than no guard.
         """
         collision_cfg = settings.if_present(robot_cfg, "collision")
         if collision_cfg is None:
-            # AYAR BÖLÜMÜ HİÇ YOK. `varsa()` sessizce None döndüğü için bu,
-            # bölüm silindiğinde de ADI YANLIŞ YAZILDIĞINDA da aynı sonucu
-            # verir ve 2026-09-21'e kadar TEK SATIR LOG BİLE düşmüyordu:
-            # koruma kapanıyor, her hareket korumasız koşuyor, hiçbir yerde
-            # görünmüyordu. Bu docstring'in kendi cümlesine aykırıydı —
-            # "korumanın sessizce devre dışı kalması, olmamasından kötüdür".
+            # The settings section is missing altogether. Since `if_present()` silently
+            # returns None, this gives the same result whether the section was deleted
+            # or its name misspelt, and until 2026-09-21 not even one log line came out:
+            # the guard switched off, every motion ran unguarded, and it showed nowhere.
+            # That contradicted this docstring's own sentence, "a guard that is
+            # silently disabled is worse than no guard".
             log.warning(
                 _logger,
                 "guard_setup_failed",
@@ -156,8 +161,8 @@ class Guard:
             )
             return None
         if not bool(settings.if_present(collision_cfg, "enabled", True)):
-            # Bilinçli kapatma. Yine de loglanır: hangi ölçümün korumasız
-            # alındığı sonradan sorulacak bir sorudur.
+            # Deliberately switched off. Still logged: which measurement was taken
+            # unguarded is a question that gets asked later.
             log.warning(
                 _logger,
                 "guard_disabled",
@@ -200,7 +205,7 @@ class Guard:
     def tool_radius_m(self) -> float:
         return self._model.tool_radius_m
 
-    # --- sahne bilgisi ---------------------------------------------------
+    # --- scene knowledge -------------------------------------------------
 
     def report_part(
         self,
@@ -208,12 +213,12 @@ class Guard:
         size_m: Optional[Sequence[float]],
         model: Optional[PartModel] = None,
     ) -> None:
-        """Parçanın yerini OTURTMADAN alır — simülasyonun bildiği gerçekten değil.
+        """Takes the part position from the fit, not from the truth the sim knows.
 
-        Ekranın kuralıyla aynı ilke (PROJE.md §4): koruma yalnız gerçek
-        hücrede de elde edilebilen bir sayıya dayanır. Oturtma yoksa parça
-        engel listesinde de yoktur ve bu bilinçlidir — uydurulmuş bir parça
-        pozu, olmayan bir engeli korumaktan kötüdür.
+        Same principle as the screen's rule (PROJE.md §4): the guard relies only on a
+        number that can be obtained in a real cell. Without a fit the part is not in
+        the obstacle list either, on purpose: an invented part pose is worse than not
+        guarding against an obstacle that is not there.
         """
         self._part_pose_in_base = part_pose_in_base
         self._part_model = model
@@ -225,17 +230,17 @@ class Guard:
     def _obstacles(self) -> list[collision.Box]:
         return self._furniture + ([self._part] if self._part is not None else [])
 
-    # --- yol taraması ----------------------------------------------------
+    # --- path scan -------------------------------------------------------
 
     def joint_path(
         self, start_angles: Sequence[float], target_angles: Sequence[float]
     ) -> list[tuple[float, ...]]:
-        """Serbest hareketin ara noktaları — eklem uzayında düz.
+        """Waypoints of a free motion, straight in joint space.
 
-        Sürücü bütün eklemleri aynı anda hedefe sürüyor (POSITION_CONTROL),
-        yani izlenen yol eklem uzayında düze yakındır. Ara nokta sayısı en çok
-        oynayan eklemden çıkar: hiçbir eklem iki ara nokta arasında
-        `joint_waypoint_spacing_rad`'dan fazla dönmez.
+        The driver drives all joints to the target at once (POSITION_CONTROL), so the
+        path followed is close to a straight line in joint space. The number of
+        waypoints comes from the joint that moves most: no joint turns more than
+        `joint_waypoint_spacing_rad` between two waypoints.
         """
         if target_angles is None:
             raise DriverError("the guard cannot build a path to an unsolvable target")
@@ -253,10 +258,10 @@ class Guard:
         configurations: Sequence[Sequence[float]],
         allowed_hole: Optional[AllowedHole] = None,
     ) -> GuardResult:
-        """Duruş dizisini tarar. İlk riskli ara noktada durur ve onu bildirir.
+        """Scans a sequence of postures. Stops at the first risky waypoint and reports it.
 
-        Erken çıkış bilinçli: karar zaten verilmiştir (hareket edilmeyecek) ve
-        raporlanacak şey ilk ihlaldir — kol oraya kadar bile gitmeyecektir.
+        The early exit is deliberate: the decision is already made (no motion) and what
+        there is to report is the first violation; the arm will not even get that far.
         """
         self.checked_moves += 1
         obstacles = self._obstacles()
@@ -285,12 +290,12 @@ class Guard:
         bodies: dict[str, collision.Capsule],
         allowed_hole: Optional[AllowedHole],
     ) -> bool:
-        """Bu yaklaşma görevin kendisi mi — yani alet, İZİNLİ DELİĞİN içinde mi.
+        """Whether this approach is the task itself: is the tool inside the allowed hole.
 
-        Yalnız `tool <-> part` çifti için geçerlidir ve yalnız aletin ucu
-        deliğin silindirinde kalıyorsa. Alet plakanın başka bir yerine
-        yaklaşıyorsa (oturtma kaymış, hedef dolu yüzeye düşmüş) bu False
-        döner ve hareket reddedilir — korumanın kör noktası tam burasıydı.
+        Applies only to the `tool <-> part` pair, and only while the tool tip stays in
+        the cylinder of the hole. If the tool approaches elsewhere on the plate (the
+        fit drifted, the target landed on solid surface) this returns False and the
+        motion is rejected; the guard's blind spot was exactly here.
         """
         if allowed_hole is None:
             return False
@@ -299,39 +304,39 @@ class Guard:
         tool = bodies.get("tool")
         if tool is None:
             return False
-        # Ucun (segmentin plakaya bakan ucu) delik eksenine yatay uzaklığı.
+        # Horizontal distance of the tip (the segment end facing the plate) from the hole axis.
         end = tool.end_b_m if tool.end_b_m[2] <= tool.end_a_m[2] else tool.end_a_m
         horizontal = float(np.linalg.norm(end[:2] - allowed_hole.center_in_base[:2]))
         return horizontal <= allowed_hole.radius_m
 
     def allowed_hole(self, model_name: str, fit_margin_m: float) -> Optional[AllowedHole]:
-        """Muafiyet silindirini OTURTULMUŞ deliğin üstüne kurar.
+        """Builds the exemption cylinder on the fitted hole.
 
-        MERKEZ KOMUTLANAN HEDEFTEN ALINMAZ ve bu kritik: hedefe göre kurulsaydı
-        silindir hedefle birlikte kayardı ve kontrol hiçbir şey yakalayamazdı —
-        nereye komut verirsen orası "delik" sayılırdı. Merkez, oturtmanın
-        bulduğu parça pozu ile modelin delik örüntüsünden hesaplanır; yani
-        muafiyet, kolun gitmesi SÖYLENEN yere değil, deliğin GERÇEKTEN
-        bulunduğu yere aittir.
+        The centre is not taken from the commanded target, and this is critical: built
+        around the target, the cylinder would move with it and the check could catch
+        nothing, since wherever you commanded would count as "the hole". The centre is
+        computed from the part pose found by the fit and the hole pattern of the model;
+        the exemption belongs to where the hole really is, not to where the arm was
+        told to go.
 
-        Bu ayrım şu üç durumu yakalar: öğretilen poz yanlış, hedef listesi
-        kaymış, oturtma başka bir deliğe oturmuş. Üçünde de alet plakanın
-        dolu yüzeyine inerdi.
+        That distinction catches three cases: the taught pose is wrong, the target list
+        has shifted, or the fit settled on another hole. In all three the tool would
+        descend onto the solid surface of the plate.
 
-        Delik modelde yoksa ya da parça hiç oturtulmadıysa None döner —
-        muafiyet YOK demektir, yani plaka delisiz bir kutu sayılır ve alet ona
-        hiç değemez. Bilinmeyen bir hedefe muafiyet tanımaktansa hareketi
-        reddetmek doğrudur.
+        Returns None if the hole is not in the model or the part was never fitted: no
+        exemption, so the plate counts as a box without holes and the tool may not
+        touch it at all. Rejecting the motion is better than exempting an unknown
+        target.
 
-        Yarıçap deliğin AĞZIDIR, oturtma payı kadar daraltılmış; alet yarıçapı
-        düşülmez (IzinliDelik açıklaması). Pay ÇIKARILIR, eklenmez — muafiyeti
-        genişletmek güvensiz yöndür.
+        The radius is the hole mouth narrowed by the fit margin; the tool radius is not
+        subtracted (see AllowedHole). The margin is subtracted, never added: widening
+        the exemption is the unsafe direction.
         """
         if self._part_model is None or self._part_pose_in_base is None:
             return None
         try:
             hole = self._part_model.hole(model_name)
-        except Exception:  # noqa: BLE001 - model adı bilinmiyorsa muafiyet yok
+        except Exception:  # noqa: BLE001 - no exemption if the model name is unknown
             return None
         radius = hole.diameter_m / 2.0 - fit_margin_m
         if radius <= 0.0:
@@ -353,11 +358,11 @@ class Guard:
 def target_configuration(
     arm: RobotDriver, target_pose_in_base: Pose, seed: Sequence[float]
 ) -> Optional[tuple[float, ...]]:
-    """Hedefin eklem karşılığı — sürücünün kendi çözücüsünden.
+    """Joint counterpart of the target, from the driver's own solver.
 
-    Koruma kendi IK'ini yazmaz: sürücü hangi çözümü seçecekse yol o çözüme
-    göre taranmalıdır. İkinci bir çözücü, kolun gitmeyeceği bir yolu
-    denetlemek olurdu.
+    The guard does not write its own IK: the path must be scanned for whichever
+    solution the driver will pick. A second solver would be checking a path the arm
+    will not take.
     """
     try:
         return tuple(arm.inverse_kinematics(target_pose_in_base, seed))
@@ -371,37 +376,38 @@ def _pose_from_settings(record: dict[str, Any]) -> Pose:
 
 @dataclass(frozen=True)
 class GuardSummary:
-    """Korumanın operatöre gösterilebilir hâli — ALANLARI `bosluk_raporu` ile AYNI.
+    """The guard in a form that can be shown to the operator.
 
-    İkisinin aynı alanları taşıması tesadüf değil, kural: aynı sayı hem loga
-    hem ekrana gidiyor ve ayrışırlarsa "dün gece neden reddetti" sorusunun
-    iki ayrı cevabı olur. `bosluk_raporu` bu nesneyi loglar.
+    Its fields match `clearance_report`, as a rule rather than by chance: the same
+    numbers go both to the log and to the screen, and if they diverged there would
+    be two answers to "why did it refuse last night". `clearance_report` logs this
+    object.
 
-    `kurulu` NEDEN AYRI BİR ALAN: `Hucre.koruma` `carpisma:` bloğu yoksa ya
-    da adı yanlış yazıldıysa sessizce None kalıyor (skills/cell.py:41-44)
-    ve o hücrede her hareket KORUMASIZ. Sayaçların sıfır olması ile
-    korumanın hiç kurulmamış olması EKRANDA aynı görünemez; tests/
-    test_koruma.py:226 bunu "korumanın sessizce devre dışı kalması,
-    olmamasından kötüdür" diye yazıyor.
+    Why `installed` is a separate field: `Cell.guard` stays None silently if the
+    `collision:` block is missing or misspelt (skills/cell.py), and in that cell
+    every motion is unguarded. Counters at zero and a guard that was never set up
+    must not look the same on screen; tests/test_guard.py states it as "a guard
+    that is silently disabled is worse than no guard".
 
-    Sayaçlar SEANS BOYU birikir, tur başına sıfırlanmaz: pay seçilecek sayı
-    bir turda değil seans boyunca görülen en dar boşluktur (Koruma:126-129).
+    The counters accumulate over the whole session and are not reset per round: the
+    number to choose the margin by is the tightest clearance seen over a session,
+    not in one round.
     """
 
     installed: bool
     checked_moves: int = 0
     rejected_moves: int = 0
-    # Hiç ölçüm olmadıysa None: math.inf'i milimetreye çevirip göstermek
-    # "sonsuz boşluk var" demek olurdu.
+    # None if nothing was measured: converting math.inf to millimetres and
+    # showing it would claim "there is infinite clearance".
     observed_tightest_mm: Optional[float] = None
     observed_tightest_pair: str = ""
 
 
 def summary(guard: Optional[Guard]) -> GuardSummary:
-    """Korumanın sayaçlarını sunumdan bağımsız bir özete çevirir.
+    """Turns the guard counters into a summary independent of presentation.
 
-    `koruma is None` → `kurulu=False`. Bu yolun sessiz olmaması ekranın
-    işi; burada yalnız gerçek bildirilir.
+    `guard is None` → `installed=False`. Keeping that path from being silent is the
+    screen's job; only the fact is reported here.
     """
     if guard is None:
         return GuardSummary(installed=False)
@@ -416,11 +422,11 @@ def summary(guard: Optional[Guard]) -> GuardSummary:
 
 
 def clearance_report(guard: Optional[Guard]) -> None:
-    """Görev yolunda gözlenen en dar boşluk — payın ölçülerek seçilmesi için.
+    """Tightest clearance observed on the task path, for choosing the margin.
 
-    İmzası ve LOG SATIRI DEĞİŞMEDİ (app/scenario.py:191,
-    app/measure_collision.py:962 çağırıyor); sayıları artık `ozet()` üretiyor,
-    yani ekrana giden sayı ile loga giden sayı tek yerden çıkıyor.
+    Its signature and log line did not change (app/scenario.py and
+    app/measure_collision.py call it); the numbers now come from `summary()`, so
+    the number on screen and the number in the log come from one place.
     """
     if guard is None:
         return

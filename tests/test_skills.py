@@ -19,7 +19,7 @@ from common import settings
 from driver.base import IKUnsolvable, LimitViolation, Pose, RobotState, StatusCode
 from skills import results
 from skills.cell import Cell
-from skills.motion import git, touch
+from skills.motion import go, touch
 from skills.tour import ON_ERROR_SKIP, ON_ERROR_STOP, tour_targets
 
 # Delik ağzının DÜNYA çerçevesindeki yüksekliği: çalışma yüzeyi + plaka
@@ -159,7 +159,7 @@ def _target_pose() -> Pose:
 def test_move_ik_unsolvable_raises_no_exception(cfgs) -> None:
     """Yetenekler istisna fırlatmaz; sebep döner. Tek delik bütün çevrimi düşürmemeli."""
     arm = FakeArm(command_to_fail=1, failure_kind="ik")
-    result = git(_cell(arm, cfgs), _target_pose())
+    result = go(_cell(arm, cfgs), _target_pose())
 
     assert not result.success
     assert result.reason == results.REASON_IK_UNSOLVABLE
@@ -167,7 +167,7 @@ def test_move_ik_unsolvable_raises_no_exception(cfgs) -> None:
 
 def test_move_limit_violation_returns_reason(cfgs) -> None:
     arm = FakeArm(command_to_fail=1, failure_kind="limit")
-    result = git(_cell(arm, cfgs), _target_pose())
+    result = go(_cell(arm, cfgs), _target_pose())
 
     assert not result.success
     assert result.reason == results.REASON_LIMIT_VIOLATION
@@ -176,7 +176,7 @@ def test_move_limit_violation_returns_reason(cfgs) -> None:
 def test_move_error_state_reports_timeout(cfgs) -> None:
     """bitti_mi() "vardım" demez, "hareket bitti" der; ayrımı durum yapar."""
     arm = FakeArm(command_to_fail=1, failure_kind="status")
-    result = git(_cell(arm, cfgs), _target_pose())
+    result = go(_cell(arm, cfgs), _target_pose())
 
     assert not result.success
     assert result.reason == results.REASON_TIMEOUT
@@ -184,7 +184,7 @@ def test_move_error_state_reports_timeout(cfgs) -> None:
 
 def test_successful_move_returns_actual_pose(cfgs) -> None:
     arm = FakeArm()
-    result = git(_cell(arm, cfgs), _target_pose())
+    result = go(_cell(arm, cfgs), _target_pose())
 
     assert result.success
     assert result.reached_pose_in_world is not None

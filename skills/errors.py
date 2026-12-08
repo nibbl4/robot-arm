@@ -1,45 +1,45 @@
-"""Hata sınıfları — PROJE.md §4'ün üç sınıfının kod karşılığı.
+"""Error classes: the code form of the three classes in PROJE.md §4.
 
-Belge 2026-08-17'den beri üç sınıf sayıyor:
+The document has listed three classes since 2026-08-17:
 
-    Kurtarılabilir     parça tutulamadı, tespit edilemedi  -> TEKRAR DENE, atla
-    Müdahale gerektiren tepsi boş, IK çözüm yok            -> OPERATÖRE SOR
-    Ölümcül            haberleşme koptu, limit aşıldı      -> dur ve kilitlen
+    Recoverable          part not gripped, not detected    -> retry, skip
+    Needs intervention   tray empty, no IK solution        -> ask the operator
+    Fatal                communication lost, limit passed  -> stop and lock
 
-Kodda bu ayrım YOKTU: bütün sebepler tek düzlemdeydi ve hepsine `skip_and_continue`
-uygulanıyordu, yani "müdahale gerektiren" sınıfı fiilen "atla ve devam et"
-demekti (PROJE.md §10, Faz 11'in dört boşluğundan biri).
+The code did not make this distinction: all reasons were on one level and got
+`skip_and_continue`, so "needs intervention" in effect meant "skip and carry
+on" (PROJE.md §10, one of the four gaps of phase 11).
 
-**Sınıflandırma koda gömülmez, TARİFE girer.** Sebebi §4'ün kendi kuralı
-("uygulama kodunda sabit yok") değil yalnızca; hangi hatanın operatörü
-çağıracağı işten işe değişir. Aynı `collision_risk` bir işte "atla, sonra
-bakarız", başka işte "kimse kola dokunmasın, gel bak" demektir.
+The classification is not buried in code, it goes into the recipe. Not only
+because of the rule in §4 ("no constants in application code"): which error
+calls the operator differs from job to job. The same `collision_risk` means
+"skip it, we will look later" in one job and "nobody touches the arm, come and
+look" in another.
 
-Tarif tarafı `config/scenarios/*.yaml`:
+Recipe side, `config/scenarios/*.yaml`:
 
-    senaryo:
+    scenario:
       error_classes:
-        kurtarilabilir: [...]
-        mudahale:       [...]
-        olumcul:        [...]
-      auto_answer: atla
-      max_retries: 2     # operatör "yeniden dene" derse
-      max_auto_attempts: 1    # kurtarılabilir sınıfta, sorulmadan
+        recoverable:  [...]
+        intervention: [...]
+        fatal:        [...]
+      auto_answer: skip
+      max_retries: 2           # when the operator says "retry"
+      max_auto_attempts: 1     # recoverable class, without asking
 
-KURTARILABİLİR SINIFIN "TEKRAR DENE"Sİ 2026-09-09'DA EKLENDİ. O güne kadar
-kod bu sınıfta doğrudan atlıyordu, yani belgenin "tekrar dene, atla" dediği
-yerde yalnız "atla" vardı (PROJE.md §4). Fark simülasyonda GÖRÜNMEZ ve bunu
-kabul etmek gerekir: sim belirlenimcidir, aynı komut aynı sonucu verir,
-dolayısıyla yeniden deneme hiçbir şey kurtarmaz. Gerçek kolda ise
-kurtarılabilir hataların çoğu geçicidir — duruş salınımı, sönmemiş titreşim,
-biraz kaymış parça. Özelliğin doğruluğu testle sabitlenir, ölçümle değil
-(tests/test_panel.py).
+The "retry" of the recoverable class was added on 2026-09-09. Until then the
+code skipped straight away in this class, so where the document said "retry,
+skip" there was only "skip" (PROJE.md §4). It has to be admitted that the
+difference does not show in simulation: the sim is deterministic, the same
+command gives the same result, so retrying rescues nothing. On a real arm most
+recoverable errors are temporary: posture oscillation, vibration that has not
+died down, a part that moved a little. The feature is pinned by a test, not a
+measurement (tests/test_panel.py).
 
-TANIMSIZ SEBEP KURTARILABİLİR SAYILIR ve bu bilinçli: tarifte adı geçmeyen
-yeni bir sebep eklendiğinde çevrimin durması, o sebebi ekleyen kişinin
-beklemediği bir davranış olurdu. Sınıflandırma bir güvenlik mekanizması
-değildir — güvenlik korumadadır (skills/guard.py) ve donanımsal acil
-stoptadır (§5).
+An undefined reason counts as recoverable, on purpose: if the cycle stopped
+when a new reason not named in the recipe appeared, that would surprise whoever
+added it. The classification is not a safety mechanism; safety lives in the
+guard (skills/guard.py) and in the hardware emergency stop (§5).
 """
 
 from __future__ import annotations
@@ -58,23 +58,22 @@ CLASSES = (CLASS_RECOVERABLE, CLASS_INTERVENTION, CLASS_FATAL)
 
 @dataclass(frozen=True)
 class ErrorClasses:
-    """Sebep -> sınıf eşlemesi ve yeniden deneme sayısı.
+    """Mapping from reason to class, and the retry counts.
 
-    Boş eşleme her sebebi kurtarılabilir sayar: kapısız/tarifsiz çağrılarda
-    (testler, doğrudan yetenek kullanımı) davranış Faz 11 öncesiyle birebir
-    aynı kalsın diye.
+    An empty mapping treats every reason as recoverable, so that calls without a
+    gate or recipe (tests, direct use of a skill) behave exactly as before phase 11.
     """
 
     match: dict[str, str]
 
-    # OPERATÖR "yeniden dene" dediğinde kaç kez denenecek (müdahale sınıfı).
+    # How many tries when the operator says "retry" (intervention class).
     max_retries: int = 0
 
-    # KURTARILABİLİR sınıfta operatöre sorulmadan kaç kez denenecek.
-    # AYRI SAYI ve ayrı olması kasıtlı: müdahale denemesi bir insanın
-    # hücreye bakıp "şimdi dene" demesinden sonra olur, otomatik deneme ise
-    # kimse bakmadan olur. Birincisinin bedeli insanın zamanı, ikincisininki
-    # çevrim süresi; aynı sayıya bağlanmaları için hiçbir sebep yok.
+    # How many tries without asking the operator, in the recoverable class.
+    # A separate number, deliberately: an intervention retry happens after a
+    # person has looked into the cell and said "try now", an automatic one
+    # happens with nobody looking. The first costs human time and the second
+    # cycle time; there is no reason to tie them to one number.
     max_auto_attempts: int = 0
 
     @classmethod

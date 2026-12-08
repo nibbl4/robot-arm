@@ -1,21 +1,21 @@
-"""Yetenek katmanı — uygulama ile kinematik arasındaki kelime dağarcığı.
+"""Skill layer: the vocabulary between the application and the kinematics.
 
-PROJE.md §4'teki katman şemasının ortasıdır:
+It is the middle of the layer diagram in PROJE.md §4:
 
-    Uygulama mantığı (senaryo tarifleri)
+    Application logic (scenario recipes)
              ↓
-    >>> Yetenek katmanı (git, tara, dokun) <<<
+    >>> Skill layer (go, scan, touch) <<<
              ↓
-    Kinematik ve planlama
+    Kinematics and planning
              ↓
-    ───── donanım bağımsızlık sınırı ─────
+    ───── hardware independence boundary ─────
 
-Uygulama kodu bu katmandan sonra sürücüyü HİÇ görmez. "Poza git, bekle,
-durumu yokla, hata varsa ne yap" döngüsü buraya kapanır; senaryo yalnız
-"tara, sonra her hedefe dokun" der.
+Application code never sees the driver beyond this layer. The loop of "go to a
+pose, wait, poll the state, decide what to do on error" is closed in here; a
+scenario only says "scan, then touch every target".
 
-**Her yetenek kendi hata yönetimini barındırır** (§4). Hiçbiri istisna
-fırlatmaz; sonuç nesnesi döner. Sebebi budur: tek bir deliğin başarısızlığı
-bütün çevrimi düşürmemeli — sanayide olağan olan şey, deliği atlayıp saymak
-ve devam etmektir.
+Each skill carries its own error handling (§4). None of them raises; they
+return a result object. The reason: one failed hole must not bring down the
+whole cycle. In industry the normal thing is to skip the hole, count it and
+carry on.
 """

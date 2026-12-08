@@ -1,16 +1,16 @@
-"""Hareket yetenekleri: git ve dokun.
+"""Motion skills: go and touch.
 
-Bu iki fonksiyon, uygulama kodunun sürücüyle olan bütün temasını üstlenir.
-Senaryo "şu deliğe dokun" der; poza gitme, bekleme, durum yoklama, hata
-durumunda kolu güvenli yüksekliğe çekme buraya kapanır.
+These two functions take on all the contact application code has with the
+driver. A scenario says "touch that hole"; going to the pose, waiting, polling
+the state and retracting to a safe height on error are closed in here.
 
-**Yaw neden burada hesaplanıyor:** ters kinematik yerel bir çözücüdür ve
-mevcut eklem durumundan tohumlanır. Uç yönelimi kolun uzanma yönüyle
-hizalanmazsa bilek ekseni limite dayanır ve çözüm bulunamaz — bu ölçülmüş
-bir davranıştır (config/cell.yaml ve app/demo.py yorumlarına bakınız) ve
-gerçek kolda da aynen olur, çalışma alanının gerçeğidir. demo.py her poz
-için yaw'ı elle yazıyordu; senaryoda hedefler görüntüden geldiği için elle
-yazmak mümkün değil, hesaplanmak zorunda.
+Why yaw is computed here: inverse kinematics is a local solver seeded from the
+current joint state. If the tip orientation is not aligned with the reach
+direction of the arm, the wrist axis runs into its limit and no solution is
+found. This is measured behaviour (see the comments in config/cell.yaml and
+app/demo.py) and happens on a real arm too; it is a fact of the workspace.
+demo.py wrote the yaw for each pose by hand; in a scenario the targets come from
+the image, so it cannot be written by hand and has to be computed.
 """
 
 from __future__ import annotations
@@ -43,34 +43,34 @@ from skills.results import (
 _logger = logging.getLogger(__name__)
 
 
-def git(
+def go(
     cell: Cell,
     target_pose_in_world: Pose,
     linear: bool = False,
     allowed_hole: Optional["guard_module.AllowedHole"] = None,
 ) -> MoveResult:
-    """Ucu verilen poza götürür ve varışı doğrular.
+    """Takes the tip to the given pose and verifies arrival.
 
-    dogrusal=True ise uç düz çizgi izler (deliğe iniş gibi yaklaşmalarda).
-    İstisna fırlatmaz: sürücünün üç ayrı hata yolu (IK çözümsüz, limit
-    ihlali, zaman aşımı) sebebe çevrilir.
+    With linear=True the tip follows a straight line (for approaches such as going
+    down to a hole). It does not raise: the three error paths of the driver (IK
+    unsolvable, limit violation, timeout) are turned into a reason.
 
-    KOMUT VERİLMEDEN ÖNCE YOL TARANIR (Faz 10 adım 3). Riskliyse kol hiç
-    kıpırdamaz ve sebep `collision_risk` olur. `izinli_delik` yalnız
-    `dokun` tarafından verilir: aletin plakaya girmesine izin verilen tek
-    yer komutlanan hedef deliktir (skills/guard.py).
+    The path is scanned before the command is given (phase 10 step 3). If it is
+    risky the arm does not move at all and the reason is `collision_risk`.
+    `allowed_hole` is passed only by `touch`: the one place the tool may enter the
+    plate is the commanded target hole (skills/guard.py).
 
-    OPERATÖR HAREKETİN ORTASINDA DURDURABİLİR (Faz 11). İki yol var ve ikisi
-    de aşağıdaki döngüde birleşiyor:
+    The operator can stop in the middle of a motion (phase 11). There are two ways,
+    and both meet in the loop below:
 
-        duraklat → kol durur, operatör devam derse hareket YENİDEN KOMUTLANIR
-        durdur   → kol durur, sebep `stopped_by_operator` ile başarısız dönülür
+        pause → the arm stops, and if the operator continues the motion is commanded again
+        stop  → the arm stops and failure is returned with `stopped_by_operator`
 
-    Duraklamadan sonra koruma denetimi YENİDEN koşar ve bu bir ayrıntı değil:
-    `dur()` komutu iptal ettiği için (driver/base.py) devam etmek kalan yolu
-    baştan komutlamaktır, ve durulan noktadan hedefe olan doğru ilk taranan
-    doğru DEĞİLDİR. İlk taramanın sonucuna güvenmek, taranmamış bir yolu
-    taranmış saymak olurdu.
+    After a pause the guard check runs again, and that is not a detail: `stop()`
+    cancels the command (driver/base.py), so continuing means commanding the
+    remaining path afresh, and the line from where the arm stopped to the target is
+    not the line first scanned. Trusting the first scan would count an unscanned
+    path as scanned.
     """
     target_in_base = cell.world_to_base(target_pose_in_world)
     start_s = cell.arm.get_state().timestamp_s
@@ -113,8 +113,9 @@ def git(
 
     state = cell.arm.get_state()
     if state.state is not StatusCode.READY:
-        # bitti_mi() "hedefe varıldı" demez, "hareket bitti" der. Zaman aşımı
-        # ve IK başarısızlığı da hareketi bitirir; ayrımı durum yapar.
+        # is_done() does not say "the target was reached", it says "the motion is
+        # over". Timeouts and IK failures end the motion too; the state tells them
+        # apart.
         reason = REASON_TIMEOUT if state.state is StatusCode.ERROR else REASON_NOT_REACHED
         return _failure(cell, reason, start_s)
 
@@ -129,15 +130,15 @@ def git(
 def touch(
     cell: Cell, model_name: str, target_pose_in_world: Pose, touch_cfg: dict[str, Any]
 ) -> TouchResult:
-    """Deliğin üstüne gider, iner, temas eder, kalkar.
+    """Goes above the hole, descends, touches and lifts.
 
-    Üç aşama: yaklaşma (serbest yol) → iniş (düz çizgi) → kalkış (düz çizgi).
-    İniş ve kalkışın düz çizgi olması şart: serbest yolda uç deliğin içinden
-    ya da plakanın üstünden geçebilir.
+    Three stages: approach (free path) → descent (straight line) → lift (straight
+    line). Descent and lift have to be straight lines: on a free path the tip could
+    pass through the hole or over the plate.
 
-    Herhangi bir aşama başarısız olursa kol **güvenli yüksekliğe çekilir**.
-    Bu olmazsa kol deliğin içinde takılı kalır ve sonraki hedef denemesi de
-    düşer — tek bir hata bütün çevrimi götürür.
+    If any stage fails, the arm is retracted to a safe height. Otherwise it stays
+    stuck in the hole and the next target fails too, so one error takes the whole
+    cycle down.
     """
     approach_height_m = float(settings.get(touch_cfg, "approach_height_m"))
     descent_depth_m = float(settings.get(touch_cfg, "descent_depth_m"))
@@ -148,30 +149,32 @@ def touch(
     descent = _change_height(aligned, -descent_depth_m)
     start_s = cell.arm.get_state().timestamp_s
 
-    # Aletin plakaya girmesine izin verilen TEK yer bu deliktir. Üç hareketin
-    # üçüne de verilir: yaklaşırken ve kalkarken de alet plakanın başka bir
-    # yerine dalmamalıdır.
+    # This hole is the only place the tool may enter the plate. It is passed to
+    # all three moves: while approaching and lifting the tool must not dive into
+    # another part of the plate either.
     allowed_hole = _allowed_hole(cell, model_name)
 
-    approach_result = git(cell, approach, allowed_hole=allowed_hole)
+    approach_result = go(cell, approach, allowed_hole=allowed_hole)
     if not approach_result.success:
         return _touch_failed(cell, model_name, descent, approach_result.reason, start_s)
 
-    descent_result = git(cell, descent, linear=True, allowed_hole=allowed_hole)
+    descent_result = go(cell, descent, linear=True, allowed_hole=allowed_hole)
     if not descent_result.success:
-        # Kol iniş yolunun ortasında kalmış olabilir; yaklaşmaya geri çekilir.
+        # The arm may be halfway down the descent path; retract to the approach point.
         _retract_to_safe_height(cell, approach)
         return _touch_failed(cell, model_name, descent, descent_result.reason, start_s)
 
-    # Temas anı: uç aşağıdayken FİİLİ poz okunur. Ölçülen sayı budur.
+    # Moment of contact: the actual pose is read while the tip is down. This is
+    # the number that gets measured.
     tip_pose = cell.tip_pose_in_world()
     error_m = _horizontal_distance_m(tip_pose, descent)
     vertical_error_m = _vertical_difference_m(tip_pose, descent)
 
-    # BASTIRMA BÜTÇESİ. Koruma bunu önceden göremez: bastırma hareket
-    # SIRASINDA oluşur ve kolun komutunu aşmasıdır. Ek yoklama maliyeti yok —
-    # dikey sapma zaten yukarıda okundu. Aşılırsa dokunuş başarısız sayılır ve
-    # kol güvenli yüksekliğe çekilir; bir sonraki deliğe sessizce geçilmez.
+    # Press budget. The guard cannot see this in advance: pressing happens
+    # during motion and is the arm overshooting its command. No extra polling
+    # cost, since the vertical error was already read above. If exceeded the
+    # touch counts as failed and the arm retracts; it does not move on to the
+    # next hole silently.
     budget_m = _press_budget_m(cell)
     if budget_m is not None and vertical_error_m < -budget_m:
         log.warning(
@@ -194,21 +197,21 @@ def touch(
 
     if contact_dwell_s > 0.0:
         if waiting.wait_duration(cell, contact_dwell_s) is not Decision.CONTINUE:
-            # UÇ PLAKANIN İÇİNDEYKEN DURDURULDU. Ölçüm alınmaz ve kol
-            # güvenli yüksekliğe ÇEKİLİR: bırakılırsa alet delikte kalır,
-            # sonraki tur oradan başlar ve tek durdurma bütün çevrimi
-            # götürür (bu fonksiyonun docstring'indeki gerekçe).
+            # Stopped with the tip inside the plate. No measurement is taken and
+            # the arm is retracted to a safe height: left there the tool stays
+            # in the hole, the next round starts from there and one stop takes
+            # the whole cycle down (reason in this function's docstring).
             #
-            # Çekme hareketi de yoklanır, yani operatör tuşu basılı
-            # tutuyorsa o da durur. Doğrusu budur: kolun kıpırdamamasını
-            # isteyen operatörün kararı, kurtarma girişiminden önce gelir.
-            # Çekilemezse `_guvenli_yukseklige_cek` loga yazar.
+            # The retraction is polled too, so it also stops if the operator
+            # holds the key. That is right: the operator's wish that the arm not
+            # move comes before the recovery attempt. If it cannot retract,
+            # `_retract_to_safe_height` writes to the log.
             _retract_to_safe_height(cell, approach)
             return _touch_failed(
                 cell, model_name, approach, REASON_OPERATOR_STOPPED, start_s
             )
 
-    retract_result = git(cell, approach, linear=True, allowed_hole=allowed_hole)
+    retract_result = go(cell, approach, linear=True, allowed_hole=allowed_hole)
     if not retract_result.success:
         _retract_to_safe_height(cell, approach)
         return TouchResult(
@@ -234,7 +237,7 @@ def touch(
     )
 
 
-# --- yardımcılar ---------------------------------------------------------
+# --- helpers -------------------------------------------------------------
 
 
 def _guard_check(
@@ -243,17 +246,16 @@ def _guard_check(
     linear: bool,
     allowed_hole: Optional["guard_module.AllowedHole"],
 ) -> Optional["guard_module.GuardResult"]:
-    """Yolu komut verilmeden önce tarar. Risk yoksa None döner.
+    """Scans the path before the command is given. Returns None if there is no risk.
 
-    IK ÇÖZÜLEMEZSE KORUMA SUSAR ve None döner: o hatayı sürücü kendi
-    kelimeleriyle bildirecek (`ik_unsolvable`). Korumanın çözümsüz bir hedefi
-    "çarpışma riski" diye raporlaması, sebebi yanlış adlandırmak olurdu.
+    If IK cannot be solved the guard stays silent and returns None: the driver will
+    report that error in its own words (`ik_unsolvable`). Reporting an unsolvable
+    target as "collision risk" would name the cause wrongly.
 
-    Duruşlar SÜRÜCÜNÜN çözücüsünden alınır (koruma kendi IK'ini yazmaz);
-    doğrusal harekette yol, sürücünün komutladığı düz çizginin aynı adımla
-    örneklenmiş hâlidir. Yönelim hedefinkinde tutulur: `dokun` üç hareketin
-    üçünde de aynı yönelimi kullanır (yaklaşma, iniş, kalkış), yani çizgi
-    boyunca yönelim zaten sabittir.
+    Postures come from the driver's solver (the guard writes no IK of its own). For a
+    linear move the path is the straight line the driver commands, sampled with the
+    same step. Orientation is held at the target's: `touch` uses the same
+    orientation in all three moves, so it is constant along the line anyway.
     """
     guard = cell.guard
     if guard is None:
@@ -286,13 +288,13 @@ def _linear_configurations(
     target_in_base: Pose,
     seed: Any,
 ) -> Optional[list[tuple[float, ...]]]:
-    """Düz çizginin ara noktalarını eklem duruşlarına çevirir.
+    """Turns the waypoints of a straight line into joint postures.
 
-    Adım, sürücünün kendi `linear_step_m`'i ile aynıdır — koruma başka bir
-    sıklıkla tararsa, sürücünün geçtiği bir noktayı atlayabilir.
+    The step equals the driver's own `linear_step_m`: scanning at another spacing,
+    the guard could skip a point the driver passes through.
 
-    Bir ara nokta çözülemezse None döner ve koruma susar: hareketi sürücü
-    zaten `ik_unsolvable` ile düşürecektir.
+    Returns None if a waypoint cannot be solved, and the guard stays silent: the
+    driver will fail the motion with `ik_unsolvable` anyway.
     """
     step_m = float(settings.get(cell.robot_cfg, "motion.linear_step_m"))
     start = start_in_base.position_m
@@ -319,11 +321,11 @@ def _linear_configurations(
 
 
 def _allowed_hole(cell: Cell, model_name: str) -> Optional["guard_module.AllowedHole"]:
-    """Hedef deliğin izin silindiri — koruma için.
+    """Allowance cylinder of the target hole, for the guard.
 
-    Silindiri koruma kendisi kurar ve merkezini OTURTMADAN alır, buradan
-    verilen hedeften değil: hedefe göre kurulsaydı muafiyet hedefle birlikte
-    kayardı (skills/guard.py, `izinli_delik`).
+    The guard builds the cylinder itself and takes its centre from the fit, not from
+    the target given here: built around the target, the exemption would move with it
+    (`allowed_hole` in skills/guard.py).
     """
     if cell.guard is None:
         return None
@@ -336,7 +338,7 @@ def _allowed_hole(cell: Cell, model_name: str) -> Optional["guard_module.Allowed
 
 
 def _press_budget_m(cell: Cell) -> Optional[float]:
-    """Bastırma bütçesi — ayarda yoksa kontrol yapılmaz (None)."""
+    """Press budget; no check if the setting is absent (None)."""
     collision_cfg = settings.if_present(cell.robot_cfg, "collision")
     if collision_cfg is None:
         return None
@@ -346,22 +348,22 @@ def _press_budget_m(cell: Cell) -> Optional[float]:
 
 
 def tip_orientation(target: Pose, base_in_world: Pose, touch_cfg: dict[str, Any]) -> Pose:
-    """Ucun yönelimini belirler: aşağı bakar, yaw kolun uzanma yönünde.
+    """Sets the tip orientation: pointing down, yaw along the reach direction.
 
-    Roll/pitch ayardan gelir (yatay plakada roll=pi, yani uç dik aşağı).
-    Yaw hesaplanır çünkü uç kendi ekseni etrafında simetriktir — o serbestlik
-    derecesi ters kinematiği rahatlatmak için kullanılır.
+    Roll and pitch come from settings (roll=pi on a flat plate, tip straight down).
+    Yaw is computed because the tip is symmetric about its own axis, and that
+    degree of freedom is used to ease the inverse kinematics.
 
-    EĞİK PARÇADA bu yetmez: o zaman roll/pitch delik ekseninden türetilmeli.
-    Bugünkü parça yatay, ayar da öyle söylüyor; varsayım ayarda görünür
-    durduğu için değiştiği gün burası kod değil ayar değişikliğidir.
+    For a tilted part this is not enough: roll and pitch would have to come from the
+    hole axis. Today's part is flat and the setting says so; since the assumption is
+    visible in settings, the day it changes this is a settings change, not code.
 
-    NEDEN AÇIK (alt çizgisiz): bu kural artık çevrimin dışından da soruluyor.
-    `app/measure_torque.py` J2 torkunu görev duruşlarında ölçerken kolun o hedefe
-    HANGİ duruşla gideceğini bilmek zorunda — kamera braketi alet ekseninin
-    70 mm yanında olduğu için yaw, braketin moment kolunu doğrudan döndürür.
-    Kuralın ikinci bir kopyası yazılsaydı sessizce ayrışırdı: ölçüm bir duruşu,
-    çevrim başkasını kullanırdı ve fark yalnız sayılarda görünürdü.
+    Why it is public (no underscore): this rule is now asked for outside the cycle
+    too. `app/measure_torque.py` measures J2 torque in task postures and has to know
+    which posture the arm takes to a target; with the camera bracket 70 mm off the
+    tool axis, yaw turns the moment arm of the bracket directly. A second copy of
+    the rule would diverge silently: the measurement would use one posture and the
+    cycle another, and the difference would only show in the numbers.
     """
     roll, pitch = settings.get(touch_cfg, "tip_roll_pitch_rad")
     if not bool(settings.if_present(touch_cfg, "auto_yaw", True)):
@@ -386,36 +388,37 @@ def _change_height(pose: Pose, delta_z_m: float) -> Pose:
 
 
 def _horizontal_distance_m(left_side: Pose, right_side: Pose) -> float:
-    """Yalnız x-y. Dikey bileşen buraya KARIŞTIRILMAZ: delik ağzının z'si
-    ölçülen değil bilinen bir büyüklüktür (yüzey yüksekliği), o yüzden yatay
-    sapma görüntü+kol doğruluğunun ölçüsüdür.
+    """x-y only. The vertical component is not mixed in here: the z of the hole mouth
+    is a known quantity (surface height), not a measured one, so the horizontal
+    error measures image plus arm accuracy.
 
-    DİKKAT — bu gerekçe HEDEFİN z'si içindir, kolun VARDIĞI z'nin hatası
-    için değil. İkisi ayrı şeylerdir ve ikincisi 2026-09-06'ya kadar hiç
-    ölçülmedi. Ölçülünce en derin bastırma 3.124 mm çıktı, yani buradaki
-    yatay sayının altı katı. Dikey bileşen artık _dikey_fark_m ile ayrıca
-    taşınıyor; bu fonksiyon §3'ün geçmişiyle karşılaştırılabilirlik için
-    olduğu gibi bırakıldı."""
+    Note that this reasoning is about the z of the target, not the error in the z
+    the arm reaches. The two differ, and the latter was not measured until
+    2026-09-06. When it was, the deepest press came out at 3.124 mm, six times the
+    horizontal number here. The vertical component is now carried separately by
+    _vertical_difference_m; this function is left as it is for comparability with
+    the history in §3.
+    """
     return math.dist(left_side.position_m[:2], right_side.position_m[:2])
 
 
 def _vertical_difference_m(tip_pose: Pose, target: Pose) -> float:
-    """Ucun komutlanan düzleme göre İŞARETLİ dikey konumu.
+    """Signed vertical position of the tip relative to the commanded plane.
 
-    negatif = düzlemin altında (bastırma) · pozitif = üstünde (değmemiş).
-    İşaret bilerek korunuyor; gerekçesi skills/results.py DokunSonucu.
+    negative = below the plane (pressing) · positive = above it (not touching).
+    The sign is kept on purpose; see TouchResult in skills/results.py.
     """
     return tip_pose.position_m[2] - target.position_m[2]
 
 
 def _retract_to_safe_height(cell: Cell, safe_pose: Pose) -> None:
-    """Hata sonrası kolu deliğin üstüne çeker. Başarısız olursa sessiz kalır.
+    """Retracts the arm above the hole after an error. Silent if it fails.
 
-    Buradaki hata bilerek yutulur: zaten bir hata yönetimi içindeyiz ve
-    kurtarma girişiminin kendisi çevrimi düşürmemeli. Loga yazılır.
+    An error here is swallowed on purpose: we are already handling an error and the
+    recovery attempt itself must not bring down the cycle. It is logged.
     """
     try:
-        result = git(cell, safe_pose)
+        result = go(cell, safe_pose)
         if not result.success:
             log.warning(_logger, "safe_height_not_reached", reason=result.reason)
     except DriverError as error_of:

@@ -39,7 +39,7 @@ from skills.gate import (
     OperatorGate,
     Question,
 )
-from skills.motion import git, touch
+from skills.motion import go, touch
 from skills.tour import ON_ERROR_SKIP, tour_targets
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -196,7 +196,7 @@ def test_cell_without_gate_gets_auto_gate(cfgs) -> None:
 
 def test_auto_gate_never_blocks(cfgs) -> None:
     arm = SlowArm()
-    result = git(_cell(arm, cfgs), _target_pose())
+    result = go(_cell(arm, cfgs), _target_pose())
     assert result.success
     assert arm.stop_count == 0
 
@@ -209,7 +209,7 @@ def test_stop_halts_arm_mid_motion(cfgs) -> None:
     arm = SlowArm(step_count=5)
     # İlk iki yoklama DEVAM, üçüncüsü DURDUR: hareket henüz sürüyor.
     gate = ScriptedGate(decisions=[Decision.CONTINUE, Decision.CONTINUE, Decision.STOP])
-    result = git(_cell(arm, cfgs, gate), _target_pose())
+    result = go(_cell(arm, cfgs, gate), _target_pose())
 
     assert not result.success
     assert result.reason == results.REASON_OPERATOR_STOPPED
@@ -225,7 +225,7 @@ def test_pause_resume_recommands_motion(cfgs) -> None:
         decisions=[Decision.CONTINUE, Decision.PAUSE],
         resume_decisions=[Decision.CONTINUE],
     )
-    result = git(_cell(arm, cfgs, gate), _target_pose())
+    result = go(_cell(arm, cfgs, gate), _target_pose())
 
     assert result.success
     assert arm.stop_count == 1
@@ -241,7 +241,7 @@ def test_can_stop_while_paused(cfgs) -> None:
         decisions=[Decision.PAUSE],
         resume_decisions=[Decision.STOP],
     )
-    result = git(_cell(arm, cfgs, gate), _target_pose())
+    result = go(_cell(arm, cfgs, gate), _target_pose())
 
     assert not result.success
     assert result.reason == results.REASON_OPERATOR_STOPPED

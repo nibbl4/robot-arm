@@ -1,24 +1,24 @@
-"""Hareketin bitmesini bekleyen tek yer.
+"""The one place that waits for a motion to finish.
 
-Bu modül Faz 11'in ilk adımıdır ve tek işi bir AYRIM'dır: aynı iki bekleme
-kalıbı depoda dört ayrı yerde kopyalanmıştı —
+This module is the first step of phase 11, and its only job is a separation: the
+same two waiting patterns had been copied in four places:
 
-    skills/motion.py  git() içindeki yoklama döngüsü
-    skills/motion.py  _bekle (temas beklemesi)
-    skills/scan.py   baslangic_durusuna_don() içindeki yoklama döngüsü
-    skills/scan.py   _bekle (poz sonrası duruluma beklemesi)
+    skills/motion.py  the polling loop inside go()
+    skills/motion.py  _wait (contact wait)
+    skills/scan.py    the polling loop inside return_to_start()
+    skills/scan.py    _wait (settling wait after a pose)
 
-Dördü de `while not kol.bitti_mi(): pass` biçimindeydi. Operatörün durdurma
-tuşunun çalışması için yoklamanın bu döngülerin İÇİNE girmesi gerekiyor
-(PROJE.md §10, Faz 11); dört kopyaya dört kez girseydi biri unutulduğunda kol
-o hareketin ortasında durdurulamaz olurdu ve bunu hiçbir test yakalamazdı.
+All four were of the form `while not arm.is_done(): pass`. For the operator's
+stop key to work, polling has to go inside these loops (PROJE.md §10, phase 11);
+had it gone into four copies, forgetting one would leave the arm unstoppable in
+the middle of that motion, and no test would catch it.
 
-Kapı (skills/gate.py) buraya TEK NOKTADAN takılıdır. Kapısız hücrede
-`OtomatikKapi` daima DEVAM döner; o yolda davranış kapı eklenmeden önceki
-hâliyle birebir aynıdır.
+The gate (skills/gate.py) is attached here at a single point. In a cell without
+a gate `AutoGate` always returns CONTINUE, and on that path the behaviour is
+exactly what it was before the gate was added.
 
-Bekleme neden sürücünün zaman tabanında: simülasyon gerçek zamansız koşabilir,
-`time.sleep()` orada ya saatlerce beklemek ya hiç beklememek olurdu.
+Why the wait uses the driver's time base: the simulation can run unpaced, and
+`time.sleep()` there would mean waiting either for hours or not at all.
 """
 
 from __future__ import annotations
@@ -28,25 +28,25 @@ from skills.gate import Decision
 
 
 def wait_for_motion(cell: Cell) -> Decision:
-    """Son verilen hareket komutu bitene kadar yoklar.
+    """Polls until the last motion command is finished.
 
-    DÖNÜŞ DEĞERİ hareketin nasıl bittiğini söyler:
+    The return value says how the motion ended:
 
-        DEVAM    hareket kendiliğinden bitti (varıldı, zaman aşımı ya da hata)
-        DURAKLA  operatör duraklattı — **kol durduruldu**, hareket yarıda
-        DURDUR   operatör durdurdu    — **kol durduruldu**, hareket yarıda
+        CONTINUE  the motion ended by itself (arrived, timeout or error)
+        PAUSE     the operator paused: the arm has been stopped, the motion is partway
+        STOP      the operator stopped: the arm has been stopped, the motion is partway
 
-    `bitti_mi()` "hedefe varıldı" demez, "hareket bitti" der; varılıp
-    varılmadığını çağıran taraf `durum_al()` ile ayırt eder (driver/base.py).
-    Bu fonksiyon o ayrımı YAPMAZ, yalnız bekler.
+    `is_done()` does not say "the target was reached", it says "the motion is over";
+    the caller tells whether it arrived with `get_state()` (driver/base.py). This
+    function does not make that distinction, it only waits.
 
-    KOLU BURADA DURDURUYORUZ, çağıranda değil: operatör tuşa bastığında kolun
-    durması ile çağıranın kararı arasına hiçbir gecikme girmemeli. Kalan yolun
-    ne olacağı (yeniden komutlanacak mı, hata mı sayılacak) çağıranın işidir.
+    The arm is stopped here, not in the caller: no delay may come between the
+    operator's key and the arm stopping while the caller decides. What happens to
+    the remaining path (command again, or count as an error) is the caller's job.
 
-    SurucuHatasi yutulmaz: çağıranların üçü de onu ayrı ayrı karşılıyor ve
-    farklı şeyler yapıyor (biri sebep döndürüyor, biri uyarı yazıp False
-    dönüyor). Burada yakalamak o farkı silerdi.
+    DriverError is not swallowed: all three callers handle it separately and do
+    different things (one returns a reason, one logs a warning and returns False).
+    Catching it here would erase that difference.
     """
     while not cell.arm.is_done():
         decision = cell.gate.poll()
@@ -57,16 +57,15 @@ def wait_for_motion(cell: Cell) -> Decision:
 
 
 def wait_duration(cell: Cell, duration_s: float) -> Decision:
-    """Sürücünün kendi zaman tabanında verilen kadar bekler.
+    """Waits the given time on the driver's own time base.
 
-    Dönüş değeri `hareket_bitene_kadar` ile aynı anlamdadır. Beklemenin
-    kesilebilmesi şart: temas beklemesi sırasında uç plakanın içindedir ve
-    operatörün o anı beklemek zorunda kalması, durdurma tuşunun anlamını
-    kaybettiği tek an olurdu.
+    The return value means the same as in `wait_for_motion`. The wait has to be
+    interruptible: during the contact wait the tip is inside the plate, and making
+    the operator wait it out would be the one moment the stop key lost its meaning.
 
-    `bitti_mi()` çağrısı bu döngüde bir yoklama değil, simülasyonu ilerleten
-    şeydir: çağrılmazsa sim zamanı hiç akmaz ve döngü sonsuza kadar döner.
-    Gerçek sürücüde zararsızdır (hareket yoksa derhâl True döner).
+    The `is_done()` call in this loop is not a poll but what advances the
+    simulation: without it sim time never flows and the loop spins forever. With a
+    real driver it is harmless (returns True at once if there is no motion).
     """
     start_s = cell.arm.get_state().timestamp_s
     while cell.arm.get_state().timestamp_s - start_s < duration_s:

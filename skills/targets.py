@@ -1,17 +1,17 @@
-"""Oturtulmuş modelden sıralı hedef listesi — "kol nereye gidecek" kararı.
+"""Ordered target list from the fitted model: the decision "where will the arm go".
 
-Katman ayrımı burada netleşir (PROJE.md §4):
+The layer split becomes clear here (PROJE.md §4):
 
-    vision/matcher → "bu leke pim_0_0, parça şurada duruyor"
-    skills/targets   → "pim_0_0'a GİDİLMEZ; sıra vida_1_0, screw_1_1, ..."
+    vision/matcher → "this blob is pin_0_0, the part is over there"
+    skills/targets → "do not go to pin_0_0; the order is screw_1_0, screw_1_1, ..."
 
-Dedektör bu kararı veremez ve vermemelidir: pim deliği ile vida deliği optik
-olarak aynıdır, aradaki fark ürün bilgisidir. Görüntü koduna ürün bilgisi
-gömmek §4'ün yasakladığı kalıptır — ikinci müşteride dedektörü forklamak
-zorunda kalırsınız.
+The detector cannot and must not make this decision: a pin hole and a screw hole
+are optically the same, and the difference is product knowledge. Burying product
+knowledge in vision code is the pattern §4 forbids; with a second customer you
+would have to fork the detector.
 
-Yetenek katmanının parçasıdır: `tara()` bu modülü kullanarak ham
-tespitlerden sıralı hedef listesi üretir. Uygulama kodu yalnız listeyi görür.
+It is part of the skill layer: `scan_part()` uses this module to turn raw
+detections into an ordered target list. Application code sees only the list.
 """
 
 from __future__ import annotations
@@ -29,8 +29,8 @@ from vision.matcher import Fit
 
 _logger = logging.getLogger(__name__)
 
-# Bir deliğin neden atlandığı. Operatör ekranında sebebiyle gösterilir
-# (PROJE.md §2, adım 7: "atlanan ve sebebi").
+# Why a hole was skipped. Shown on the operator screen with the reason
+# (PROJE.md §2, step 7: "skipped and why").
 REASON_KIND_NOT_TARGET = "kind_not_target"
 REASON_FILLED = "filled"
 REASON_FAULTY = "faulty"
@@ -40,7 +40,7 @@ REASON_NOT_FOUND = "not_found"
 
 @dataclass(frozen=True)
 class Target:
-    """Kolun gideceği tek bir nokta."""
+    """A single point the arm will go to."""
 
     model_name: str
     pose_in_world: Pose
@@ -49,7 +49,7 @@ class Target:
 
 @dataclass(frozen=True)
 class Skipped:
-    """Hedef olabilecekken atlanan delik ve sebebi."""
+    """A hole that could have been a target but was skipped, and why."""
 
     model_name: str
     reason: str
@@ -64,17 +64,17 @@ class TargetList:
 
 
 def select(pose_fit: Fit, model: PartModel, vision_cfg: dict[str, Any]) -> TargetList:
-    """Oturtmadan sıralı hedef listesi üretir.
+    """Produces the ordered target list from the fit.
 
-    Bir delik hedeftir ancak ve ancak:
-      1. modelde tipi hedef ise (vida; pim ve geçiş değil),
-      2. görüntüde bulunmuşsa,
-      3. durumu boş ise (dolu delik hedef tipinde olsa da atlanır),
-      4. tespitin güveni eşiği geçiyorsa.
+    A hole is a target if and only if:
+      1. its kind in the model is a target (screw; not pin or through),
+      2. it was found in the image,
+      3. its state is empty (a filled hole is skipped even if of a target kind),
+      4. the confidence of the detection passes the threshold.
 
-    Oturtma geçersiz ya da belirsizse hedef üretilmez. Belirsiz oturtmada
-    kimlikler karışmış olabilir; "muhtemelen doğrudur" diye kol göndermek,
-    yanlış deliğe vida sıkmaktır.
+    An invalid or ambiguous fit produces no targets. With an ambiguous fit the
+    identities may be mixed up; sending the arm because it is "probably right" means
+    driving a screw into the wrong hole.
     """
     if not pose_fit.valid or pose_fit.part_pose_in_world is None:
         return TargetList((), (), False, pose_fit.reason)
@@ -108,10 +108,10 @@ def select(pose_fit: Fit, model: PartModel, vision_cfg: dict[str, Any]) -> Targe
         targets.append(
             Target(
                 model_name=hole.name,
-                # Konum HAM TESPİTTEN DEĞİL, oturtmadan türetilir. Ölçüldü:
-                # ham tespit 0.078 mm ort / 0.297 mm en kötü, oturtulmuş
-                # 0.033 / 0.101 mm. Kazanç sqrt(n)'den geliyor — tek deliğin
-                # gürültüsü yerine bütün deliklerin ortalaması kullanılıyor.
+                # The position is derived from the fit, not from the raw detection.
+                # Measured: raw detection 0.078 mm mean / 0.297 mm worst, fitted
+                # 0.033 / 0.101 mm. The gain comes from sqrt(n): the average over all
+                # holes is used instead of the noise of one.
                 pose_in_world=hole_pose(
                     pose_fit.part_pose_in_world, hole, top_surface_z_in_part
                 ),
@@ -119,9 +119,10 @@ def select(pose_fit: Fit, model: PartModel, vision_cfg: dict[str, Any]) -> Targe
             )
         )
 
-    # Modelde olup görüntüde bulunamayan hedef tipi delikler: delik
-    # açılmamış, tıkanmış ya da kapanmış olabilir. Modelsiz bir hatta bu
-    # bilgi HİÇ elde edilemez — eksik delik sessizce atlanırdı.
+    # Target kind holes that are in the model but not in the image: the hole may
+    # not be drilled, or may be blocked or closed. On a line without a model
+    # this information can never be had; a missing hole would be passed over
+    # silently.
     not_found = set(pose_fit.missing_model_holes)
     for hole in model.holes:
         if hole.name in not_found and hole.target:
@@ -141,7 +142,7 @@ def select(pose_fit: Fit, model: PartModel, vision_cfg: dict[str, Any]) -> Targe
 
 
 def hole_pose(part_pose_in_world: Pose, hole: HoleModel, top_surface_z_in_part: float) -> Pose:
-    """Model deliğini parça pozuyla dünyaya taşır — delik ağzının merkezi."""
+    """Takes a model hole into the world with the part pose: centre of the hole mouth."""
     hole_pose_in_part = Pose(
         position_m=(
             hole.center_xy_in_part_m[0],

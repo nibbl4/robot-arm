@@ -1,10 +1,10 @@
-"""Hedef listesinin tamamını dolaşan bileşik yetenek.
+"""Composite skill that visits the whole target list.
 
-Döngü neden burada, senaryo tarifinde değil: tarif düz kalmalı. Tarife
-döngü, koşul ve değişken girdiği an YAML bir programlama diline dönüşür ve
-"senaryo kod değil, tariftir" (PROJE.md §4) iddiası çöker. Tarif "hedefleri
-dolaş" der; kaç hedef olduğu, hangi sırayla gidileceği, biri düşerse ne
-olacağı buranın bilgisidir.
+Why the loop is here and not in the scenario recipe: the recipe has to stay
+flat. The moment loops, conditions and variables enter it, YAML turns into a
+programming language and the claim "a scenario is a recipe, not code"
+(PROJE.md §4) collapses. The recipe says "visit the targets"; how many there
+are, in which order and what happens if one fails is knowledge of this module.
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ from skills.results import (
 
 _logger = logging.getLogger(__name__)
 
-# Bir delik düşerse ne olacak.
+# What happens if a hole fails.
 ON_ERROR_SKIP = "skip_and_continue"
 ON_ERROR_STOP = "stop"
 
@@ -49,17 +49,16 @@ def tour_targets(
     error_behaviour: str = ON_ERROR_SKIP,
     classes: Optional[ErrorClasses] = None,
 ) -> TourResult:
-    """Her hedefe sırayla dokunur.
+    """Touches every target in turn.
 
-    Varsayılan davranış **atla ve devam et**: sanayide bir deliğin
-    tutmaması olağandır, bütün çevrimi düşürmesi değil. Atlanan delik
-    sayılır ve sebebiyle raporlanır (PROJE.md §2 madde 7). `durdur`
-    seçeneği, hatanın parçayı bozabileceği işlemler için durur.
+    The default behaviour is skip and continue: in industry one hole failing is
+    normal, bringing down the whole cycle is not. A skipped hole is counted and
+    reported with its reason (PROJE.md §2 item 7). The `stop` option exists for
+    operations where an error could damage the part.
 
-    `siniflar` verilirse §4'ün üç hata sınıfı uygulanır (Faz 11):
-    müdahale gerektiren bir sebepte OPERATÖRE SORULUR, ölümcül sebepte
-    dolaşma durur. Verilmezse her sebep kurtarılabilir sayılır — yani
-    Faz 11 öncesinin davranışı.
+    With `classes`, the three error classes of §4 apply (phase 11): on a reason that
+    needs intervention the operator is asked, and on a fatal one the tour stops.
+    Without it every reason counts as recoverable, the behaviour before phase 11.
     """
     if not targets:
         return TourResult(False, REASON_NO_TARGET)
@@ -79,10 +78,11 @@ def tour_targets(
         log.warning(
             _logger, "target_skipped", hole=result.model_name, reason=result.reason
         )
-        # OPERATÖR DURDURMASI hata davranışını DİNLEMEZ (Faz 11). Varsayılan
-        # `atla_devam_et` burada da uygulansaydı kol durdurulduktan hemen sonra
-        # bir sonraki deliğe gider ve tuşun anlamı kalmazdı. Operatörün
-        # "turu bitir" cevabı ve ölümcül sınıf da aynı sebeple dinlenmez.
+        # An operator stop ignores the error behaviour (phase 11). If the default
+        # `skip_and_continue` applied here too, the arm would go to the next hole
+        # right after being stopped and the key would mean nothing. The operator's
+        # "end the round" answer and the fatal class are not overridden either, for
+        # the same reason.
         if interrupted or error_behaviour == ON_ERROR_STOP:
             break
 
@@ -110,23 +110,22 @@ def _try_one_target(
     touch_cfg: dict[str, Any],
     classes: ErrorClasses,
 ) -> tuple[TouchResult, bool]:
-    """Bir hedefe dokunur; müdahale sınıfı hatada operatöre sorar.
+    """Touches one target; asks the operator on an intervention class error.
 
-    İkinci dönüş değeri DOLAŞMANIN KESİLİP kesilmeyeceğidir. Ayrı taşınmak
-    zorunda: "bu delik düştü" ile "bu turda başka deliğe gidilmeyecek" iki
-    ayrı karardır ve ikincisi sebebe değil, sınıfa ve operatörün cevabına
-    bağlıdır.
+    The second return value says whether the tour should be cut. It has to be
+    carried separately: "this hole failed" and "no more holes in this round" are two
+    decisions, and the second depends not on the reason but on the class and the
+    operator's answer.
 
-    Yeniden deneme sayısı tarifle sınırlıdır (`max_retries`).
-    Sınırsız bırakılsaydı `auto_answer: retry` yazan bir tarif,
-    operatörsüz koşuda çevrimi sonsuz döngüye sokardı.
+    The number of retries is limited by the recipe (`max_retries`). Left unlimited,
+    a recipe with `auto_answer: retry` would put the cycle into an endless loop in a
+    run without an operator.
 
-    KURTARILABİLİR sınıf da artık tekrar dener (`max_auto_attempts`) ve
-    bu 2026-09-09'a kadar EKSİKTİ: kod o sınıfta doğrudan atlıyordu, yani
-    §4'ün "tekrar dene, atla" dediği yerde yalnız "atla" vardı. İki sayaç
-    AYRI tutulur — operatörün "yeniden dene"si ile otomatik deneme aynı
-    bütçeyi paylaşsaydı, bir hatada otomatik denemeler tükenir ve operatör
-    sonradan "dene" dediğinde hakkı kalmamış olurdu.
+    The recoverable class retries too (`max_auto_attempts`), and this was missing
+    until 2026-09-09: the code skipped straight away in that class, so where §4 says
+    "retry, skip" there was only "skip". The two counters are kept apart: had the
+    operator's "retry" and the automatic one shared a budget, automatic tries on one
+    error would use it up and leave the operator none when they later said "retry".
     """
     attempt = 0
     auto_attempt = 0
@@ -144,8 +143,8 @@ def _try_one_target(
             )
             return result, True
         if category != CLASS_INTERVENTION:
-            # Kurtarılabilir: operatöre SORULMADAN tekrar denenir, sonra
-            # atlanır. Ölümcül sınıf yukarıda döndü, buraya düşmez.
+            # Recoverable: retried without asking the operator, then skipped. The
+            # fatal class returned above and does not get here.
             if auto_attempt < classes.max_auto_attempts:
                 auto_attempt += 1
                 log.event(
@@ -168,6 +167,6 @@ def _try_one_target(
         if answer.choice == ANSWER_RETRY and attempt < classes.max_retries:
             attempt += 1
             continue
-        # Yeniden deneme hakkı bitti: atlanır. Sonsuza kadar denemek, bir
-        # deliğin bütün çevrimi tutmasıdır.
+        # Retries used up: skip. Retrying forever would let one hole hold the whole
+        # cycle.
         return result, False

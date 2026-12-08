@@ -1,16 +1,17 @@
-"""Tarama yeteneği: bak, anla, hedef listesi üret.
+"""Scan skill: look, understand, produce the target list.
 
-Sanayideki "önce git, sonra bak" kalıbı: kol bilinen bir poza yerleşir,
-orada durur, kamera oradan bakar. Hareket hâlindeyken kare almak, uçtaki
-kamerada görüntüyle pozun uyuşmaması demektir ve tespitler kayar.
+The industrial pattern "go first, then look": the arm settles at a known pose,
+stays there, and the camera looks from there. Grabbing a frame while moving means
+that, with a camera on the tip, image and pose do not match and the detections
+shift.
 
-Zincirin tamamı burada kapanır:
+The whole chain closes here:
 
-    tarama pozuna git → kare + kamera pozu (AYNI ANDA) → dedektör
-    → eşleştirici (kimlik) → hedef listesi (karar)
+    go to scan pose → frame + camera pose (at the same moment) → detector
+    → matcher (identity) → target list (decision)
 
-Üst katman yalnız listeyi görür; hangi tarama pozunun işe yaradığını,
-kaç poz denendiğini, oturtmanın neden reddedildiğini sonuç nesnesi taşır.
+The upper layer sees only the list; which scan pose worked, how many were tried
+and why a fit was rejected are carried by the result object.
 """
 
 from __future__ import annotations
@@ -24,7 +25,7 @@ from skills import targets as target_selector
 from skills import waiting
 from skills.cell import Cell
 from skills.gate import Decision
-from skills.motion import git
+from skills.motion import go
 from skills.results import (
     REASON_DRIVER_ERROR,
     REASON_INVALID_FIT,
@@ -42,12 +43,12 @@ _logger = logging.getLogger(__name__)
 
 
 def scan_part(cell: Cell, scan_cfg: dict[str, Any]) -> ScanResult:
-    """Tarama pozlarını sırayla dener, ilk başarılı sonucu döndürür.
+    """Tries the scan poses in order and returns the first successful result.
 
-    Birden çok poz denenmesinin sebebi tek bir bakış geometrisine körleşmemek:
-    plaka kenara yakın düştüğünde ya da bir delik kolun gölgesinde kaldığında
-    başka bir açıdan bakmak çözer. `first_success_is_enough` kapatılırsa hepsi
-    denenir ve en çok hedef üreten seçilir (çevrim süresi pahasına).
+    Several poses are tried so as not to depend on one viewing geometry: when the
+    plate lands near the edge or a hole is in the arm's shadow, looking from another
+    angle solves it. With `first_success_is_enough` off, all are tried and the one
+    producing most targets is chosen (at the cost of cycle time).
     """
     pose_names = list(settings.get(scan_cfg, "scan_poses"))
     first_is_enough = bool(settings.if_present(scan_cfg, "first_success_is_enough", True))
@@ -70,8 +71,8 @@ def scan_part(cell: Cell, scan_cfg: dict[str, Any]) -> ScanResult:
         if result.success and first_is_enough:
             return result
         if result.reason == REASON_OPERATOR_STOPPED:
-            # Sıradaki poz DENENMEZ: operatör durdurduysa başka bir açıdan
-            # bakmak da bir harekettir ve o da durdurulmuş sayılır.
+            # The next pose is not tried: if the operator stopped, looking from another
+            # angle is a motion too and counts as stopped.
             return result
         if best is None or len(result.targets) > len(best.targets):
             best = result
@@ -91,8 +92,8 @@ def _scan_at_one_pose(
     wait_s = float(settings.get(cell.cell_cfg, "scan.wait_s"))
     if wait_s > 0.0:
         if waiting.wait_duration(cell, wait_s) is not Decision.CONTINUE:
-            # Durulum beklemesi kesildi: kare alınmaz. Alınsaydı kol daha
-            # titrerken çekilmiş bir kareden hedef üretilirdi.
+            # The settling wait was cut: no frame is taken. Taking one would produce
+            # targets from a frame shot while the arm was still shaking.
             return ScanResult(
                 False,
                 REASON_OPERATOR_STOPPED,
@@ -100,7 +101,7 @@ def _scan_at_one_pose(
                 tried_pose_count=tried,
             )
 
-    # Poz ve kare AYNI ANDA alınır; arası açılırsa dünya koordinatları kayar.
+    # Pose and frame are taken at the same moment; a gap shifts the world coordinates.
     camera_pose_in_world = cell.camera.get_pose_in_world()
     frame = cell.camera.capture_frame()
     detections, diagnostics = _find(cell, frame, camera_pose_in_world)
@@ -151,22 +152,20 @@ def _scan_at_one_pose(
 
 
 def _find(cell: Cell, frame, camera_pose_in_world: Pose):
-    """Tespitleri ve -- dedektör verebiliyorsa -- o karenin tanısını alır.
+    """Gets the detections and, if the detector can provide them, the frame diagnostics.
 
-    Tanı İSTEĞE BAĞLI bir yetenektir ve bu bilinçli: "yüzey parlaklığı" ya
-    da "doygunluk oranı" klasik eşiklemeye özgü kavramlardır, öğrenme
-    tabanlı bir dedektörde karşılıkları yoktur (vision/diagnostics.py:111-116).
-    Zorunlu bir metot onu bu sayıları UYDURMAYA zorlardı. Çağıran soruyor,
-    yoksa tanısız çalışıyor.
+    Diagnostics are an optional ability, on purpose: "surface brightness" or
+    "saturation ratio" are concepts of classical thresholding with no counterpart in
+    a learned detector (vision/diagnostics.py). A required method would force it to
+    make these numbers up. The caller asks, and otherwise works without.
 
-    `TaniVerebilen` `runtime_checkable` olduğu için `isinstance` yalnız
-    metot VARLIĞINA bakar; belgelenen kullanım da bu.
+    Since `DiagnosticsProvider` is `runtime_checkable`, `isinstance` only looks at
+    whether the method exists, which is the documented use.
 
-    ÜRETİM DEDEKTÖRÜNDE İKİ YOL AYNI KODDUR: `PlakaDedektoru.bul`
-    (plaka_dedektoru.py:137) gövdesi `return self.bul_ve_tani(...)[0]`.
-    Yani bu değişiklik §3 rakamlarını kıpırdatamaz ve
-    tests/test_detector_synthetic.py:480 iki yolun float eşitliğini zaten
-    koruyor. Kıpırdarsa dedektörde bir ayrışma var demektir.
+    In the production detector the two paths are the same code: the body of
+    `PlateDetector.find` is `return self.find_and_diagnose(...)[0]`. So this cannot
+    move the §3 numbers, and tests/test_detector_synthetic.py already guards the
+    float equality of the two paths. If they move, the detector has diverged.
     """
     intrinsics_of = cell.camera.intrinsics_of()
     if isinstance(cell.detector, DiagnosticsProvider):
@@ -178,22 +177,22 @@ def _find(cell: Cell, frame, camera_pose_in_world: Pose):
 
 
 def go_to_scan_pose(cell: Cell, scan_pose: dict) -> str:
-    """Kolu tarama pozuna götürür — önce başlangıç duruşundan geçerek.
+    """Takes the arm to a scan pose, passing through the start posture first.
 
-    Başarılıysa `tamam`, değilse başarısızlık SEBEBİ döner. Sebep taşınmak
-    zorunda: operatör durdurması ile erişilemeyen bir poz aynı şey değildir
-    ve ikincisinde sıradaki tarama pozu denenir, birincisinde denenmez.
+    Returns `ok` on success and otherwise the failure reason. The reason has to be
+    carried: an operator stop and an unreachable pose are not the same thing, and
+    the next scan pose is tried for the second but not the first.
 
-    **PUBLIC, çünkü ikinci tüketicisi var** (Faz 18 PR 5): öğretme yeteneği
-    de aynı pozlara aynı şekilde gidiyor ve bugüne kadar bunun bir KOPYASINI
-    taşıyordu. Kopya, öğretme yolunda operatör durdurmasını bool'a düşürüp
-    sürücü arızasından ayırt edilemez kılmıştı. Tek fonksiyon = tek sözleşme.
+    Public because it has a second consumer (phase 18, PR 5): the teaching skill
+    goes to the same poses in the same way and used to carry a copy of this. The
+    copy reduced an operator stop on the teaching path to a bool, indistinguishable
+    from a driver fault. One function means one contract.
 
-    Ters kinematik yerel bir çözücüdür ve mevcut eklem durumundan tohumlanır;
-    bir tarama pozundan diğerine doğrudan geçildiğinde bilek limite dayanıp
-    çözüm bulunamayabiliyor (ölçüldü, config/cell.yaml'daki not). Bilinen bir
-    duruştan gitmek diziyi belirlenimci kılar — aynı senaryo her koşuda aynı
-    yolu izler, bu da ölçümün tekrarlanabilirliğinin şartıdır.
+    Inverse kinematics is a local solver seeded from the current joint state; moving
+    straight from one scan pose to another, the wrist can hit its limit and find no
+    solution (measured, note in config/cell.yaml). Going from a known posture makes
+    the sequence deterministic: the same scenario follows the same path on every
+    run, which repeatable measurement requires.
     """
     return_reason = return_to_start(cell)
     if return_reason != REASON_OK:
@@ -201,21 +200,21 @@ def go_to_scan_pose(cell: Cell, scan_pose: dict) -> str:
     target = Pose.from_rpy(
         settings.get(scan_pose, "position_m"), settings.get(scan_pose, "rpy_rad")
     )
-    result = git(cell, cell.base_to_world(target))
+    result = go(cell, cell.base_to_world(target))
     return REASON_OK if result.success else result.reason
 
 
 def return_to_start(cell: Cell) -> str:
-    """Kolu ayardaki başlangıç eklem duruşuna götürür.
+    """Takes the arm to the start joint posture from settings.
 
-    Eklem uzayında gidilir: ters kinematik gerekmez, dolayısıyla çözümsüz
-    kalma ihtimali yoktur. Bir çevrim bittiğinde ve hata sonrası toparlanmada
-    dönülecek bilinen nokta budur.
+    It moves in joint space: no inverse kinematics is needed, so it cannot fail to
+    solve. This is the known point to return to when a cycle ends and when
+    recovering from an error.
 
-    **BOOL DEĞİL SEBEP DÖNER** (Faz 11). Başarılıysa `tamam`. `if not ...`
-    biçiminde çağrılırsa hiçbir hata yakalanmaz — her sebep dolu bir metindir
-    ve doğrudur. Sebep bool'un yerine geçti çünkü operatör durdurması ile
-    sürücü hatası aynı şey değildir: birincisi bir karar, ikincisi bir arıza.
+    It returns a reason, not a bool (phase 11): `ok` on success. Called as
+    `if not ...` it catches no error, since every reason is a non-empty string and
+    therefore true. The reason replaced the bool because an operator stop and a
+    driver error are not the same: one is a decision, the other a fault.
     """
     try:
         target_angles = settings.get(cell.robot_cfg, "robot.start_joint_angles_rad")
@@ -224,9 +223,9 @@ def return_to_start(cell: Cell) -> str:
             decision = waiting.wait_for_motion(cell)
             if decision is Decision.CONTINUE:
                 break
-            # Eklem uzayında gidiliyor: yeniden komutlamak için koruma
-            # denetimine gerek yok, çünkü hedef duruş sabit ve bilinen
-            # noktadır — git() ile aradaki fark budur.
+            # This is a joint space move: no guard check is needed to command it again,
+            # since the target posture is fixed and known, which is the difference from
+            # go().
             if decision is Decision.STOP or cell.gate.wait_to_resume() is Decision.STOP:
                 log.warning(_logger, "return_to_start_stopped")
                 return REASON_OPERATOR_STOPPED
