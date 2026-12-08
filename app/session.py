@@ -38,13 +38,13 @@ _logger = logging.getLogger("app.session")
 
 
 class SessionState(Enum):
-    OFF = "kapali"
-    CALIBRATION = "kalibrasyon"
-    READY = "hazir"
-    RUNNING = "calisiyor"
-    STOPPED = "durduruldu"
-    ERROR = "hata"
-    EMERGENCY_STOP = "acil_stop"
+    OFF = "off"
+    CALIBRATION = "calibration"
+    READY = "ready"
+    RUNNING = "running"
+    STOPPED = "stopped"
+    ERROR = "error"
+    EMERGENCY_STOP = "emergency_stop"
 
 
 # Geçiş tablosu: hangi durumdan hangilerine geçilebilir.

@@ -44,7 +44,7 @@ _SEED = 20260904
 def setup_state(robot_cfg, cell_cfg):
     # Ayarlar tests/conftest.py'den geliyor (Faz 18 PR 6g). Bu dosya yüklenen
     # sözlüğü KOPYALAMADAN değiştiriyordu; fixture artık kopyalıyor.
-    part_cfg = settings.load(str(settings.get(cell_cfg, "hucre.parca.tanim_dosyasi")))
+    part_cfg = settings.load(str(settings.get(cell_cfg, "cell.part.definition_file")))
 
     arm = factory.make_robot_driver(robot_cfg, cell_cfg)
     arm.connect()
@@ -54,16 +54,16 @@ def setup_state(robot_cfg, cell_cfg):
     twin = Twin(robot_cfg, cell_cfg, part_cfg)
     twin.put_part(part_pose)
     model = collision.ArmModel.from_settings(
-        settings.load(str(settings.get(robot_cfg, "robot.tasarim_dosyasi"))),
-        settings.load(str(settings.get(cell_cfg, "alet.tanim_dosyasi"))),
+        settings.load(str(settings.get(robot_cfg, "robot.design_file"))),
+        settings.load(str(settings.get(cell_cfg, "tool.definition_file"))),
     )
     obstacles = _obstacles_to_boxes(cell_cfg, part_cfg, part_pose)
     limits = arm.joint_limits_rad()
-    start = settings.get(robot_cfg, "robot.baslangic_eklem_acilari_rad")
+    start = settings.get(robot_cfg, "robot.start_joint_angles_rad")
     try:
         yield {
             "ikiz": twin, "model": model, "engeller": obstacles,
-            "limitler": limits, "baslangic": start,
+            "limits": limits, "baslangic": start,
         }
     finally:
         arm.disconnect()
@@ -72,7 +72,7 @@ def setup_state(robot_cfg, cell_cfg):
 
 def _model_structural(setup_state) -> set:
     """Modelin kendi türettiği yapısal + cıvatalı çiftler."""
-    mount = next(e for e in setup_state["engeller"] if e.name == "masa")
+    mount = next(e for e in setup_state["engeller"] if e.name == "table")
     return setup_state["model"].structural_pairs(setup_state["baslangic"]) | collision.bolted_pairs(
         setup_state["model"], setup_state["baslangic"], mount, 0.002
     )
@@ -87,13 +87,13 @@ def test_structural_pairs_match_pybullet_measurement(setup_state) -> None:
     Model uç noktası paylaşımına bakıyor; bu test o kuralın ölçümle aynı
     kümeyi verdiğini sabitler.
 
-    `link_1 <-> masa` de bu kümededir ve anlamı şudur: kaide sütunu masadan
+    `link_1 <-> table` de bu kümededir ve anlamı şudur: kaide sütunu masadan
     hiçbir duruşta ayrılmaz — çünkü robot ona CIVATALIDIR. PyBullet bunu
     adım 0'da ölçmüştü; üretim sahnesinde aynı gerçeğin temas kısıtı olarak
     durduğu ise Faz 10 adım 1c'de bulundu (PROJE.md §3).
     """
     measured = set(
-        setup_state["ikiz"].find_structural_pairs(setup_state["limitler"], 200, _SEED).keys()
+        setup_state["ikiz"].find_structural_pairs(setup_state["limits"], 200, _SEED).keys()
     )
     derived = _model_structural(setup_state)
     assert {_pair_key(a) for a in derived} == {_pair_key(a) for a in measured}
@@ -107,7 +107,7 @@ def test_model_gives_no_false_clear_against_pybullet(setup_state) -> None:
     yakalar. Ölçülen (500 duruş): yanlış-temiz 0, karar bandında en iyimser
     -0.012 mm, ortalama karamsarlık 12.9 mm.
     """
-    setup_state["ikiz"].find_structural_pairs(setup_state["limitler"], 200, _SEED)
+    setup_state["ikiz"].find_structural_pairs(setup_state["limits"], 200, _SEED)
     structural = _model_structural(setup_state)
     picker = random.Random(_SEED)
 
@@ -115,7 +115,7 @@ def test_model_gives_no_false_clear_against_pybullet(setup_state) -> None:
     most_optimistic = -math.inf
     compared = 0
     for _ in range(120):
-        configuration = [picker.uniform(lower, upper) for lower, upper in setup_state["limitler"]]
+        configuration = [picker.uniform(lower, upper) for lower, upper in setup_state["limits"]]
         setup_state["ikiz"].set_configuration(configuration)
         actual = {
             _pair_key(name): clearance
@@ -178,13 +178,13 @@ def test_capsule_box_sampling_never_exceeds_truth() -> None:
     çok ince (0.05 mm) örneklemeyi karşılaştırarak sınar.
     """
     box = collision.Box.from_pose(
-        "masa", Pose.from_rpy([0.0, 0.0, 0.0], [0.0, 0.3, 0.0]), [0.4, 0.4, 0.1]
+        "table", Pose.from_rpy([0.0, 0.0, 0.0], [0.0, 0.3, 0.0]), [0.4, 0.4, 0.1]
     )
     picker = random.Random(_SEED)
     for _ in range(200):
         a = np.array([picker.uniform(-0.5, 0.5) for _ in range(3)])
         b = np.array([picker.uniform(-0.5, 0.5) for _ in range(3)])
-        capsule = collision.Capsule("uzuv", a, b, picker.uniform(0.005, 0.05))
+        capsule = collision.Capsule("link", a, b, picker.uniform(0.005, 0.05))
         coarse = collision.capsule_box_distance_m(capsule, box, 0.005)
         thin = collision.capsule_box_distance_m(capsule, box, 0.00005)
         assert coarse <= thin + 1e-12, (

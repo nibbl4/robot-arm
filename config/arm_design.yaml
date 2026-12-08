@@ -1,4 +1,4 @@
-# Kolun TASARIM tarifi — urdf/kol.urdf bu dosyadan ÜRETİLİR.
+# Kolun TASARIM tarifi — urdf/arm.urdf bu dosyadan ÜRETİLİR.
 #
 # NEDEN URDF ELLE YAZILMIYOR: docs/CODING_RULES.md "kodda sabit sayı olmaz, hepsi
 # config/ altındaki YAML dosyalarında" diyor. Elle yazılmış bir URDF tam
@@ -13,15 +13,15 @@
 #
 # Birimler: metre ve radyan.
 
-tasarim:
+design:
   # Hangi parça için boyutlandırıldığı. Erişim bunun çıktısıdır.
-  parca_dosyasi: parts/plaka_kucuk.yaml
+  part_file: parts/plate_small.yaml
 
-  gorus:
+  view_requirements:
     # Yerleşim zarfının en dış noktası kareye bu kadar payla girmeli.
     # ÖLÇÜLMÜŞ DAYANAK: bugünkü tarama_merkez pozunda ölçülen pay 59.0 px ve
     # o pozda 600 delikte kaçırma sıfır. 40 px onun altında ama sıfırdan uzak.
-    asgari_kenar_payi_piksel: 40.0
+    min_edge_margin_px: 40.0
 
     # Kısıt kamera YAW'INDAN BAĞIMSIZ uygulanır: zarfın çevrel yarıçapı her
     # iki görüntü ekseninde de paya sığmalı.
@@ -30,41 +30,41 @@ tasarim:
     # (cell.yaml). Yaw'a bağlı bir FOV payı, braket yüzünden yaw değiştiği gün
     # sessizce daralır. Bedeli ölçüldü: hizalı kısıt 0.360 m kamera mesafesi
     # isterken yaw'dan bağımsızı 0.489 m istiyor (ölçek 1.00'da).
-    yaw_bagimsiz: true
+    yaw_independent: true
 
-  yerlesim:
+  placement:
     # J1 sütunu + J2 gövdesinin yarıçapı. PASS-1 VARSAYIMI: basılmış küçük
     # bir omuz gövdesi. Faz 8.2'de URDF çıkınca PyBullet ile ölçülüp
     # düzeltilecek (bugünkü kamera braketi de böyle ölçülmüştü, cell.yaml).
-    govde_yaricapi_m: 0.060
+    body_radius_m: 0.060
     # Gövde ile plakanın gezinme alanı arasındaki asgari boşluk.
-    govde_plaka_boslugu_m: 0.020
+    body_plate_clearance_m: 0.020
 
     # Omuz (J2 ekseni) çalışma yüzeyinin en az bu kadar üstünde olmalı.
     # ÖLÇÜLDÜ, seçilmedi: kısıt konmayınca eniyileme omuzu yüzeyin 45-60 mm
     # üstüne indiriyor ve üst kol masayı sıyırıyor. Bedeli ölçüldü —
     # 0.06 -> 0.15 m tabanı erişimi %8 artırıyor (0.301 -> 0.338 m).
-    asgari_omuz_yuksekligi_m: 0.150
+    min_shoulder_height_m: 0.150
 
-  erisim_bandi:
+  reach_band:
     # Çalışma hacmindeki her nokta omuzdan bu oranlar arasında dursun.
     # ust_oran: tam açılmada dirsek tekilliği ve kartezyen hız patlaması.
     # alt_oran: tam katlanmada kol kendi üstüne kapanır.
-    alt_oran: 0.35
-    ust_oran: 0.90
+    lower_ratio: 0.35
+    upper_ratio: 0.90
 
-  uzuvlar:
+  links:
     # J4 ekseni ile flanş yüzü arası. J5 tahriki ve rulmanı buraya sığmalı.
     # PASS-1 VARSAYIMI; mekanik Faz 12'de kesinleşir.
-    bilek_m: 0.070
+    wrist_m: 0.070
     # Üst kol / ön kol oranı. 1.0 çalışma halkasını en geniş yapar ve
     # katlanma sınırını en küçük tutar.
-    ust_on_kol_orani: 1.0
+    upper_fore_ratio: 1.0
     # Uzunluklar bu adıma yuvarlanır: basılmış parçada 0.1 mm'lik bir
     # ayrıntının karşılığı yok, ama sayı belgede 12 basamak durmasın.
-    yuvarlama_m: 0.001
+    rounding_m: 0.001
 
-  kamera_braketi:
+  camera_bracket:
     # Kamera merceğinin alet ekseninden radyal uzaklığı.
     # ÖLÇÜLDÜ (PASS-2, 2026-09-05). Yöntem eskisiyle aynı: kamera gövdesi
     # 29x29x55 mm kutu olarak modellenip beş duruşta (başlangıç + dört tarama
@@ -101,9 +101,9 @@ tasarim:
     # gövdesiydi (link_6); bizim bileğimiz 28 mm yarıçapında ince bir tüp,
     # bu yüzden aynı boşluk 100 mm yerine 70 mm'de elde ediliyor. Sayıyı
     # eski koldan taşımak 30 mm gereksiz erişim maliyeti olurdu.
-    yanal_yaricap_m: 0.070
+    lateral_radius_m: 0.070
     # Kamera flanşın bu kadar gerisinde (alet ekseni boyunca).
-    eksenel_geri_m: 0.060
+    axial_setback_m: 0.060
 
     # KAMERA GÖVDESİNİN KABA ÇARPIŞMA KUTUSU. Yukarıdaki bütün boşluk
     # ölçümleri bu kutuyla yapıldı ama sayı hiçbir ayar dosyasında
@@ -116,7 +116,7 @@ tasarim:
     # Kutunun merkezi kamera merceğinin başlangıç noktasındadır (yukarıdaki
     # ölçümlerin varsaydığı düzen: 70 mm yarıçapta en yakın yüz alet
     # ekseninden 70 - 29/2 = 55.5 mm uzakta kalır).
-    govde_boyut_m: [0.029, 0.029, 0.055]
+    body_size_m: [0.029, 0.029, 0.055]
 
     # BRAKET + KAMERANIN KUTLESI. PASS-1 VARSAYIMI, olcum DEGIL: 29x29x55 mm
     # bir kamera modulu (~0.04 kg) ile onu tasiyan basilmis braket (~0.04 kg).
@@ -130,26 +130,26 @@ tasarim:
     #
     # KARAR TEK TAHMINE ASILI DEGIL: J2 torku 0.04 / 0.08 / 0.12 kg icin
     # olculur ve ucu de PROJE.md §5'e yazilir.
-    kutle_kg: 0.08
+    mass_kg: 0.08
 
-  govde:
+  body:
     # URDF'in çarpışma ve atalet gövdeleri bu kesitlerden ÜRETİLİR.
     # PASS-1 VARSAYIMI: basılmış kutu profil. Faz 12'de CAD'den ölçülen
     # kütle ve atalet ile değiştirilecek (PROJE.md §8: gerçek koldan ölçülen
     # parametreler düzenli olarak modele geri yazılır).
-    kaide_yaricapi_m: 0.060        # tasarim.yerlesim.govde_yaricapi_m ile aynı olmalı
-    ust_kol_kesiti_m: [0.050, 0.040]
-    on_kol_kesiti_m: [0.044, 0.036]
-    bilek_yaricapi_m: 0.028
+    pedestal_radius_m: 0.060        # tasarim.yerlesim.govde_yaricapi_m ile aynı olmalı
+    upper_arm_section_m: [0.050, 0.040]
+    forearm_section_m: [0.044, 0.036]
+    wrist_radius_m: 0.028
     # Basılmış parça içi boştur; katı PETG yoğunluğu (1270) buraya yazılamaz.
     # Duvar + %20 dolgu için etkin yoğunluk.
-    etkin_yogunluk_kg_m3: 420.0
+    effective_density_kg_m3: 420.0
     # Her eklemde motor + kayış kasnağı, nokta kütle olarak eklem merkezinde.
-    motor_kutlesi_kg: 0.28
+    motor_mass_kg: 0.28
     # Bilekteki iki küçük eksen daha hafif tahrik edilir.
-    bilek_motor_kutlesi_kg: 0.10
+    wrist_motor_mass_kg: 0.10
 
-  tahrik:
+  drive:
     # TAHRİK ARTIK TÜRETİLİYOR, ELLE YAZILMIYOR (2026-09-07, Faz 12 adım 0b).
     #
     # NEDEN DEĞİŞTİ: `azami_kuvvet_nm` ve `azami_hiz_rad_s` iki BAĞIMSIZ elle
@@ -172,9 +172,9 @@ tasarim:
     # PASS-1 VARSAYIMI, Faz 13'te veri sayfasından yazılacak. Kaynağı eski
     # yorumun kendi ifadesiydi: "NEMA17 5:1 -> 1.57 Nm, 8:1 -> 2.51 Nm",
     # yani zımnen 0.314 Nm'lik bir motor.
-    motor_tork_nm: 0.314
+    motor_torque_nm: 0.314
     # Güvenli adım hızı. NEMA17 200 adım/tur, ~10 tur/s.
-    motor_azami_tur_s: 10.0
+    motor_max_rev_s: 10.0
 
     # --- GİRDİ: eklem başına redüksiyon -----------------------------------
     # Bugün hepsi 8:1 ve bu bir SEÇİM DEĞİL, eski tek-değerli ayarın birebir
@@ -189,7 +189,7 @@ tasarim:
     # GT2'de 20 diş -> 120 diş zaten ⌀76 mm bir kasnak. 16:1 gibi oranlar
     # İKİ KADEME ister. Ucuz planet redüktör seçenek DEĞİL: boşluğu 0.5-1.5°,
     # PROJE.md §13'ün türettiği sınır ise 0.076°.
-    reduksiyon:
+    gear_ratio:
       j1: 8.0
       j2: 8.0
       j3: 8.0
@@ -200,8 +200,8 @@ tasarim:
     # --- GİRDİ: yuvarlama ve sınır ----------------------------------------
     # Uzuv boylarındaki `yuvarlama_m` ile aynı gerekçe: türetilen sayı
     # belgede 12 basamak durmasın. 0.314 x 8 = 2.512 -> 2.5 Nm.
-    yuvarlama_nm: 0.1
-    yuvarlama_rad_s: 0.1
+    rounding_nm: 0.1
+    rounding_rad_s: 0.1
 
     # Türetilen hız tavanı bu sayıyla SINIRLANIR.
     #
@@ -221,7 +221,7 @@ tasarim:
     #
     # DİKKAT: yüksek redüksiyonda BAĞLAYICI OLAN BU DEĞİL motordur. 16:1'de
     # türetilen tavan zaten 3.93 rad/s, yani 6.0 sınırı hiç devreye girmez.
-    azami_hiz_siniri_rad_s: 6.0
+    max_speed_limit_rad_s: 6.0
 
     # --- ÇIKTI ------------------------------------------------------------
     # Eklem başına hız ve kuvvet, kinematics/generate_urdf.py tarafından yukarıdaki
@@ -281,7 +281,7 @@ tasarim:
     # J3 de döner). Ya avara kasnakla mekanik olarak sıfırlanır ya da eklem
     # eşlemesinde doğrusal bir terimle karşılanır. Terim doğrusal olduğu için
     # kapalı form IK bundan etkilenmez (kinematics/analytic.py).
-    motor_yerlesimi:
+    motor_placement:
       j1: j1
       j2: j2
       j3: j3
@@ -289,17 +289,17 @@ tasarim:
       j5: j5
       j6: j6        # yalnız rpr bileğinde kullanılır
 
-  eklem_payi:
+  joint_margin:
     # Ölçülen çalışma aralığının üstüne konan pay. Limit, ölçülen aralığın
     # tam sınırına konmaz: IK ara noktalarda bir tık dışarı taşabilir.
-    aci_payi_rad: 0.35
+    angle_margin_rad: 0.35
     # J5 için ayrı: tarama pozlarının yaw çeşitliliği buradan gelir ve
     # bugünkü küme J5'ten 130.2 derece istiyor (cell.yaml'dan hesaplandı).
-    j5_asgari_rad: 2.618        # 150 derece
+    j5_min_rad: 2.618        # 150 derece
 
 # --- BURADAN AŞAĞISI TÜRETİLMİŞTİR (app/derive_design.py) --------------------
-kol:
-  ad: kucuk_kol_v1
+arm:
+  name: small_arm_v1
 
   # pr  -> J4 pitch + J5 roll            = 5 eksen  (BUGÜN İNŞA EDİLEN)
   # rpr -> J4 roll + J5 pitch + J6 roll  = 6 eksen  (küresel bilek, ileride)
@@ -308,7 +308,7 @@ kol:
   # flanşa fazladan bir pitch eklemek küresel bilek vermez ve kapalı form
   # IK'i kaybettirir. Bedeli açık: tool0'ın yeri değişir, §3 ölçümleri
   # yeniden koşulur — ama alet dosyaları ve kodun tek satırı değişmez.
-  bilek: pr
+  wrist: pr
 
   # ÖLÇÜLDÜ/TÜRETİLDİ, seçilmedi (app/derive_design.py, 2026-09-05).
   # Türetme zinciri: delik örüntüsü + yerleşim toleransı -> zarf -> kamera
@@ -327,11 +327,11 @@ kol:
   # TCP değil BİLEK noktasıdır, alet dik aşağı bakarken bilek TCP'nin 70 mm
   # üstündedir. İlk model bunu atlamış, 0.338 m demişti; aracın kendi
   # tutarlılık kontrolü iki noktanın çözülemediğini söyleyince bulundu.
-  uzuvlar:
-    kaide_m: 0.150      # taban yüzeyi -> J2 ekseni
-    ust_kol_m: 0.153    # J2 -> J3
-    on_kol_m: 0.153     # J3 -> J4
-    bilek_m: 0.070      # J4 -> tool0 yüzü
+  links:
+    pedestal_m: 0.150      # taban yüzeyi -> J2 ekseni
+    upper_arm_m: 0.153    # J2 -> J3
+    forearm_m: 0.153     # J3 -> J4
+    wrist_m: 0.070      # J4 -> tool0 yüzü
 
   # Limitler ÖLÇÜLEN çalışma aralığının üstüne pay konarak yazıldı; tersi,
   # sonradan ölçüme uydurulacak bir sayı uydurmak olurdu.
@@ -352,10 +352,10 @@ kol:
   # tarama pozlarının yaw çeşitliliğidir; bugünkü küme j5'ten 130.2 derece
   # istiyor, tasarim.eklem_payi.j5_asgari_rad 150 derece veriyor.
   # KOL eklemleri — her iki bilek tipinde ortaktır.
-  eklemler:
-    - {ad: j1, eksen: [0, 0, 1], alt_limit_rad: -0.9880, ust_limit_rad:  0.9880}
-    - {ad: j2, eksen: [0, 1, 0], alt_limit_rad: -0.5892, ust_limit_rad:  1.8055}
-    - {ad: j3, eksen: [0, 1, 0], alt_limit_rad:  0.5516, ust_limit_rad:  2.7887}
+  joints:
+    - {name: j1, axis: [0, 0, 1], lower_limit_rad: -0.9880, upper_limit_rad:  0.9880}
+    - {name: j2, axis: [0, 1, 0], lower_limit_rad: -0.5892, upper_limit_rad:  1.8055}
+    - {name: j3, axis: [0, 1, 0], lower_limit_rad:  0.5516, upper_limit_rad:  2.7887}
 
   # BİLEK MODÜLÜ. Ayrı durmasının sebebi eksenlerin değişmesi: pr'de j4 bir
   # PITCH eksenidir, rpr'de bir ROLL eksenidir. Yani 6 eksene geçiş flanşa
@@ -367,16 +367,16 @@ kol:
   # inşa edilmiyor, ölçüm de koşulmuyor. Üreticinin o dalı ürettiği test
   # ediliyor, sayıların doğruluğu değil. Gerçekten kurulacağı gün
   # app/derive_design.py rpr için yeniden koşulur.
-  bilek_eklemleri:
+  wrist_joints:
     pr:
-      - {ad: j4, eksen: [0, 1, 0], alt_limit_rad: -0.5175, ust_limit_rad:  1.8796}
-      - {ad: j5, eksen: [0, 0, 1], alt_limit_rad: -2.6714, ust_limit_rad:  2.6714}
+      - {name: j4, axis: [0, 1, 0], lower_limit_rad: -0.5175, upper_limit_rad:  1.8796}
+      - {name: j5, axis: [0, 0, 1], lower_limit_rad: -2.6714, upper_limit_rad:  2.6714}
     rpr:
-      - {ad: j4, eksen: [0, 0, 1], alt_limit_rad: -2.6180, ust_limit_rad:  2.6180}
-      - {ad: j5, eksen: [0, 1, 0], alt_limit_rad: -2.0944, ust_limit_rad:  2.0944}
-      - {ad: j6, eksen: [0, 0, 1], alt_limit_rad: -2.6180, ust_limit_rad:  2.6180}
+      - {name: j4, axis: [0, 0, 1], lower_limit_rad: -2.6180, upper_limit_rad:  2.6180}
+      - {name: j5, axis: [0, 1, 0], lower_limit_rad: -2.0944, upper_limit_rad:  2.0944}
+      - {name: j6, axis: [0, 0, 1], lower_limit_rad: -2.6180, upper_limit_rad:  2.6180}
 
   # Kolun bilinen bir başlangıç duruşu. j2+j3+j4 = pi, yani alet dik aşağı;
   # kol çalışma hacminin ortasına bakar. Ters kinematik daima kolun o anki
   # duruşundan tohumlanır, bu yüzden başlangıcın makul olması gerekir.
-  baslangic_eklem_acilari_rad: [0.0, 0.6981, 1.3963, 1.0472, 0.0]
+  start_joint_angles_rad: [0.0, 0.6981, 1.3963, 1.0472, 0.0]

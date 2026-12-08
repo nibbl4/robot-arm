@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
 
 from ui import fonts
 from ui import inspection_view as view
-from ui.hmi_shell import Page, panel_yap
+from ui.hmi_shell import Page, make_panel
 
 _COLUMNS = ("Saat", "Tür", "Olay")
 
@@ -39,21 +39,21 @@ class EventPage(Page):
         max_quantity: int,
         parent=None,
     ) -> None:
-        super().__init__("olaylar", "Olaylar", "olaylar", (), parent)
+        super().__init__("events", "Olaylar", "events", (), parent)
         self._r = palet
         self._hmi_cfg = hmi_cfg
         self._max_rows = max_quantity
         self._rows: list[view.EventRow] = []
 
-        panel, vertical, self._meta = panel_yap(hmi_cfg, "Olay kaydı")
+        panel, vertical, self._meta = make_panel(hmi_cfg, "Olay kaydı")
         self._empty_label = QLabel(
             "Henüz olay yok.\nBağlantı ve her denetim burada, yeniden eskiye listelenir."
         )
-        self._empty_label.setObjectName("aciklama")
+        self._empty_label.setObjectName("description")
         self._empty_label.setAlignment(Qt.AlignCenter)
 
         t = QTableWidget(0, len(_COLUMNS))
-        t.setObjectName("olayTablosu")
+        t.setObjectName("eventTable")
         t.setAccessibleName("Olay kaydı")
         t.setHorizontalHeaderLabels(list(_COLUMNS))
         t.verticalHeader().setVisible(False)
@@ -89,22 +89,22 @@ class EventPage(Page):
             self._table.removeRow(self._table.rowCount() - 1)
         self._table.insertRow(0)
         color = {
-            "kotu": self._r["kotu_metin"],
-            "dikkat": self._r["dikkat_metin"],
-            "iyi": self._r["iyi_metin"],
-        }.get(row.tone, self._r["yazi_ikincil"])
+            "bad": self._r["bad_text"],
+            "caution": self._r["caution_text"],
+            "good": self._r["good_text"],
+        }.get(row.tone, self._r["text_secondary"])
         values = (time.strftime("%H:%M:%S"), row.round_no, row.text)
         for j, text in enumerate(values):
             item = QTableWidgetItem(text)
             item.setTextAlignment(Qt.AlignLeft | Qt.AlignVCenter)
             if j == 0:
-                item.setFont(fonts.font(self._hmi_cfg, "teknik", "baslik", 400))
+                item.setFont(fonts.font(self._hmi_cfg, "mono", "title", 400))
             item.setForeground(
                 QBrush(
                     QColor(
-                        self._r["yazi_ikincil"]
+                        self._r["text_secondary"]
                         if j == 0
-                        else (color if j == 1 else self._r["yazi"])
+                        else (color if j == 1 else self._r["text"])
                     )
                 )
             )

@@ -38,8 +38,8 @@ def cell_setting():
         cfg = copy.deepcopy(settings.load("cell.yaml"))
         # Pencere açılmaz, gerçek zaman beklenmez: yüz turu duvar saatine
         # yaslanarak beklemenin testte anlamı yok.
-        cfg["simulasyon"]["gui"] = False
-        cfg["simulasyon"]["gercek_zamanli"] = False
+        cfg["simulation"]["gui"] = False
+        cfg["simulation"]["real_time"] = False
         return cfg
 
     return generate

@@ -2,7 +2,7 @@
 
 Üst katmanlar sim.pybullet_driver gibi bir adı asla import etmez; buradan
 soyut tipte nesne alır. Gerçek kol geldiğinde değişecek olan yer burasıdır:
-cell.yaml içindeki 'surucu.tip' değeri ve aşağıdaki eşleme.
+cell.yaml içindeki 'driver.kind' değeri ve aşağıdaki eşleme.
 
 PROJE.md §3'teki mimari ölçütünün kod karşılığı budur: aynı uygulama kodu,
 yalnız ayar dosyası değişerek hem simülasyonda hem gerçek kolda çalışır.
@@ -21,8 +21,8 @@ if TYPE_CHECKING:  # yalnız tip denetimi için; çalışırken pybullet yüklen
     from sim.scene import Chessboard, PartScene
 
 _KIND_SIM = "sim"
-_KIND_PHONE = "telefon"
-_KIND_PLATE_OPENCV = "plaka_opencv"
+_KIND_PHONE = "phone"
+_KIND_PLATE_OPENCV = "plate_opencv"
 
 
 def make_robot_driver(
@@ -30,7 +30,7 @@ def make_robot_driver(
     cell_cfg: dict[str, Any],
 ) -> RobotDriver:
     """Ayar dosyasının söylediği robot sürücüsünü kurar (bağlamaz)."""
-    kind = str(settings.get(cell_cfg, "surucu.tip"))
+    kind = str(settings.get(cell_cfg, "driver.kind"))
     if kind == _KIND_SIM:
         # İçe aktarma burada yapılır: gerçek donanımda pybullet kurulu
         # olmayabilir, sim uygulaması hiç yüklenmemelidir.
@@ -62,11 +62,11 @@ def tool_offset(cell_cfg: dict[str, Any]) -> Pose:
     gün biri güncellenip diğeri unutulurdu ve fark 60 mm'lik sessiz bir
     kaymadır.
     """
-    tool_path = settings.if_present(cell_cfg, "alet.tanim_dosyasi")
+    tool_path = settings.if_present(cell_cfg, "tool.definition_file")
     if tool_path is None:
         return _NO_OFFSET
-    offset = settings.get(settings.load(str(tool_path)), "alet.uc_ofseti")
-    return Pose.from_rpy(settings.get(offset, "konum_m"), settings.get(offset, "rpy_rad"))
+    offset = settings.get(settings.load(str(tool_path)), "tool.tip_offset")
+    return Pose.from_rpy(settings.get(offset, "position_m"), settings.get(offset, "rpy_rad"))
 
 
 def _attach_tool(driver: RobotDriver, cell_cfg: dict[str, Any]) -> None:
@@ -93,7 +93,7 @@ def make_part_scene(
     Dönen nesne ölçüm için gerçek (ground truth) delik konumlarını da bilir;
     dedektörün sapması bunlara karşı ölçülür (PROJE.md §3).
     """
-    if str(settings.get(cell_cfg, "surucu.tip")) != _KIND_SIM:
+    if str(settings.get(cell_cfg, "driver.kind")) != _KIND_SIM:
         return None
 
     from sim.pybullet_driver import PyBulletDriver
@@ -102,7 +102,7 @@ def make_part_scene(
     if not isinstance(arm, PyBulletDriver):
         raise DriverError("parca sahnesi ayni simulasyonu paylasan bir sim surucusu ister")
 
-    part_cfg = settings.load(settings.get(cell_cfg, "hucre.parca.tanim_dosyasi"))
+    part_cfg = settings.load(settings.get(cell_cfg, "cell.part.definition_file"))
     return PartScene(part_cfg, cell_cfg, arm.client())
 
 
@@ -116,7 +116,7 @@ def make_calibration_target(
     aracı iki ortamda da aynı kodu koşar, yalnız tahtanın nereden geldiği
     değişir (parca_sahnesi_yap ile aynı kalıp).
     """
-    if str(settings.get(cell_cfg, "surucu.tip")) != _KIND_SIM:
+    if str(settings.get(cell_cfg, "driver.kind")) != _KIND_SIM:
         return None
 
     from sim.pybullet_driver import PyBulletDriver
@@ -127,7 +127,7 @@ def make_calibration_target(
             "kalibrasyon hedefi ayni simulasyonu paylasan bir sim surucusu ister"
         )
 
-    return Chessboard(settings.get(cell_cfg, "kalibrasyon.ic"), arm.client())
+    return Chessboard(settings.get(cell_cfg, "calibration.intrinsics"), arm.client())
 
 
 def make_camera(
@@ -139,7 +139,7 @@ def make_camera(
     'ucta' modundaki sanal kamera, uç pozunu okumak için kola ihtiyaç duyar;
     kol soyut tip olarak geçilir.
     """
-    kind = str(settings.get(cell_cfg, "kamera_surucusu.tip"))
+    kind = str(settings.get(cell_cfg, "camera_driver.kind"))
     if kind == _KIND_SIM:
         from sim.pybullet_camera import PyBulletCamera
         from sim.pybullet_driver import PyBulletDriver
@@ -169,9 +169,9 @@ def make_detector(
     ve aşağıdaki eşlemedir.
 
     Üç ayar da gerekir: nasıl bakılacağı (vision), ne aranacağı (parca) ve
-    hangi düzlemde aranacağı (hucre.calisma_yuzeyi_yuksekligi_m).
+    hangi düzlemde aranacağı (cell.work_surface_height_m).
     """
-    kind = str(settings.get(vision_cfg, "dedektor.tip"))
+    kind = str(settings.get(vision_cfg, "detector.kind"))
     if kind == _KIND_PLATE_OPENCV:
         from vision.plate_detector import PlateDetector
 

@@ -109,7 +109,7 @@ jobs:
       # dolayısıyla test yeşil olduğunda ölçülen sapmanın ne olduğu hiçbir
       # yerde görünmüyordu — "geçti" ile "ne kadar geçti" farklı sorular.
       #
-      # Somut ihtiyaç: config/regresyon.yaml'daki sınırlar macOS'ta ölçülüp
+      # Somut ihtiyaç: config/regression.yaml'daki sınırlar macOS'ta ölçülüp
       # ~1.6 kat payla konuldu ve o payın içinde Linux farkının ne kadar yer
       # kapladığı BİLİNMİYORDU. Bu adım her koşuda onu söyler; fark
       # büyürse §3'e yazılır, sınır sessizce gevşetilmez.

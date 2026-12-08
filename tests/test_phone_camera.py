@@ -89,12 +89,12 @@ def phone():
 
 def _cfg(url: str, tmp_path, **phone_setting) -> dict:
     cfg = copy.deepcopy(settings.load("cell.yaml"))
-    cfg["kamera_surucusu"]["tip"] = "telefon"
-    t = cfg["kamera_surucusu"]["telefon"]
-    t["akis_url"] = url
-    t["acilis_zaman_asimi_s"] = 5.0
-    t["kare_zaman_asimi_s"] = 0.6
-    t["yeniden_baglanma_araligi_s"] = 0.2
+    cfg["camera_driver"]["kind"] = "phone"
+    t = cfg["camera_driver"]["phone"]
+    t["stream_url"] = url
+    t["open_timeout_s"] = 5.0
+    t["frame_timeout_s"] = 0.6
+    t["reconnect_interval_s"] = 0.2
     t.update(phone_setting)
     return cfg
 
@@ -157,7 +157,7 @@ def test_dropped_connection_reconnects(tmp_path):
             while time.monotonic() < deadline and fake.connection_count < 2:
                 time.sleep(0.05)
             assert fake.connection_count >= 2
-            assert camera.statistics_of()["kopma_sayisi"] >= 1
+            assert camera.statistics_of()["drop_count"] >= 1
             time.sleep(0.5)
             camera.capture_frame()
     finally:
@@ -181,7 +181,7 @@ def test_capture_without_connection_raises(phone, tmp_path):
     [(0, (240, 320)), (90, (320, 240)), (180, (240, 320)), (270, (320, 240))],
 )
 def test_rotation(phone, tmp_path, degrees_value, expected_shape):
-    with PhoneCamera(_cfg(phone.url, tmp_path, dondurme_derece=degrees_value)) as k:
+    with PhoneCamera(_cfg(phone.url, tmp_path, rotation_deg=degrees_value)) as k:
         image = k.capture_frame().color
     assert image.shape[:2] == expected_shape
     # Kırmızı işaret sol üstteydi; döndürmeyle köşe değişir.
@@ -199,8 +199,8 @@ def test_rotation(phone, tmp_path, degrees_value, expected_shape):
 
 
 def test_invalid_rotation_rejected(phone, tmp_path):
-    with pytest.raises(DriverError, match="dondurme_derece"):
-        PhoneCamera(_cfg(phone.url, tmp_path, dondurme_derece=45))
+    with pytest.raises(DriverError, match="rotation_deg"):
+        PhoneCamera(_cfg(phone.url, tmp_path, rotation_deg=45))
 
 
 def test_no_calibration_intrinsics_and_pose_raise(phone, tmp_path, calib_directory):
@@ -218,7 +218,7 @@ def test_intrinsics_catch_resolution_mismatch(
         fx=300.0, fy=300.0, cx=160.0, cy=120.0,
         width=1280, height=720, distortion=(0.0,) * 5,
     )
-    calibration.write_intrinsics(intrinsics, 0.3, 20, calib_directory / "telefon_ic.yaml")
+    calibration.write_intrinsics(intrinsics, 0.3, 20, calib_directory / "phone_intrinsics.yaml")
     with PhoneCamera(_cfg(phone.url, tmp_path)) as camera:
         with pytest.raises(DriverError, match="cozunurlukte yenile"):
             camera.intrinsics_of()
@@ -229,7 +229,7 @@ def test_intrinsics_read_from_file(phone, tmp_path, calib_directory):
         fx=300.0, fy=301.0, cx=160.0, cy=120.0,
         width=_WIDTH, height=_HEIGHT, distortion=(0.1, 0, 0, 0, 0),
     )
-    calibration.write_intrinsics(intrinsics, 0.3, 20, calib_directory / "telefon_ic.yaml")
+    calibration.write_intrinsics(intrinsics, 0.3, 20, calib_directory / "phone_intrinsics.yaml")
     with PhoneCamera(_cfg(phone.url, tmp_path)) as camera:
         read_values = camera.intrinsics_of()
     assert read_values.fx == pytest.approx(300.0)
@@ -237,8 +237,8 @@ def test_intrinsics_read_from_file(phone, tmp_path, calib_directory):
 
 
 def test_pose_read_from_file(phone, tmp_path, calib_directory):
-    (calib_directory / "telefon_poz.yaml").write_text(
-        "kamera_poz:\n  konum_m: [0.1, 0.2, 0.5]\n  yonelim_quat: [1.0, 0.0, 0.0, 0.0]\n",
+    (calib_directory / "phone_pose.yaml").write_text(
+        "camera_pose:\n  position_m: [0.1, 0.2, 0.5]\n  orientation_quat: [1.0, 0.0, 0.0, 0.0]\n",
         encoding="utf-8",
     )
     with PhoneCamera(_cfg(phone.url, tmp_path)) as camera:

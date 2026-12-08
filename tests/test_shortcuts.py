@@ -22,7 +22,7 @@ from ui import shortcuts
 
 @pytest.fixture(scope="module")
 def keys_cfg() -> dict:
-    return settings.get(settings.load("cell.yaml"), "operator.tuslar")
+    return settings.get(settings.load("cell.yaml"), "operator.keys")
 
 
 # --- çeviri ---------------------------------------------------------------
@@ -31,7 +31,7 @@ def keys_cfg() -> dict:
 def test_special_names_converted_to_qt_sequence() -> None:
     """`app/panel.py:_OZEL_TUSLAR`'ın ikizi: orada OpenCV kodu, burada Qt
     metni. Tek ayar, iki sunum — operatörün ezberi bozulmuyor."""
-    assert shortcuts.qt_sequence("bosluk") == "Space"
+    assert shortcuts.qt_sequence("space") == "Space"
     assert shortcuts.qt_sequence("esc") == "Esc"
 
 
@@ -51,11 +51,11 @@ def test_configured_order_preserved(keys_cfg) -> None:
     """İlk tuş, arayüzün etiketinde göstereceği olandır. Küme kullanılsaydı
     ekranda görünen tuş her koşuda değişebilirdi."""
     cfg = copy.deepcopy(dict(keys_cfg))
-    cfg["devam"] = ["c", "bosluk"]
-    assert shortcuts.shortcuts(cfg)["devam"] == ("c", "Space")
+    cfg["resume"] = ["c", "space"]
+    assert shortcuts.shortcuts(cfg)["resume"] == ("c", "Space")
 
-    cfg["devam"] = ["bosluk", "c"]
-    assert shortcuts.shortcuts(cfg)["devam"] == ("Space", "c")
+    cfg["resume"] = ["space", "c"]
+    assert shortcuts.shortcuts(cfg)["resume"] == ("Space", "c")
 
 
 # --- çakışma reddi --------------------------------------------------------
@@ -71,7 +71,7 @@ def test_allowed_pair_not_counted_as_conflict(keys_cfg) -> None:
     """Boşluk hem duraklat hem devam listesinde ve bu KASITLI — bir aç/kapa
     niyeti, gerekçesi config/cell.yaml'da yazılı."""
     table = shortcuts.shortcuts(keys_cfg)
-    assert set(table["duraklat"]) & set(table["devam"]), (
+    assert set(table["pause"]) & set(table["resume"]), (
         "ayar artik boslugu paylasmiyor -- bu testin dayanagi degismis"
     )
     assert shortcuts.conflicts(keys_cfg) == []
@@ -79,9 +79,9 @@ def test_allowed_pair_not_counted_as_conflict(keys_cfg) -> None:
 
 def test_new_conflict_caught(keys_cfg) -> None:
     cfg = copy.deepcopy(dict(keys_cfg))
-    cfg["ogret"] = ["d"]  # 'durdur' ile aynı tuş
+    cfg["teach"] = ["d"]  # 'durdur' ile aynı tuş
     found = shortcuts.conflicts(cfg)
-    assert ("durdur", "ogret", "d") in found
+    assert ("stop", "teach", "d") in found
 
 
 def test_quit_and_stop_conflict_caught(keys_cfg) -> None:
@@ -89,8 +89,8 @@ def test_quit_and_stop_conflict_caught(keys_cfg) -> None:
     çıkış seansı kapatıyor, durdurma kolu durduruyor. Tuşları paylaşmaları
     operatörün "dur" demek isterken programı kapatması olurdu."""
     cfg = copy.deepcopy(dict(keys_cfg))
-    cfg["cik"] = ["d", "esc"]
-    assert ("cik", "durdur", "d") in shortcuts.conflicts(cfg)
+    cfg["quit"] = ["d", "esc"]
+    assert ("quit", "stop", "d") in shortcuts.conflicts(cfg)
 
 
 def test_allowed_overlap_list_matches_cv2_side() -> None:
@@ -106,11 +106,11 @@ def test_allowed_overlap_list_matches_cv2_side() -> None:
         pathlib.Path(__file__).resolve().parent / "test_panel.py"
     ).read_text(encoding="utf-8")
 
-    assert 'expected_overlap = {frozenset({"devam", "duraklat"})}' in source, (
+    assert 'expected_overlap = {frozenset({"resume", "pause"})}' in source, (
         "cv2 tarafinin beyaz listesi degismis -- iki taraf ayristi"
     )
     assert shortcuts.ALLOWED_OVERLAPS == frozenset(
-        {frozenset({"duraklat", "devam"})}
+        {frozenset({"pause", "resume"})}
     )
 
 

@@ -57,7 +57,7 @@ def main() -> int:
     arguments = parser.parse_args()
 
     cell_cfg = copy.deepcopy(settings.load("cell.yaml"))
-    cell_cfg["kamera_surucusu"]["tip"] = "telefon"
+    cell_cfg["camera_driver"]["kind"] = "phone"
     log.setup(settings.get(cell_cfg, "log"))
 
     windowed = arguments.duration <= 0.0
@@ -86,8 +86,8 @@ def main() -> int:
                 stats = camera.statistics_of()
                 text_ink = (
                     f"{shown.shape[1]}x{shown.shape[0]}  "
-                    f"{stats['ortalama_fps']:.1f} fps  netlik {n:.0f}  "
-                    f"kopma {int(stats['kopma_sayisi'])}"
+                    f"{stats['mean_fps']:.1f} fps  netlik {n:.0f}  "
+                    f"kopma {int(stats['drop_count'])}"
                 )
                 cv2.putText(shown, text_ink, (12, 28), cv2.FONT_HERSHEY_SIMPLEX,
                             0.7, (0, 255, 0), 2)
@@ -111,9 +111,9 @@ def main() -> int:
         log.event(
             _logger, "olcum_ozeti",
             width=last.color.shape[1], height=last.color.shape[0],
-            mean_fps=round(stats["ortalama_fps"], 1),
-            received_frames=int(stats["alinan_kare"]),
-            drop_count=int(stats["kopma_sayisi"]),
+            mean_fps=round(stats["mean_fps"], 1),
+            received_frames=int(stats["received_frames"]),
+            drop_count=int(stats["drop_count"]),
             sharpness_mean=round(average, 1),
             sharpness_min=round(min(sharpness_values), 1),
             sharpness_max=round(max(sharpness_values), 1),

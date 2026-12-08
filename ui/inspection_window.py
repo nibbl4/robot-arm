@@ -4,7 +4,7 @@ Görsel dil: endüstriyel makine paneli (`operator.hmi`, `ui/formatting.py:
 hmi_qss`). Pencere bir KABUK (`ui/hmi_shell.py`): üstte bant (makine
 durumu karosu, hücre kimliği, mesaj alanı, kamera lambası, alarm sayaçları,
 saat), ortada sayfa alanı, altta ikonlu gezinme çubuğu ve sağında eylem
-bölgesi. Sayfalar ayardan gelir (`operator.hmi.sayfalar`): bugün Denetim ve
+bölgesi. Sayfalar ayardan gelir (`operator.hmi.pages`): bugün Denetim ve
 Olaylar. Denetim sayfasında solda kamera (koyu görüntüleme alanı), sağda
 kalite sonucu ve delik tablosu, altta üretim sayaçları. Renk YALNIZ durum
 anlatır; panel ayrımı yüzey tonu ve mavi üst çizgiyle.
@@ -56,7 +56,7 @@ from ui.hmi_shell import (  # noqa: F401 — Gosterge eski adıyla da erişilir
     Page,
     PageStack,
     TopBar,
-    panel_yap,
+    make_panel,
 )
 from ui.hmi_shell import set_tone as _set_tone
 from ui.inspection_worker import InspectionWorker
@@ -64,17 +64,17 @@ from ui.teaching_page import TeachingPage
 from ui.teaching_window import FrameView
 
 _SCENARIO_LABELS = {
-    "saglam": "Sağlam parça",
-    "acilmamis_vida": "Açılmamış vida deliği",
-    "kayma_0.5mm": "Delik 0,5 mm kaymış",
-    "kayma_1mm": "Delik 1 mm kaymış",
-    "kayma_2mm": "Delik 2 mm kaymış",
-    "kayma_4mm": "Delik 4 mm kaymış",
-    "cap_x1.10": "Delik %10 büyük",
-    "cap_x1.25": "Delik %25 büyük",
-    "cap_x1.50": "Delik %50 büyük",
-    "pim_eksik": "Pim takılı değil",
-    "vida_dolu": "Vida deliği dolu",
+    "intact": "Sağlam parça",
+    "screw_not_drilled": "Açılmamış vida deliği",
+    "shift_0.5mm": "Delik 0,5 mm kaymış",
+    "shift_1mm": "Delik 1 mm kaymış",
+    "shift_2mm": "Delik 2 mm kaymış",
+    "shift_4mm": "Delik 4 mm kaymış",
+    "diameter_x1.10": "Delik %10 büyük",
+    "diameter_x1.25": "Delik %25 büyük",
+    "diameter_x1.50": "Delik %50 büyük",
+    "pin_missing": "Pim takılı değil",
+    "screw_filled": "Vida deliği dolu",
 }
 
 _COLUMNS = ("No", "Delik", "Tip", "Sapma mm", "Çap mm", "Sonuç")
@@ -123,12 +123,12 @@ class DefectList(QWidget):
         self._sentences = [sentence for _, sentence in lines]
         for no, sentence in lines:
             row = QFrame()
-            row.setObjectName("kusurSatiri")
+            row.setObjectName("defectRow")
             h = QHBoxLayout(row)
             h.setContentsMargins(12, 7, 12, 7)
             h.setSpacing(10)
             badge = QLabel(str(no))
-            badge.setObjectName("noRozet")
+            badge.setObjectName("numberBadge")
             badge.setProperty("mono", True)
             badge.setAlignment(Qt.AlignCenter)
             badge.setFixedSize(22, 22)
@@ -158,7 +158,7 @@ class InspectionWindow(QWidget):
         worker_factory: Optional[Callable[[Optional[str]], Any]] = None,
     ) -> None:
         super().__init__(parent)
-        inspection_cfg = settings.get(cell_cfg, "operator.denetim")
+        inspection_cfg = settings.get(cell_cfg, "operator.inspection")
         qt_cfg = settings.get(cell_cfg, "operator.qt")
         hmi_cfg = settings.get(cell_cfg, "operator.hmi")
         # Yazılar yüklenemezse BURADA düşer (YaziYuklenemedi): pencere hiç
@@ -166,8 +166,8 @@ class InspectionWindow(QWidget):
         fonts.load(hmi_cfg)
 
         self._hmi_cfg = hmi_cfg
-        self.setWindowTitle(str(settings.get(inspection_cfg, "pencere_adi")))
-        width, height = (int(x) for x in settings.get(inspection_cfg, "acilis_boyutu_px"))
+        self.setWindowTitle(str(settings.get(inspection_cfg, "window_name")))
+        width, height = (int(x) for x in settings.get(inspection_cfg, "startup_size_px"))
         self.resize(width, height)
         self.setObjectName("hmi")
         self.setAttribute(Qt.WA_StyledBackground, True)
@@ -176,21 +176,21 @@ class InspectionWindow(QWidget):
         self._ready = False
         self._busy = False
 
-        theme = formatting.select_theme(str(settings.get(qt_cfg, "tema")), _system_is_dark())
+        theme = formatting.select_theme(str(settings.get(qt_cfg, "theme")), _system_is_dark())
         self._r = formatting.hmi_palet(hmi_cfg, theme)
         self.setStyleSheet(formatting.hmi_qss(hmi_cfg, theme))
 
-        dimension = lambda name: int(settings.get(hmi_cfg, f"olcu.{name}"))  # noqa: E731
-        self._spacing = dimension("aralik_px")
-        self._row_px = dimension("tablo_satir_px")
-        self._mono_font = fonts.font(hmi_cfg, "teknik", "baslik", 500)
-        self._touch_px = int(settings.get(qt_cfg, "dokunma_hedefi_px"))
+        dimension = lambda name: int(settings.get(hmi_cfg, f"dimensions.{name}"))  # noqa: E731
+        self._spacing = dimension("spacing_px")
+        self._row_px = dimension("table_row_px")
+        self._mono_font = fonts.font(hmi_cfg, "mono", "title", 500)
+        self._touch_px = int(settings.get(qt_cfg, "touch_target_px"))
 
         # --- üst bant ---------------------------------------------------
         self._top_bar = TopBar(
             hmi_cfg,
-            str(settings.get(inspection_cfg, "hucre_adi")),
-            str(settings.get(inspection_cfg, "mod_adi")),
+            str(settings.get(inspection_cfg, "cell_name")),
+            str(settings.get(inspection_cfg, "mode_name")),
         )
         self._status_area = self._top_bar.status_area
         self._machine_word = self._top_bar.machine_word
@@ -202,18 +202,18 @@ class InspectionWindow(QWidget):
         self._date_label = self._top_bar.date_label
 
         # --- parçalar ---------------------------------------------------
-        self._frame_view = FrameView(settings.get(cell_cfg, "operator.ogretme.renkler"))
+        self._frame_view = FrameView(settings.get(cell_cfg, "operator.teaching.colors"))
         self._frame_view.setAccessibleName("Kameranın gördüğü kare, delikler hükmüne göre işaretli")
         self._frame_view.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
 
         self._verdict = QLabel("—")
-        self._verdict.setObjectName("hukumRozet")
+        self._verdict.setObjectName("verdictBadge")
         self._verdict.setAccessibleName("Parçanın hükmü")
         self._verdict.setAlignment(Qt.AlignCenter)
         self._verdict.setMinimumWidth(108)
-        self._verdict.setProperty("ton", "bosta")
+        self._verdict.setProperty("tone", "idle")
         self._description = QLabel()
-        self._description.setObjectName("aciklama")
+        self._description.setObjectName("description")
         self._description.setWordWrap(True)
         self._description.setAccessibleName("Hükmün açıklaması")
 
@@ -224,12 +224,12 @@ class InspectionWindow(QWidget):
         self._metric_labels: list[QLabel] = []
 
         self._scenario = QComboBox()
-        self._scenario.setObjectName("simSecici")
+        self._scenario.setObjectName("simSelector")
         self._scenario.setAccessibleName("Simülasyon parçası")
         self._scenario.setToolTip("Yalnız simülasyonda: kameranın önüne hangi parçanın geleceği")
         self._scenario.setFixedHeight(self._touch_px)
         self._scenario_label = QLabel("Simülasyondaki parça")
-        self._scenario_label.setObjectName("simEtiket")
+        self._scenario_label.setObjectName("simLabel")
         self._scenario.hide()
         self._scenario_label.hide()
 
@@ -237,38 +237,38 @@ class InspectionWindow(QWidget):
         # bundan BAĞIMSIZDIR (`hucre.parca`): tarif "neye bakıyoruz", plaka
         # "önümüzde ne var".
         self._recipe_label = QLabel("Parça tarifi")
-        self._recipe_label.setObjectName("simEtiket")
+        self._recipe_label.setObjectName("simLabel")
         self._recipe_picker = QComboBox()
-        self._recipe_picker.setObjectName("simSecici")
+        self._recipe_picker.setObjectName("simSelector")
         self._recipe_picker.setAccessibleName("Denetlenecek parça tarifi")
         self._recipe_picker.setToolTip("Denetimde kullanılacak parça tarifi (config/parts)")
         self._recipe_picker.setFixedHeight(self._touch_px)
         self._recipe_picker.setMinimumWidth(190)
-        self._recipe_path = str(settings.get(cell_cfg, "hucre.parca.tanim_dosyasi"))
+        self._recipe_path = str(settings.get(cell_cfg, "cell.part.definition_file"))
         self._active_recipe = self._recipe_path
         self._requested_recipe = self._recipe_path
         self._recipe_pending = False
         self._populate_recipes()
         self._recipe_picker.activated.connect(self._recipe_selected)
 
-        self._mode_inspection = str(settings.get(inspection_cfg, "mod_adi"))
-        self._mode_teaching = str(settings.get(inspection_cfg, "ogretme_mod_adi"))
-        self._owner = "denetim"  # kol ve kamerayı şu an hangi sayfa tutuyor
+        self._mode_inspection = str(settings.get(inspection_cfg, "mode_name"))
+        self._mode_teaching = str(settings.get(inspection_cfg, "teaching_mode_name"))
+        self._owner = "inspection"  # kol ve kamerayı şu an hangi sayfa tutuyor
         self._teaching: Optional[TeachingPage] = None
 
         self._inspect_button = QPushButton("Denetle")
-        self._inspect_button.setObjectName("tusBirincil")
+        self._inspect_button.setObjectName("primaryKey")
         self._inspect_button.setAccessibleName("Parçayı denetle")
         self._inspect_button.setToolTip("Parçaya bak ve hükmü göster (Enter)")
         self._inspect_button.setEnabled(False)
-        self._inspect_button.setFixedHeight(dimension("dugme_px"))
+        self._inspect_button.setFixedHeight(dimension("button_px"))
         self._inspect_button.setMinimumWidth(180)
         self._inspect_button.clicked.connect(self._inspect_requested)
 
         self._reset_button = QPushButton("Sayaçları sıfırla")
-        self._reset_button.setObjectName("tus")
+        self._reset_button.setObjectName("key")
         self._reset_button.setAccessibleName("Oturum sayaçlarını sıfırla")
-        self._reset_button.setFixedHeight(dimension("dugme_px"))
+        self._reset_button.setFixedHeight(dimension("button_px"))
         self._reset_button.clicked.connect(self._reset_counters)
 
         self._counter_values: list[tuple[QLabel, QLabel]] = []
@@ -277,16 +277,16 @@ class InspectionWindow(QWidget):
         self._counter_label.setAccessibleName("Oturum sayaçları")
 
         # --- sayfalar ve gezinti ---------------------------------------
-        page_names = [str(a) for a in settings.get(hmi_cfg, "sayfalar")]
-        if "denetim" not in page_names:
+        page_names = [str(a) for a in settings.get(hmi_cfg, "pages")]
+        if "inspection" not in page_names:
             raise ValueError(
-                "operator.hmi.sayfalar 'denetim' icermiyor: bu pencerenin asil sayfasi"
+                "operator.hmi.pages 'inspection' icermiyor: bu pencerenin asil sayfasi"
             )
         builders = {
-            "denetim": lambda: self._build_inspection_page(inspection_cfg),
-            "ogretme": lambda: self._make_teaching(robot_cfg, cell_cfg, vision_cfg),
-            "olaylar": lambda: EventPage(
-                hmi_cfg, self._r, int(settings.get(inspection_cfg, "olay_azami_adet"))
+            "inspection": lambda: self._build_inspection_page(inspection_cfg),
+            "teaching": lambda: self._make_teaching(robot_cfg, cell_cfg, vision_cfg),
+            "events": lambda: EventPage(
+                hmi_cfg, self._r, int(settings.get(inspection_cfg, "max_event_count"))
             ),
         }
         unknown = [a for a in page_names if a not in builders]
@@ -298,17 +298,17 @@ class InspectionWindow(QWidget):
         for name in page_names:
             page = builders[name]()
             self._stack.add(page)
-            self._nav.add_page(page, self._r["yazi_ikincil"], self._r["secili_yazi"], 24)
+            self._nav.add_page(page, self._r["text_secondary"], self._r["selected_text"], 24)
         self._events: Optional[EventPage] = (
-            self._stack.page("olaylar") if "olaylar" in page_names else None  # type: ignore[assignment]
+            self._stack.page("events") if "events" in page_names else None  # type: ignore[assignment]
         )
         self._nav.page_chosen.connect(self._page_requested)
         if self._events is not None:
-            self._top_bar.alarm_requested.connect(lambda: self._open_page("olaylar"))
+            self._top_bar.alarm_requested.connect(lambda: self._open_page("events"))
         for counter, color in (
-            (self._top_bar.alarm_bad, self._r["kotu_metin"]),
-            (self._top_bar.alarm_caution, self._r["dikkat_metin"]),
-            (self._top_bar.alarm_info, self._r["vurgu_metin"]),
+            (self._top_bar.alarm_bad, self._r["bad_text"]),
+            (self._top_bar.alarm_caution, self._r["caution_text"]),
+            (self._top_bar.alarm_info, self._r["accent_text"]),
         ):
             counter.paint_icon(color, 18)
 
@@ -331,7 +331,7 @@ class InspectionWindow(QWidget):
         self._clock_timer.start(1000)
         self._refresh_clock()
 
-        self._open_page("denetim")
+        self._open_page("inspection")
         self._connecting()
 
         self._worker_factory = worker_factory or (
@@ -402,8 +402,8 @@ class InspectionWindow(QWidget):
     # Sahip iş yaparken (denetim ya da ölçüm sürerken) öteki sekme kilitli.
 
     def _page_requested(self, key: str) -> None:
-        if key in ("denetim", "ogretme") and key != self._owner:
-            if self._is_busy() or (key == "ogretme" and self._teaching is None):
+        if key in ("inspection", "teaching") and key != self._owner:
+            if self._is_busy() or (key == "teaching" and self._teaching is None):
                 return
             self._change_owner(key)
         self._open_page(key)
@@ -414,26 +414,26 @@ class InspectionWindow(QWidget):
     def _refresh_lock(self) -> None:
         busy = self._is_busy()
         keys_list = self._nav.keys_list()
-        for key in ("denetim", "ogretme"):
+        for key in ("inspection", "teaching"):
             if key in keys_list:
                 self._nav.button(key).setEnabled(not (busy and key != self._owner))
 
     def _change_owner(self, target: str) -> None:
-        if target == "ogretme":
+        if target == "teaching":
             self._release_inspection()
-            self._owner = "ogretme"
+            self._owner = "teaching"
             self._teaching.open_page()
             self._top_bar.mode_label.setText(self._mode_teaching)
-            self._show_machine(inspection_view.machine_status("ogretme"))
+            self._show_machine(inspection_view.machine_status("teaching"))
             self._show_message(
                 "Parça tanıtma: kol ve kamera bu sekmede kullanılıyor. "
                 "Denetime dönünce bağlantı yeniden kurulur."
             )
-            self._camera_lamp.set_color(self._r["lamba_kapali"])
+            self._camera_lamp.set_color(self._r["lamp_off"])
             self._refresh_button()
         else:
             self._teaching.shut_down()
-            self._owner = "denetim"
+            self._owner = "inspection"
             self._top_bar.mode_label.setText(self._mode_inspection)
             self._connecting()
             # Önceki parçanın sonucu yeni bağlantıda yanlış okunmasın.
@@ -446,7 +446,7 @@ class InspectionWindow(QWidget):
 
     def _teaching_busy(self, busy: bool) -> None:
         self._show_machine(
-            inspection_view.machine_status("ogretme_olcuyor" if busy else "ogretme")
+            inspection_view.machine_status("teaching_measuring" if busy else "teaching")
         )
         self._refresh_lock()
 
@@ -493,7 +493,9 @@ class InspectionWindow(QWidget):
         self._refresh_button()
 
     def _build_inspection_page(self, inspection_cfg) -> Page:
-        page = Page("denetim", "Denetim", "denetim", (self._reset_button, self._inspect_button))
+        page = Page(
+            "inspection", "Denetim", "inspection", (self._reset_button, self._inspect_button)
+        )
         vertical = QVBoxLayout(page)
         vertical.setContentsMargins(0, 0, 0, 0)
         vertical.setSpacing(0)
@@ -503,13 +505,13 @@ class InspectionWindow(QWidget):
 
     def _panel(self, title_text: str, camera: bool = False):
         """(çerçeve, gövde yerleşimi, meta etiketi): başlık çubuklu bir bölme."""
-        return panel_yap(self._hmi_cfg, title_text, camera)
+        return make_panel(self._hmi_cfg, title_text, camera)
 
     def _metric_block(self, label: str, unit: str) -> QVBoxLayout:
         """Etiket üstte, altında büyük mavi mono değer ve küçük birim."""
-        e = self._label(label, "olcuEtiket")
-        d = self._label("—", "buyukDeger", mono=True)
-        b = self._label(unit, "birim")
+        e = self._label(label, "metricLabel")
+        d = self._label("—", "largeValue", mono=True)
+        b = self._label(unit, "unit")
         row = QHBoxLayout()
         row.setSpacing(6)
         row.addWidget(d, 0, Qt.AlignBottom)
@@ -569,7 +571,7 @@ class InspectionWindow(QWidget):
             "Henüz denetim yok.\nParçayı kameranın önüne koyup Denetle'ye basın; "
             "delikler burada listelenir."
         )
-        self._table_empty.setObjectName("aciklama")
+        self._table_empty.setObjectName("description")
         self._table_empty.setAlignment(Qt.AlignCenter)
         self._table_empty.setWordWrap(True)
         hole_value.addWidget(self._table_empty, 1)
@@ -579,7 +581,7 @@ class InspectionWindow(QWidget):
 
         right_box = QWidget()
         right_box.setLayout(right_side)
-        right_box.setFixedWidth(int(settings.get(inspection_cfg, "sag_sutun_px")))
+        right_box.setFixedWidth(int(settings.get(inspection_cfg, "right_column_px")))
         h.addWidget(right_box)
         return box
 
@@ -589,7 +591,7 @@ class InspectionWindow(QWidget):
         hücreler) ve, yalnız simülasyonda, parça seçici. Tuşlar burada DEĞİL,
         alt gezintinin eylem bölgesinde."""
         strip_area = QFrame()
-        strip_area.setObjectName("sayacSeridi")
+        strip_area.setObjectName("counterStrip")
         self._side_panel = strip_area
         self._side_panel_narrow_px = 40
         self._side_panel_wide_px = self._touch_px + 10
@@ -602,17 +604,17 @@ class InspectionWindow(QWidget):
         for order, (label, _, _) in enumerate(fields):
             cell = QHBoxLayout()
             cell.setSpacing(8)
-            e = self._label(label, "sayacEtiket")
+            e = self._label(label, "counterLabel")
             # Yalnız SAYILAR mono (rakamlar alt alta hizalı kalsın); "en sık
             # kusur" bir sözcük, mono yazılırsa aralıklı ve teknik görünür.
-            d = self._label("", "sayacDeger", mono=order < 4)
+            d = self._label("", "counterValue", mono=order < 4)
             cell.addWidget(e)
             cell.addWidget(d)
             sh.addLayout(cell)
             if order < len(fields) - 1:
                 sh.addSpacing(18)
                 separator = QFrame()
-                separator.setObjectName("ayirici")
+                separator.setObjectName("separator")
                 separator.setFixedSize(1, 16)
                 sh.addWidget(separator)
                 sh.addSpacing(18)
@@ -635,7 +637,7 @@ class InspectionWindow(QWidget):
 
     def _build_table(self) -> QTableWidget:
         t = QTableWidget(0, len(_COLUMNS))
-        t.setObjectName("delikTablosu")
+        t.setObjectName("holeTable")
         t.setItemDelegate(_BackgroundDelegate(t))
         t.setAccessibleName("Delik tablosu")
         # Başlık hizası hücrelerle aynı: sayı sütunları sağa dayalı.
@@ -654,7 +656,7 @@ class InspectionWindow(QWidget):
         title_text.setHighlightSections(False)
         title_text.setSectionsClickable(False)
         title_text.setSectionResizeMode(QHeaderView.Fixed)
-        for i, g in enumerate((38, 92, 50, 86, 72)):
+        for i, g in enumerate((38, 106, 62, 80, 70)):
             t.setColumnWidth(i, g)
         title_text.setSectionResizeMode(len(_COLUMNS) - 1, QHeaderView.Stretch)
         t.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -678,9 +680,9 @@ class InspectionWindow(QWidget):
         self._top_bar.show_alarm(*self._events.numbers())
 
     def _connecting(self) -> None:
-        self._show_machine(inspection_view.machine_status("baglaniyor"))
+        self._show_machine(inspection_view.machine_status("connecting"))
         self._show_message("Kamera ve kol bağlanıyor…")
-        self._camera_lamp.set_color(self._r["lamba_kapali"])
+        self._camera_lamp.set_color(self._r["lamp_off"])
         self._show_verdict(inspection_view.pending())
         self._show_metrics(None)
         self._show_counters()
@@ -690,12 +692,12 @@ class InspectionWindow(QWidget):
 
     def _became_ready(self, setup_s: float, scenarios) -> None:
         self._ready = True
-        self._show_machine(inspection_view.machine_status("hazir"))
+        self._show_machine(inspection_view.machine_status("ready"))
         self._show_message(
             f"Hazır, bağlantı {inspection_view.count(setup_s, 1)} s sürdü. "
             "Parçayı kameranın önüne koyup Denetle'ye basın."
         )
-        self._camera_lamp.set_color(self._r["iyi"])
+        self._camera_lamp.set_color(self._r["good"])
         self._log_event(inspection_view.connection_event(setup_s))
         if scenarios:
             for name in scenarios:
@@ -710,7 +712,7 @@ class InspectionWindow(QWidget):
         self._busy = False
         self._counter.add(packet)
         self._frame_view.display(packet.annotated_frame_bgr)
-        self._show_machine(inspection_view.machine_status("sonuc", packet))
+        self._show_machine(inspection_view.machine_status("result", packet))
         self._show_verdict(inspection_view.verdict_view(packet))
         self._show_metrics(packet)
         self._populate_table(inspection_view.hole_rows(packet))
@@ -733,9 +735,9 @@ class InspectionWindow(QWidget):
         if self._recipe_pending:  # bozuk tarif: eskisi yerinde, seçici geri döner
             self._recipe_pending = False
             self._recipe_picker.setCurrentIndex(self._recipe_picker.findData(self._active_recipe))
-        self._show_machine(inspection_view.machine_status("hata"))
-        self._show_message(f"Hata: {message}", "kotu")
-        self._camera_lamp.set_color(self._r["kotu"])
+        self._show_machine(inspection_view.machine_status("error"))
+        self._show_message(f"Hata: {message}", "bad")
+        self._camera_lamp.set_color(self._r["bad"])
         self._log_event(inspection_view.error_event(message))
         self._refresh_button()
 
@@ -743,12 +745,12 @@ class InspectionWindow(QWidget):
 
     def _inspect_requested(self) -> None:
         # Enter kısayolu pencere geneli: başka sayfa açıkken denetim BAŞLAMAZ.
-        if self._stack.light() != "denetim":
+        if self._stack.light() != "inspection":
             return
         if not self._ready or self._busy:
             return
         self._busy = True
-        self._show_machine(inspection_view.machine_status("denetleniyor"))
+        self._show_machine(inspection_view.machine_status("inspecting"))
         self._show_message("Denetleniyor…")
         self._refresh_button()
         self._worker.inspect(self._scenario.currentData() if self._scenario.count() else None)
@@ -793,14 +795,14 @@ class InspectionWindow(QWidget):
             w = w.parentWidget()
 
     def _adjust_row_height(self) -> None:
-        """Satırlar kalan yüksekliği doldurur: taban `tablo_satir_px`, tavan
-        `tablo_satir_azami_px`. Sabit 32 px'te altı delikli parçanın tablosu
+        """Satırlar kalan yüksekliği doldurur: taban `table_row_px`, tavan
+        `max_table_row_px`. Sabit 32 px'te altı delikli parçanın tablosu
         panelin yarısını boş bırakıyordu; çok delikli parçada ise taban
         yükseklikte kalır ve tablo kayar."""
         n = self._table.rowCount()
         if n == 0:
             return
-        maximum_value = int(settings.get(self._hmi_cfg, "olcu.tablo_satir_azami_px"))
+        maximum_value = int(settings.get(self._hmi_cfg, "dimensions.max_table_row_px"))
         height = self._table.viewport().height()
         h = max(self._row_px, min(height // n, maximum_value))
         self._table.verticalHeader().setDefaultSectionSize(h)
@@ -822,23 +824,23 @@ class InspectionWindow(QWidget):
                 (str(s.no), Qt.AlignLeft, True, "no"),
                 (s.name, Qt.AlignLeft, True, None),
                 (s.kind, Qt.AlignLeft, False, None),
-                (s.deviation, Qt.AlignRight, True, "sapma"),
-                (s.diameter, Qt.AlignRight, True, "cap"),
-                (s.result, Qt.AlignLeft, False, "sonuc"),
+                (s.deviation, Qt.AlignRight, True, "deviation"),
+                (s.diameter, Qt.AlignRight, True, "diameter"),
+                (s.result, Qt.AlignLeft, False, "result"),
             )
             for j, (text, alignment, mono, role) in enumerate(cells):
                 item = QTableWidgetItem(text)
                 item.setTextAlignment(alignment | Qt.AlignVCenter)
                 if mono:
                     item.setFont(self._mono_font)
-                color = r["yazi"] if role is None else r["yazi_ikincil"]
-                if role == "sonuc" and s.tone != "iyi":
-                    color = r[f"{s.tone}_metin"]
-                    item.setBackground(QBrush(QColor(r[f"{s.tone}_zemin"])))
-                    item.setFont(fonts.font(self._hmi_cfg, "ana", "baslik", 600))
+                color = r["text"] if role is None else r["text_secondary"]
+                if role == "result" and s.tone != "good":
+                    color = r[f"{s.tone}_text"]
+                    item.setBackground(QBrush(QColor(r[f"{s.tone}_ground"])))
+                    item.setFont(fonts.font(self._hmi_cfg, "sans", "title", 600))
                 elif role == s.accent and role is not None:
-                    color = r["kotu_metin"]
-                    item.setBackground(QBrush(QColor(r["kotu_zemin"])))
+                    color = r["bad_text"]
+                    item.setBackground(QBrush(QColor(r["bad_ground"])))
                 item.setForeground(QBrush(QColor(color)))
                 self._table.setItem(i, j, item)
         self._adjust_row_height()

@@ -12,12 +12,12 @@ yapılan denemede 7.2 saniyelik ölçümün **6.56 saniyesi** bloklu geçti, en
 uzun bloklar 567 · 565 · 550 ms. İkinci kazanç, en az birincisi kadar
 önemli: koşan bir iş parçacığı güvenle öldürülemez, süreç öldürülebilir.
 
-NEDEN `olcum_sureci.py` GENİŞLETİLMEDİ — üç gerekçe, üçü de ölçülü:
+NEDEN `measurement_process.py` GENİŞLETİLMEDİ — üç gerekçe, üçü de ölçülü:
 
-  1. KURULUM FARKLI. `olcum_sureci` `skills/teaching.baglanti_kur`'u
+  1. KURULUM FARKLI. `measurement_process` `skills/teaching.baglanti_kur`'u
      kullanıyor ve o bilerek `dedektor=None, model=None` ile `Hucre` kuruyor
      (dedektör operatörün beyanından doğar, beyan açılışta bilinmez).
-     Çevrim ise `parca_cfg`'den dedektör + `parca_modeli.yukle` +
+     Çevrim ise `part_cfg`'den dedektör + `parca_modeli.yukle` +
      `parca_sahnesi` + `Koruma` istiyor. Birleştirmek, bir kipte YARI KURULU
      bir `Hucre` demek olurdu.
   2. ZAMAN SEMANTİĞİ FARKLI — belirleyici olan bu. `ui/worker.py:343-372`
@@ -28,13 +28,13 @@ NEDEN `olcum_sureci.py` GENİŞLETİLMEDİ — üç gerekçe, üçü de ölçül
   3. PATLAMA ALANI. `isci.py` 388 satır ve 75 Qt testinin altında geçiyor;
      öğretme yolu çalışıyor ve bu taşıma onu kırmamalı.
 
-PAYLAŞILAN POMPA SOYUTLAMASI ŞİMDİ ÇIKARILMIYOR: `olcum_sureci.py:60-65`'in
+PAYLAŞILAN POMPA SOYUTLAMASI ŞİMDİ ÇIKARILMIYOR: `measurement_process.py:60-65`'in
 ev kuralı, bugün ikinci tüketicisi olmayan soyutlama üretilmemesi. İki pompa
 var olup tekrarı GÖRÜNÜR olunca, kabul ölçütü "sayılar birebir aynı" olan
 ayrı bir turda çıkarılır.
 
 İKİ KUYRUK YÜK TAŞIR, BİR DEĞİL. `istek_kuyrugu` istekleri, `kapi_kuyrugu`
-operatörün CEVAPLARINI getirir. Gerekçe `olcum_sureci.py:231-233`'ün
+operatörün CEVAPLARINI getirir. Gerekçe `measurement_process.py:231-233`'ün
 `dur_olayi` için verdiğiyle aynı: `ISTEK_TURLAR` sırasında çocuk dakikalarca
 `bir_tur_kos` içindedir ve `istek_kuyrugu.get()`'e HİÇ varmaz. Cevaplar o
 kuyruğa konsaydı operatörün verdiği karar turun bitmesini beklerdi — oysa
@@ -80,29 +80,29 @@ from skills.gate import ChannelGate
 _logger = logging.getLogger("ui.cell_process")
 
 # --- istekler: ebeveyn -> çocuk (istek_kuyrugu) --------------------------
-REQUEST_CALIBRATION = "kalibrasyonu_kontrol_et"
-REQUEST_ROUNDS = "turlari_kos"
-REQUEST_SHUTDOWN = "kapan"
+REQUEST_CALIBRATION = "check_calibration"
+REQUEST_ROUNDS = "run_rounds"
+REQUEST_SHUTDOWN = "shutdown"
 
 # --- cevaplar: ebeveyn -> çocuk (kapi_kuyrugu, AYRI kuyruk) --------------
-REQUEST_ANSWER = "operator_cevabi"
+REQUEST_ANSWER = "operator_answer"
 
 # --- yanıtlar: çocuk -> ebeveyn (cevap_kuyrugu) --------------------------
-MESSAGE_READY = "hazir"
-MESSAGE_CALIBRATION = "kalibrasyon_sonucu"
-MESSAGE_ROUND = "tur"
-MESSAGE_WAITING = "bekliyor"
-MESSAGE_QUESTION = "soru"
-MESSAGE_ANSWERED = "cevaplandi"
-MESSAGE_FINISHED = "bitti"
-MESSAGE_ERROR = "hata"
+MESSAGE_READY = "ready"
+MESSAGE_CALIBRATION = "calibration_result"
+MESSAGE_ROUND = "round"
+MESSAGE_WAITING = "waiting"
+MESSAGE_QUESTION = "question"
+MESSAGE_ANSWERED = "answered"
+MESSAGE_FINISHED = "done"
+MESSAGE_ERROR = "error"
 
 
 class RoundPacket:
     """Bir turun arayüze giden hâli — TURŞULANABİLİR olmak zorunda.
 
     `dataclass` değil sade sınıf ve alanlar yalnız `ndarray`, `str`, `float`,
-    `bool`, `tuple`, `list` ve `None`: gerekçe `olcum_sureci.Onizleme`'de
+    `bool`, `tuple`, `list` ve `None`: gerekçe `measurement_process.Onizleme`'de
     ölçülmüş olarak duruyor — içine cv2 nesnesi, lambda ya da açık dosya
     sızarsa çocuk süreç SESSİZCE ölür, ebeveyn kuyruktan hiçbir şey alamaz ve
     pencere "koşuyor" ekranında kalır.
@@ -119,7 +119,7 @@ class RoundPacket:
         KARE PİKSEL OLARAK GEÇER, çizimi burada yapılır. Bedeli ölçülmüş ve
         küçültmeye değmiyor: 640x480x3 = 921 600 bayt, turşulama + çözme
         0.05 ms, aynı karenin RENDER edilmesi 565 ms — taşıma üretimin
-        %0.01'i (`olcum_sureci.py:52-58`). Kazancı ise büyük:
+        %0.01'i (`measurement_process.py:52-58`). Kazancı ise büyük:
         `vision/drawing.py`'nin ÖLÇÜLMÜŞ etiket çakışma çözümü, kontrast
         şeridi ve kadraj dışı bastırması QPainter'da ikinci kez yazılmaz.
 
@@ -303,9 +303,9 @@ def run(
     # karşılıyor: `simulasyon:` yazıp altını boş bırakmak değeri None yapar ve
     # `setdefault` o None'ı geri verip `None["gui"]` ile çocuğu öldürürdü.
     cell_cfg = dict(cell_cfg)
-    cell_cfg["simulasyon"] = dict(cell_cfg.get("simulasyon") or {})
-    cell_cfg["simulasyon"]["gui"] = False
-    cell_cfg["simulasyon"]["gercek_zamanli"] = False
+    cell_cfg["simulation"] = dict(cell_cfg.get("simulation") or {})
+    cell_cfg["simulation"]["gui"] = False
+    cell_cfg["simulation"]["real_time"] = False
 
     start_s = time.monotonic()
     try:
@@ -334,7 +334,7 @@ def run(
             # Sabit sayı yok: aralık `operator.yoklama_araligi_s`'den geliyor
             # ve anlamı (tuşa basma ile kolun durması arasındaki azami süre)
             # config/cell.yaml'da yazılı.
-            poll_interval_s=float(settings.get(operator_cfg, "yoklama_araligi_s")),
+            poll_interval_s=float(settings.get(operator_cfg, "poll_interval_s")),
             is_paused=pause_signal.is_set,
         )
         with cycle_connection(
@@ -492,4 +492,4 @@ def _status_lines(cell) -> list[tuple[str, str]]:
     gerekir. İkisi panelde ayrı satır olarak birleşir — `app/panel.py:529`
     bunun niçin tek satıra indirilmediğini anlatıyor.
     """
-    return [("surucu", driver_line(cell.arm.get_state().state))]
+    return [("driver", driver_line(cell.arm.get_state().state))]

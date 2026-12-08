@@ -27,7 +27,7 @@ DURDURMA İKİ KADEMELİ (Faz 18 PR 5) ve birinci kademe `terminate()` DEĞİL:
      görür (skills/gate.py). Kolu durduran kod YENİDEN YAZILMADI:
      `skills/waiting.py` Faz 11'den beri her hareket yoklama döngüsünün
      İÇİNDE `hucre.kapi.yokla()` çağırıyor ve `dur()`u orada veriyor.
-     Bağlantı YAŞAR, ölçüm `operator_durdurdu` diye sonuçlanır.
+     Bağlantı YAŞAR, ölçüm `stopped_by_operator` diye sonuçlanır.
   2. ZORLAMA — yumuşak durdurma ayardaki sürede cevap vermezse `terminate()`.
      Kamera render'ının (565 ms) ortası ya da takılmış bir sürücü için.
 
@@ -76,16 +76,16 @@ from vision import drawing
 from vision.detector import KIND_HOLE, KIND_PART
 
 # --- istekler: ana süreç -> çocuk ----------------------------------------
-REQUEST_PREVIEW = "onizle"
-REQUEST_MEASURE = "olc"
-REQUEST_SHUTDOWN = "kapan"
+REQUEST_PREVIEW = "preview_request"
+REQUEST_MEASURE = "measure"
+REQUEST_SHUTDOWN = "shutdown"
 
 # --- cevaplar: çocuk -> ana süreç ----------------------------------------
-MESSAGE_READY = "hazir"
-MESSAGE_PROGRESS = "ilerleme"
-MESSAGE_PREVIEW = "onizleme"
-MESSAGE_RESULT = "sonuc"
-MESSAGE_ERROR = "hata"
+MESSAGE_READY = "ready"
+MESSAGE_PROGRESS = "progress"
+MESSAGE_PREVIEW = "preview"
+MESSAGE_RESULT = "result"
+MESSAGE_ERROR = "error"
 
 
 class Preview:
@@ -167,10 +167,10 @@ def make_preview(
     polygons = []
     for detection in observation.detections:
         if detection.kind == KIND_PART:
-            corners = detection.attributes.get("koseler_dunyada")
+            corners = detection.attributes.get("corners_in_world")
             if corners:
                 polygons.append(
-                    drawing.Polygon(tuple(corners), "plaka", drawing.CLASS_PLATE)
+                    drawing.Polygon(tuple(corners), "plate", drawing.CLASS_PLATE)
                 )
         elif detection.kind == KIND_HOLE:
             marks.append(
@@ -263,8 +263,8 @@ def run(
     # okuyup yazmak, eksik bir `simulasyon:` bölümünde çocuğu ÖLDÜRÜRDÜ --
     # yani pencereyi kapatmak için eklenen satır, sürecin düşme sebebi
     # olurdu. Savunmacı olan şey burada doğru olan.
-    cell_cfg.setdefault("simulasyon", {})["gui"] = False
-    cell_cfg["simulasyon"]["gercek_zamanli"] = False
+    cell_cfg.setdefault("simulation", {})["gui"] = False
+    cell_cfg["simulation"]["real_time"] = False
 
     # LOG BU SÜREÇTE YENİDEN KURULUR. `spawn` ile doğan çocuk ana sürecin
     # logging durumunu MİRAS ALMAZ: kök logger'da hiç handler olmaz ve
@@ -342,7 +342,7 @@ def _serve_measurement(reply_queue, cell, cell_cfg, declaration) -> None:
     # Son kare bir yerel değişkende tutulur; her karede kuyruğa yazmak
     # 12 x 0.9 MB'lık gereksiz bir trafik olurdu. Ölçüm DÜŞTÜĞÜNDE
     # operatöre gösterilecek olan budur.
-    last = {"gozlem": None}
+    last = {"observation": None}
 
     result = core.measure(
         cell,
@@ -350,12 +350,12 @@ def _serve_measurement(reply_queue, cell, cell_cfg, declaration) -> None:
         lambda stage, order, total: reply_queue.put(
             (MESSAGE_PROGRESS, stage, order, total)
         ),
-        observer=lambda observation: last.__setitem__("gozlem", observation),
+        observer=lambda observation: last.__setitem__("observation", observation),
     )
 
     preview = (
         None
-        if last["gozlem"] is None
-        else make_preview(last["gozlem"], cell_cfg, declaration, cell.vision_cfg)
+        if last["observation"] is None
+        else make_preview(last["observation"], cell_cfg, declaration, cell.vision_cfg)
     )
     reply_queue.put((MESSAGE_RESULT, result, preview))

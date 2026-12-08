@@ -2,7 +2,7 @@
 
 Kol, satranç tahtasını birçok poz ve eğimden görür; her karede iç köşeler
 bulunur ve cv2.calibrateCamera odak uzaklığını, asal noktayı ve **distorsiyon
-katsayılarını** çözer. Çıktı `config/calib/kamera_ic.yaml` dosyasıdır.
+katsayılarını** çözer. Çıktı `config/calib/camera_intrinsics.yaml` dosyasıdır.
 
 NEDEN ŞİMDİ, DONANIM YOKKEN: bu aracın doğru olup olmadığı simülasyonda
 ispatlanabilir. Sanal kameranın gerçek iç parametreleri ayar dosyasındaki
@@ -129,10 +129,10 @@ def camera_poses(
     POZLAR 5 EKSENİN KISITINA GÖRE KURULUR, sonradan elenmez. Üç serbest
     parametre kolun kendi parametreleridir:
 
-        q1     kol düzleminin azimutu   (azimut_araligi_rad)
+        q1     kol düzleminin azimutu   (azimuth_range_rad)
         egim   alet ekseninin düşeyden sapması — aralığı MESAFEYE
-               bağlıdır (egim_araligi_yakin_rad / _uzak_rad)
-        h      kameranın tahtaya uzaklığı (yukseklik_araligi_m)
+               bağlıdır (near_tilt_range_rad / _uzak_rad)
+        h      kameranın tahtaya uzaklığı (height_range_m)
 
     Bilek dönüşü q5 SERBEST DEĞİLDİR; kısıttan çözülür (bilek_donusu_rad).
     Çözülemeyen azimutlar atlanır ve sayılır — sessizce yutulmaz.
@@ -140,17 +140,17 @@ def camera_poses(
     Dönen poz KAMERANIN pozudur, kolun değil; kola verilecek TCP hedefine
     çeviren yer _uc_pozu_tabanda'dır.
     """
-    pose_cfg = settings.get(calib_cfg, "pozlar")
-    count = int(settings.get(pose_cfg, "sayi"))
-    height_low, height_high = settings.get(pose_cfg, "yukseklik_araligi_m")
-    near_tilt = settings.get(pose_cfg, "egim_araligi_yakin_rad")
-    far_tilt = settings.get(pose_cfg, "egim_araligi_uzak_rad")
-    azimuth_low, azimuth_high = settings.get(pose_cfg, "azimut_araligi_rad")
-    maker = np.random.default_rng(int(settings.get(pose_cfg, "rastgele_tohumu")))
+    pose_cfg = settings.get(calib_cfg, "poses")
+    count = int(settings.get(pose_cfg, "count"))
+    height_low, height_high = settings.get(pose_cfg, "height_range_m")
+    near_tilt = settings.get(pose_cfg, "near_tilt_range_rad")
+    far_tilt = settings.get(pose_cfg, "far_tilt_range_rad")
+    azimuth_low, azimuth_high = settings.get(pose_cfg, "azimuth_range_rad")
+    maker = np.random.default_rng(int(settings.get(pose_cfg, "random_seed")))
 
-    base = _pose_from_settings(settings.get(cell_cfg, "hucre.robot_tabani_dunyada"))
+    base = _pose_from_settings(settings.get(cell_cfg, "cell.robot_base_in_world"))
     offset = np.asarray(
-        settings.get(cell_cfg, "kamera.ucta.ofset_flans_cercevesinde.konum_m"),
+        settings.get(cell_cfg, "camera.on_tip.offset_in_flange_frame.position_m"),
         dtype=np.float64,
     )
     center_in_base = np.asarray(
@@ -211,23 +211,23 @@ def _tip_pose_in_base(
 
     yani  TCP = kamera * kamera_ofseti^-1 * alet_ofseti.
 
-    Ofset anahtarı `ofset_flans_cercevesinde` adını Faz 8'de aldı — o güne
+    Ofset anahtarı `offset_in_flange_frame` adını Faz 8'de aldı — o güne
     kadar TCP'ye göreydi. Bu araç yeni adı okuyor ama eski zinciri
     kuruyordu: kameradan flanşa iniyor, sonucu TCP hedefiymiş gibi kola
     veriyordu. Fark tam olarak alet boyudur (60 mm) ve hiçbir yerde hata
     vermez — kamera sessizce 60 mm yanlış yerden bakar.
     """
     camera_offset = _pose_from_settings(
-        settings.get(cell_cfg, "kamera.ucta.ofset_flans_cercevesinde")
+        settings.get(cell_cfg, "camera.on_tip.offset_in_flange_frame")
     )
     flange_in_world = frames.collides(camera_pose_in_world, frames.inverse(camera_offset))
     tip_in_world = frames.collides(flange_in_world, factory.tool_offset(cell_cfg))
-    base = _pose_from_settings(settings.get(cell_cfg, "hucre.robot_tabani_dunyada"))
+    base = _pose_from_settings(settings.get(cell_cfg, "cell.robot_base_in_world"))
     return frames.express_in_frame(tip_in_world, base)
 
 
 def _pose_from_settings(section: dict[str, Any]) -> Pose:
-    return Pose.from_rpy(settings.get(section, "konum_m"), settings.get(section, "rpy_rad"))
+    return Pose.from_rpy(settings.get(section, "position_m"), settings.get(section, "rpy_rad"))
 
 
 def _collect_corners(
@@ -303,8 +303,8 @@ def _collect_corners(
         # UnboundLocalError ile patlıyordu — asıl arıza (hiçbir poz
         # erişilemiyor) yukarıdaki logda yazılıyken.
         resolution = (
-            int(settings.get(cell_cfg, "kamera.cozunurluk.genislik")),
-            int(settings.get(cell_cfg, "kamera.cozunurluk.yukseklik")),
+            int(settings.get(cell_cfg, "camera.resolution.width")),
+            int(settings.get(cell_cfg, "camera.resolution.height")),
         )
     return object_points, image_points, flange_poses, resolution
 
@@ -321,8 +321,8 @@ def perform_scan(
     kullanır. Testlerde bir kez koşulup iki çözüme birden verilir; aksi hâlde
     test takımı aynı 24 pozu iki kez dolaşırdı.
     """
-    calib_cfg = settings.get(cell_cfg, "kalibrasyon.ic")
-    board_pose = _pose_from_settings(settings.get(calib_cfg, "poz_dunyada"))
+    calib_cfg = settings.get(cell_cfg, "calibration.intrinsics")
+    board_pose = _pose_from_settings(settings.get(calib_cfg, "pose_in_world"))
     target.place(board_pose)
     return _collect_corners(
         arm, camera, target, cell_cfg,
@@ -341,7 +341,7 @@ def calibrate(
 
     toplanan verilirse tarama tekrarlanmaz — tarama_yap()'ın çıktısı beklenir.
     """
-    calib_cfg = settings.get(cell_cfg, "kalibrasyon.ic")
+    calib_cfg = settings.get(cell_cfg, "calibration.intrinsics")
     obj, image, _, resolution = collected or perform_scan(arm, camera, target, cell_cfg)
 
     # Beş kare altında çözüm sayısal olarak anlamsızdır: dokuz bilinmeyen
@@ -354,15 +354,15 @@ def calibrate(
         obj, image, resolution, None, None, flags=_model_flags(calib_cfg)
     )
     return {
-        "kare_sayisi": len(obj),
+        "frame_count": len(obj),
         "fx": float(matrix[0, 0]),
         "fy": float(matrix[1, 1]),
         "cx": float(matrix[0, 2]),
         "cy": float(matrix[1, 2]),
-        "distorsiyon": [float(k) for k in np.asarray(distortion).ravel()],
-        "genislik": int(resolution[0]),
-        "yukseklik": int(resolution[1]),
-        "artik_piksel": float(residual),
+        "distortion": [float(k) for k in np.asarray(distortion).ravel()],
+        "width": int(resolution[0]),
+        "height": int(resolution[1]),
+        "residual_px": float(residual),
     }
 
 
@@ -375,9 +375,9 @@ def _model_flags(calib_cfg: dict[str, Any]) -> int:
     """
     model = settings.if_present(calib_cfg, "model", {}) or {}
     flags_value = 0
-    if bool(model.get("k3_sabit", True)):
+    if bool(model.get("fix_k3", True)):
         flags_value |= cv2.CALIB_FIX_K3
-    if bool(model.get("teget_sifir", False)):
+    if bool(model.get("zero_tangential", False)):
         flags_value |= cv2.CALIB_ZERO_TANGENT_DIST
     return flags_value
 
@@ -390,11 +390,11 @@ def compare_with_truth(result: dict[str, Any], camera: Camera) -> dict[str, floa
     """
     actual = camera.intrinsics_of()
     return {
-        "fx_hatasi_yuzde": 100.0 * abs(result["fx"] - actual.fx) / actual.fx,
-        "fy_hatasi_yuzde": 100.0 * abs(result["fy"] - actual.fy) / actual.fy,
-        "cx_hatasi_piksel": abs(result["cx"] - actual.cx),
-        "cy_hatasi_piksel": abs(result["cy"] - actual.cy),
-        "en_buyuk_distorsiyon": max(abs(k) for k in result["distorsiyon"]),
+        "fx_error_percent": 100.0 * abs(result["fx"] - actual.fx) / actual.fx,
+        "fy_error_percent": 100.0 * abs(result["fy"] - actual.fy) / actual.fy,
+        "cx_error_px": abs(result["cx"] - actual.cx),
+        "cy_error_px": abs(result["cy"] - actual.cy),
+        "max_distortion": max(abs(k) for k in result["distortion"]),
     }
 
 
@@ -407,27 +407,27 @@ def evaluate_thresholds(
     biliniyor. Gerçek kamerada karşılaştırılacak bir doğru yoktur; orada
     yalnız artık hata ve kare sayısı anlamlıdır.
     """
-    thresholds = settings.if_present(cell_cfg, "kalibrasyon.ic.esikler", None)
+    thresholds = settings.if_present(cell_cfg, "calibration.intrinsics.thresholds", None)
     if not thresholds:
-        log.warning(_logger, "esik_tanimsiz", reason="kalibrasyon.ic.esikler bos")
+        log.warning(_logger, "esik_tanimsiz", reason="calibration.intrinsics.thresholds bos")
         return []
 
     comparison = compare_with_truth(result, camera)
     measured_ones = (
-        ("fx_hatasi_yuzde", comparison["fx_hatasi_yuzde"],
-         float(settings.get(thresholds, "azami_odak_hatasi_yuzde"))),
-        ("fy_hatasi_yuzde", comparison["fy_hatasi_yuzde"],
-         float(settings.get(thresholds, "azami_odak_hatasi_yuzde"))),
-        ("cx_hatasi_piksel", comparison["cx_hatasi_piksel"],
-         float(settings.get(thresholds, "azami_asal_nokta_hatasi_piksel"))),
-        ("cy_hatasi_piksel", comparison["cy_hatasi_piksel"],
-         float(settings.get(thresholds, "azami_asal_nokta_hatasi_piksel"))),
+        ("fx_error_percent", comparison["fx_error_percent"],
+         float(settings.get(thresholds, "max_focal_error_percent"))),
+        ("fy_error_percent", comparison["fy_error_percent"],
+         float(settings.get(thresholds, "max_focal_error_percent"))),
+        ("cx_error_px", comparison["cx_error_px"],
+         float(settings.get(thresholds, "max_principal_point_error_px"))),
+        ("cy_error_px", comparison["cy_error_px"],
+         float(settings.get(thresholds, "max_principal_point_error_px"))),
         # Simülasyonda gerçek distorsiyon sıfır; buradaki her katsayı
         # çözücünün gürültüden uydurduğu kadardır.
-        ("uydurma_distorsiyon", comparison["en_buyuk_distorsiyon"],
-         float(settings.get(thresholds, "azami_uydurma_distorsiyonu"))),
-        ("artik_piksel", result["artik_piksel"],
-         float(settings.get(thresholds, "azami_artik_piksel"))),
+        ("phantom_distortion", comparison["max_distortion"],
+         float(settings.get(thresholds, "max_phantom_distortion"))),
+        ("residual_px", result["residual_px"],
+         float(settings.get(thresholds, "max_residual_px"))),
     )
 
     exceeding = [
@@ -435,9 +435,9 @@ def evaluate_thresholds(
         for dimension, measured, limit in measured_ones
         if measured > limit
     ]
-    min_frames = int(settings.get(thresholds, "asgari_kare"))
-    if result["kare_sayisi"] < min_frames:
-        exceeding.append(f"kare_sayisi: {result['kare_sayisi']} < {min_frames}")
+    min_frames = int(settings.get(thresholds, "min_frames"))
+    if result["frame_count"] < min_frames:
+        exceeding.append(f"frame_count: {result['frame_count']} < {min_frames}")
 
     for message in exceeding:
         log.error(_logger, "esik_asildi", details=message)
@@ -447,15 +447,15 @@ def evaluate_thresholds(
 def main() -> int:
     parser = argparse.ArgumentParser(description="İç parametre kalibrasyonu (§9)")
     parser.add_argument(
-        "--write", action="store_true", help="sonucu config/calib/kamera_ic.yaml'a yaz"
+        "--write", action="store_true", help="sonucu config/calib/camera_intrinsics.yaml'a yaz"
     )
     options = parser.parse_args()
 
     robot_cfg = settings.load("robot.yaml")
     cell_cfg = settings.load("cell.yaml")
     log.setup(settings.get(cell_cfg, "log"))
-    cell_cfg["simulasyon"]["gui"] = False
-    cell_cfg["simulasyon"]["gercek_zamanli"] = False
+    cell_cfg["simulation"]["gui"] = False
+    cell_cfg["simulation"]["real_time"] = False
 
     arm = factory.make_robot_driver(robot_cfg, cell_cfg)
     arm.connect()
@@ -481,20 +481,20 @@ def main() -> int:
         return 1
 
     log.event(_logger, "kalibrasyon_bitti", **{
-        key: value for key, value in result.items() if key != "distorsiyon"
+        key: value for key, value in result.items() if key != "distortion"
     })
-    log.event(_logger, "distorsiyon", coefficients=result["distorsiyon"])
+    log.event(_logger, "distorsiyon", coefficients=result["distortion"])
     log.event(_logger, "gercekle_karsilastirma", **compare_with_truth(result, camera))
 
     if options.write:
         written = calibration.write_intrinsics(
             Intrinsics(
                 fx=result["fx"], fy=result["fy"], cx=result["cx"], cy=result["cy"],
-                width=result["genislik"], height=result["yukseklik"],
-                distortion=tuple(result["distorsiyon"]),
+                width=result["width"], height=result["height"],
+                distortion=tuple(result["distortion"]),
             ),
-            residual_px=result["artik_piksel"],
-            frame_count=result["kare_sayisi"],
+            residual_px=result["residual_px"],
+            frame_count=result["frame_count"],
         )
         log.event(_logger, "yazildi", path=str(written))
 

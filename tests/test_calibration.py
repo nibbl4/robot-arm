@@ -79,7 +79,7 @@ def hand_eye_module(cell, cell_cfg: dict, scan: tuple) -> dict:
     """El-göz çözümü.
 
     İç parametreler AÇIKÇA kameranın kendi değeri olarak verilir. Üretim yolu
-    config/calib/kamera_ic.yaml'ı okur ama o dosya makineye özeldir ve
+    config/calib/camera_intrinsics.yaml'ı okur ama o dosya makineye özeldir ve
     depoda yoktur; varlığına bağlı bir test temiz bir klonda başka sonuç
     verirdi. Ölçülen fark küçük değil: konum hatası 0.547 mm (gerçek iç
     parametrelerle) yerine 0.778 mm (kalibre edilmişle).
@@ -100,8 +100,8 @@ def hand_eye_module(cell, cell_cfg: dict, scan: tuple) -> dict:
 
 
 def _calibration_poses(cell_cfg: dict):
-    calib_cfg = settings.get(cell_cfg, "kalibrasyon.ic")
-    board = calibrate_intrinsics._pose_from_settings(settings.get(calib_cfg, "poz_dunyada"))
+    calib_cfg = settings.get(cell_cfg, "calibration.intrinsics")
+    board = calibrate_intrinsics._pose_from_settings(settings.get(calib_cfg, "pose_in_world"))
     return calibrate_intrinsics.camera_poses(calib_cfg, board, cell_cfg), board
 
 
@@ -151,7 +151,7 @@ def test_arm_can_actually_reach_calibration_poses(cell, cell_cfg: dict) -> None:
     arm, _, _ = cell
     poses, _ = _calibration_poses(cell_cfg)
     assert len(poses) >= int(
-        settings.get(cell_cfg, "kalibrasyon.ic.esikler.asgari_kare")
+        settings.get(cell_cfg, "calibration.intrinsics.thresholds.min_frames")
     )
 
     unsolved = []
@@ -192,10 +192,10 @@ def test_camera_pose_converted_to_tip_pose(cell_cfg: dict) -> None:
 
     # İleri yönü elle kur: taban -> TCP -> flanş -> kamera.
     base = calibrate_intrinsics._pose_from_settings(
-        settings.get(cell_cfg, "hucre.robot_tabani_dunyada")
+        settings.get(cell_cfg, "cell.robot_base_in_world")
     )
     camera_offset = calibrate_intrinsics._pose_from_settings(
-        settings.get(cell_cfg, "kamera.ucta.ofset_flans_cercevesinde")
+        settings.get(cell_cfg, "camera.on_tip.offset_in_flange_frame")
     )
     tip_in_world = frames.collides(base, tip_in_base)
     flange_in_world = frames.collides(
@@ -231,10 +231,10 @@ def test_focal_length_recovered(calibration: dict, cell) -> None:
     """Kalibrasyonun bulduğu fx/fy, simülasyonun bildiği gerçekle örtüşüyor."""
     _, camera, _ = cell
     comparison = calibrate_intrinsics.compare_with_truth(calibration, camera)
-    limit = float(settings.get(_thresholds(), "azami_odak_hatasi_yuzde"))
+    limit = float(settings.get(_thresholds(), "max_focal_error_percent"))
 
-    assert comparison["fx_hatasi_yuzde"] < limit
-    assert comparison["fy_hatasi_yuzde"] < limit
+    assert comparison["fx_error_percent"] < limit
+    assert comparison["fy_error_percent"] < limit
 
 
 def test_no_phantom_distortion(calibration: dict, cell) -> None:
@@ -243,13 +243,13 @@ def test_no_phantom_distortion(calibration: dict, cell) -> None:
     Bu testin gerekçesi ölçüldü: k3 serbest bırakıldığında yüksek dereceli
     terim köşe gürültüsünü emiyor ve |k|max 0.29'a çıkıyor — hiç distorsiyon
     olmayan bir sahnede. k3 sabitlenince 0.028'e iniyor. Ayar
-    (kalibrasyon.ic.model) bu yüzden var.
+    (calibration.intrinsics.model) bu yüzden var.
     """
     _, camera, _ = cell
     comparison = calibrate_intrinsics.compare_with_truth(calibration, camera)
-    limit = float(settings.get(_thresholds(), "azami_uydurma_distorsiyonu"))
+    limit = float(settings.get(_thresholds(), "max_phantom_distortion"))
 
-    assert comparison["en_buyuk_distorsiyon"] < limit, (
+    assert comparison["max_distortion"] < limit, (
         "cozucu olmayan bir distorsiyonu uyduruyor"
     )
 
@@ -263,12 +263,12 @@ def test_thresholds_not_exceeded(calibration: dict, cell, cell_cfg: dict) -> Non
 
 def test_enough_frames_collected(calibration: dict) -> None:
     """Kare sayısı düşerse kalibrasyon şansa kalır; erken söylenir."""
-    minimum_value = int(settings.get(_thresholds(), "asgari_kare"))
-    assert calibration["kare_sayisi"] >= minimum_value
+    minimum_value = int(settings.get(_thresholds(), "min_frames"))
+    assert calibration["frame_count"] >= minimum_value
 
 
 def _thresholds() -> dict:
-    return settings.get(settings.load("cell.yaml"), "kalibrasyon.ic.esikler")
+    return settings.get(settings.load("cell.yaml"), "calibration.intrinsics.thresholds")
 
 
 # --- el-göz çözücüsü: sentetik, gürültüsüz veri --------------------------
@@ -355,13 +355,13 @@ def test_hand_eye_recovers_design_value(hand_eye_module: dict, cell_cfg: dict) -
     fark montaj hatasıdır, kalibrasyonun hatası değil.
     """
     comparison = calibrate_hand_eye.compare_with_design(hand_eye_module, cell_cfg)
-    thresholds = settings.get(settings.load("cell.yaml"), "kalibrasyon.el_goz.esikler")
+    thresholds = settings.get(settings.load("cell.yaml"), "calibration.hand_eye.thresholds")
 
-    assert comparison["konum_hatasi_mm"] < float(
-        settings.get(thresholds, "azami_konum_hatasi_mm")
+    assert comparison["position_error_mm"] < float(
+        settings.get(thresholds, "max_position_error_mm")
     )
-    assert comparison["aci_hatasi_mrad"] < float(
-        settings.get(thresholds, "azami_aci_hatasi_mrad")
+    assert comparison["angle_error_mrad"] < float(
+        settings.get(thresholds, "max_angle_error_mrad")
     )
 
 
@@ -377,7 +377,7 @@ def test_hand_eye_subsets_agree(hand_eye_module: dict) -> None:
     Gerçek kolda karşılaştırılacak doğru olmayacak; oradaki tek güven ölçütü
     budur. Saçılma büyürse çözüm veriye değil gürültüye oturmuş demektir.
     """
-    assert hand_eye_module["alt_kume_sayisi"] >= 2, "alt kume cozulemedi; saclima olculemez"
+    assert hand_eye_module["subset_count"] >= 2, "alt kume cozulemedi; saclima olculemez"
 
 
 # --- kontrol sırasında durdurulabilmeli (2026-09-21) ---------------------

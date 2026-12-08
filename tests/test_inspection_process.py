@@ -23,7 +23,7 @@ def cfgs():
 def test_build_inspector_reports_name_and_hole_count(cfgs):
     vision_cfg, cell_cfg = cfgs
     inspector, name, quantity = inspection_process._build_inspector(
-        None, "parts/plaka_kucuk.yaml", vision_cfg, cell_cfg
+        None, "parts/plate_small.yaml", vision_cfg, cell_cfg
     )
     assert inspector is not None and name and quantity == 6
 
@@ -50,7 +50,7 @@ def _run(requests, cfgs, inspector="ESKI"):
 
 
 def test_recipe_request_returns_recipe_message(cfgs):
-    answers = _run([(inspection_process.REQUEST_RECIPE, "parts/plaka_kucuk.yaml")], cfgs)
+    answers = _run([(inspection_process.REQUEST_RECIPE, "parts/plate_small.yaml")], cfgs)
     assert answers[0][0] == inspection_process.MESSAGE_RECIPE and answers[0][2] == 6
 
 
@@ -58,7 +58,7 @@ def test_broken_recipe_returns_error_and_process_lives(cfgs):
     answers = _run(
         [
             (inspection_process.REQUEST_RECIPE, "parts/yok.yaml"),
-            (inspection_process.REQUEST_RECIPE, "parts/plaka_kucuk.yaml"),
+            (inspection_process.REQUEST_RECIPE, "parts/plate_small.yaml"),
         ],
         cfgs,
     )

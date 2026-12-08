@@ -46,14 +46,14 @@ def scan_part(cell: Cell, scan_cfg: dict[str, Any]) -> ScanResult:
 
     Birden çok poz denenmesinin sebebi tek bir bakış geometrisine körleşmemek:
     plaka kenara yakın düştüğünde ya da bir delik kolun gölgesinde kaldığında
-    başka bir açıdan bakmak çözer. `ilk_basarili_yeter` kapatılırsa hepsi
+    başka bir açıdan bakmak çözer. `first_success_is_enough` kapatılırsa hepsi
     denenir ve en çok hedef üreten seçilir (çevrim süresi pahasına).
     """
-    pose_names = list(settings.get(scan_cfg, "tarama_pozlari"))
-    first_is_enough = bool(settings.if_present(scan_cfg, "ilk_basarili_yeter", True))
+    pose_names = list(settings.get(scan_cfg, "scan_poses"))
+    first_is_enough = bool(settings.if_present(scan_cfg, "first_success_is_enough", True))
     defined = {
-        str(settings.get(pose, "ad")): pose
-        for pose in settings.get(cell.cell_cfg, "tarama.pozlar")
+        str(settings.get(pose, "name")): pose
+        for pose in settings.get(cell.cell_cfg, "scan.poses")
     }
 
     start_s = cell.arm.get_state().timestamp_s
@@ -89,7 +89,7 @@ def _scan_at_one_pose(
             False, arrival_reason, used_scan_pose=name, tried_pose_count=tried
         )
 
-    wait_s = float(settings.get(cell.cell_cfg, "tarama.bekleme_s"))
+    wait_s = float(settings.get(cell.cell_cfg, "scan.wait_s"))
     if wait_s > 0.0:
         if waiting.wait_duration(cell, wait_s) is not Decision.CONTINUE:
             # Durulum beklemesi kesildi: kare alınmaz. Alınsaydı kol daha
@@ -200,7 +200,7 @@ def go_to_scan_pose(cell: Cell, scan_pose: dict) -> str:
     if return_reason != REASON_OK:
         return return_reason
     target = Pose.from_rpy(
-        settings.get(scan_pose, "konum_m"), settings.get(scan_pose, "rpy_rad")
+        settings.get(scan_pose, "position_m"), settings.get(scan_pose, "rpy_rad")
     )
     result = git(cell, cell.base_to_world(target))
     return REASON_OK if result.success else result.reason
@@ -219,7 +219,7 @@ def return_to_start(cell: Cell) -> str:
     sürücü hatası aynı şey değildir: birincisi bir karar, ikincisi bir arıza.
     """
     try:
-        target_angles = settings.get(cell.robot_cfg, "robot.baslangic_eklem_acilari_rad")
+        target_angles = settings.get(cell.robot_cfg, "robot.start_joint_angles_rad")
         while True:
             cell.arm.move_joints(target_angles)
             decision = waiting.wait_for_motion(cell)

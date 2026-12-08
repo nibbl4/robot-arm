@@ -26,7 +26,7 @@ bilek (J4→tool0).
 
 --- FLANŞTAKİ SABİT Rz(pi) ---
 
-`flans_eklemi` çerçevesinde sabit bir Rz(pi) vardır ve keyfi DEĞİLDİR. Onsuz,
+`flange_joint` çerçevesinde sabit bir Rz(pi) vardır ve keyfi DEĞİLDİR. Onsuz,
 "alet yaw'ı kolun uzanma yönüyle hizalı" hâli (skills/motion.py'nin bütün
 iniş hedefleri) q5 = -pi verir, yani eklemin limit ucu. Sabitle q5 = 0 olur,
 yani aralığın tam ortası. Aynı fiziksel duruş, kullanılabilir eklem aralığı
@@ -79,7 +79,7 @@ class GeometryError(DriverError):
 class ArmGeometry:
     """Kolun uzuv uzunlukları. Birim metre.
 
-    Tek kaynağı config/kol_tasarimi.yaml'dır; URDF de oradan üretilir, yani
+    Tek kaynağı config/arm_design.yaml'dır; URDF de oradan üretilir, yani
     aynı sayı iki yerde durmaz (PROJE.md §4).
     """
 
@@ -90,12 +90,12 @@ class ArmGeometry:
 
     @classmethod
     def from_settings(cls, design_cfg: dict[str, Any]) -> "ArmGeometry":
-        link = settings.get(design_cfg, "kol.uzuvlar")
+        link = settings.get(design_cfg, "arm.links")
         return cls(
-            pedestal_m=float(settings.get(link, "kaide_m")),
-            upper_arm_m=float(settings.get(link, "ust_kol_m")),
-            forearm_m=float(settings.get(link, "on_kol_m")),
-            wrist_m=float(settings.get(link, "bilek_m")),
+            pedestal_m=float(settings.get(link, "pedestal_m")),
+            upper_arm_m=float(settings.get(link, "upper_arm_m")),
+            forearm_m=float(settings.get(link, "forearm_m")),
+            wrist_m=float(settings.get(link, "wrist_m")),
         )
 
     @property
@@ -198,7 +198,7 @@ def inverse(
     Boş liste "hedef erişilemez" demektir — çözücünün pes etmesi diye bir hâl
     yoktur.
 
-    limitler_rad verilirse limit dışı dallar elenir. Dönen açılar, döner
+    limits_rad verilirse limit dışı dallar elenir. Dönen açılar, döner
     eklemlerde 2*pi eşdeğerleri denenerek limite sokulur.
 
     5 eksenin yapısal sınırı burada görünür: alet ekseni kol düzleminden

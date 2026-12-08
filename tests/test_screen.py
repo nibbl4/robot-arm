@@ -53,7 +53,7 @@ def _detection(x: float, y: float) -> Detection:
         kind=KIND_HOLE,
         pose_in_world=_pose(x, y),
         confidence=0.9,
-        attributes={"durum": STATE_EMPTY, "cap_m": 0.012},
+        attributes={"status": STATE_EMPTY, "diameter_m": 0.012},
     )
 
 
@@ -68,7 +68,7 @@ def _fit(matched_count: int = 6, **changes) -> Fit:
     default = {
         "part_pose_in_world": _pose(0.55, 0.0),
         "matches": tuple(
-            MatchedHole(_FakeHole(f"vida_{i}"), _detection(0.55 + i * 0.01, 0.0), 0.0001)
+            MatchedHole(_FakeHole(f"screw_{i}"), _detection(0.55 + i * 0.01, 0.0), 0.0001)
             for i in range(matched_count)
         ),
         "missing_model_holes": (),
@@ -87,14 +87,14 @@ def _scan(success: bool = True, **changes) -> ScanResult:
         "success": success,
         "reason": REASON_OK if success else REASON_NO_DETECTION,
         "targets": (
-            Target("vida_0", _pose(0.55, 0.0), 0.9),
-            Target("vida_1", _pose(0.56, 0.0), 0.9),
+            Target("screw_0", _pose(0.55, 0.0), 0.9),
+            Target("screw_1", _pose(0.56, 0.0), 0.9),
         ),
         "skipped_items": (
-            Skipped("vida_2", REASON_FILLED),
-            Skipped("pim_0", REASON_KIND_NOT_TARGET),
+            Skipped("screw_2", REASON_FILLED),
+            Skipped("pin_0", REASON_KIND_NOT_TARGET),
         ),
-        "used_scan_pose": "tarama_merkez",
+        "used_scan_pose": "scan_center",
         "tried_pose_count": 1,
         "pose_fit": _fit(),
         "duration_s": 3.0,
@@ -107,7 +107,7 @@ def _touch_record(success: bool = True, error_m: float = 0.00008) -> TouchResult
     return TouchResult(
         success=success,
         reason=REASON_OK if success else REASON_IK_UNSOLVABLE,
-        model_name="vida_0",
+        model_name="screw_0",
         target_pose_in_world=_pose(0.55, 0.0),
         tip_pose_in_world=_pose(0.55, 0.0),
         error_m=error_m,
@@ -156,8 +156,8 @@ def test_skip_reason_carried() -> None:
     """"Atlanan ve sebebi" — sebep kaybolursa madde 7 karşılanmamış olur."""
     summary = summary_module.summarize(_round())
     assert dict(summary.skipped_items) == {
-        "vida_2": REASON_FILLED,
-        "pim_0": REASON_KIND_NOT_TARGET,
+        "screw_2": REASON_FILLED,
+        "pin_0": REASON_KIND_NOT_TARGET,
     }
 
 
@@ -209,13 +209,13 @@ def test_missing_and_unmatched_reported() -> None:
         _round(
             scan=_scan(
                 pose_fit=_fit(
-                    missing_model_holes=("vida_5",),
+                    missing_model_holes=("screw_5",),
                     unmatched_detections=(_detection(0.60, 0.05),),
                 )
             )
         )
     )
-    assert summary.missing_holes == ("vida_5",)
+    assert summary.missing_holes == ("screw_5",)
     assert summary.unmatched_detection_count == 1
 
 
@@ -265,7 +265,7 @@ def test_drawing_layer_knows_no_skills() -> None:
         elif isinstance(node, ast.Import):
             module_name = node.names[0].name
         if module_name:
-            assert module_name.split(".")[0] != "yetenek", (
+            assert module_name.split(".")[0] != "skill", (
                 f"vision/drawing.py yetenek'e bagimli: {module_name}"
             )
 
@@ -305,7 +305,7 @@ def test_drawing_keeps_source_frame(drawing_cfg, intrinsics_of) -> None:
         frame,
         intrinsics_of,
         _pose(0.55, 0.0, 0.9),
-        [drawing.Mark((0.55, 0.0, 0.3), "vida_0", drawing.CLASS_TARGET)],
+        [drawing.Mark((0.55, 0.0, 0.3), "screw_0", drawing.CLASS_TARGET)],
         drawing_cfg,
     )
     assert np.array_equal(frame, duplicate), "kaynak kare degistirildi"
@@ -317,7 +317,7 @@ def test_mark_is_drawn_on_frame(drawing_cfg, intrinsics_of) -> None:
         _empty_frame(),
         intrinsics_of,
         camera_pose,
-        [drawing.Mark((0.55, 0.0, 0.3), "vida_0", drawing.CLASS_TARGET)],
+        [drawing.Mark((0.55, 0.0, 0.3), "screw_0", drawing.CLASS_TARGET)],
         drawing_cfg,
     )
     assert drawn_image.any(), "hicbir sey cizilmedi"
@@ -364,11 +364,11 @@ def test_overlapping_labels_separate(drawing_cfg, intrinsics_of) -> None:
         lines = np.where(drawn_image.any(axis=(1, 2)))[0]
         return int(lines.max() - lines.min()) if lines.size else 0
 
-    single = vertical_scatter([drawing.Mark((0.55, 0.0, 0.3), "vida_1_0", drawing.CLASS_TARGET)])
+    single = vertical_scatter([drawing.Mark((0.55, 0.0, 0.3), "screw_1_0", drawing.CLASS_TARGET)])
     pair = vertical_scatter(
         [
-            drawing.Mark((0.55, 0.0, 0.3), "vida_1_0", drawing.CLASS_TARGET),
-            drawing.Mark((0.5505, 0.0, 0.3), "vida_1_1", drawing.CLASS_TARGET),
+            drawing.Mark((0.55, 0.0, 0.3), "screw_1_0", drawing.CLASS_TARGET),
+            drawing.Mark((0.5505, 0.0, 0.3), "screw_1_1", drawing.CLASS_TARGET),
         ]
     )
     assert pair > single, "cakisan etiketler ayrismadi"
@@ -376,16 +376,16 @@ def test_overlapping_labels_separate(drawing_cfg, intrinsics_of) -> None:
 
 def test_panel_lines_drawn(drawing_cfg) -> None:
     panel = drawing.draw_panel(
-        480, [("bulunan delik", "6"), ("", ""), ("!kimlik belirsiz", "var")], drawing_cfg, "plaka"
+        480, [("bulunan delik", "6"), ("", ""), ("!kimlik belirsiz", "var")], drawing_cfg, "plate"
     )
     assert panel.shape[0] == 480
-    assert panel.shape[1] == int(settings.get(drawing_cfg, "panel_genisligi_px"))
+    assert panel.shape[1] == int(settings.get(drawing_cfg, "panel_width_px"))
     assert panel.any()
 
 
 def test_panel_overflow_does_not_crash(drawing_cfg) -> None:
     """Panel dolduğunda kalan satırlar sessizce düşer, çökmez."""
-    panel = drawing.draw_panel(120, [(f"satir_{i}", str(i)) for i in range(200)], drawing_cfg)
+    panel = drawing.draw_panel(120, [(f"row_{i}", str(i)) for i in range(200)], drawing_cfg)
     assert panel.shape[0] == 120
 
 
@@ -425,13 +425,13 @@ def test_panel_save_produces_working_screen(tmp_path) -> None:
 
     cell_cfg = settings.load("cell.yaml")
     expected_width = (
-        int(settings.get(cell_cfg, "kamera.cozunurluk.genislik"))
-        + int(settings.get(cell_cfg, "operator.panel_genisligi_px"))
+        int(settings.get(cell_cfg, "camera.resolution.width"))
+        + int(settings.get(cell_cfg, "operator.panel_width_px"))
     )
     assert image.shape[1] == expected_width, "goruntu + panel genisligi tutmuyor"
     # Panel satır sayısına göre BÜYÜYEBİLİR (vision/drawing.py); görüntü
     # yüksekliğinin altına ise asla inmez.
-    assert image.shape[0] >= int(settings.get(cell_cfg, "kamera.cozunurluk.yukseklik"))
+    assert image.shape[0] >= int(settings.get(cell_cfg, "camera.resolution.height"))
 
 
 def test_screen_module_is_not_a_script() -> None:
@@ -477,7 +477,7 @@ def test_polygon_drawn_on_frame(drawing_cfg, intrinsics_of) -> None:
     """Plaka konturu çizilmeli ve kaynak kareyi bozmamalı."""
     frame = _empty_frame()
     duplicate = frame.copy()
-    polygon = drawing.Polygon(_PLATE_CORNERS, "plaka", drawing.CLASS_PLATE)
+    polygon = drawing.Polygon(_PLATE_CORNERS, "plate", drawing.CLASS_PLATE)
 
     drawn_image = drawing.draw_marks(
         frame, intrinsics_of, _camera_down(), (), drawing_cfg,
@@ -500,7 +500,7 @@ def test_polygon_skipped_if_any_corner_drops(drawing_cfg, intrinsics_of) -> None
     # Son köşe kameranın ARKASINDA (kamera z = 0.9, bakış aşağı).
     missing = drawing.Polygon(
         _PLATE_CORNERS[:3] + ((0.49, 0.04, 5.0),),
-        "plaka",
+        "plate",
         drawing.CLASS_PLATE,
     )
 
@@ -655,14 +655,14 @@ def _multi_reason_summary() -> summary_module.OperatorSummary:
     """Altı deliğin hepsi atlanmış/düşmüş en kötü durum."""
     scan = _scan(
         skipped_items=(
-            Skipped("vida_0", REASON_FILLED),
-            Skipped("vida_1", REASON_FILLED),
-            Skipped("vida_2", REASON_FILLED),
-            Skipped("pim_0", REASON_KIND_NOT_TARGET),
-            Skipped("pim_1", REASON_KIND_NOT_TARGET),
+            Skipped("screw_0", REASON_FILLED),
+            Skipped("screw_1", REASON_FILLED),
+            Skipped("screw_2", REASON_FILLED),
+            Skipped("pin_0", REASON_KIND_NOT_TARGET),
+            Skipped("pin_1", REASON_KIND_NOT_TARGET),
         ),
         pose_fit=_fit(
-            missing_model_holes=("vida_4", "vida_5"),
+            missing_model_holes=("screw_4", "screw_5"),
             unmatched_detections=(_detection(0.70, 0.10),),
         ),
     )
@@ -679,7 +679,7 @@ def _multi_reason_summary() -> summary_module.OperatorSummary:
 def test_reason_histogram_on_screen() -> None:
     """Atlanan ve başarısız inişleri birlikte sayan tek alan ekrana çıkıyor."""
     lines = screen_module.panel_lines(_multi_reason_summary(), _scan(), 1, 5)
-    assert ("sebepler", "") in lines
+    assert ("reasons", "") in lines
     assert (f"  {REASON_FILLED}", "3") in lines
     assert (f"  {REASON_KIND_NOT_TARGET}", "2") in lines
     assert (f"  {REASON_IK_UNSOLVABLE}", "2") in lines
@@ -705,8 +705,8 @@ def test_names_of_missing_holes_printed() -> None:
     """Sayı tek başına "hangi delik" sorusunu cevaplamıyordu."""
     lines = screen_module.panel_lines(_multi_reason_summary(), _scan(), 1, 5)
     assert ("!bulunamayan delik", "2") in lines
-    assert ("  vida_4", "") in lines
-    assert ("  vida_5", "") in lines
+    assert ("  screw_4", "") in lines
+    assert ("  screw_5", "") in lines
 
 
 def test_worst_case_hides_no_line(drawing_cfg, monkeypatch) -> None:
@@ -849,14 +849,14 @@ def test_screen_labels_use_characters_cv2_can_print() -> None:
             completed=False,
             scan=_scan(
                 diagnostics=_FakeDiagnostics(),
-                pose_fit=_fit(missing_model_holes=("vida_5",)),
+                pose_fit=_fit(missing_model_holes=("screw_5",)),
             ),
             touches=(_touch_record(success=False),),
         ),
         guard_module.summary(_FakeGuard(rejected_count=2)),
     )
     for label, value in screen_module.panel_lines(crowded, _scan(), 1, 5):
-        for text, where_found in ((label, "etiket"), (value, "deger")):
+        for text, where_found in ((label, "etiket"), (value, "value")):
             leaks = {k for k in text if not k.isascii()} - allowed_non_ascii
             assert not leaks, f"beklenmedik karakter ({where_found}): {sorted(leaks)}"
 

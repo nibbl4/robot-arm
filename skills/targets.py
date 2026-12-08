@@ -3,7 +3,7 @@
 Katman ayrımı burada netleşir (PROJE.md §4):
 
     vision/matcher → "bu leke pim_0_0, parça şurada duruyor"
-    skills/targets   → "pim_0_0'a GİDİLMEZ; sıra vida_1_0, vida_1_1, ..."
+    skills/targets   → "pim_0_0'a GİDİLMEZ; sıra vida_1_0, screw_1_1, ..."
 
 Dedektör bu kararı veremez ve vermemelidir: pim deliği ile vida deliği optik
 olarak aynıdır, aradaki fark ürün bilgisidir. Görüntü koduna ürün bilgisi
@@ -31,11 +31,11 @@ _logger = logging.getLogger(__name__)
 
 # Bir deliğin neden atlandığı. Operatör ekranında sebebiyle gösterilir
 # (PROJE.md §2, adım 7: "atlanan ve sebebi").
-REASON_KIND_NOT_TARGET = "tip_hedef_degil"
-REASON_FILLED = "dolu"
-REASON_FAULTY = "hatali"
-REASON_LOW_CONFIDENCE = "guven_dusuk"
-REASON_NOT_FOUND = "bulunamadi"
+REASON_KIND_NOT_TARGET = "kind_not_target"
+REASON_FILLED = "filled"
+REASON_FAULTY = "faulty"
+REASON_LOW_CONFIDENCE = "low_confidence"
+REASON_NOT_FOUND = "not_found"
 
 
 @dataclass(frozen=True)
@@ -79,10 +79,10 @@ def select(pose_fit: Fit, model: PartModel, vision_cfg: dict[str, Any]) -> Targe
     if not pose_fit.valid or pose_fit.part_pose_in_world is None:
         return TargetList((), (), False, pose_fit.reason)
     if pose_fit.ambiguous:
-        log.warning(_logger, "hedef_uretilmedi", reason="oturtma_belirsiz")
-        return TargetList((), (), False, "oturtma_belirsiz")
+        log.warning(_logger, "hedef_uretilmedi", reason="ambiguous_fit")
+        return TargetList((), (), False, "ambiguous_fit")
 
-    min_confidence = float(settings.get(vision_cfg, "dedektor.delik.asgari_guven"))
+    min_confidence = float(settings.get(vision_cfg, "detector.hole.min_confidence"))
     top_surface_z_in_part = model.body_size_m[2] / 2.0
 
     targets: list[Target] = []
@@ -97,7 +97,7 @@ def select(pose_fit: Fit, model: PartModel, vision_cfg: dict[str, Any]) -> Targe
         state = matched.detection.state()
         if state != STATE_EMPTY:
             skipped_items.append(
-                Skipped(hole.name, REASON_FILLED if state == "dolu" else REASON_FAULTY)
+                Skipped(hole.name, REASON_FILLED if state == "filled" else REASON_FAULTY)
             )
             continue
 
@@ -127,7 +127,7 @@ def select(pose_fit: Fit, model: PartModel, vision_cfg: dict[str, Any]) -> Targe
         if hole.name in not_found and hole.target:
             skipped_items.append(Skipped(hole.name, REASON_NOT_FOUND))
 
-    sort_field = str(settings.get(vision_cfg, "hedefler.siralama"))
+    sort_field = str(settings.get(vision_cfg, "targets.sort_by"))
     targets.sort(key=lambda target: _order_key(target, sort_field))
 
     log.event(
@@ -137,7 +137,7 @@ def select(pose_fit: Fit, model: PartModel, vision_cfg: dict[str, Any]) -> Targe
         skipped=len(skipped_items),
         reasons=sorted({skipped.reason for skipped in skipped_items}),
     )
-    return TargetList(tuple(targets), tuple(skipped_items), True, "tamam")
+    return TargetList(tuple(targets), tuple(skipped_items), True, "ok")
 
 
 def hole_pose(part_pose_in_world: Pose, hole: HoleModel, top_surface_z_in_part: float) -> Pose:
@@ -154,8 +154,8 @@ def hole_pose(part_pose_in_world: Pose, hole: HoleModel, top_surface_z_in_part: 
 
 
 def _order_key(target: Target, area: str):
-    if area == "model_adi":
+    if area == "model_name":
         return target.model_name
-    if area == "konum":
+    if area == "position":
         return (target.pose_in_world.position_m[0], target.pose_in_world.position_m[1])
     raise ValueError(f"bilinmeyen siralama alani: {area}")

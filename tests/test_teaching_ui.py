@@ -66,7 +66,7 @@ def test_millimetres_converted_to_metres(kinds) -> None:
     hata operatöre "plaka bulunamadı" diye görünürdü, yani sebebi hiç
     söylenmezdi.
     """
-    declaration, errors = form.build_declaration(_texts(), kinds, "vida", True)
+    declaration, errors = form.build_declaration(_texts(), kinds, "screw", True)
     assert errors == {}
     assert declaration is not None
     assert declaration.size_m == pytest.approx((0.120, 0.080, 0.006))
@@ -76,7 +76,7 @@ def test_millimetres_converted_to_metres(kinds) -> None:
 
 
 def test_degrees_converted_to_radians(kinds) -> None:
-    declaration, _ = form.build_declaration(_texts(), kinds, "vida", True)
+    declaration, _ = form.build_declaration(_texts(), kinds, "screw", True)
     assert declaration is not None
     lower, upper = declaration.yaw_range_rad
     assert lower == pytest.approx(math.radians(-28.65), abs=1e-9)
@@ -85,7 +85,7 @@ def test_degrees_converted_to_radians(kinds) -> None:
 
 def test_decimal_comma_accepted(kinds) -> None:
     """Türkçe klavyede ondalık ayırıcı virgüldür; reddetmek suni bir engel."""
-    declaration, errors = form.build_declaration(_texts(diameter="12,5"), kinds, "vida", True)
+    declaration, errors = form.build_declaration(_texts(diameter="12,5"), kinds, "screw", True)
     assert errors == {}
     assert declaration is not None
     assert declaration.diameter_m == pytest.approx(0.0125)
@@ -100,13 +100,13 @@ def test_empty_field_builds_no_declaration(kinds) -> None:
     Başlasaydı kol yedi saniye gezip döner ve sonunda "boyut yanlış" derdi;
     operatör hatayı ölçüme bağlar, forma değil.
     """
-    declaration, errors = form.build_declaration(_texts(diameter=""), kinds, "vida", True)
+    declaration, errors = form.build_declaration(_texts(diameter=""), kinds, "screw", True)
     assert declaration is None
     assert errors[form.DIAMETER] == form.ERROR_EMPTY
 
 
 def test_non_numeric_field_caught(kinds) -> None:
-    declaration, errors = form.build_declaration(_texts(size_x="oniki"), kinds, "vida", True)
+    declaration, errors = form.build_declaration(_texts(size_x="oniki"), kinds, "screw", True)
     assert declaration is None
     assert errors[form.SIZE_X] == form.ERROR_NOT_NUMBER
 
@@ -114,9 +114,9 @@ def test_non_numeric_field_caught(kinds) -> None:
 def test_zero_and_negative_dimension_rejected(kinds) -> None:
     """Sıfır kalınlık ya da negatif çap fiziksel olarak yok."""
     for key in (form.SIZE_Z, form.DIAMETER):
-        _, errors = form.build_declaration(_texts(**{key: "0"}), kinds, "vida", True)
+        _, errors = form.build_declaration(_texts(**{key: "0"}), kinds, "screw", True)
         assert errors[key] == form.ERROR_NOT_POSITIVE
-        _, errors = form.build_declaration(_texts(**{key: "-3"}), kinds, "vida", True)
+        _, errors = form.build_declaration(_texts(**{key: "-3"}), kinds, "screw", True)
         assert errors[key] == form.ERROR_NOT_POSITIVE
 
 
@@ -124,14 +124,14 @@ def test_errors_reported_per_field(kinds) -> None:
     """Tek bir 'geçersiz giriş' mesajı operatörü hangi kutuya bakacağını
     bilmeden bırakır; hata kutunun yanında durmalı."""
     _, errors = form.build_declaration(
-        _texts(diameter="", depth="abc"), kinds, "vida", True
+        _texts(diameter="", depth="abc"), kinds, "screw", True
     )
     assert set(errors) == {form.DIAMETER, form.DEPTH}
 
 
 def test_yaw_limits_cannot_be_reversed(kinds) -> None:
     _, errors = form.build_declaration(
-        _texts(yaw_min="30", yaw_max="-30"), kinds, "vida", True
+        _texts(yaw_min="30", yaw_max="-30"), kinds, "screw", True
     )
     assert errors[form.YAW_MIN] == form.ERROR_YAW_ORDER
 
@@ -143,7 +143,7 @@ def test_unknown_yaw_skips_its_fields(kinds) -> None:
     RAPORLAR; boş bir aralık verilseydi hiçbir yönelimi kabul etmezdi.
     """
     declaration, errors = form.build_declaration(
-        _texts(yaw_low="", yaw_high=""), kinds, "vida", False
+        _texts(yaw_low="", yaw_high=""), kinds, "screw", False
     )
     assert errors == {}
     assert declaration is not None
@@ -160,13 +160,13 @@ def test_dangerous_part_name_rejected(kinds, name: str) -> None:
     Komut satırında bu operatörün kendi sorumluluğuydu; serbest metin yazılan
     bir formda değil. "../cell" gibi bir ad hücre ayarının üstüne yazardı.
     """
-    _, errors = form.build_declaration(_texts(name=name), kinds, "vida", True)
+    _, errors = form.build_declaration(_texts(name=name), kinds, "screw", True)
     assert form.NAME in errors
 
 
 def test_valid_name_accepted(kinds) -> None:
     declaration, errors = form.build_declaration(
-        _texts(name="plaka-v2_kucuk"), kinds, "vida", True
+        _texts(name="plaka-v2_kucuk"), kinds, "screw", True
     )
     assert errors == {}
     assert declaration is not None
@@ -181,7 +181,7 @@ def _measurement_result(
 ):
     holes = tuple(
         teaching_logic.MeasuredHole(
-            name=f"delik_{order}",
+            name=f"hole_{order}",
             center_xy_in_part_m=(-0.035 + 0.035 * order, -0.020),
             sightings=12,
             spread_m=spread_m,
@@ -214,23 +214,23 @@ def test_selected_kind_goes_into_recipe(kinds) -> None:
     Seçim kaybolursa kol gitmemesi gereken deliğe gider ve bu sapma
     ölçüsünde HİÇ görünmez.
     """
-    declaration, _ = form.build_declaration(_texts(), kinds, "vida", True)
+    declaration, _ = form.build_declaration(_texts(), kinds, "screw", True)
     assert declaration is not None
-    with_selection = form.assign_kinds(declaration, {"delik_0": "pim", "delik_2": "gecis"})
+    with_selection = form.assign_kinds(declaration, {"hole_0": "pin", "hole_2": "through"})
     recipe = core.to_recipe(with_selection, _measurement_result())
 
     by_kind = {
-        hole["ad"]: hole["tip"]
-        for hole in recipe["parca"]["delikler"]["ek_delikler"]
+        hole["name"]: hole["kind"]
+        for hole in recipe["part"]["holes"]["extra_holes"]
     }
-    assert by_kind == {"delik_0": "pim", "delik_1": "vida", "delik_2": "gecis"}
+    assert by_kind == {"hole_0": "pin", "hole_1": "screw", "hole_2": "through"}
 
 
 def test_undefined_kind_choice_ignored(kinds) -> None:
     """Katalogda olmayan tip beyana geçmez; varsayılan tip korunur."""
-    declaration, _ = form.build_declaration(_texts(), kinds, "vida", True)
+    declaration, _ = form.build_declaration(_texts(), kinds, "screw", True)
     assert declaration is not None
-    with_selection = form.assign_kinds(declaration, {"delik_0": "uydurma_tip"})
+    with_selection = form.assign_kinds(declaration, {"hole_0": "uydurma_tip"})
     assert with_selection.kind_assignments == {}
 
 
@@ -240,8 +240,8 @@ def test_kind_catalog_comes_from_config(vision_cfg: dict, kinds: dict) -> None:
     Arayüzün açılır listesi ile komut satırının kabul ettiği tipler aynı
     kaynaktan gelmezse aynı ad bir yerde geçerli, bir yerde tanımsız olur.
     """
-    assert set(kinds) == set(settings.get(vision_cfg, "ogretme.delik_tipleri"))
-    assert any(fields.get("hedef") for fields in kinds.values())
+    assert set(kinds) == set(settings.get(vision_cfg, "teaching.hole_kinds"))
+    assert any(fields.get("target") for fields in kinds.values())
     source = (_ROOT / "app" / "teach.py").read_text(encoding="utf-8")
     assert '"vida": {"hedef": True}' not in source
 
@@ -259,9 +259,9 @@ def test_default_kind_is_reachable_by_arm(vision_cfg: dict, kinds: dict) -> None
     Sessiz kalan hatanın testi de sessiz olmamalı: eşik değil, mantık
     kontrolüdür.
     """
-    default = str(settings.get(vision_cfg, "ogretme.varsayilan_delik_tipi"))
+    default = str(settings.get(vision_cfg, "teaching.default_hole_kind"))
     assert default in kinds, "varsayilan tip katalogda yok"
-    assert kinds[default].get("hedef") is True, (
+    assert kinds[default].get("target") is True, (
         f"varsayilan tip {default!r} hedef degil; ogretilen parcada kol "
         "hicbir delige gitmez ve bu hata hicbir yerde gorunmez"
     )
@@ -361,14 +361,14 @@ def test_approval_table_shows_measured_in_mm(window_obj) -> None:
     """Operatör metre okumaz; tabloda mm görünmeli."""
     window_obj.show_result(_measurement_result())
     assert window_obj.table.rowCount() == 3
-    assert window_obj.table.item(0, 0).text() == "delik_0"
+    assert window_obj.table.item(0, 0).text() == "hole_0"
     assert window_obj.table.item(0, 1).text() == "-35.000"
 
 
 @requires_qt
 def test_window_takes_default_kind_from_config(window_obj, vision_cfg: dict) -> None:
     """Form ve onay tablosu aynı varsayılanı göstermeli — alfabetik ilk değil."""
-    default = str(settings.get(vision_cfg, "ogretme.varsayilan_delik_tipi"))
+    default = str(settings.get(vision_cfg, "teaching.default_hole_kind"))
     assert window_obj._default_kind.currentText() == default
 
     window_obj._declaration = None
@@ -384,7 +384,7 @@ def test_stopping_writes_no_file_and_keeps_page(window_obj) -> None:
     """Durdurulan ölçüm dosya YAZMAZ — ve sayfa yerinde kalır.
 
     Sayfanın değişmemesi davranışın kendisi: yumuşak durdurma kolun
-    durmasını BEKLİYOR ve cevap çocuktan `operator_durdurdu` sonucu olarak
+    durmasını BEKLİYOR ve cevap çocuktan `stopped_by_operator` sonucu olarak
     geliyor. Hemen Beyan sayfasına dönmek, kol hâlâ hareket ediyorken
     operatöre "bitti" demek olurdu.
     """
@@ -480,7 +480,7 @@ def test_measurement_process_does_not_import_qt() -> None:
             names = [node.module]
         for name in names:
             assert name.split(".")[0] != "PySide6", (
-                f"olcum_sureci.py Qt import ediyor: {name}"
+                f"measurement_process.py Qt import ediyor: {name}"
             )
 
 
@@ -503,7 +503,7 @@ def _fake_preview(**changes):
 
     default = {
         "annotated_frame_bgr": None,
-        "pose_name": "tarama_merkez",
+        "pose_name": "scan_center",
         "hole_candidates": 6,
         "surface_brightness": 174.0,
         "saturation_ratio": 0.004,
@@ -647,7 +647,7 @@ def test_preview_page_shows_frame_and_diagnostics(window_obj) -> None:
 def test_failure_shows_last_frame(window_obj) -> None:
     """Ölçüm düştüğünde operatör KAREYİ görmeli, yalnız sebep kodunu değil.
 
-    Eskiden ekranda "Ölçüm yapılamadı: plaka_yok" yazıp Beyan sayfasına
+    Eskiden ekranda "Ölçüm yapılamadı: no_plate" yazıp Beyan sayfasına
     dönülüyordu; operatör kadraj mı ışık mı beyan mı yanlış bilemeden
     yedi saniyelik ölçümü yeniden koşuyordu.
     """
@@ -656,7 +656,7 @@ def test_failure_shows_last_frame(window_obj) -> None:
     from ui.teaching_window import PAGE_PREVIEW
 
     window_obj._show_error(
-        "plaka_yok",
+        "no_plate",
         _fake_preview(
             annotated_frame_bgr=np.zeros((8, 8, 3), dtype=np.uint8),
             plate_found=False,
@@ -853,7 +853,7 @@ def test_progress_messages_do_not_extend_total_time(vision_cfg, monkeypatch) -> 
 
     class _EndlessProgress:
         def get(self, timeout=None):
-            return (measurement_process.MESSAGE_PROGRESS, "tarama_merkez", 1, 3)
+            return (measurement_process.MESSAGE_PROGRESS, "scan_center", 1, 3)
 
     worker = _worker(vision_cfg)
     errors = []
@@ -901,7 +901,7 @@ def test_reply_clears_total_deadline(vision_cfg) -> None:
 
 
 def _rejection_without_holes(reason: str):
-    """`plaka_yok`, `yaw_aralik_disi`, `operator_durdurdu` böyle döner.
+    """`no_plate`, `yaw_out_of_range`, `stopped_by_operator` böyle döner.
 
     `skills/teaching._red` hiç delik üretmeden bir `OlcumSonucu` kurar;
     onay sayfası o durumda boş bir tablo ve boş bir çizim gösteriyordu.
@@ -921,7 +921,7 @@ def test_rejection_without_holes_shows_frame(window_obj) -> None:
     from ui.teaching_window import PAGE_PREVIEW
 
     window_obj.show_result(
-        _rejection_without_holes("plaka_yok"),
+        _rejection_without_holes("no_plate"),
         _fake_preview(
             annotated_frame_bgr=np.zeros((8, 8, 3), dtype=np.uint8),
             plate_found=False,
@@ -936,7 +936,7 @@ def test_rejection_without_holes_shows_frame(window_obj) -> None:
 
 @requires_qt
 def test_stopped_measurement_states_reason(window_obj) -> None:
-    """Ekranda `operator_durdurdu` diye bir sebep kodu görünmemeli.
+    """Ekranda `stopped_by_operator` diye bir sebep kodu görünmemeli.
 
     Sebep SABİTLERİ yetenek katmanının sözleşmesi; cümleye çevirmek sunumun
     işi (skills/gate.py'nin kuralı).
@@ -944,12 +944,12 @@ def test_stopped_measurement_states_reason(window_obj) -> None:
     import numpy as np
 
     window_obj.show_result(
-        _rejection_without_holes("operator_durdurdu"),
+        _rejection_without_holes("stopped_by_operator"),
         _fake_preview(annotated_frame_bgr=np.zeros((8, 8, 3), dtype=np.uint8)),
     )
 
     text = window_obj._preview_status.text()
-    assert "operator_durdurdu" not in text, "ham sebep kodu ekrana sizdi"
+    assert "stopped_by_operator" not in text, "ham sebep kodu ekrana sizdi"
     assert "durduruldu" in text.lower()
     # En önemli kısım: bağlantı yaşadığı için yeniden denemek ucuz.
     assert "yeniden" in text.lower()
@@ -960,7 +960,7 @@ def test_rejection_without_holes_or_frame_returns_to_declaration(window_obj) -> 
     """Gösterilecek kare yoksa boş bir görüntü alanı bırakılmaz."""
     from ui.teaching_window import PAGE_DECLARATION
 
-    window_obj.show_result(_rejection_without_holes("plaka_yok"), None)
+    window_obj.show_result(_rejection_without_holes("no_plate"), None)
 
     assert window_obj.page() == PAGE_DECLARATION
     assert not window_obj._frame_view_widget.has_frame()
@@ -970,7 +970,7 @@ def test_rejection_without_holes_or_frame_returns_to_declaration(window_obj) -> 
 def test_rejection_with_holes_stays_on_approval(window_obj) -> None:
     """Eşikte reddedilen ama ölçülmüş bir sonuçta bakılacak sayılar VAR.
 
-    `sacilma_buyuk` tam olarak bu: delikler ölçülmüş, saçılmaları tabloda
+    `spread_too_large` tam olarak bu: delikler ölçülmüş, saçılmaları tabloda
     duruyor ve operatörün görmesi gereken şey o sayılar.
     """
     from ui.teaching_window import PAGE_APPROVAL
@@ -1079,7 +1079,7 @@ def _declaration():
     from common import settings
 
     kinds = core.hole_kinds(settings.load("vision.yaml"))
-    declaration, errors = form.build_declaration(_texts(), kinds, "vida", True)
+    declaration, errors = form.build_declaration(_texts(), kinds, "screw", True)
     assert not errors, errors
     return declaration
 
@@ -1146,7 +1146,7 @@ def test_hand_written_recipe_warns_harder(window_obj) -> None:
 
     assert "DİKKAT" not in taught
     assert "DİKKAT" in by_hand
-    assert "simulasyon" in by_hand
+    assert "simulation" in by_hand
     for text in (taught, by_hand):
         assert ".yedek" in text, "yedegin yolu soylenmemis"
 
@@ -1158,19 +1158,19 @@ def test_declaration_page_flags_existing_name_early(window_obj) -> None:
     assert window_obj._name_note_text("") == ""
     assert window_obj._name_note_text("boyle_bir_parca_yok") == ""
 
-    taught = window_obj._name_note_text("plaka_ogretilen")
+    taught = window_obj._name_note_text("plate_taught")
     assert "zaten öğretilmiş" in taught
     assert "yedek" in taught
 
-    by_hand = window_obj._name_note_text("plaka")
+    by_hand = window_obj._name_note_text("plate")
     assert "ELLE YAZILMIŞ" in by_hand
-    assert "simulasyon" in by_hand
+    assert "simulation" in by_hand
 
 
 @requires_qt
 def test_name_change_updates_note(window_obj) -> None:
     """Not doğrulamada değil YAZARKEN çıkmalı."""
-    window_obj._boxes[form.NAME].setText("plaka")
+    window_obj._boxes[form.NAME].setText("plate")
     assert "ELLE YAZILMIŞ" in window_obj._name_note.text()
 
     window_obj._boxes[form.NAME].setText("boyle_bir_parca_yok")
@@ -1243,11 +1243,11 @@ def test_apply_all_changes_every_row(window_obj) -> None:
     window_obj._declaration = _declaration()
     window_obj.show_result(_measurement_result())
 
-    window_obj._bulk_kind.setCurrentText("pim")
+    window_obj._bulk_kind.setCurrentText("pin")
     window_obj.apply_to_all()
 
     selected_items = {name: k.currentText() for name, k in window_obj._kind_boxes.items()}
-    assert set(selected_items.values()) == {"pim"}
+    assert set(selected_items.values()) == {"pin"}
 
 
 @requires_qt
@@ -1256,12 +1256,12 @@ def test_apply_selected_changes_only_selected_row(window_obj) -> None:
     window_obj.show_result(_measurement_result())
 
     window_obj.table.selectRow(1)
-    window_obj._bulk_kind.setCurrentText("gecis")
+    window_obj._bulk_kind.setCurrentText("through")
     window_obj.apply_to_selected()
 
-    assert window_obj._kind_boxes["delik_1"].currentText() == "gecis"
-    assert window_obj._kind_boxes["delik_0"].currentText() != "gecis"
-    assert window_obj._kind_boxes["delik_2"].currentText() != "gecis"
+    assert window_obj._kind_boxes["hole_1"].currentText() == "through"
+    assert window_obj._kind_boxes["hole_0"].currentText() != "through"
+    assert window_obj._kind_boxes["hole_2"].currentText() != "through"
 
 
 @requires_qt
@@ -1273,7 +1273,7 @@ def test_apply_selected_without_selection_changes_nothing(window_obj) -> None:
     previous = {name: k.currentText() for name, k in window_obj._kind_boxes.items()}
 
     window_obj.table.clearSelection()
-    window_obj._bulk_kind.setCurrentText("pim")
+    window_obj._bulk_kind.setCurrentText("pin")
     window_obj.apply_to_selected()
 
     assert {name: k.currentText() for name, k in window_obj._kind_boxes.items()} == previous
@@ -1285,9 +1285,9 @@ def test_selection_on_drawing_selects_table_row(window_obj) -> None:
     window_obj._declaration = _declaration()
     window_obj.show_result(_measurement_result())
 
-    window_obj._selected_from_drawing("delik_2")
+    window_obj._selected_from_drawing("hole_2")
 
-    assert window_obj._selected_holes() == ["delik_2"]
+    assert window_obj._selected_holes() == ["hole_2"]
 
 
 @requires_qt
@@ -1298,7 +1298,7 @@ def test_table_selection_reflected_on_drawing(window_obj) -> None:
 
     window_obj.table.selectRow(0)
 
-    assert window_obj._drawing._selected_names == frozenset({"delik_0"})
+    assert window_obj._drawing._selected_names == frozenset({"hole_0"})
 
 
 @requires_qt
@@ -1309,7 +1309,7 @@ def test_bulk_assignment_reaches_recipe(window_obj, monkeypatch, tmp_path) -> No
 
     window_obj._declaration = _declaration()
     window_obj.show_result(_measurement_result())
-    window_obj._bulk_kind.setCurrentText("pim")
+    window_obj._bulk_kind.setCurrentText("pin")
     window_obj.apply_to_all()
     window_obj.save()
 
@@ -1317,10 +1317,10 @@ def test_bulk_assignment_reaches_recipe(window_obj, monkeypatch, tmp_path) -> No
 
     recipe = yaml.safe_load(path.read_text(encoding="utf-8"))
     kinds = {
-        hole["ad"]: hole["tip"]
-        for hole in recipe["parca"]["delikler"]["ek_delikler"]
+        hole["name"]: hole["kind"]
+        for hole in recipe["part"]["holes"]["extra_holes"]
     }
-    assert set(kinds.values()) == {"pim"}
+    assert set(kinds.values()) == {"pin"}
 
 
 @requires_qt

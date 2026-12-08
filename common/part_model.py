@@ -57,7 +57,7 @@ class HoleModel:
 class PartModel:
     """Bir parça tipinin tam tarifi.
 
-    yaw_araligi_rad: parçanın hattaki beklenen yönelim aralığı. Eşleştirici
+    yaw_range_rad: parçanın hattaki beklenen yönelim aralığı. Eşleştirici
         180° simetri belirsizliğini bununla kırar. None ise besleme yönü
         bilinmiyor demektir; eşleştirici o zaman belirsizliği raporlar.
     """
@@ -84,13 +84,13 @@ class PartModel:
 
 def load(part_cfg: dict[str, Any]) -> PartModel:
     """Parça tarifi sözlüğünden modeli kurar ve tutarlılığını sınar."""
-    default_kind = str(settings.get(part_cfg, "parca.delikler.varsayilan_tip"))
-    kinds = settings.get(part_cfg, "parca.delikler.tipler")
-    diameter = float(settings.get(part_cfg, "parca.delikler.cap_m"))
+    default_kind = str(settings.get(part_cfg, "part.holes.default_kind"))
+    kinds = settings.get(part_cfg, "part.holes.kinds")
+    diameter = float(settings.get(part_cfg, "part.holes.diameter_m"))
 
     special_kinds = {
-        (int(record["satir_sutun"][0]), int(record["satir_sutun"][1])): str(record["tip"])
-        for record in settings.if_present(part_cfg, "parca.delikler.ozel_tipler", []) or []
+        (int(record["row_col"][0]), int(record["row_col"][1])): str(record["kind"])
+        for record in settings.if_present(part_cfg, "part.holes.special_kinds", []) or []
     }
 
     holes = [
@@ -106,23 +106,23 @@ def load(part_cfg: dict[str, Any]) -> PartModel:
         for row, col, center in _grid_centers(part_cfg)
     ]
 
-    for record in settings.if_present(part_cfg, "parca.delikler.ek_delikler", []) or []:
-        center = settings.get(record, "merkez_parcada_m")
+    for record in settings.if_present(part_cfg, "part.holes.extra_holes", []) or []:
+        center = settings.get(record, "center_in_part_m")
         holes.append(
             _build_hole(
-                name=str(settings.get(record, "ad")),
+                name=str(settings.get(record, "name")),
                 row=None,
                 col=None,
                 center=(float(center[0]), float(center[1])),
-                diameter_m=float(settings.if_present(record, "cap_m", diameter)),
-                kind=str(settings.if_present(record, "tip", default_kind)),
+                diameter_m=float(settings.if_present(record, "diameter_m", diameter)),
+                kind=str(settings.if_present(record, "kind", default_kind)),
                 kinds=kinds,
             )
         )
 
-    size = settings.get(part_cfg, "parca.govde.boyut_m")
+    size = settings.get(part_cfg, "part.body.size_m")
     model = PartModel(
-        name=str(settings.get(part_cfg, "parca.ad")),
+        name=str(settings.get(part_cfg, "part.name")),
         holes=tuple(holes),
         body_size_m=(float(size[0]), float(size[1]), float(size[2])),
         yaw_range_rad=_yaw_range(part_cfg),
@@ -143,7 +143,7 @@ def _build_hole(
     if kind not in kinds:
         raise PartModelError(
             f"{name}: tanimsiz delik tipi {kind!r}; "
-            f"parca.delikler.tipler icinde yok ({sorted(kinds)})"
+            f"part.holes.kinds icinde yok ({sorted(kinds)})"
         )
     return HoleModel(
         name=name,
@@ -152,7 +152,7 @@ def _build_hole(
         center_xy_in_part_m=(float(center[0]), float(center[1])),
         diameter_m=diameter_m,
         kind=kind,
-        target=bool(settings.get(kinds[kind], "hedef")),
+        target=bool(settings.get(kinds[kind], "target")),
     )
 
 
@@ -163,13 +163,13 @@ def _grid_centers(part_cfg: dict[str, Any]) -> list[tuple[int, int, tuple[float,
     Operatörün parça tanıttığı öğretme modu ileride doğrudan açık liste
     üretecek; o gün ızgara bloğu olmayan bir tarif de aynı yoldan geçmeli.
     """
-    if settings.if_present(part_cfg, "parca.delikler.izgara") is None:
+    if settings.if_present(part_cfg, "part.holes.grid") is None:
         return []
 
-    row_count = int(settings.get(part_cfg, "parca.delikler.izgara.satir"))
-    col_count = int(settings.get(part_cfg, "parca.delikler.izgara.sutun"))
-    row_spacing = float(settings.get(part_cfg, "parca.delikler.izgara.satir_araligi_m"))
-    col_spacing = float(settings.get(part_cfg, "parca.delikler.izgara.sutun_araligi_m"))
+    row_count = int(settings.get(part_cfg, "part.holes.grid.row"))
+    col_count = int(settings.get(part_cfg, "part.holes.grid.col"))
+    row_spacing = float(settings.get(part_cfg, "part.holes.grid.row_spacing_m"))
+    col_spacing = float(settings.get(part_cfg, "part.holes.grid.col_spacing_m"))
 
     # Izgara x yönünde sütunlara, y yönünde satırlara açılır.
     x_start = -(col_count - 1) * col_spacing / 2.0
@@ -187,7 +187,7 @@ def _grid_centers(part_cfg: dict[str, Any]) -> list[tuple[int, int, tuple[float,
 
 
 def _yaw_range(part_cfg: dict[str, Any]) -> Optional[tuple[float, float]]:
-    interval = settings.if_present(part_cfg, "parca.yonelim_onceli.yaw_araligi_rad")
+    interval = settings.if_present(part_cfg, "part.orientation_prior.yaw_range_rad")
     if interval is None:
         return None
     lower, upper = float(interval[0]), float(interval[1])

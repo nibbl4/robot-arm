@@ -44,18 +44,18 @@ class PhoneCamera(Camera):
     """USB'ye bağlı telefonun kamerası (MJPEG akışı)."""
 
     def __init__(self, cell_cfg: dict[str, Any]) -> None:
-        cfg = settings.get(cell_cfg, "kamera_surucusu.telefon")
-        self._url = str(settings.get(cfg, "akis_url"))
-        self._open_timeout_s = float(settings.get(cfg, "acilis_zaman_asimi_s"))
-        self._frame_timeout_s = float(settings.get(cfg, "kare_zaman_asimi_s"))
-        self._reconnect_s = float(settings.get(cfg, "yeniden_baglanma_araligi_s"))
-        self._intrinsics_path = calibration.calib_root() / str(settings.get(cfg, "ic_dosyasi"))
-        self._pose_path = calibration.calib_root() / str(settings.get(cfg, "poz_dosyasi"))
+        cfg = settings.get(cell_cfg, "camera_driver.phone")
+        self._url = str(settings.get(cfg, "stream_url"))
+        self._open_timeout_s = float(settings.get(cfg, "open_timeout_s"))
+        self._frame_timeout_s = float(settings.get(cfg, "frame_timeout_s"))
+        self._reconnect_s = float(settings.get(cfg, "reconnect_interval_s"))
+        self._intrinsics_path = calibration.calib_root() / str(settings.get(cfg, "intrinsics_file"))
+        self._pose_path = calibration.calib_root() / str(settings.get(cfg, "pose_file"))
 
-        rotation = int(settings.get(cfg, "dondurme_derece"))
+        rotation = int(settings.get(cfg, "rotation_deg"))
         if rotation not in _VALID_ROTATIONS:
             raise DriverError(
-                f"dondurme_derece 0/90/180/270 olmali, verilen: {rotation}"
+                f"rotation_deg 0/90/180/270 olmali, verilen: {rotation}"
             )
         self._rotation_code = _VALID_ROTATIONS[rotation]
 
@@ -162,9 +162,9 @@ class PhoneCamera(Camera):
             first = self._first_frame_time_s
         duration = max(time.monotonic() - first, 1e-9) if received else 0.0
         return {
-            "alinan_kare": received,
-            "ortalama_fps": (received / duration) if received else 0.0,
-            "kopma_sayisi": drops,
+            "received_frames": received,
+            "mean_fps": (received / duration) if received else 0.0,
+            "drop_count": drops,
         }
 
     # --- arka plan okuyucu -----------------------------------------------
@@ -174,12 +174,12 @@ class PhoneCamera(Camera):
             capture = cv2.VideoCapture(self._url)
             try:
                 if not capture.isOpened():
-                    self._record_drop("acilamadi")
+                    self._record_drop("could_not_open")
                 else:
                     while not self._stop_event.is_set():
                         success, image = capture.read()
                         if not success:
-                            self._record_drop("okuma_basarisiz")
+                            self._record_drop("read_failed")
                             break
                         self._store_frame(image)
             finally:

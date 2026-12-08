@@ -24,8 +24,8 @@ from kinematics import frames
 
 _logger = logging.getLogger(__name__)
 
-_MODE_FIXED = "sabit"
-_MODE_ON_TIP = "ucta"
+_MODE_FIXED = "fixed"
+_MODE_ON_TIP = "on_tip"
 _RENDERER_TINY = "tiny"
 _RENDERER_OPENGL = "opengl"
 
@@ -52,22 +52,22 @@ class PyBulletCamera(Camera):
         self._arm = arm
         self._is_open = False
 
-        self._mod = str(settings.get(cell_cfg, "kamera.mod"))
+        self._mod = str(settings.get(cell_cfg, "camera.mode"))
         if self._mod not in (_MODE_FIXED, _MODE_ON_TIP):
             raise DriverError(f"bilinmeyen kamera modu: {self._mod}")
         if self._mod == _MODE_ON_TIP and arm is None:
             raise DriverError("ucta modundaki kamera bir RobotDriver ister")
 
-        self._width = int(settings.get(cell_cfg, "kamera.cozunurluk.genislik"))
-        self._height = int(settings.get(cell_cfg, "kamera.cozunurluk.yukseklik"))
+        self._width = int(settings.get(cell_cfg, "camera.resolution.width"))
+        self._height = int(settings.get(cell_cfg, "camera.resolution.height"))
         self._fov_deg = float(
-            settings.get(cell_cfg, "kamera.gorus_acisi_dikey_derece")
+            settings.get(cell_cfg, "camera.vertical_fov_deg")
         )
-        self._near_m = float(settings.get(cell_cfg, "kamera.yakin_duzlem_m"))
-        self._far_m = float(settings.get(cell_cfg, "kamera.uzak_duzlem_m"))
-        self._with_depth = bool(settings.get(cell_cfg, "kamera.derinlik_ver"))
+        self._near_m = float(settings.get(cell_cfg, "camera.near_plane_m"))
+        self._far_m = float(settings.get(cell_cfg, "camera.far_plane_m"))
+        self._with_depth = bool(settings.get(cell_cfg, "camera.with_depth"))
         self._renderer = self._resolve_renderer(
-            str(settings.get(cell_cfg, "kamera.olusturucu"))
+            str(settings.get(cell_cfg, "camera.renderer"))
         )
 
     # --- yaşam döngüsü ---------------------------------------------------
@@ -77,7 +77,7 @@ class PyBulletCamera(Camera):
         log.event(
             _logger,
             "kamera_baglandi",
-            name=settings.get(self._cell_cfg, "kamera.ad"),
+            name=settings.get(self._cell_cfg, "camera.name"),
             mod=self._mod,
             width=self._width,
             height=self._height,
@@ -85,7 +85,7 @@ class PyBulletCamera(Camera):
 
     def disconnect(self) -> None:
         self._is_open = False
-        log.event(_logger, "kamera_kesildi", name=settings.get(self._cell_cfg, "kamera.ad"))
+        log.event(_logger, "kamera_kesildi", name=settings.get(self._cell_cfg, "camera.name"))
 
     # --- veri ------------------------------------------------------------
 
@@ -103,7 +103,7 @@ class PyBulletCamera(Camera):
         # ölçülmüş bir kayma var (cell.yaml'daki açıklamaya bakınız). Kayma
         # burada uygulanır çünkü oluşturucunun davranışını bilen katman
         # burasıdır; projeksiyon matematiği ve dedektör bundan habersiz kalır.
-        offset_u, offset_v = settings.get(self._cell_cfg, "kamera.asal_nokta_kaymasi_piksel")
+        offset_u, offset_v = settings.get(self._cell_cfg, "camera.principal_point_offset_px")
         return Intrinsics(
             fx=focal_y,  # kare piksel varsayımı
             fy=focal_y,
@@ -123,7 +123,7 @@ class PyBulletCamera(Camera):
         """
         if self._mod == _MODE_FIXED:
             return self._pose_from_settings(
-                settings.get(self._cell_cfg, "kamera.sabit.poz_dunyada")
+                settings.get(self._cell_cfg, "camera.fixed.pose_in_world")
             )
 
         # 'ucta': FLANŞ pozu robot tabanı çerçevesinde gelir, dünyaya taşınır,
@@ -140,7 +140,7 @@ class PyBulletCamera(Camera):
             self._arm.get_state().flange_pose_in_robot_base,
         )
         offset_in_flange_frame = self._pose_from_settings(
-            settings.get(self._cell_cfg, "kamera.ucta.ofset_flans_cercevesinde")
+            settings.get(self._cell_cfg, "camera.on_tip.offset_in_flange_frame")
         )
         return frames.collides(flange_pose_in_world, offset_in_flange_frame)
 
@@ -224,11 +224,13 @@ class PyBulletCamera(Camera):
         return time.monotonic()
 
     def _robot_base_in_world(self) -> Pose:
-        return self._pose_from_settings(settings.get(self._cell_cfg, "hucre.robot_tabani_dunyada"))
+        return self._pose_from_settings(settings.get(self._cell_cfg, "cell.robot_base_in_world"))
 
     @staticmethod
     def _pose_from_settings(pose_cfg: dict[str, Any]) -> Pose:
-        return Pose.from_rpy(settings.get(pose_cfg, "konum_m"), settings.get(pose_cfg, "rpy_rad"))
+        return Pose.from_rpy(
+            settings.get(pose_cfg, "position_m"), settings.get(pose_cfg, "rpy_rad")
+        )
 
     @staticmethod
     def _resolve_renderer(name: str) -> int:

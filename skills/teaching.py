@@ -49,8 +49,8 @@ _logger = logging.getLogger("skills.teaching")
 
 # Ölçüm sırasında hangi aşamada olunduğunu bildiren adlar. Arayüz bunları
 # ilerleme çubuğunda gösterir; metin koda gömülmesin diye sabit.
-STAGE_POSE = "poz"
-STAGE_FRAME = "kare"
+STAGE_POSE = "pose"
+STAGE_FRAME = "frame"
 
 # ilerleme(asama, tamamlanan, toplam) — saf Python, Qt tanımaz. Ölçüm üç poza
 # gidip 12 kare alıyor (~7 s) ve arayüz bu sürede donmamalı; gereken tek
@@ -66,7 +66,7 @@ class Observation:
     AYNI gerekçe: bunlar sunum verisi değil, kararın GİRDİSİDİR — "sistem
     neye bakarak böyle dedi" sorusunun cevabı.
 
-    `Kare` bütünüyle taşınmıyor, yalnız `renk`: `derinlik_m` sim kamerada
+    `Kare` bütünüyle taşınmıyor, yalnız `renk`: `depth_m` sim kamerada
     (480,640) float32, yani 1.2 MB, ve süreç sınırından geçip arayüze
     gidecek bu nesnenin hiçbir işine yaramıyor.
 
@@ -97,7 +97,7 @@ class Declaration:
     KOŞULUDUR), delik tipini de göremez (pim deliği ile vida deliği optik
     olarak aynıdır). Bu sınıfın içindeki her alan operatörün elinden gelir.
 
-    yaw_araligi_rad None ise besleme yönü bilinmiyor demektir; eşleştirici o
+    yaw_range_rad None ise besleme yönü bilinmiyor demektir; eşleştirici o
     zaman simetri belirsizliğini raporlar, tahmin etmez (§14, 2026-09-04).
     """
 
@@ -118,17 +118,17 @@ class Declaration:
         `app/teach.py` bayrakları önce sözlüğe topluyor ve testler o sözlük
         biçimini kullanıyor. Dönüşüm tek yerde dursun diye burada.
         """
-        interval = mapping.get("yaw_araligi_rad")
+        interval = mapping.get("yaw_range_rad")
         return cls(
             name=name,
-            size_m=tuple(float(count) for count in mapping["boyut_m"]),
-            diameter_m=float(mapping["cap_m"]),
-            depth_m=float(mapping["derinlik_m"]),
-            filled_protrusion_m=float(mapping["dolu_cikinti_m"]),
-            default_kind=str(mapping["varsayilan_tip"]),
+            size_m=tuple(float(count) for count in mapping["size_m"]),
+            diameter_m=float(mapping["diameter_m"]),
+            depth_m=float(mapping["depth_m"]),
+            filled_protrusion_m=float(mapping["filled_protrusion_m"]),
+            default_kind=str(mapping["default_kind"]),
             yaw_range_rad=None if interval is None else tuple(float(s) for s in interval),
-            kind_assignments=dict(mapping.get("tip_atamalari") or {}),
-            kinds=dict(mapping.get("tipler") or {}),
+            kind_assignments=dict(mapping.get("kind_assignments") or {}),
+            kinds=dict(mapping.get("kinds") or {}),
         )
 
 
@@ -205,16 +205,16 @@ class MeasurementResult:
 # için yoktu ve 0.12 yerine 12 yazılınca dedektör "plaka bulunamadı" deyip
 # sebebini söyleyemiyordu.
 
-SIZE_MATCHES = "uyuyor"
-SIZE_DECIMAL_SLIP = "ondalik_kaymasi"
-SIZE_MISMATCH = "uyusmuyor"
+SIZE_MATCHES = "match"
+SIZE_DECIMAL_SLIP = "decimal_slip"
+SIZE_MISMATCH = "mismatch"
 
 
 @dataclass(frozen=True)
 class SizeWarning:
     """Beyan edilen plaka boyu ile karede bulunan konturun karşılaştırması.
 
-    durum: üç sabitten biri. `ondalik_kaymasi` operatöre ne yaptığını
+    durum: üç sabitten biri. `decimal_slip` operatöre ne yaptığını
         söyleyebilen tek teşhistir; `uyuyor` ise beyanı ELEYİP onu doğru
         yere (kadraj, ışık, parçanın düzlüğü) yollar ve en az diğeri kadar
         değerlidir.
@@ -264,10 +264,10 @@ def cross_check_size(
 
     ratios = (measured[0] / declaration[0], measured[1] / declaration[1])
     ratio_tolerance = float(
-        settings.get(vision_cfg, "ogretme.esikler.boyut_orani_toleransi")
+        settings.get(vision_cfg, "teaching.thresholds.size_ratio_tolerance")
     )
     match_tolerance = float(
-        settings.get(vision_cfg, "ogretme.esikler.boyut_uyum_toleransi")
+        settings.get(vision_cfg, "teaching.thresholds.size_match_tolerance")
     )
 
     def _close_to(ratio: float, target: float, tolerance: float) -> bool:
@@ -426,7 +426,7 @@ def hole_kinds(vision_cfg: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
     kararıdır, dedektörün değil: pim deliği ile vida deliği optik olarak
     aynıdır (sim/scene.py ikisini bilerek aynı çiziyor).
     """
-    catalog = settings.get(vision_cfg, "ogretme.delik_tipleri")
+    catalog = settings.get(vision_cfg, "teaching.hole_kinds")
     return {str(name): dict(fields) for name, fields in catalog.items()}
 
 
@@ -443,21 +443,21 @@ def temporary_recipe(declaration: Declaration) -> dict[str, Any]:
     kumpasla ölçtüğü sayılardır — öğretmenin ön koşulu budur.
     """
     return {
-        "parca": {
-            "ad": "ogretme_gecici",
-            "govde": {"boyut_m": list(declaration.size_m)},
-            "delikler": {
-                "cap_m": declaration.diameter_m,
-                "derinlik_m": declaration.depth_m,
-                "dolu_cikinti_m": declaration.filled_protrusion_m,
-                "izgara": None,
-                "varsayilan_tip": declaration.default_kind,
-                "tipler": dict(declaration.kinds),
-                "ozel_tipler": [],
-                "ek_delikler": [],
+        "part": {
+            "name": "teaching_temp",
+            "body": {"size_m": list(declaration.size_m)},
+            "holes": {
+                "diameter_m": declaration.diameter_m,
+                "depth_m": declaration.depth_m,
+                "filled_protrusion_m": declaration.filled_protrusion_m,
+                "grid": None,
+                "default_kind": declaration.default_kind,
+                "kinds": dict(declaration.kinds),
+                "special_kinds": [],
+                "extra_holes": [],
             },
-            "yonelim_onceli": {
-                "yaw_araligi_rad": (
+            "orientation_prior": {
+                "yaw_range_rad": (
                     None
                     if declaration.yaw_range_rad is None
                     else list(declaration.yaw_range_rad)
@@ -514,16 +514,16 @@ def preview_frame(cell: Cell) -> Observation:
     sırası bir gün değişirse önizleme sessizce başka bir açıdan bakmaya
     başlardı.
     """
-    pose_name = str(settings.get(cell.vision_cfg, "ogretme.onizleme_pozu"))
-    scan_poses = list(settings.get(cell.cell_cfg, "tarama.pozlar"))
+    pose_name = str(settings.get(cell.vision_cfg, "teaching.preview_pose"))
+    scan_poses = list(settings.get(cell.cell_cfg, "scan.poses"))
     chosen = next(
-        (p for p in scan_poses if str(settings.get(p, "ad")) == pose_name), None
+        (p for p in scan_poses if str(settings.get(p, "name")) == pose_name), None
     )
     if chosen is None:
         # Ayar hatası, çalışma anı durumu değil: tarama pozları yeniden
         # adlandırılmış ve önizleme ayarı güncellenmemiş demektir.
         raise settings.SettingsError(
-            f"ogretme.onizleme_pozu '{pose_name}' tarama.pozlar icinde yok"
+            f"teaching.preview_pose '{pose_name}' scan.poses icinde yok"
         )
 
     reason = scan_skill.go_to_scan_pose(cell, chosen)
@@ -556,20 +556,20 @@ def collect_rounds(
     koşuların referansı olur; tek açının sistematik yanlılığı kalıcı olur.
 
     ÜÇÜNCÜ DÖNÜŞ DEĞERİ SEBEPTİR (Faz 18 PR 5): `tamam` ya da
-    `operator_durdurdu`. Operatör durdurduğunda **bütün poz döngüsü kırılır**
+    `stopped_by_operator`. Operatör durdurduğunda **bütün poz döngüsü kırılır**
     ve bu bir poza gidilememesinden AYRI tutulur: gidilememek bir arızadır ve
     bir sonraki poz denenir, durdurma ise bir karardır — "Durdur"a basan
     operatörün kolun bir sonraki poza gitmesini izlemesi, düğmenin yalan
     söylemesi olurdu.
     """
-    frame_count = int(settings.get(cell.vision_cfg, "ogretme.poz_basina_kare"))
-    scan_poses = list(settings.get(cell.cell_cfg, "tarama.pozlar"))
+    frame_count = int(settings.get(cell.vision_cfg, "teaching.frames_per_pose"))
+    scan_poses = list(settings.get(cell.cell_cfg, "scan.poses"))
 
     rounds: list[tuple] = []
     plate_poses: list[Pose] = []
 
     for pose_number, scan_pose in enumerate(scan_poses, start=1):
-        name = str(settings.get(scan_pose, "ad"))
+        name = str(settings.get(scan_pose, "name"))
         _notify(progress, STAGE_POSE, pose_number, len(scan_poses))
 
         reason = scan_skill.go_to_scan_pose(cell, scan_pose)
@@ -649,9 +649,9 @@ def measure(
 
     raw = teaching_logic.merge(
         rounds,
-        max_residual_m=float(settings.get(cell.vision_cfg, "eslestirici.azami_artik_m")),
+        max_residual_m=float(settings.get(cell.vision_cfg, "matcher.max_residual_m")),
         min_sighting_ratio=float(
-            settings.get(cell.vision_cfg, "ogretme.asgari_gorulme_orani")
+            settings.get(cell.vision_cfg, "teaching.min_sighting_ratio")
         ),
     )
     if not raw.valid:
@@ -663,7 +663,7 @@ def measure(
     # beyan edildiyse belirsizlik zaten kırılmıştır.
     symmetry = declaration.yaw_range_rad is None and teaching_logic.is_symmetric(
         raw.holes,
-        float(settings.get(cell.vision_cfg, "eslestirici.azami_artik_m")),
+        float(settings.get(cell.vision_cfg, "matcher.max_residual_m")),
     )
     if symmetry:
         log.event(
@@ -687,9 +687,9 @@ def measure(
 # elle yazılmış bir dosyayı "öğretilmiş" sanan bir tanıma demekti.
 GENERATED_MARKER = "# ÖĞRETİLMİŞ PARÇA TARİFİ"
 
-RECIPE_ABSENT = "yok"
-RECIPE_TAUGHT = "ogretilmis"
-RECIPE_HAND_WRITTEN = "elle_yazilmis"
+RECIPE_ABSENT = "none"
+RECIPE_TAUGHT = "taught"
+RECIPE_HAND_WRITTEN = "hand_written"
 
 
 class OverwriteError(Exception):
@@ -718,7 +718,7 @@ def recipe_status(path: Path) -> str:
 
     Ayrım operatöre gösterilecek uyarının ağırlığını belirler, davranışı
     DEĞİL (yedek her iki durumda da alınır). Elle yazılmış bir dosyanın
-    ağır olmasının sebebi somut: `config/parts/plaka.yaml` senaryonun
+    ağır olmasının sebebi somut: `config/parts/plate.yaml` senaryonun
     referansı ve içinde öğretmenin ÜRETMEDİĞİ bir `simulasyon` bölümü var
     (`yaz`'ın başlığı bunu kendisi yazıyor). Üzerine öğretilmiş bir tarif
     yazmak o bölümü sessizce siler ve `app/scenario.py` bir daha koşmaz.
@@ -804,12 +804,12 @@ def write(
 #
 # HANGİ SAYI NEREDEN GELDİ (PROJE.md §2 madde 8):
 #
-#   ÖLÇÜLDÜ   delikler.ek_delikler[].merkez_parcada_m
+#   ÖLÇÜLDÜ   holes.extra_holes[].center_in_part_m
 #             {result.round_count} kare, {len(result.holes)} delik. Her konum turların
 #             ortalamasıdır; tek kareden okumak gürültülüdür.
 #
-#   BEYAN     govde.boyut_m · delikler.cap_m · derinlik_m · dolu_cikinti_m
-#             delikler.ek_delikler[].tip · yonelim_onceli
+#   BEYAN     body.size_m · holes.diameter_m · depth_m · filled_protrusion_m
+#             holes.extra_holes[].tip · orientation_prior
 #             Operatör kumpasla ölçtü ya da ürün bilgisinden bildirdi.
 #             Kamera bunları söyleyemez: plaka boyu ve delik çapı tespitin
 #             ÖN KOŞULUDUR, delik tipi ise optik olarak görünmez (pim deliği
@@ -824,7 +824,7 @@ def write(
 # 'izgara' null: konumlar ÖLÇÜLDÜ, ızgaradan türetilmedi. Gerçek plakada
 # delikler ızgarada olmak zorunda değildir.
 #
-# 'simulasyon' bölümü YOK: öğretme gerçek bir parçayı ölçer, sahne süslemesi
+# 'simulation' bölümü YOK: öğretme gerçek bir parçayı ölçer, sahne süslemesi
 # üretmez. Bu tarifle simülasyon koşulacaksa o bölüm elle eklenir.
 
 """
@@ -868,9 +868,9 @@ def _apply_thresholds(
     raw: teaching_logic.TeachingResult, vision_cfg: dict
 ) -> tuple[bool, str]:
     """Öğretmenin kabul kontrolleri — geçmezse tarif YAZILMAZ."""
-    thresholds = settings.get(vision_cfg, "ogretme.esikler")
+    thresholds = settings.get(vision_cfg, "teaching.thresholds")
 
-    min_holes = int(settings.get(thresholds, "asgari_delik"))
+    min_holes = int(settings.get(thresholds, "min_holes"))
     if len(raw.holes) < min_holes:
         log.error(
             _logger,
@@ -881,7 +881,7 @@ def _apply_thresholds(
         )
         return False, teaching_logic.REASON_NO_HOLES
 
-    max_spread_mm = float(settings.get(thresholds, "azami_sacilma_mm"))
+    max_spread_mm = float(settings.get(thresholds, "max_spread_mm"))
     measured_spread_mm = raw.max_spread_m * 1000.0
     if measured_spread_mm > max_spread_mm:
         log.error(
@@ -901,7 +901,7 @@ def _diameter_warnings(
 ) -> tuple[DiameterWarning, ...]:
     """Çapraz kontrol: ölçülen çap operatörün kumpas değerini tutuyor mu."""
     limit_mm = float(
-        settings.get(vision_cfg, "ogretme.esikler.azami_cap_farki_mm")
+        settings.get(vision_cfg, "teaching.thresholds.max_diameter_difference_mm")
     )
     warnings: list[DiameterWarning] = []
     for hole in raw.holes:
@@ -928,16 +928,16 @@ def _diameter_warnings(
 def _logic_declaration(declaration: Declaration) -> dict[str, Any]:
     """`vision/teaching.py`'nin beklediği sözlük biçimi."""
     return {
-        "boyut_m": list(declaration.size_m),
-        "cap_m": declaration.diameter_m,
-        "derinlik_m": declaration.depth_m,
-        "dolu_cikinti_m": declaration.filled_protrusion_m,
-        "varsayilan_tip": declaration.default_kind,
-        "yaw_araligi_rad": (
+        "size_m": list(declaration.size_m),
+        "diameter_m": declaration.diameter_m,
+        "depth_m": declaration.depth_m,
+        "filled_protrusion_m": declaration.filled_protrusion_m,
+        "default_kind": declaration.default_kind,
+        "yaw_range_rad": (
             None if declaration.yaw_range_rad is None else list(declaration.yaw_range_rad)
         ),
-        "tip_atamalari": dict(declaration.kind_assignments),
-        "tipler": dict(declaration.kinds),
+        "kind_assignments": dict(declaration.kind_assignments),
+        "kinds": dict(declaration.kinds),
     }
 
 

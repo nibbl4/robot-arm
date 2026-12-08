@@ -35,14 +35,14 @@ def test_target_height_is_surface_plus_thickness():
     yanlış bir sıfır noktasına göre ölçülür ve sayı "ölçülmüş" görünmesine
     rağmen anlamsız olur.
     """
-    cell_cfg = {"hucre": {"calisma_yuzeyi_yuksekligi_m": 0.30}}
-    part_cfg = {"parca": {"govde": {"boyut_m": [0.12, 0.08, 0.006]}}}
+    cell_cfg = {"cell": {"work_surface_height_m": 0.30}}
+    part_cfg = {"part": {"body": {"size_m": [0.12, 0.08, 0.006]}}}
     scenario_cfg = {
-        "senaryo": {
-            "adimlar": [
-                {"yetenek": "tara"},
-                {"yetenek": "hedefleri_dolas",
-                 "her_hedefte": {"yetenek": "dokun", "inis_derinligi_m": 0.0}},
+        "scenario": {
+            "steps": [
+                {"skill": "scan_part"},
+                {"skill": "tour_targets",
+                 "at_each_target": {"skill": "touch", "descent_depth_m": 0.0}},
             ]
         }
     }
@@ -50,13 +50,13 @@ def test_target_height_is_surface_plus_thickness():
 
     # İniş derinliği verilirse düzlem O KADAR aşağı iner: komutlanan yolun
     # kendisi plakanın içine girer ve aşma ona göre ölçülür.
-    scenario_cfg["senaryo"]["adimlar"][1]["her_hedefte"]["inis_derinligi_m"] = 0.002
+    scenario_cfg["scenario"]["steps"][1]["at_each_target"]["descent_depth_m"] = 0.002
     assert target_height_m(cell_cfg, part_cfg, scenario_cfg) == pytest.approx(0.304)
 
 
 def test_missing_touch_step_stops_measurement():
     """'dokun' içermeyen bir tarifte aşma tanımsızdır; sessizce sıfır dönmez."""
-    scenario_cfg = {"senaryo": {"adimlar": [{"yetenek": "tara"}]}}
+    scenario_cfg = {"scenario": {"steps": [{"skill": "scan_part"}]}}
     with pytest.raises(DriverError):
         _touch_setting(scenario_cfg)
 
@@ -68,12 +68,12 @@ def test_derivation_consistent_with_real_recipe_and_cell():
     kendi delik tanımı) aynı düzlemi vermek zorundadır.
     """
     cell_cfg = settings.load("cell.yaml")
-    scenario_cfg = settings.load("senaryo/delik_dolasma.yaml")
-    part_cfg = settings.load(str(settings.get(scenario_cfg, "senaryo.parca")))
+    scenario_cfg = settings.load("scenarios/hole_tour.yaml")
+    part_cfg = settings.load(str(settings.get(scenario_cfg, "scenario.part")))
 
     plane_m = target_height_m(cell_cfg, part_cfg, scenario_cfg)
-    surface_m = float(settings.get(cell_cfg, "hucre.calisma_yuzeyi_yuksekligi_m"))
-    thickness_m = float(settings.get(part_cfg, "parca.govde.boyut_m")[2])
+    surface_m = float(settings.get(cell_cfg, "cell.work_surface_height_m"))
+    thickness_m = float(settings.get(part_cfg, "part.body.size_m")[2])
     assert plane_m == pytest.approx(surface_m + thickness_m)
 
 
@@ -171,7 +171,7 @@ def test_saturation_counts_samples_at_ceiling():
 def test_torque_over_ceiling_stops_measurement():
     """Tavan türetmesinin sınavı — PyBullet uygulanan torku maxForce'a kırpar.
 
-    Aşılıyorsa türetme (URDF effort x kuvvet_pay_orani) sürücünün fiilen
+    Aşılıyorsa türetme (URDF effort x force_margin_ratio) sürücünün fiilen
     uyguladığından ayrışmış demektir ve doyum oranı sessizce yanlış çıkardı.
     """
     measurement = _measurement(ceiling_nm=2.0)

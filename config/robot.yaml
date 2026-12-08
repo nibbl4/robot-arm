@@ -2,36 +2,36 @@
 # Birimler: metre ve radyan.
 
 robot:
-  ad: kucuk_kol_v1
+  name: small_arm_v1
 
   urdf:
     # kaynak: pybullet_data  -> simülatörle gelen hazır modeller
     # kaynak: depo           -> urdf/ klasörümüz
     #
     # 2026-09-05: geçici KUKA iiwa'dan KENDİ KOLUMUZA geçildi (Faz 8).
-    # urdf/kol.urdf ELLE YAZILMADI, config/kol_tasarimi.yaml'dan üretilir
+    # urdf/arm.urdf ELLE YAZILMADI, config/arm_design.yaml'dan üretilir
     # (kinematics/generate_urdf.py); tests/test_urdf.py sürüklenmediğini doğrular.
-    kaynak: depo
-    yol: urdf/kol.urdf
-    taban_sabit: true
+    source: repo
+    path: urdf/arm.urdf
+    fixed_base: true
 
   # Uç link'i ada göre bulunur; indeks sabiti koda yazılmaz.
   # tool0 = FLANŞ YÜZÜ. Alet geometrisi URDF'te YOKTUR; TCP ofseti
   # config/tools/*.yaml'dan gelir ve common/factory.py bildirir.
-  uc_link_adi: tool0
+  tip_link_name: tool0
 
   # Kapalı form ters kinematiğin geometrisi. BU SATIR VARSA analitik çözücü
   # kullanılır (kinematics/analytic.py), yoksa PyBullet'in sayısal çözücüsüne
   # düşülür. Açıkça bildiriliyor çünkü sessiz bir varsayılan, başka bir URDF
   # yüklendiğinde yanlış geometriyle cevap üretir ve bu hiçbir yerde görünmez.
   # Karşılaştırma koşusu için (ör. eski KUKA iiwa) bu satır silinir.
-  tasarim_dosyasi: kol_tasarimi.yaml
+  design_file: arm_design.yaml
 
   # j2+j3+j4 = pi, yani alet dik aşağı bakar ve kol çalışma hacminin ortasına
   # bakar. Ters kinematik daima kolun o anki duruşundan tohumlanır; başlangıcın
   # makul olması, uzak bir poza ilk gidişin başarısını doğrudan etkiler
   # (PROJE.md §3, tohumlama ölçümü).
-  baslangic_eklem_acilari_rad: [0.0, 0.6981, 1.3963, 1.0472, 0.0]
+  start_joint_angles_rad: [0.0, 0.6981, 1.3963, 1.0472, 0.0]
 
   # UÇ ELEMAN OFSETİ BURADA DEĞİL. 2026-09-05'te (Faz 8) config/tools/
   # altına taşındı, ölçüm kaydıyla birlikte. Gerekçe: tornavida ucu robotun
@@ -41,24 +41,24 @@ robot:
   # Sürücünün varsayılanı SIFIR ofsettir, yani TCP flanşla çakışır. Alet
   # bildirilmezse kalibrasyon araçları çıplak flanşla koşar.
 
-limitler:
+limits:
   # Eklem konum ve hız limitlerinin kaynağı URDF'tir; aynı sayı iki yerde
   # durmasın diye buraya kopyalanmaz. Aşağıdaki çarpanlar URDF'ten okunan
   # değerleri daraltır (1.0 = URDF'in izin verdiği kadar).
-  konum_pay_orani: 0.98
-  hiz_pay_orani: 0.30
-  kuvvet_pay_orani: 0.80
+  position_margin_ratio: 0.98
+  speed_margin_ratio: 0.30
+  force_margin_ratio: 0.80
 
   # Eklem başına daraltma gerekirse buraya yazılır (ad: URDF'teki eklem adı).
   # Örnek:
   #   lbr_iiwa_joint_1: {alt_limit_rad: -1.5, ust_limit_rad: 1.5}
-  eklem_ozel: {}
+  joint_override: {}
 
-hareket:
-  varsayilan_hiz_olcegi: 0.35
+motion:
+  default_speed_scale: 0.35
 
   # bitti_mi() bu toleranslara bakar (driver/base.py docstring'ine bakınız).
-  eklem_tolerans_rad: 0.01
+  joint_tolerance_rad: 0.01
 
   # 0.003'ten 0.0015'e SIKILAŞTIRILDI (2026-09-05, Faz 8) ve sebebi ölçüldü.
   # Varış ölçütü iki koşulun VE'sidir: konum toleransı ve sükûnet. Tolerans
@@ -75,9 +75,9 @@ hareket:
   #
   # ik.kabul_mesafesi_m'den (0.001) BÜYÜK olmak zorunda; aksi hâlde sürücünün
   # kabul ettiği bir çözüm varış kontrolünü hiç geçemezdi.
-  konum_tolerans_m: 0.0015
-  yonelim_tolerans_rad: 0.05
-  sukunet_hiz_esigi_rad_s: 0.02
+  position_tolerance_m: 0.0015
+  orientation_tolerance_rad: 0.05
+  settle_speed_threshold_rad_s: 0.02
 
   # Konum servosunun kazancı. ÖLÇÜLDÜ, seçilmedi (tarama pozlarına varışta
   # kalan sapma, üç poz):
@@ -98,10 +98,10 @@ hareket:
   # kolda servo döngüsü MCU'da olacak (PROJE.md §5) ve kendi kazancıyla
   # ayarlanacak. Buradaki iş, simülasyonun takip hatasının ÖLÇÜLEN sapmayı
   # domine etmemesini sağlamak: 2.5 mm, 3.0 mm'lik hata bütçesinin %83'üydü.
-  konum_kazanci: 1.0
+  position_gain: 1.0
 
   # Hedefe bu süre içinde varılamazsa durum HATA olur.
-  zaman_asimi_s: 15.0
+  timeout_s: 15.0
 
   # dogrusal_git() yolu bu aralıkla ara noktalara böler.
   #
@@ -116,7 +116,7 @@ hareket:
   # 2 mm'nin altında kazanç duruyor: kalan sapma adım boyundan değil,
   # eklemler arası koordinasyon hatasından geliyor (aşağıya bakınız).
   # Bedeli ters kinematik çağrı sayısıdır; kapalı formda ucuz.
-  dogrusal_adim_m: 0.002
+  linear_step_m: 0.002
 
   # Uç, doğrusal harekette bu hızla ilerler (hiz_olcegi ile çarpılır).
   # Yol sim zamanına göre tüketildiği için hareket süresi, bitti_mi()'nin
@@ -166,20 +166,20 @@ hareket:
   # BEDELİ ÖLÇÜLDÜ: iniş 1.9 s'den 3.0 s'ye çıkıyor, delik başına ~2.2 s.
   # Bağlayıcı bir çevrim süresi şartnamesi yok (PROJE.md §10 madde 1 hâlâ
   # açık); doğruluk seçildi.
-  dogrusal_hiz_m_s: 0.06
+  linear_speed_m_s: 0.06
   # Kol komutlanan ara noktanın bu kadar gerisine düşerse yol takip
   # edilemiyor demektir; hareket hata ile sonlanır.
-  dogrusal_ara_tolerans_m: 0.01
+  linear_path_tolerance_m: 0.01
 
 # Çarpışma koruması (PROJE.md §3, Faz 10). Sürücünün hareket öncesinde
 # yaptığı tek kontrol eklem limitidir ve ÖLÇÜLDÜ: limitlerin İÇİNDE 5000
 # duruşun %42.1'i çarpışıyor, en derin girme -157.7 mm. Görev yolunun temiz
 # kalmasını sağlayan hiçbir mekanizma yoktu.
-carpisma:
+collision:
   # Kapatılabilir olması bilinçli: koruma yeni bir katmandır ve bir arıza
   # aranırken devre dışı bırakılabilmelidir. Kapalıyken sessiz değildir —
   # yetenek katmanı korumasız koştuğunu bilir.
-  etkin: true
+  enabled: true
 
   # Hiç değmemesi gereken çiftlerde istenen asgari boşluk.
   #
@@ -187,7 +187,7 @@ carpisma:
   # (200 hareket, 60 iniş) ve modelin görev yolunda gördüğü en dar boşluk
   # kaydedildi:
   #
-  #     gözlenen en dar boşluk   5.000 mm   (çift: alet <-> masa)
+  #     gözlenen en dar boşluk   5.000 mm   (çift: tool <-> table)
   #     reddedilen hareket       0 / 200
   #
   # O 5 mm YAPISALDIR ve tesadüf değildir: plaka 6 mm kalın, uç plakanın
@@ -203,23 +203,23 @@ carpisma:
   # olarak karamsardır ve PyBullet'e karşı ölçülen ortalama karamsarlığı
   # 12.9 mm'dir (PROJE.md §3). Yani 2 mm'lik model payı, gerçekte ondan
   # geniş bir boşluğa karşılık gelir.
-  koruma_payi_m: 0.002
+  guard_margin_m: 0.002
 
   # Kapsül-kutu mesafesinde doğru parçasının örnekleme aralığı. Yarısı
   # sonuçtan PAY olarak düşülür (kinematics/collision.py: mesafe fonksiyonu
   # 1-Lipschitz olduğu için bu, kanıtlanmış bir alt sınır verir).
-  model_ornekleme_adimi_m: 0.002
+  model_sampling_step_m: 0.002
 
   # Serbest harekette hiçbir eklem iki ara nokta arasında bundan fazla
   # dönmesin. Doğrusal harekette adım sürücünün dogrusal_adim_m'inden gelir —
   # koruma başka sıklıkla tararsa sürücünün geçtiği noktayı atlayabilir.
-  eklem_ara_nokta_araligi_rad: 0.05
+  joint_waypoint_spacing_rad: 0.05
 
   # Aletin deliğe girmesine izin verilen silindir, delik yarıçapından bu kadar
   # DAHA daraltılır. Sebep: hedefin yeri oturtmadan gelir ve oturtmanın kendi
   # artığı vardır (ölçülen RMS 0.05 mm mertebesinde). Pay, o artığın birkaç
   # katıdır — muafiyet, güvenilen sayının belirsizliğinden geniş olmamalı.
-  oturtma_payi_m: 0.001
+  fit_margin_m: 0.001
 
   # Ucun plakaya bastırmasına izin verilen en büyük derinlik.
   #
@@ -240,41 +240,41 @@ carpisma:
   #
   # 3.0 mm'lik §3 bütçesiyle KARIŞTIRILMAMALI: o RADYAL (yatay) bütçedir,
   # buradaki DİKEYDİR. İkisi ayrı arızalardır (skills/results.py).
-  bastirma_butcesi_m: 0.002
+  press_budget_m: 0.002
 
   # Yukarıdaki bütçenin dayandığı ÖLÇÜM. Ayarda durmasının sebebi
   # tests/test_guard.py'nin kısıtı bağlayabilmesi:
   #     inis_derinligi_m + olculen_en_derin_bastirma_m <= bastirma_butcesi_m
   # İniş derinliği negatife çekilir ya da bastırma yeniden ölçülmeden bütçe
   # daraltılırsa test düşer. Yeniden ölçüldüğünde bu satır da güncellenir.
-  olculen_en_derin_bastirma_m: 0.00081
+  measured_deepest_press_m: 0.00081
 
 ik:
-  maks_iterasyon: 200
-  kalinti_esigi_m: 0.0001
+  max_iterations: 200
+  residual_threshold_m: 0.0001
   # Çözümün ileri kinematiği hedeften bu kadar uzaksa hedef erişilemez
   # sayılır. Varış toleransından (hareket.konum_tolerans_m) küçük olmalıdır;
   # aksi hâlde kabul edilen bir çözüm hedefi hiç tutturamaz.
-  kabul_mesafesi_m: 0.001
+  accept_distance_m: 0.001
   # Aynı kontrolün yönelim karşılığı. hareket.yonelim_tolerans_rad'dan küçük
   # olmalıdır. Bilek ekseni limite kırpıldığında konum bozulmadan yönelimin
   # kaydığı durumu yakalayan kontrol budur.
-  kabul_acisi_rad: 0.02
+  accept_angle_rad: 0.02
 
   # PROJE.md §8 adım 2'nin kabul testi: erişilebilir olduğu BİLİNEN pozlarda
   # çözücünün geri hesaplama hatası. Aracı: app/measure_kinematics.py
-  dogrulama:
-    tur_sayisi: 1000
+  verification:
+    round_count: 1000
     # Sabit tohum — aynı komut aynı sayıyı üretir. Değiştirilirse ölçülen
     # sayılar da değişir; iki koşu karşılaştırılacaksa tohum aynı olmalı.
-    rastgele_tohumu: 20260904
+    random_seed: 20260904
     # Test takımında koşan küçük tur sayısı. Tam tarama araçta kalır:
     # takımın tamamı ~30 s ve tek testin bütçesi birkaç saniyedir.
-    test_tur_sayisi: 100
+    test_round_count: 100
     # "Yakın tohum" ilkesinde çözücüye verilen başlangıcın hedef duruştan
     # eklem başına sapması. İnce yaklaşma anını temsil eder: kol hedefin
     # yakınındadır. Sıfır verilemez — o, cevabı çözücüye söylemek olur.
-    yakin_tohum_gurultusu_rad: 0.10
+    near_seed_noise_rad: 0.10
     # Kabul eşikleri. ÖNCE ÖLÇÜLDÜ, sonra yazıldı — tersi, sonradan ölçüme
     # uydurulacak bir sayı uydurmak olurdu. Görevleri "çözücü iyi mi" demek
     # değil, BOZULMAYI yakalamaktır.
@@ -295,23 +295,23 @@ ik:
     # aşağı dalı (q3 < 0) hiçbir zaman limitlerin içine düşmez. Poz verilince
     # duruş tek türlüdür ve çözücü soğuk tohumdan da aynı duruşu bulur.
     # j3 limiti negatife açılırsa bu sayı sıfır kalmaz ve kalmamalıdır.
-    esikler:
+    thresholds:
       # İki ilkenin eşikleri AYNI ve bu bilinçli: kapalı formda tohum
       # çözümün VARLIĞINI etkilemiyor (ölçüldü, ikisi de 0). Ayrı satırlar
       # duruyor çünkü 6. eksen eklendiğinde duruş tek türlü olmaktan çıkar
       # ve tohum yeniden belirleyici olur.
       #
       # Kol başlangıç duruşunda, hedefle ilgisi yok: soğuk başlangıç.
-      uzak_tohum:
-        azami_konum_sapmasi_m: 0.000001
-        azami_yonelim_sapmasi_rad: 0.00001
+      far_seed:
+        max_position_error_m: 0.000001
+        max_orientation_error_rad: 0.00001
         # SIFIR, gevşetilmiş bir sayı değil. Hedefler erişilebilir olduğu
         # BİLİNEN duruşlardan ileri kinematikle üretiliyor; kapalı form
         # bunların hepsini bulmak zorundadır. Bir tanesi bile çözümsüz
         # çıkarsa çözücü bozulmuş demektir, hedef zorlaşmış değil.
-        azami_cozumsuz_orani: 0.0
+        max_unsolved_ratio: 0.0
       # Kol hedefin yakınında: ince yaklaşma anı, çalışan sistemin hâli.
-      yakin_tohum:
-        azami_konum_sapmasi_m: 0.000001
-        azami_yonelim_sapmasi_rad: 0.00001
-        azami_cozumsuz_orani: 0.0
+      near_seed:
+        max_position_error_m: 0.000001
+        max_orientation_error_rad: 0.00001
+        max_unsolved_ratio: 0.0

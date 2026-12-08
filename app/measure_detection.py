@@ -79,48 +79,48 @@ class Result:
 
     def report(self) -> dict[str, Any]:
         if not self.errors_mm:
-            return {"durum": "hicbir delik eslenmedi"}
+            return {"status": "hicbir delik eslenmedi"}
         return {
-            "eslenen_delik": len(self.errors_mm),
-            "gercek_delik": self.true_holes,
-            "kacirilan": self.missed,
-            "yanlis_tespit": self.false_detections,
-            "yanlis_siniflandirma": self.misclassified,
-            "ortalama_sapma_mm": round(statistics.mean(self.errors_mm), 3),
-            "medyan_sapma_mm": round(statistics.median(self.errors_mm), 3),
-            "en_kotu_sapma_mm": round(max(self.errors_mm), 3),
-            "plaka_ortalama_yatay_sapma_mm": _rounded(
+            "matched_holes": len(self.errors_mm),
+            "true_holes": self.true_holes,
+            "missed": self.missed,
+            "false_detections": self.false_detections,
+            "misclassified": self.misclassified,
+            "mean_error_mm": round(statistics.mean(self.errors_mm), 3),
+            "median_error_mm": round(statistics.median(self.errors_mm), 3),
+            "worst_error_mm": round(max(self.errors_mm), 3),
+            "plate_mean_lateral_error_mm": _rounded(
                 self.plate_horizontal_errors_mm, statistics.mean
             ),
-            "plaka_en_kotu_aci_sapmasi_derece": _rounded(
+            "plate_worst_angle_error_deg": _rounded(
                 self.plate_angle_errors_deg, max
             ),
             # --- model eşleştirme ---
-            "oturtma": self.fit_count,
-            "oturtma_gecersiz": self.invalid_fits,
-            "oturtma_belirsiz": self.ambiguous_fits,
-            "kimlik_dogrulugu_yuzde": round(
+            "fit": self.fit_count,
+            "invalid_fit": self.invalid_fits,
+            "ambiguous_fit": self.ambiguous_fits,
+            "identity_accuracy_percent": round(
                 100.0 * self.identity_correct / self.identity_total, 2
             )
             if self.identity_total
             else None,
-            "oturtulmus_ortalama_sapma_mm": _rounded(
+            "fitted_mean_error_mm": _rounded(
                 self.fitted_errors_mm, statistics.mean
             ),
-            "oturtulmus_en_kotu_sapma_mm": _rounded(self.fitted_errors_mm, max),
-            "oturtma_ortalama_artik_mm": _rounded(
+            "fitted_worst_error_mm": _rounded(self.fitted_errors_mm, max),
+            "fit_mean_residual_mm": _rounded(
                 self.fit_residuals_mm, statistics.mean
             ),
-            "oturtma_parca_yatay_sapma_mm": _rounded(
+            "fit_part_lateral_error_mm": _rounded(
                 self.fit_horizontal_errors_mm, statistics.mean
             ),
-            "oturtma_parca_aci_sapmasi_derece": _rounded(
+            "fit_part_angle_error_deg": _rounded(
                 self.fit_angle_errors_deg, max
             ),
-            "eksik_bildirilen": self.reported_missing,
-            "eslesmeyen_tespit": self.unmatched_detection_count,
-            "hedef": self.target_count,
-            "hedef_hatali": self.wrong_targets,
+            "reported_missing": self.reported_missing,
+            "unmatched_detections": self.unmatched_detection_count,
+            "target": self.target_count,
+            "wrong_targets": self.wrong_targets,
         }
 
 
@@ -142,12 +142,12 @@ def main(argv: Optional[list[str]] = None) -> int:
     # değiştirilseydi dedektör yanlış ölçüde plaka arar ve bütün tespit
     # sessizce boşa düşerdi.
     if options.part:
-        cell_cfg["hucre"]["parca"]["tanim_dosyasi"] = options.part
+        cell_cfg["cell"]["part"]["definition_file"] = options.part
 
     # Ölçüm penceresiz ve gerçek zamansız koşar: yüz turu duvar saatine
     # yaslanarak beklemenin bir anlamı yok.
-    cell_cfg["simulasyon"]["gui"] = False
-    cell_cfg["simulasyon"]["gercek_zamanli"] = False
+    cell_cfg["simulation"]["gui"] = False
+    cell_cfg["simulation"]["real_time"] = False
 
     arm = factory.make_robot_driver(robot_cfg, cell_cfg)
     arm.connect()
@@ -159,7 +159,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         log.error(_logger, "olcum_yapilamaz", reason="gercek_hucrede_gercek_konum_bilinmiyor")
         return 1
 
-    part_cfg = settings.load(settings.get(cell_cfg, "hucre.parca.tanim_dosyasi"))
+    part_cfg = settings.load(settings.get(cell_cfg, "cell.part.definition_file"))
     detector = factory.make_detector(vision_cfg, part_cfg, cell_cfg)
     # Eşleştiricinin oturtacağı model. Sahne de aynı modeli okur; tarif tek
     # yerden geldiği için ölçüm ile sahne asla ayrışmaz.
@@ -180,12 +180,12 @@ def main(argv: Optional[list[str]] = None) -> int:
     round_count = int(
         options.rounds
         if options.rounds is not None
-        else settings.get(vision_cfg, "olcum.tur_sayisi")
+        else settings.get(vision_cfg, "measurement.round_count")
     )
-    match_factor = float(settings.get(vision_cfg, "olcum.eslesme_yaricap_kati"))
-    scan_poses = settings.get(cell_cfg, "tarama.pozlar")
+    match_factor = float(settings.get(vision_cfg, "measurement.match_radius_factor"))
+    scan_poses = settings.get(cell_cfg, "scan.poses")
 
-    wait_s = float(settings.get(cell_cfg, "tarama.bekleme_s"))
+    wait_s = float(settings.get(cell_cfg, "scan.wait_s"))
 
     result = Result()
     log.event(_logger, "olcum_basladi", round_no=round_count, scan_pose=len(scan_poses))
@@ -239,17 +239,17 @@ def _go_to_scan_pose(
     geçildiğinde bilek limite dayanıp çözüm bulunamayabiliyor (ölçüldü).
     Bilinen bir duruştan gitmek diziyi belirlenimci kılar.
     """
-    arm.move_joints(settings.get(robot_cfg, "robot.baslangic_eklem_acilari_rad"))
+    arm.move_joints(settings.get(robot_cfg, "robot.start_joint_angles_rad"))
     while not arm.is_done():
         pass
 
-    target = Pose.from_rpy(settings.get(scan, "konum_m"), settings.get(scan, "rpy_rad"))
+    target = Pose.from_rpy(settings.get(scan, "position_m"), settings.get(scan, "rpy_rad"))
     arm.move_to_pose(target)
     while not arm.is_done():
         pass
 
     if arm.get_state().state is not StatusCode.READY:
-        log.warning(_logger, "tarama_pozuna_gidilemedi", name=settings.get(scan, "ad"))
+        log.warning(_logger, "tarama_pozuna_gidilemedi", name=settings.get(scan, "name"))
         return False
 
     if wait_s > 0.0:
@@ -390,7 +390,7 @@ def _measure_targets(
 ) -> None:
     """Hedef listesi doğru mu: hedef olmayan bir deliğe gidilecek mi.
 
-    "hedef_hatali" sıfırdan farklıysa kol pim deliğine ya da dolu deliğe
+    "wrong_targets" sıfırdan farklıysa kol pim deliğine ya da dolu deliğe
     gidiyor demektir — sapma ölçüsünde asla görünmeyecek, ama üretimde
     parçayı bozacak bir hata.
     """
@@ -401,7 +401,7 @@ def _measure_targets(
     for target in items_list.targets:
         actual = truths.get(target.model_name)
         model_hole_ref = model.hole(target.model_name)
-        if actual is None or not model_hole_ref.target or actual.state != "bos":
+        if actual is None or not model_hole_ref.target or actual.state != "empty":
             result.wrong_targets += 1
 
 
@@ -454,23 +454,23 @@ def _yaw_difference_deg(left_side: Pose, right_side: Pose) -> float:
 
 def _evaluate_target(report: dict[str, Any], vision_cfg: dict) -> int:
     """Hedefe ulaşıldı mı — çıkış kodu bunu bildirir."""
-    if "ortalama_sapma_mm" not in report:
+    if "mean_error_mm" not in report:
         return 1
 
-    target_avg = float(settings.get(vision_cfg, "olcum.hedef_ortalama_sapma_mm"))
-    target_worst = float(settings.get(vision_cfg, "olcum.hedef_en_kotu_sapma_mm"))
+    target_avg = float(settings.get(vision_cfg, "measurement.target_mean_error_mm"))
+    target_worst = float(settings.get(vision_cfg, "measurement.target_worst_error_mm"))
     # Kimlik ve hedef doğruluğu da kabul ölçütüdür: yanlış kimlik sapma
     # ölçüsünde GÖRÜNMEZ (kol komşu deliğe gider, tespit yine "yakın" çıkar),
     # o yüzden ayrıca şart koşulur.
     held = (
-        report["ortalama_sapma_mm"] <= target_avg
-        and report["en_kotu_sapma_mm"] <= target_worst
-        and report["kacirilan"] == 0
-        and report["yanlis_siniflandirma"] == 0
-        and report.get("oturtma_gecersiz") == 0
-        and report.get("oturtma_belirsiz") == 0
-        and report.get("kimlik_dogrulugu_yuzde") == 100.0
-        and report.get("hedef_hatali") == 0
+        report["mean_error_mm"] <= target_avg
+        and report["worst_error_mm"] <= target_worst
+        and report["missed"] == 0
+        and report["misclassified"] == 0
+        and report.get("invalid_fit") == 0
+        and report.get("ambiguous_fit") == 0
+        and report.get("identity_accuracy_percent") == 100.0
+        and report.get("wrong_targets") == 0
     )
     log.event(
         _logger,
@@ -487,7 +487,7 @@ def _read_options(argv: Optional[list[str]]) -> argparse.Namespace:
         description="Dedektör ve eşleştirici sapma ölçümü (PROJE.md §3)"
     )
     parser.add_argument(
-        "--part", help="sahnenin parça tarifini buradan al (ör. parts/plaka.yaml)"
+        "--part", help="sahnenin parça tarifini buradan al (ör. parts/plate.yaml)"
     )
     parser.add_argument(
         "--rounds", type=int, default=None,

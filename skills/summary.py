@@ -46,12 +46,12 @@ class OperatorSummary:
     atlananlar: model adı -> sebep. Sebepler skills/targets.py ve
         skills/results.py'deki SEBEP_* sabitleridir; metin koda gömülmez,
         ekranda aynen bu değerler görünür.
-    ortalama_sapma_mm / en_kotu_sapma_mm: KOL sapması (komutlanan ↔ varılan).
+    mean_error_mm / worst_error_mm: KOL sapması (komutlanan ↔ varılan).
         Gerçeğe karşı ölçülen toplam sapma DEĞİLDİR — modül docstring'ine
         bakınız.
     oturtma_artigi_mm: tespitlerin modele ne kadar oturduğu (RMS). Gerçek
         hücrede de elde edilir ve "bu parça bu model mi" sorusunun cevabıdır.
-    kimlik_belirsiz: aynı tespitleri BAŞKA deliklere atayan rakip bir çözüm
+    ambiguous_identity: aynı tespitleri BAŞKA deliklere atayan rakip bir çözüm
         var. Simetrik parçada olur ve kimlikler güvenilmez demektir; operatör
         bunu görmezse kol her turda yanlış deliğe gider ve sapma ölçüsünde
         bu HİÇ görünmez.

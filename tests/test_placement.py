@@ -99,9 +99,9 @@ def test_widget_smaller_than_margin_does_not_crash() -> None:
 # --- tıklama isabet testi ------------------------------------------------
 
 _HOLES = (
-    _Hole("delik_0", (-0.035, -0.020)),
-    _Hole("delik_1", (0.000, -0.020)),
-    _Hole("delik_2", (0.035, 0.020)),
+    _Hole("hole_0", (-0.035, -0.020)),
+    _Hole("hole_1", (0.000, -0.020)),
+    _Hole("hole_2", (0.035, 0.020)),
 )
 
 
@@ -125,7 +125,7 @@ def test_click_between_two_holes_selects_nearest() -> None:
     setup_state = _setup()
     # delik_0 ile delik_1'in arası; delik_1'e biraz daha yakın bir nokta.
     x_px, y_px = placement.point_to_screen(setup_state, -0.010, -0.020)
-    assert placement.nearest_hole(setup_state, _HOLES, x_px, y_px, 200.0) == "delik_1"
+    assert placement.nearest_hole(setup_state, _HOLES, x_px, y_px, 200.0) == "hole_1"
 
 
 def test_click_on_empty_drawing_does_not_crash() -> None:

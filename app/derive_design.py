@@ -10,12 +10,12 @@ yerleşim (robot zeminde, masa 30 cm yüksekte) kolu gereksiz uzun istiyordu.
 Aynı görev, taban doğru yerleştirilince çok daha kısa bir kolla yapılıyor —
 bu betik ikisini yan yana ölçer.
 
-Çıktısı config/kol_tasarimi.yaml'ın `kol:` bölümüne yazılır. tests/test_design.py
+Çıktısı config/arm_design.yaml'ın `kol:` bölümüne yazılır. tests/test_design.py
 oradaki sayıların bu betiğin bugün ürettikleriyle aynı olduğunu doğrular, yani
 elle düzenlenip sürüklenemezler.
 
 Koşumu:  .venv/bin/python app/derive_design.py
-         .venv/bin/python app/derive_design.py --part parts/plaka.yaml
+         .venv/bin/python app/derive_design.py --part parts/plate.yaml
 """
 
 from __future__ import annotations
@@ -48,17 +48,17 @@ def hole_envelope_m(part_cfg: dict[str, Any]) -> tuple[float, float]:
 
     Plakanın dış konturu değil delik örüntüsü ölçülür: kameranın görmesi
     gereken şey deliklerdir. Bu ayrım ölçülmüş bir farktır — bugünkü
-    tarama_merkez pozunda dış kontura göre hesap kareye SIĞMIYOR görünürken
+    scan_center pozunda dış kontura göre hesap kareye SIĞMIYOR görünürken
     delik örüntüsüne göre 59.9 px pay çıkıyor ve ölçülen değer 59.0 px.
     """
-    grid = settings.get(part_cfg, "parca.delikler.izgara")
-    pattern_x = float(settings.get(grid, "sutun_araligi_m")) * (
-        int(settings.get(grid, "sutun")) - 1
+    grid = settings.get(part_cfg, "part.holes.grid")
+    pattern_x = float(settings.get(grid, "col_spacing_m")) * (
+        int(settings.get(grid, "col")) - 1
     )
-    pattern_y = float(settings.get(grid, "satir_araligi_m")) * (
-        int(settings.get(grid, "satir")) - 1
+    pattern_y = float(settings.get(grid, "row_spacing_m")) * (
+        int(settings.get(grid, "row")) - 1
     )
-    yaw = max(abs(a) for a in settings.get(part_cfg, "parca.yonelim_onceli.yaw_araligi_rad"))
+    yaw = max(abs(a) for a in settings.get(part_cfg, "part.orientation_prior.yaw_range_rad"))
     travel_x, travel_y = placement_widths_m(part_cfg)
     c, s = math.cos(yaw), math.sin(yaw)
     return (
@@ -73,8 +73,8 @@ def plate_envelope_half_x_m(part_cfg: dict[str, Any]) -> float:
     Gövdenin nereye konamayacağını bu belirler: kamera delikleri görür ama
     taban sütunu plakanın kendisine çarpar.
     """
-    bx, by, _ = settings.get(part_cfg, "parca.govde.boyut_m")
-    yaw = max(abs(a) for a in settings.get(part_cfg, "parca.yonelim_onceli.yaw_araligi_rad"))
+    bx, by, _ = settings.get(part_cfg, "part.body.size_m")
+    yaw = max(abs(a) for a in settings.get(part_cfg, "part.orientation_prior.yaw_range_rad"))
     travel_x, _ = placement_widths_m(part_cfg)
     return (float(bx) * math.cos(yaw) + float(by) * math.sin(yaw) + travel_x) / 2.0
 
@@ -85,9 +85,9 @@ def placement_widths_m(part_cfg: dict[str, Any]) -> tuple[float, float]:
     Yeri hücrenin bilgisidir ve bu betiğin çıktısından gelir; genişliği
     parçanın/işin bilgisidir ve girdidir.
     """
-    rand = settings.get(part_cfg, "simulasyon.yerlesim.rastgele")
-    x0, x1 = settings.get(rand, "x_araligi_m")
-    y0, y1 = settings.get(rand, "y_araligi_m")
+    rand = settings.get(part_cfg, "simulation.placement.random")
+    x0, x1 = settings.get(rand, "x_range_m")
+    y0, y1 = settings.get(rand, "y_range_m")
     return (abs(float(x1) - float(x0)), abs(float(y1) - float(y0)))
 
 
@@ -100,18 +100,18 @@ def camera_distance_m(
     """Zarfın tamamı kenar payıyla kareye sığsın diye gereken bakış mesafesi.
 
     Kısıt kamera yaw'ından bağımsız uygulanır: zarfın ÇEVREL YARIÇAPI her iki
-    görüntü ekseninde de paya sığmalı. Gerekçesi kol_tasarimi.yaml'da.
+    görüntü ekseninde de paya sığmalı. Gerekçesi arm_design.yaml'da.
     """
-    height = int(settings.get(cell_cfg, "kamera.cozunurluk.yukseklik"))
-    fov_vertical = math.radians(float(settings.get(cell_cfg, "kamera.gorus_acisi_dikey_derece")))
+    height = int(settings.get(cell_cfg, "camera.resolution.height"))
+    fov_vertical = math.radians(float(settings.get(cell_cfg, "camera.vertical_fov_deg")))
     half_vertical = math.tan(fov_vertical / 2.0)
     usable = (height / 2.0 - margin_px) / (height / 2.0)
     return math.hypot(half_x, half_y) / (half_vertical * usable)
 
 
 def scale_mm_px(distance_m: float, cell_cfg: dict[str, Any]) -> float:
-    height = int(settings.get(cell_cfg, "kamera.cozunurluk.yukseklik"))
-    fov_vertical = math.radians(float(settings.get(cell_cfg, "kamera.gorus_acisi_dikey_derece")))
+    height = int(settings.get(cell_cfg, "camera.resolution.height"))
+    fov_vertical = math.radians(float(settings.get(cell_cfg, "camera.vertical_fov_deg")))
     return 2.0 * distance_m * math.tan(fov_vertical / 2.0) / height * 1000.0
 
 
@@ -133,8 +133,8 @@ def tcp_cloud(
     yarıçapı kadar yanda olur ve nerede olduğu alet yaw'ına bağlıdır. Yaw
     henüz seçilmediği için bütün çember istenir.
     """
-    r_lateral = float(settings.get(design, "kamera_braketi.yanal_yaricap_m"))
-    back_pose = float(settings.get(design, "kamera_braketi.eksenel_geri_m"))
+    r_lateral = float(settings.get(design, "camera_bracket.lateral_radius_m"))
+    back_pose = float(settings.get(design, "camera_bracket.axial_setback_m"))
     points = []
     for sx in (-1, 0, 1):
         for sy in (-1, 0, 1):
@@ -165,12 +165,12 @@ def solve_placement(
     atlamıştı ve türetilen kol iki noktaya yetişemiyordu; hata betiğin kendi
     tutarlılık kontrolünde yakalandı.
     """
-    r_body = float(settings.get(design, "yerlesim.govde_yaricapi_m"))
-    clearance = float(settings.get(design, "yerlesim.govde_plaka_boslugu_m"))
-    z_base = float(settings.get(design, "yerlesim.asgari_omuz_yuksekligi_m"))
-    wrist = float(settings.get(design, "uzuvlar.bilek_m"))
-    lower = float(settings.get(design, "erisim_bandi.alt_oran"))
-    upper = float(settings.get(design, "erisim_bandi.ust_oran"))
+    r_body = float(settings.get(design, "placement.body_radius_m"))
+    clearance = float(settings.get(design, "placement.body_plate_clearance_m"))
+    z_base = float(settings.get(design, "placement.min_shoulder_height_m"))
+    wrist = float(settings.get(design, "links.wrist_m"))
+    lower = float(settings.get(design, "reach_band.lower_ratio"))
+    upper = float(settings.get(design, "reach_band.upper_ratio"))
 
     # Alet dik aşağı: bilek noktası TCP'nin bilek uzunluğu kadar üstünde.
     wrists = [(p[0], p[1], p[2] + wrist) for p in points]
@@ -189,14 +189,14 @@ def solve_placement(
                 continue
             if min(horizontal) < r_body:
                 continue
-            if best is None or two_link < best["iki_uzuv_m"]:
+            if best is None or two_link < best["two_links_m"]:
                 best = {
-                    "iki_uzuv_m": two_link,
-                    "erisim_m": two_link + wrist,
-                    "taban_uzakligi_m": rc,
-                    "omuz_yuksekligi_m": zs,
-                    "en_yakin_m": min(dist_value),
-                    "en_uzak_m": max(dist_value),
+                    "two_links_m": two_link,
+                    "reach_m": two_link + wrist,
+                    "base_distance_m": rc,
+                    "shoulder_height_m": zs,
+                    "nearest_m": min(dist_value),
+                    "farthest_m": max(dist_value),
                 }
     return best
 
@@ -207,9 +207,9 @@ def solve_placement(
 def split_into_links(
     two_link_m: float, shoulder_height_m: float, design: dict[str, Any]
 ) -> ArmGeometry:
-    wrist = float(settings.get(design, "uzuvlar.bilek_m"))
-    ratio = float(settings.get(design, "uzuvlar.ust_on_kol_orani"))
-    step = float(settings.get(design, "uzuvlar.yuvarlama_m"))
+    wrist = float(settings.get(design, "links.wrist_m"))
+    ratio = float(settings.get(design, "links.upper_fore_ratio"))
+    step = float(settings.get(design, "links.rounding_m"))
     remaining = two_link_m
     forearm = remaining / (1.0 + ratio)
     upper_arm = remaining - forearm
@@ -240,8 +240,8 @@ def joint_ranges(
     aralığın üstüne pay konarak yazılır; ters yönde, önce limit yazıp sonra
     ölçüme uydurmak sayı uydurmak olurdu.
     """
-    margin = float(settings.get(design, "eklem_payi.aci_payi_rad"))
-    j5_min = float(settings.get(design, "eklem_payi.j5_asgari_rad"))
+    margin = float(settings.get(design, "joint_margin.angle_margin_rad"))
+    j5_min = float(settings.get(design, "joint_margin.j5_min_rad"))
 
     # DAL POLİTİKASI — ölçüm ancak tek bir dal üzerinden anlamlıdır.
     # Kapalı form her hedef için dört dal döndürür (2 taban yönü x 2 dirsek).
@@ -310,11 +310,11 @@ def derive(
     scenario_cfg: dict[str, Any],
     robot_cfg: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    design = settings.get(design_cfg, "tasarim")
-    part_cfg = settings.load(str(settings.get(design, "parca_dosyasi")))
-    margin_px = float(settings.get(design, "gorus.asgari_kenar_payi_piksel"))
+    design = settings.get(design_cfg, "design")
+    part_cfg = settings.load(str(settings.get(design, "part_file")))
+    margin_px = float(settings.get(design, "view_requirements.min_edge_margin_px"))
     approach = float(
-        settings.get(scenario_cfg, "senaryo.adimlar")[1]["her_hedefte"]["yaklasma_yuksekligi_m"]
+        settings.get(scenario_cfg, "scenario.steps")[1]["at_each_target"]["approach_height_m"]
     )
 
     half_x, half_y = hole_envelope_m(part_cfg)
@@ -324,40 +324,40 @@ def derive(
     if layout_math is None:
         raise SystemExit("HATA: kisitlari saglayan bir yerlesim bulunamadi.")
 
-    geom = split_into_links(layout_math["iki_uzuv_m"], layout_math["omuz_yuksekligi_m"], design)
+    geom = split_into_links(layout_math["two_links_m"], layout_math["shoulder_height_m"], design)
     margin_ratio = (
-        float(settings.get(robot_cfg, "limitler.konum_pay_orani")) if robot_cfg else 1.0
+        float(settings.get(robot_cfg, "limits.position_margin_ratio")) if robot_cfg else 1.0
     )
     limits = joint_ranges(
-        geom, points, layout_math["taban_uzakligi_m"], design, margin_ratio
+        geom, points, layout_math["base_distance_m"], design, margin_ratio
     )
     return {
-        "zarf_yari_m": (half_x, half_y),
-        "kamera_mesafesi_m": camera_d,
-        "olcek_mm_px": scale_mm_px(camera_d, cell_cfg),
-        "yerlesim": layout_math,
-        "geometri": geom,
-        "limitler_rad": limits,
-        "yaklasma_m": approach,
+        "envelope_half_m": (half_x, half_y),
+        "camera_distance_m": camera_d,
+        "scale_mm_px": scale_mm_px(camera_d, cell_cfg),
+        "placement": layout_math,
+        "geometry": geom,
+        "limits_rad": limits,
+        "approach_m": approach,
     }
 
 
 def print_report(result: dict[str, Any]) -> None:
-    half_x, half_y = result["zarf_yari_m"]
-    y = result["yerlesim"]
-    g: ArmGeometry = result["geometri"]
+    half_x, half_y = result["envelope_half_m"]
+    y = result["placement"]
+    g: ArmGeometry = result["geometry"]
     print("--- gorev zarfi ---")
     print(f"  delik zarfi (yari)      : {half_x*1000:.1f} x {half_y*1000:.1f} mm")
-    print(f"  kamera bakis mesafesi   : {result['kamera_mesafesi_m']:.3f} m")
-    print(f"  olcek                   : {result['olcek_mm_px']:.3f} mm/piksel")
+    print(f"  kamera bakis mesafesi   : {result['camera_distance_m']:.3f} m")
+    print(f"  olcek                   : {result['scale_mm_px']:.3f} mm/piksel")
     print("--- yerlesim (turetildi) ---")
-    print(f"  taban -> zarf merkezi   : {y['taban_uzakligi_m']:.3f} m")
-    print(f"  omuz yuksekligi         : {y['omuz_yuksekligi_m']:.3f} m (calisma yuzeyinin ustunde)")
-    print(f"  omuz -> bilek, en yakin : {y['en_yakin_m']:.3f} m")
-    print(f"  omuz -> bilek, en uzak  : {y['en_uzak_m']:.3f} m")
+    print(f"  taban -> zarf merkezi   : {y['base_distance_m']:.3f} m")
+    print(f"  omuz yuksekligi         : {y['shoulder_height_m']:.3f} m (calisma yuzeyinin ustunde)")
+    print(f"  omuz -> bilek, en yakin : {y['nearest_m']:.3f} m")
+    print(f"  omuz -> bilek, en uzak  : {y['farthest_m']:.3f} m")
     print(
-        f"  iki uzuv bandi kullanimi: {y['en_yakin_m']/y['iki_uzuv_m']:.3f}"
-        f" .. {y['en_uzak_m']/y['iki_uzuv_m']:.3f}"
+        f"  iki uzuv bandi kullanimi: {y['nearest_m']/y['two_links_m']:.3f}"
+        f" .. {y['farthest_m']/y['two_links_m']:.3f}"
     )
     print("--- kol (turetildi) ---")
     print(f"  ERISIM                  : {g.reach_m:.3f} m")
@@ -366,7 +366,7 @@ def print_report(result: dict[str, Any]) -> None:
     print(f"  on kol  (J3 -> J4)      : {g.forearm_m:.3f} m")
     print(f"  bilek   (J4 -> tool0)   : {g.wrist_m:.3f} m")
     print("--- eklem araliklari (olculdu + pay, surucu payi geri alinmis) ---")
-    for name, (lower, upper) in zip(JOINT_NAMES, result["limitler_rad"]):
+    for name, (lower, upper) in zip(JOINT_NAMES, result["limits_rad"]):
         print(
             f"  {name}: [{lower:+.4f}, {upper:+.4f}] rad  = "
             f" [{math.degrees(lower):+7.1f}, {math.degrees(upper):+7.1f}] derece"
@@ -375,9 +375,9 @@ def print_report(result: dict[str, Any]) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Gorev zarfindan kol geometrisi turetir")
-    parser.add_argument("--design", default="kol_tasarimi.yaml")
+    parser.add_argument("--design", default="arm_design.yaml")
     parser.add_argument("--cell", default="cell.yaml")
-    parser.add_argument("--scenario", default="senaryo/delik_dolasma.yaml")
+    parser.add_argument("--scenario", default="scenarios/hole_tour.yaml")
     parser.add_argument("--robot", default="robot.yaml")
     parser.add_argument(
         "--part",
@@ -388,7 +388,7 @@ def main() -> int:
 
     design_cfg = settings.load(options.design)
     if options.part is not None:
-        design_cfg["tasarim"]["parca_dosyasi"] = options.part
+        design_cfg["design"]["part_file"] = options.part
         print(f"(parca gecersiz kilindi: {options.part})")
 
     result = derive(

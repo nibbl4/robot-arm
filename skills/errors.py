@@ -6,25 +6,25 @@ Belge 2026-08-17'den beri üç sınıf sayıyor:
     Müdahale gerektiren tepsi boş, IK çözüm yok            -> OPERATÖRE SOR
     Ölümcül            haberleşme koptu, limit aşıldı      -> dur ve kilitlen
 
-Kodda bu ayrım YOKTU: bütün sebepler tek düzlemdeydi ve hepsine `atla_devam_et`
+Kodda bu ayrım YOKTU: bütün sebepler tek düzlemdeydi ve hepsine `skip_and_continue`
 uygulanıyordu, yani "müdahale gerektiren" sınıfı fiilen "atla ve devam et"
 demekti (PROJE.md §10, Faz 11'in dört boşluğundan biri).
 
 **Sınıflandırma koda gömülmez, TARİFE girer.** Sebebi §4'ün kendi kuralı
 ("uygulama kodunda sabit yok") değil yalnızca; hangi hatanın operatörü
-çağıracağı işten işe değişir. Aynı `carpisma_riski` bir işte "atla, sonra
+çağıracağı işten işe değişir. Aynı `collision_risk` bir işte "atla, sonra
 bakarız", başka işte "kimse kola dokunmasın, gel bak" demektir.
 
-Tarif tarafı `config/senaryo/*.yaml`:
+Tarif tarafı `config/scenarios/*.yaml`:
 
     senaryo:
-      hata_siniflari:
+      error_classes:
         kurtarilabilir: [...]
         mudahale:       [...]
         olumcul:        [...]
-      otomatik_cevap: atla
-      azami_yeniden_deneme: 2     # operatör "yeniden dene" derse
-      azami_otomatik_deneme: 1    # kurtarılabilir sınıfta, sorulmadan
+      auto_answer: atla
+      max_retries: 2     # operatör "yeniden dene" derse
+      max_auto_attempts: 1    # kurtarılabilir sınıfta, sorulmadan
 
 KURTARILABİLİR SINIFIN "TEKRAR DENE"Sİ 2026-09-09'DA EKLENDİ. O güne kadar
 kod bu sınıfta doğrudan atlıyordu, yani belgenin "tekrar dene, atla" dediği
@@ -49,9 +49,9 @@ from typing import Any, Optional
 
 from common import settings
 
-CLASS_RECOVERABLE = "kurtarilabilir"
-CLASS_INTERVENTION = "mudahale"
-CLASS_FATAL = "olumcul"
+CLASS_RECOVERABLE = "recoverable"
+CLASS_INTERVENTION = "intervention"
+CLASS_FATAL = "fatal"
 
 CLASSES = (CLASS_RECOVERABLE, CLASS_INTERVENTION, CLASS_FATAL)
 
@@ -81,15 +81,15 @@ class ErrorClasses:
     def from_settings(cls, scenario_cfg: Optional[dict[str, Any]]) -> "ErrorClasses":
         if not scenario_cfg:
             return cls({})
-        record = settings.if_present(scenario_cfg, "senaryo.hata_siniflari", None)
+        record = settings.if_present(scenario_cfg, "scenario.error_classes", None)
         match: dict[str, str] = {}
         for category in CLASSES:
             for reason in (record or {}).get(category, ()) or ():
                 match[str(reason)] = category
         return cls(
             match,
-            int(settings.if_present(scenario_cfg, "senaryo.azami_yeniden_deneme", 0)),
-            int(settings.if_present(scenario_cfg, "senaryo.azami_otomatik_deneme", 0)),
+            int(settings.if_present(scenario_cfg, "scenario.max_retries", 0)),
+            int(settings.if_present(scenario_cfg, "scenario.max_auto_attempts", 0)),
         )
 
     def category(self, reason: str) -> str:

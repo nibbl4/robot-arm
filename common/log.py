@@ -56,7 +56,7 @@ def setup(log_cfg: dict[str, Any]) -> None:
     """Kök logger'ı ayar dosyasındaki seviye, biçim ve dosya düzeniyle kurar.
 
     İmza Faz 18 PR 6'da DEĞİŞMEDİ: on dört giriş noktası
-    `loglama.kur(ayarlar.al(hucre_cfg, "log"))` diye çağırıyor ve dosya
+    `loglama.kur(ayarlar.al(cell_cfg, "log"))` diye çağırıyor ve dosya
     düzeni ayardan geldiği için hiçbiri ellenmedi.
 
     ÇOCUK SÜREÇ DE ÇAĞIRIR. `spawn` ile doğan süreç ana sürecin logging
@@ -70,18 +70,18 @@ def setup(log_cfg: dict[str, Any]) -> None:
     Yani kurulumsuz çocukta bütün INFO telemetrisi sessizce düşer.
     """
     handlers: list[logging.Handler] = [logging.StreamHandler()]
-    file_cfg = settings.get(log_cfg, "dosya")
+    file_cfg = settings.get(log_cfg, "file")
     directory = None
-    if bool(settings.get(file_cfg, "acik")):
+    if bool(settings.get(file_cfg, "light")):
         directory = _directory(file_cfg)
         handlers.append(
             logging.FileHandler(_daily_file(directory, file_cfg), encoding="utf-8")
         )
 
     logging.basicConfig(
-        level=getattr(logging, str(settings.get(log_cfg, "seviye")).upper()),
-        format=settings.get(log_cfg, "bicim"),
-        datefmt=settings.get(log_cfg, "zaman_bicimi"),
+        level=getattr(logging, str(settings.get(log_cfg, "level")).upper()),
+        format=settings.get(log_cfg, "format"),
+        datefmt=settings.get(log_cfg, "time_format"),
         handlers=handlers,
         force=True,
     )
@@ -89,7 +89,7 @@ def setup(log_cfg: dict[str, Any]) -> None:
     # SAKLAMA TEMİZLİĞİ KURULUMDAN SONRA: silme sırasında bir şey ters
     # giderse bunun kendisi de loglanabilsin.
     if directory is not None:
-        _delete_old(directory, int(settings.get(file_cfg, "saklama_gun")))
+        _delete_old(directory, int(settings.get(file_cfg, "retention_days")))
 
 
 def event(logger: logging.Logger, event_kind: str, /, **veri: Any) -> None:
@@ -97,7 +97,7 @@ def event(logger: logging.Logger, event_kind: str, /, **veri: Any) -> None:
 
     Örnek çıktı::
 
-        2026-08-07 15:12:03 INFO pid=31245 app.demo poz_basladi ad=masa_ustu
+        2026-08-07 15:12:03 INFO pid=31245 app.demo poz_basladi ad=above_table
     """
     _write(logger, logging.INFO, event_kind, veri)
 
@@ -131,7 +131,7 @@ def _format_fields(value: Any) -> str:
 
 
 def _directory(file_cfg: dict[str, Any]) -> Path:
-    directory = Path(str(settings.get(file_cfg, "dizin")))
+    directory = Path(str(settings.get(file_cfg, "directory")))
     if not directory.is_absolute():
         directory = LOG_ROOT / directory
     directory.mkdir(parents=True, exist_ok=True)
@@ -140,7 +140,7 @@ def _directory(file_cfg: dict[str, Any]) -> Path:
 
 def _daily_file(directory: Path, file_cfg: dict[str, Any]) -> Path:
     """Bugünün dosyası. Ad ayardaki biçimden gelir, kodda sabit yok."""
-    name = time.strftime(str(settings.get(file_cfg, "ad_bicimi")))
+    name = time.strftime(str(settings.get(file_cfg, "name_format")))
     return directory / f"{name}{_EXTENSION}"
 
 

@@ -82,20 +82,20 @@ def is_breakdown(
     koptuğunu bilmeli. Kaçırılan delik ile büyüyen sapma bambaşka iki
     arızadır — biri kolu deliğe hiç göndermez, öteki yanlış yere gönderir.
 
-    `gorunmezlik_bekleniyor`: örtüşme ve kadraj kaymasında delik KAYBI
+    `invisibility_expected`: örtüşme ve kadraj kaymasında delik KAYBI
     beklenen sonuçtur, kusur değil — delik gerçekten görünmüyor ve
     görünmeyeni bulmadı diye dedektöre "koptu" demek yanlış olur. O iki
     bozunumda sorulan soru şudur: görünmeye devam eden delikler hâlâ doğru
     okunuyor mu, ve olmayan delik uyduruluyor mu.
     """
     if not invisibility_expected and level.missed > max_missed:
-        return f"kacirilan={level.missed}"
+        return f"missed={level.missed}"
     if level.false_detections > max_false:
-        return f"yanlis_tespit={level.false_detections}"
+        return f"false_detections={level.false_detections}"
     if level.mean_error_mm > target_mean_mm:
-        return f"ortalama_sapma={level.mean_error_mm:.3f}mm"
+        return f"mean_error={level.mean_error_mm:.3f}mm"
     if level.worst_error_mm > target_worst_mm:
-        return f"en_kotu_sapma={level.worst_error_mm:.3f}mm"
+        return f"worst_error={level.worst_error_mm:.3f}mm"
     return ""
 
 
@@ -171,15 +171,15 @@ def _placement_pose(part_scene, cell_cfg, part_cfg, shift_m: float) -> Optional[
     """
     if shift_m == 0.0:
         return None
-    interval = settings.if_present(part_cfg, "simulasyon.yerlesim.rastgele")
+    interval = settings.if_present(part_cfg, "simulation.placement.random")
     if interval is None:
         interval = settings.get(
-            cell_cfg, "hucre.parca.simulasyon_varsayilanlari.yerlesim.rastgele"
+            cell_cfg, "cell.part.simulation_defaults.placement.random"
         )
-    x_low, x_high = (float(d) for d in settings.get(interval, "x_araligi_m"))
-    y_low, y_high = (float(d) for d in settings.get(interval, "y_araligi_m"))
-    z = float(settings.get(cell_cfg, "hucre.calisma_yuzeyi_yuksekligi_m")) + float(
-        settings.get(part_cfg, "parca.govde.boyut_m")[2]
+    x_low, x_high = (float(d) for d in settings.get(interval, "x_range_m"))
+    y_low, y_high = (float(d) for d in settings.get(interval, "y_range_m"))
+    z = float(settings.get(cell_cfg, "cell.work_surface_height_m")) + float(
+        settings.get(part_cfg, "part.body.size_m")[2]
     ) / 2.0
     # Kayma +y yönünde: tarama_merkez pozunda kamera oraya bakıyor ve parça
     # o eksende kadrajdan çıkıyor.
@@ -198,21 +198,21 @@ def _sweep_degradation(
     lines: list[tuple[LevelResult, str]] = []
     for severity in severities:
         level = LevelResult(severity=float(severity))
-        for _ in range(setting["tur_sayisi"]):
+        for _ in range(setting["round_count"]):
             pose = None
             if name == degradation_module.FRAMING_SHIFT:
                 pose = _placement_pose(
-                    cell["sahne"], cell["hucre_cfg"], cell["parca_cfg"], float(severity)
+                    cell["scene"], cell["cell_cfg"], cell["part_cfg"], float(severity)
                 )
-            cell["sahne"].place(pose)
+            cell["scene"].place(pose)
             _measure_round(
-                cell["dedektor"], cell["kamera"], cell["sahne"],
-                level, name, setting["eslesme_kati"],
+                cell["detector"], cell["camera"], cell["scene"],
+                level, name, setting["match_factor"],
             )
         reason = is_breakdown(
-            level, setting["azami_kacirilan"], setting["azami_yanlis_tespit"],
-            setting["hedef_ortalama_mm"], setting["hedef_en_kotu_mm"],
-            invisibility_expected=name in setting["gorunmezlik_bekleniyor"],
+            level, setting["max_missed"], setting["max_false_detections"],
+            setting["target_mean_mm"], setting["target_worst_mm"],
+            invisibility_expected=name in setting["invisibility_expected"],
         )
         lines.append((level, reason))
         log.event(
@@ -231,8 +231,8 @@ def _sweep_degradation(
 
 def _write_table(name: str, lines: list[tuple[LevelResult, str]]) -> None:
     print(f"\n### {name}")
-    print(f"{'siddet':>8} {'bulunma':>8} {'kacirilan':>10} {'yanlis':>7} "
-          f"{'ort_mm':>8} {'en_kotu_mm':>11}  kopma")
+    print(f"{'severity':>8} {'found':>8} {'missed':>10} {'wrong':>7} "
+          f"{'ort_mm':>8} {'worst_mm':>11}  kopma")
     for level, reason in lines:
         print(
             f"{level.severity:8.2f} {level.found_ratio:7.0%} "
@@ -254,8 +254,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     cell_cfg = settings.load("cell.yaml")
     vision_cfg = settings.load("vision.yaml")
     log.setup(settings.get(cell_cfg, "log"))
-    cell_cfg["simulasyon"]["gui"] = False
-    cell_cfg["simulasyon"]["gercek_zamanli"] = False
+    cell_cfg["simulation"]["gui"] = False
+    cell_cfg["simulation"]["real_time"] = False
 
     arm = factory.make_robot_driver(robot_cfg, cell_cfg)
     arm.connect()
@@ -266,26 +266,26 @@ def main(argv: Optional[list[str]] = None) -> int:
         log.error(_logger, "olcum_yapilamaz", reason="gercek_konum_bilinmiyor")
         return 1
 
-    part_cfg = settings.load(settings.get(cell_cfg, "hucre.parca.tanim_dosyasi"))
+    part_cfg = settings.load(settings.get(cell_cfg, "cell.part.definition_file"))
     detector = factory.make_detector(vision_cfg, part_cfg, cell_cfg)
 
-    recipes_path = settings.get(vision_cfg, "dayaniklilik")
+    recipes_path = settings.get(vision_cfg, "robustness")
     setting = {
-        "tur_sayisi": int(settings.get(recipes_path, "tur_sayisi")),
-        "azami_kacirilan": int(settings.get(recipes_path, "azami_kacirilan")),
-        "azami_yanlis_tespit": int(settings.get(recipes_path, "azami_yanlis_tespit")),
+        "round_count": int(settings.get(recipes_path, "round_count")),
+        "max_missed": int(settings.get(recipes_path, "max_missed")),
+        "max_false_detections": int(settings.get(recipes_path, "max_false_detections")),
         # Sapma sınırı §3'ün hedefinden gelir, burada tekrar yazılmaz.
-        "hedef_ortalama_mm": float(settings.get(vision_cfg, "olcum.hedef_ortalama_sapma_mm")),
-        "hedef_en_kotu_mm": float(settings.get(vision_cfg, "olcum.hedef_en_kotu_sapma_mm")),
-        "eslesme_kati": float(settings.get(vision_cfg, "olcum.eslesme_yaricap_kati")),
-        "gorunmezlik_bekleniyor": set(settings.get(recipes_path, "gorunmezlik_bekleniyor")),
+        "target_mean_mm": float(settings.get(vision_cfg, "measurement.target_mean_error_mm")),
+        "target_worst_mm": float(settings.get(vision_cfg, "measurement.target_worst_error_mm")),
+        "match_factor": float(settings.get(vision_cfg, "measurement.match_radius_factor")),
+        "invisibility_expected": set(settings.get(recipes_path, "invisibility_expected")),
     }
-    degradations = settings.get(recipes_path, "bozunumlar")
+    degradations = settings.get(recipes_path, "degradations")
     chosen = options.degradation or list(degradations)
 
     cell = {
-        "dedektor": detector, "kamera": camera, "sahne": part_scene,
-        "hucre_cfg": cell_cfg, "parca_cfg": part_cfg,
+        "detector": detector, "camera": camera, "scene": part_scene,
+        "cell_cfg": cell_cfg, "part_cfg": part_cfg,
     }
 
     try:
@@ -294,7 +294,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             return 1
         log.event(
             _logger, "dayaniklilik_basladi",
-            degradation=len(chosen), round_no=setting["tur_sayisi"],
+            degradation=len(chosen), round_no=setting["round_count"],
         )
         summary = {}
         for name in chosen:
@@ -321,7 +321,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         _logger,
         "dayaniklilik_bitti",
         **{
-            name: ("kopmadi" if severity is None else severity)
+            name: ("did_not_break" if severity is None else severity)
             for name, severity in summary.items()
         },
     )
@@ -329,12 +329,12 @@ def main(argv: Optional[list[str]] = None) -> int:
 
 
 def _go_to_scan_pose(arm, robot_cfg: dict, cell_cfg: dict) -> bool:
-    arm.move_joints(settings.get(robot_cfg, "robot.baslangic_eklem_acilari_rad"))
+    arm.move_joints(settings.get(robot_cfg, "robot.start_joint_angles_rad"))
     while not arm.is_done():
         pass
-    scan = settings.get(cell_cfg, "tarama.pozlar")[0]
+    scan = settings.get(cell_cfg, "scan.poses")[0]
     arm.move_to_pose(
-        Pose.from_rpy(settings.get(scan, "konum_m"), settings.get(scan, "rpy_rad"))
+        Pose.from_rpy(settings.get(scan, "position_m"), settings.get(scan, "rpy_rad"))
     )
     while not arm.is_done():
         pass

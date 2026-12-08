@@ -36,18 +36,18 @@ _logger = logging.getLogger(__name__)
 class Decision(Enum):
     """Bekleme döngüsünün operatörden aldığı cevap."""
 
-    CONTINUE = "devam"
-    PAUSE = "durakla"
-    STOP = "durdur"
+    CONTINUE = "resume"
+    PAUSE = "pause_request"
+    STOP = "stop"
 
 
 # Müdahale gerektiren hatada operatöre sunulan seçenekler (PROJE.md §4:
 # "Müdahale gerektiren → operatöre sor"). Metin değil SABİT: ekrana, loga ve
 # ayar dosyasına aynı değer çıkar.
-ANSWER_RETRY = "yeniden_dene"
-ANSWER_SKIP = "atla"
-ANSWER_END_ROUND = "turu_bitir"
-ANSWER_STOP = "durdur"
+ANSWER_RETRY = "retry"
+ANSWER_SKIP = "skip"
+ANSWER_END_ROUND = "end_round"
+ANSWER_STOP = "stop"
 
 ANSWERS = (ANSWER_RETRY, ANSWER_SKIP, ANSWER_END_ROUND, ANSWER_STOP)
 
@@ -113,7 +113,7 @@ class AutoGate(OperatorGate):
     sürdürür; §3'ün ölçüm sayıları bu yüzden kıpırdamaz.
 
     `varsayilan_cevap` müdahale sınıfı bir hatada ne yapılacağını söyler ve
-    ayar dosyasından gelir (senaryo.otomatik_cevap). Kodda karşılığı yoktur:
+    ayar dosyasından gelir (scenario.auto_answer). Kodda karşılığı yoktur:
     sessizce "atla" varsaymak, tarifte "sor" yazan bir hatayı görünmez kılardı.
     """
 
@@ -138,14 +138,14 @@ class AutoGate(OperatorGate):
 def from_settings(scenario_cfg: Optional[dict]) -> AutoGate:
     """Tariften otomatik kapıyı kurar. Tarif yoksa sabit varsayılan.
 
-    `senaryo.otomatik_cevap` bulunamazsa `atla` kullanılır: bugünkü davranış
+    `scenario.auto_answer` bulunamazsa `atla` kullanılır: bugünkü davranış
     budur ve kapı eklenirken davranışın sessizce değişmemesi şarttır.
     """
     from common import settings
 
     if not scenario_cfg:
         return AutoGate()
-    return AutoGate(str(settings.if_present(scenario_cfg, "senaryo.otomatik_cevap", ANSWER_SKIP)))
+    return AutoGate(str(settings.if_present(scenario_cfg, "scenario.auto_answer", ANSWER_SKIP)))
 
 
 class FlagGate(OperatorGate):
@@ -274,9 +274,9 @@ class ChannelGate(OperatorGate):
         poll_interval_s: float,
         is_paused: Optional[Callable[[], bool]] = None,
     ) -> None:
-        """`yoklama_araligi_s` ZORUNLU: varsayılanı olsaydı kodda sabit sayı olurdu.
+        """`poll_interval_s` ZORUNLU: varsayılanı olsaydı kodda sabit sayı olurdu.
 
-        Ayar `operator.yoklama_araligi_s`den geliyor ve anlamı orada yazılı.
+        Ayar `operator.poll_interval_s`den geliyor ve anlamı orada yazılı.
         """
         self._channel = channel
         self._is_stopped = is_stopped

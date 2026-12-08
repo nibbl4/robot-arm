@@ -30,17 +30,17 @@ def environment(robot_cfg, cell_cfg):
     camera = factory.make_camera(cell_cfg, arm)
     camera.connect()
     scene = factory.make_part_scene(cell_cfg, arm)
-    arm.move_joints(settings.get(robot_cfg, "robot.baslangic_eklem_acilari_rad"))
+    arm.move_joints(settings.get(robot_cfg, "robot.start_joint_angles_rad"))
     while not arm.is_done():
         pass
     from driver.base import Pose
 
-    scan = settings.get(cell_cfg, "tarama.pozlar")[0]
-    arm.move_to_pose(Pose.from_rpy(settings.get(scan, "konum_m"), settings.get(scan, "rpy_rad")))
+    scan = settings.get(cell_cfg, "scan.poses")[0]
+    arm.move_to_pose(Pose.from_rpy(settings.get(scan, "position_m"), settings.get(scan, "rpy_rad")))
     while not arm.is_done():
         pass
     assert arm.get_state().state is StatusCode.READY
-    part_cfg = settings.load(settings.get(cell_cfg, "hucre.parca.tanim_dosyasi"))
+    part_cfg = settings.load(settings.get(cell_cfg, "cell.part.definition_file"))
     inspector = Inspector(
         camera,
         factory.make_detector(vision_cfg, part_cfg, cell_cfg),
@@ -62,7 +62,7 @@ def _inspect_button(environment, scenario, cell_cfg):
 
 
 def test_healthy_part_passes(environment, cell_cfg):
-    packet = _inspect_button(environment, "saglam", cell_cfg)
+    packet = _inspect_button(environment, "intact", cell_cfg)
     assert packet.verdict == quality.VERDICT_PASS
     assert packet.annotated_frame_bgr.ndim == 3 and packet.annotated_frame_bgr.shape[2] == 3
 
@@ -70,10 +70,10 @@ def test_healthy_part_passes(environment, cell_cfg):
 @pytest.mark.parametrize(
     "scenario,expected",
     [
-        ("acilmamis_vida", quality.FINDING_NOT_DRILLED),
-        ("kayma_2mm", quality.FINDING_SHIFTED),
-        ("cap_x1.25", quality.FINDING_BAD_DIAMETER),
-        ("pim_eksik", quality.FINDING_WRONG_CONTENT),
+        ("screw_not_drilled", quality.FINDING_NOT_DRILLED),
+        ("shift_2mm", quality.FINDING_SHIFTED),
+        ("diameter_x1.25", quality.FINDING_BAD_DIAMETER),
+        ("pin_missing", quality.FINDING_WRONG_CONTENT),
     ],
 )
 def test_defective_part_fails_and_names_defect(environment, cell_cfg, scenario, expected):
@@ -84,7 +84,7 @@ def test_defective_part_fails_and_names_defect(environment, cell_cfg, scenario, 
 
 def test_packet_is_picklable(environment, cell_cfg):
     """Çocuk süreçten kuyrukla geçer; turşulanamazsa süreç sessizce ölür."""
-    packet = _inspect_button(environment, "acilmamis_vida", cell_cfg)
+    packet = _inspect_button(environment, "screw_not_drilled", cell_cfg)
     back_pose = pickle.loads(pickle.dumps(packet))
     assert back_pose.verdict == packet.verdict
     assert (back_pose.annotated_frame_bgr == packet.annotated_frame_bgr).all()

@@ -9,9 +9,9 @@ yanlış ölçüm üretir.
 
 Üç dosya vardır:
 
-  kamera_ic.yaml           merceğin kendi parametreleri (app/calibrate_intrinsics.py)
-  el_goz.yaml              uç ile kamera arasındaki dönüşüm (app/calibrate_hand_eye.py)
-  kontrol_referansi.yaml   seans başı kontrolün karşılaştıracağı ÖLÇÜM
+  camera_intrinsics.yaml           merceğin kendi parametreleri (app/calibrate_intrinsics.py)
+  hand_eye.yaml              uç ile kamera arasındaki dönüşüm (app/calibrate_hand_eye.py)
+  check_reference.yaml   seans başı kontrolün karşılaştıracağı ÖLÇÜM
                            (§9: "her seans başında 60 saniyelik kalibrasyon
                            kontrol rutini... sapma büyümüşse mekanik oynamıştır")
 
@@ -37,9 +37,9 @@ from common import settings
 from driver.base import Pose
 from driver.camera import Intrinsics
 
-INTRINSICS_FILE = "kamera_ic.yaml"
-HAND_EYE_FILE = "el_goz.yaml"
-CHECK_FILE = "kontrol_referansi.yaml"
+INTRINSICS_FILE = "camera_intrinsics.yaml"
+HAND_EYE_FILE = "hand_eye.yaml"
+CHECK_FILE = "check_reference.yaml"
 
 
 def calib_root() -> Path:
@@ -61,18 +61,18 @@ def write_intrinsics(
                 "# Kameranın iç parametreleri — app/calibrate_intrinsics.py üretti.",
                 "# ELLE DÜZENLENMEZ. Kamera, lens ya da çözünürlük değişirse",
                 "# kalibrasyon yeniden koşulur (PROJE.md §9).",
-                "kamera_ic:",
+                "camera_intrinsics:",
                 f"  fx: {intrinsics.fx:.6f}",
                 f"  fy: {intrinsics.fy:.6f}",
                 f"  cx: {intrinsics.cx:.6f}",
                 f"  cy: {intrinsics.cy:.6f}",
-                "  distorsiyon: [" + ", ".join(f"{k:.8f}" for k in intrinsics.distortion) + "]",
-                f"  genislik: {intrinsics.width}",
-                f"  yukseklik: {intrinsics.height}",
+                "  distortion: [" + ", ".join(f"{k:.8f}" for k in intrinsics.distortion) + "]",
+                f"  width: {intrinsics.width}",
+                f"  height: {intrinsics.height}",
                 "",
                 "  # Kalibrasyonun kendi güven ölçütü: yeniden izdüşüm artık hatası.",
-                f"  artik_piksel: {residual_px:.6f}",
-                f"  kare_sayisi: {frame_count}",
+                f"  residual_px: {residual_px:.6f}",
+                f"  frame_count: {frame_count}",
                 "",
             ]
         ),
@@ -89,7 +89,7 @@ def read_intrinsics(path: Optional[Path] = None) -> Optional[Intrinsics]:
     olur. Bu sessiz hatayı çağıran tarafın yakalayabilmesi için değerler
     olduğu gibi taşınır.
     """
-    section = _read(path or (calib_root() / INTRINSICS_FILE), "kamera_ic")
+    section = _read(path or (calib_root() / INTRINSICS_FILE), "camera_intrinsics")
     if section is None:
         return None
     return Intrinsics(
@@ -97,9 +97,9 @@ def read_intrinsics(path: Optional[Path] = None) -> Optional[Intrinsics]:
         fy=float(section["fy"]),
         cx=float(section["cx"]),
         cy=float(section["cy"]),
-        width=int(section["genislik"]),
-        height=int(section["yukseklik"]),
-        distortion=tuple(float(k) for k in section["distorsiyon"]),
+        width=int(section["width"]),
+        height=int(section["height"]),
+        distortion=tuple(float(k) for k in section["distortion"]),
     )
 
 
@@ -125,20 +125,20 @@ def write_hand_eye(
                 "# Kameranın FLANŞ ÇERÇEVESİNDEKİ pozu. Kamera söküp takılırsa",
                 "# ya da braket oynarsa yeniden koşulur. Uç eleman değişince",
                 "# DEĞİŞMEZ: braket flanşa cıvatalı, alete değil.",
-                "# Bu dosya cell.yaml'daki kamera.ucta.ofset_flans_cercevesinde",
+                "# Bu dosya cell.yaml'daki camera.on_tip.offset_in_flange_frame",
                 "# değerinin ÖLÇÜLMÜŞ karşılığıdır; oradaki değer tasarımdır.",
-                "el_goz:",
-                "  konum_m: ["
+                "hand_eye:",
+                "  position_m: ["
                 + ", ".join(f"{value:.8f}" for value in position)
                 + "]",
-                "  yonelim_quat: ["
+                "  orientation_quat: ["
                 + ", ".join(f"{value:.8f}" for value in quat)
                 + "]",
                 "",
                 "  # Tutarlılık ölçütü: aynı çözümün pozlar arası saçılması.",
-                f"  artik_m: {residual_m:.8f}",
-                f"  artik_rad: {residual_rad:.8f}",
-                f"  kare_sayisi: {frame_count}",
+                f"  residual_m: {residual_m:.8f}",
+                f"  residual_rad: {residual_rad:.8f}",
+                f"  frame_count: {frame_count}",
                 "",
             ]
         ),
@@ -149,12 +149,12 @@ def write_hand_eye(
 
 def read_hand_eye(path: Optional[Path] = None) -> Optional[Pose]:
     """Kameranın flanş çerçevesindeki ölçülmüş pozunu okur; dosya yoksa None."""
-    section = _read(path or (calib_root() / HAND_EYE_FILE), "el_goz")
+    section = _read(path or (calib_root() / HAND_EYE_FILE), "hand_eye")
     if section is None:
         return None
     return Pose(
-        position_m=tuple(float(value) for value in section["konum_m"]),
-        orientation_quat=tuple(float(value) for value in section["yonelim_quat"]),
+        position_m=tuple(float(value) for value in section["position_m"]),
+        orientation_quat=tuple(float(value) for value in section["orientation_quat"]),
     )
 
 
@@ -167,12 +167,12 @@ def read_fixed_camera_pose(path: Path) -> Optional[Pose]:
     Dosyayı `app/kalibrasyon_tripod.py` yazar (tahtanın köşesi dünya başlangıcı).
     Yol çağırandan gelir: hangi kameranın dosyası olduğunu bu katman bilmez.
     """
-    section = _read(path, "kamera_poz")
+    section = _read(path, "camera_pose")
     if section is None:
         return None
     return Pose(
-        position_m=tuple(float(value) for value in section["konum_m"]),
-        orientation_quat=tuple(float(value) for value in section["yonelim_quat"]),
+        position_m=tuple(float(value) for value in section["position_m"]),
+        orientation_quat=tuple(float(value) for value in section["orientation_quat"]),
     )
 
 
@@ -201,15 +201,15 @@ def write_check_reference(
 
     Her kayıt bir sözlüktür::
 
-        {"kamera_pozu_dunyada": Poz, "isaret_pozu_dunyada": Poz}
+        {"camera_pose_in_world": Poz, "marker_pose_in_world": Poz}
 
     Kamera pozu da yazılır çünkü kontrol AYNI yerlerden bakmak zorunda: başka
     bir açıdan ölçülen sapma, kaymayı değil bakış geometrisini gösterir.
     Poz üretecinin (app/calibrate_intrinsics.py kamera_pozlari) yarın değişmesi
     kontrolü bozmasın diye pozlar üretilmez, KAYDEDİLİR.
 
-    `el_goz_artik_m` kalibrasyonun kendi saçılmasıdır ve eşiğin dayanağıdır:
-    kontrol eşiği bu sayının katıdır (config/cell.yaml kalibrasyon.kontrol),
+    `hand_eye_residual_m` kalibrasyonun kendi saçılmasıdır ve eşiğin dayanağıdır:
+    kontrol eşiği bu sayının katıdır (config/cell.yaml calibration.check),
     uydurulmuş bir sayı değil.
     """
     path = path or (calib_root() / CHECK_FILE)
@@ -221,21 +221,21 @@ def write_check_reference(
         "# Bu dosya bir TASARIM değil bir ÖLÇÜMDÜR: kalibrasyonun koşulduğu gün",
         "# işaretin nerede göründüğü. Kontrol bugünkü ölçümü buna karşı",
         "# karşılaştırır; fark büyümüşse MEKANİK oynamıştır (§9).",
-        "kontrol_referansi:",
-        f"  el_goz_artik_m: {hand_eye_residual_m:.8f}",
-        f"  poz_sayisi: {len(records)}",
-        "  pozlar:",
+        "check_reference:",
+        f"  hand_eye_residual_m: {hand_eye_residual_m:.8f}",
+        f"  pose_count: {len(records)}",
+        "  poses:",
     ]
     for record in records:
-        for name in ("kamera_pozu_dunyada", "isaret_pozu_dunyada"):
+        for name in ("camera_pose_in_world", "marker_pose_in_world"):
             pose = record[name]
-            prefix = "    - " if name == "kamera_pozu_dunyada" else "      "
+            prefix = "    - " if name == "camera_pose_in_world" else "      "
             lines.append(f"{prefix}{name}:")
             lines.append(
-                "        konum_m: [" + ", ".join(f"{d:.8f}" for d in pose.position_m) + "]"
+                "        position_m: [" + ", ".join(f"{d:.8f}" for d in pose.position_m) + "]"
             )
             lines.append(
-                "        yonelim_quat: ["
+                "        orientation_quat: ["
                 + ", ".join(f"{d:.8f}" for d in pose.orientation_quat)
                 + "]"
             )
@@ -252,25 +252,25 @@ def read_check_reference(path: Optional[Path] = None) -> Optional[dict]:
     Modül başlığındaki kural burada da geçerli — kalibre edilmemiş bir
     sistemle ölçüm yapmak, ölçüm yapmamaktan kötüdür.
     """
-    section = _read(path or (calib_root() / CHECK_FILE), "kontrol_referansi")
+    section = _read(path or (calib_root() / CHECK_FILE), "check_reference")
     if section is None:
         return None
     return {
-        "el_goz_artik_m": float(section["el_goz_artik_m"]),
-        "pozlar": [
+        "hand_eye_residual_m": float(section["hand_eye_residual_m"]),
+        "poses": [
             {
-                "kamera_pozu_dunyada": _read_pose(record["kamera_pozu_dunyada"]),
-                "isaret_pozu_dunyada": _read_pose(record["isaret_pozu_dunyada"]),
+                "camera_pose_in_world": _read_pose(record["camera_pose_in_world"]),
+                "marker_pose_in_world": _read_pose(record["marker_pose_in_world"]),
             }
-            for record in section["pozlar"]
+            for record in section["poses"]
         ],
     }
 
 
 def _read_pose(record: dict) -> Pose:
     return Pose(
-        position_m=tuple(float(d) for d in record["konum_m"]),
-        orientation_quat=tuple(float(d) for d in record["yonelim_quat"]),
+        position_m=tuple(float(d) for d in record["position_m"]),
+        orientation_quat=tuple(float(d) for d in record["orientation_quat"]),
     )
 
 
@@ -294,8 +294,8 @@ def object_points(calib_cfg: dict) -> "np.ndarray":
     tahta nesnesi YOKTUR (operatör masaya koyar) ve ölçüm araçları aynı
     fonksiyonu doğrudan çağırır.
     """
-    col, row = (int(value) for value in settings.get(calib_cfg, "ic_kose"))
-    square_m = float(settings.get(calib_cfg, "kare_m"))
+    col, row = (int(value) for value in settings.get(calib_cfg, "inner_corners"))
+    square_m = float(settings.get(calib_cfg, "square_m"))
     points = np.zeros((col * row, 3), dtype=np.float32)
     points[:, :2] = np.mgrid[0:col, 0:row].T.reshape(-1, 2)
     return points * square_m

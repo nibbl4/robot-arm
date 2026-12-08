@@ -15,7 +15,7 @@ Ondan "0.012" yazmasını istemek, §2 madde 8'in "programcılık bilmeyen
 operatör" şartına konan gereksiz bir engeldir — ve ondalık kayması 10 kat
 hatadır.
 
-Çap için çapraz kontrol (`azami_cap_farki_mm`) bunu baştan beri yakalıyordu;
+Çap için çapraz kontrol (`max_diameter_difference_mm`) bunu baştan beri yakalıyordu;
 PLAKA BOYU için bir kontrol YOKTU ve bu dosya 2026-09-09'dan beri şunu
 yazıyordu: *"0.12 yerine 12 yazılırsa dedektör alan süzgecini geçemez ve
 öğretme 'plaka bulunamadı' der; sebebi operatöre hiç anlatılmaz."*
@@ -90,8 +90,8 @@ DIMENSION_FIELDS: tuple[FieldSpec, ...] = (
 )
 
 YAW_FIELDS: tuple[FieldSpec, ...] = (
-    FieldSpec(YAW_MIN, "Besleme yönü alt", "derece", math.pi / 180.0, positive=False),
-    FieldSpec(YAW_MAX, "Besleme yönü üst", "derece", math.pi / 180.0, positive=False),
+    FieldSpec(YAW_MIN, "Besleme yönü alt", "degrees", math.pi / 180.0, positive=False),
+    FieldSpec(YAW_MAX, "Besleme yönü üst", "degrees", math.pi / 180.0, positive=False),
 )
 
 ERROR_EMPTY = "boş bırakılamaz"
@@ -166,7 +166,7 @@ def assign_kinds(
 
     Tip ÖLÇÜLMEZ, BEYAN EDİLİR: kamera pim deliği ile vida deliğini
     ayıramaz. Bu yüzden seçim ölçümden SONRA, delik adları belli olunca
-    yapılır — komut satırında `--kind delik_0=pim` ile önceden bilinmesi
+    yapılır — komut satırında `--kind hole_0=pim` ile önceden bilinmesi
     gerekiyordu, yani operatörün delik adlarını tahmin etmesi.
     """
     import dataclasses

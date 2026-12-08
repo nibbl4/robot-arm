@@ -36,7 +36,7 @@ _logger = logging.getLogger(__name__)
 
 # URDF kaynak adları -> çözümleme biçimi. Ayar değeri değil, isim tablosudur.
 _SOURCE_PYBULLET_DATA = "pybullet_data"
-_SOURCE_REPO = "depo"
+_SOURCE_REPO = "repo"
 
 
 class PyBulletDriver(RobotDriver):
@@ -74,8 +74,8 @@ class PyBulletDriver(RobotDriver):
 
         self._state = StatusCode.OFF
         self._sim_time_s = 0.0
-        self._sim_step_s = float(settings.get(cell_cfg, "simulasyon.sim_adim_s"))
-        self._real_time = bool(settings.get(cell_cfg, "simulasyon.gercek_zamanli"))
+        self._sim_step_s = float(settings.get(cell_cfg, "simulation.sim_step_s"))
+        self._real_time = bool(settings.get(cell_cfg, "simulation.real_time"))
         self._last_wall_clock_s: float | None = None
 
         # Aktif hareket komutunun durumu.
@@ -94,7 +94,7 @@ class PyBulletDriver(RobotDriver):
         self._path_last_solution: list[float] | None = None
         self._command_start_s: float = 0.0
         self._is_moving = False
-        self._speed_scale = float(settings.get(robot_cfg, "hareket.varsayilan_hiz_olcegi"))
+        self._speed_scale = float(settings.get(robot_cfg, "motion.default_speed_scale"))
 
         self._tip_offset = self._offset_from_settings()
         self._arm_geometry = self._geometry_from_settings(robot_cfg)
@@ -114,13 +114,13 @@ class PyBulletDriver(RobotDriver):
         driver_base.register_connection(
             self,
             "sim/pybullet",
-            strict=bool(settings.if_present(self._cell_cfg, "hucre.tek_kol_baglantisi", False)),
+            strict=bool(settings.if_present(self._cell_cfg, "cell.single_arm_connection", False)),
         )
 
-        gui = bool(settings.get(self._cell_cfg, "simulasyon.gui"))
+        gui = bool(settings.get(self._cell_cfg, "simulation.gui"))
         self._client = bullet_client.BulletClient(pb.GUI if gui else pb.DIRECT)
         self._client.setAdditionalSearchPath(pybullet_data.getDataPath())
-        self._client.setGravity(*settings.get(self._cell_cfg, "simulasyon.yercekimi_m_s2"))
+        self._client.setGravity(*settings.get(self._cell_cfg, "simulation.gravity_m_s2"))
         self._client.setTimeStep(self._sim_step_s)
         if gui:
             self._set_gui_view()
@@ -232,7 +232,7 @@ class PyBulletDriver(RobotDriver):
         self._path_last_solution = first_target_joint
         self._path_start_s = self._sim_time_s
         self._path_speed_m_s = float(
-            settings.get(self._robot_cfg, "hareket.dogrusal_hiz_m_s")
+            settings.get(self._robot_cfg, "motion.linear_speed_m_s")
         ) * self._resolve_speed_scale(speed_scale)
         self._target_pose_in_robot_base = target_pose_in_robot_base
         self._apply_joint_target(first_target_joint, speed_scale)
@@ -347,21 +347,21 @@ class PyBulletDriver(RobotDriver):
         assert self._client is not None
         self._client.loadURDF(
             self._resolve_urdf_path(
-                settings.get(self._cell_cfg, "hucre.zemin.kaynak"),
-                settings.get(self._cell_cfg, "hucre.zemin.yol"),
+                settings.get(self._cell_cfg, "cell.ground.source"),
+                settings.get(self._cell_cfg, "cell.ground.path"),
             )
         )
 
-        for box in settings.if_present(self._cell_cfg, "hucre.kutular", []):
-            half_size = [dimension / 2.0 for dimension in settings.get(box, "boyut_m")]
-            pose = self._pose_from_settings(settings.get(box, "poz_dunyada"))
+        for box in settings.if_present(self._cell_cfg, "cell.boxes", []):
+            half_size = [dimension / 2.0 for dimension in settings.get(box, "size_m")]
+            pose = self._pose_from_settings(settings.get(box, "pose_in_world"))
             collision = self._client.createCollisionShape(pb.GEOM_BOX, halfExtents=half_size)
             visual = self._client.createVisualShape(
                 pb.GEOM_BOX,
                 halfExtents=half_size,
-                rgbaColor=settings.get(box, "renk_rgba"),
+                rgbaColor=settings.get(box, "color_rgba"),
             )
-            self._box_ids[str(settings.get(box, "ad"))] = self._client.createMultiBody(
+            self._box_ids[str(settings.get(box, "name"))] = self._client.createMultiBody(
                 baseMass=0.0,  # sabit mobilya
                 baseCollisionShapeIndex=collision,
                 baseVisualShapeIndex=visual,
@@ -385,7 +385,7 @@ class PyBulletDriver(RobotDriver):
         Ölçüm (aynı hedef, aynı kazanç, kamera braketi takılı):
             masa sahnede, süzgeç yok    -> j4 hedefin 71.87 mrad gerisinde,
                                            uçta 5.2-9.7 mm, varış hiç olmuyor
-            masa <-> link_1 süzüldü     -> 0.00 mrad, 0.000 mm
+            table <-> link_1 süzüldü     -> 0.00 mrad, 0.000 mm
             masa sahnede değil          -> 0.000 mm
         Yani "kol kamerasını taşıyamıyor" görüntüsü tork ya da servo
         yetersizliği DEĞİLDİ: hiçbir eklem doymuyordu (en yüksek %52.5),
@@ -403,7 +403,7 @@ class PyBulletDriver(RobotDriver):
         """
         assert self._client is not None
         box_name = settings.if_present(
-            self._cell_cfg, "hucre.robot_tabani_dunyada.monte_edildigi_kutu"
+            self._cell_cfg, "cell.robot_base_in_world.mounted_on_box"
         )
         if box_name is None:
             return
@@ -411,7 +411,7 @@ class PyBulletDriver(RobotDriver):
         if box is None:
             raise DriverError(
                 f"robotun monte edildigi kutu sahnede yok: {box_name}. "
-                "hucre.kutular icindeki bir ad olmali."
+                "cell.boxes icindeki bir ad olmali."
             )
 
         rejected: list[str] = []
@@ -437,18 +437,18 @@ class PyBulletDriver(RobotDriver):
 
     def _load_robot(self) -> None:
         assert self._client is not None
-        base = self._pose_from_settings(settings.get(self._cell_cfg, "hucre.robot_tabani_dunyada"))
+        base = self._pose_from_settings(settings.get(self._cell_cfg, "cell.robot_base_in_world"))
         self._robot_id = self._client.loadURDF(
             self._resolve_urdf_path(
-                settings.get(self._robot_cfg, "robot.urdf.kaynak"),
-                settings.get(self._robot_cfg, "robot.urdf.yol"),
+                settings.get(self._robot_cfg, "robot.urdf.source"),
+                settings.get(self._robot_cfg, "robot.urdf.path"),
             ),
             basePosition=base.position_m,
             baseOrientation=base.orientation_quat,
-            useFixedBase=bool(settings.get(self._robot_cfg, "robot.urdf.taban_sabit")),
+            useFixedBase=bool(settings.get(self._robot_cfg, "robot.urdf.fixed_base")),
         )
 
-        tip_link_name = str(settings.get(self._robot_cfg, "robot.uc_link_adi"))
+        tip_link_name = str(settings.get(self._robot_cfg, "robot.tip_link_name"))
         self._joint_indices = []
         self._joint_names = []
         self._joint_is_revolute = []
@@ -471,17 +471,17 @@ class PyBulletDriver(RobotDriver):
         Aynı URDF, aynı taban pozu; zemin, masa ve yerçekimi yok — bu ikiz
         yalnız kinematik hesap içindir, adımlanmaz.
         """
-        base = self._pose_from_settings(settings.get(self._cell_cfg, "hucre.robot_tabani_dunyada"))
+        base = self._pose_from_settings(settings.get(self._cell_cfg, "cell.robot_base_in_world"))
         self._kinematic_client = bullet_client.BulletClient(pb.DIRECT)
         self._kinematic_client.setAdditionalSearchPath(pybullet_data.getDataPath())
         self._kinematic_robot = self._kinematic_client.loadURDF(
             self._resolve_urdf_path(
-                settings.get(self._robot_cfg, "robot.urdf.kaynak"),
-                settings.get(self._robot_cfg, "robot.urdf.yol"),
+                settings.get(self._robot_cfg, "robot.urdf.source"),
+                settings.get(self._robot_cfg, "robot.urdf.path"),
             ),
             basePosition=base.position_m,
             baseOrientation=base.orientation_quat,
-            useFixedBase=bool(settings.get(self._robot_cfg, "robot.urdf.taban_sabit")),
+            useFixedBase=bool(settings.get(self._robot_cfg, "robot.urdf.fixed_base")),
         )
 
     def _sync_twin(self, joint_angles: Sequence[float]) -> None:
@@ -498,10 +498,10 @@ class PyBulletDriver(RobotDriver):
         daraltmayı söyler.
         """
         assert self._client is not None
-        position_margin = float(settings.get(self._robot_cfg, "limitler.konum_pay_orani"))
-        speed_margin = float(settings.get(self._robot_cfg, "limitler.hiz_pay_orani"))
-        force_margin = float(settings.get(self._robot_cfg, "limitler.kuvvet_pay_orani"))
-        custom = settings.if_present(self._robot_cfg, "limitler.eklem_ozel", {}) or {}
+        position_margin = float(settings.get(self._robot_cfg, "limits.position_margin_ratio"))
+        speed_margin = float(settings.get(self._robot_cfg, "limits.speed_margin_ratio"))
+        force_margin = float(settings.get(self._robot_cfg, "limits.force_margin_ratio"))
+        custom = settings.if_present(self._robot_cfg, "limits.joint_override", {}) or {}
 
         self._lower_limits_rad = []
         self._upper_limits_rad = []
@@ -515,8 +515,8 @@ class PyBulletDriver(RobotDriver):
             lower *= position_margin
             upper *= position_margin
             joint_override = custom.get(name, {}) or {}
-            lower = max(lower, float(joint_override.get("alt_limit_rad", lower)))
-            upper = min(upper, float(joint_override.get("ust_limit_rad", upper)))
+            lower = max(lower, float(joint_override.get("lower_limit_rad", lower)))
+            upper = min(upper, float(joint_override.get("upper_limit_rad", upper)))
 
             self._lower_limits_rad.append(lower)
             self._upper_limits_rad.append(upper)
@@ -527,11 +527,11 @@ class PyBulletDriver(RobotDriver):
         assert self._client is not None
         start = [
             float(angle)
-            for angle in settings.get(self._robot_cfg, "robot.baslangic_eklem_acilari_rad")
+            for angle in settings.get(self._robot_cfg, "robot.start_joint_angles_rad")
         ]
         if len(start) != len(self._joint_indices):
             raise DriverError(
-                "baslangic_eklem_acilari_rad uzunlugu URDF eklem sayisiyla uyusmuyor: "
+                "start_joint_angles_rad uzunlugu URDF eklem sayisiyla uyusmuyor: "
                 f"{len(start)} != {len(self._joint_indices)}"
             )
         for idx, angle in zip(self._joint_indices, start):
@@ -541,12 +541,12 @@ class PyBulletDriver(RobotDriver):
 
     def _set_gui_view(self) -> None:
         assert self._client is not None
-        view = settings.get(self._cell_cfg, "simulasyon.gorunum")
+        view = settings.get(self._cell_cfg, "simulation.view")
         self._client.resetDebugVisualizerCamera(
-            cameraDistance=float(settings.get(view, "mesafe_m")),
+            cameraDistance=float(settings.get(view, "distance_m")),
             cameraYaw=math.degrees(float(settings.get(view, "yaw_rad"))),
             cameraPitch=math.degrees(float(settings.get(view, "pitch_rad"))),
-            cameraTargetPosition=settings.get(view, "odak_m"),
+            cameraTargetPosition=settings.get(view, "focus_m"),
         )
 
     # --- hareket yardımcıları -------------------------------------------
@@ -578,7 +578,7 @@ class PyBulletDriver(RobotDriver):
         3.0 mm'lik hata bütçesinin %83'ü. Ölçüm günlüğü config/robot.yaml'da.
         """
         assert self._client is not None
-        gain = float(settings.get(self._robot_cfg, "hareket.konum_kazanci"))
+        gain = float(settings.get(self._robot_cfg, "motion.position_gain"))
         for idx, angle, max_speed, max_force in zip(
             self._joint_indices, target, self._max_speeds_rad_s, self._max_forces
         ):
@@ -594,12 +594,12 @@ class PyBulletDriver(RobotDriver):
 
     def _resolve_speed_scale(self, speed_scale: float | None) -> float:
         if speed_scale is None:
-            return float(settings.get(self._robot_cfg, "hareket.varsayilan_hiz_olcegi"))
+            return float(settings.get(self._robot_cfg, "motion.default_speed_scale"))
         return float(speed_scale)
 
     def _sample_along_line(self, start: Pose, target: Pose) -> list[Pose]:
         """Düz çizgiyi ayar dosyasındaki adım aralığıyla ara noktalara böler."""
-        step_m = float(settings.get(self._robot_cfg, "hareket.dogrusal_adim_m"))
+        step_m = float(settings.get(self._robot_cfg, "motion.linear_step_m"))
         distance_m = start.position_distance_m(target)
         quantity = max(1, int(math.ceil(distance_m / step_m)))
 
@@ -662,8 +662,8 @@ class PyBulletDriver(RobotDriver):
                 target_joint, self._base_to_world(target_pose_in_robot_base)
             )
 
-        accept_m = float(settings.get(self._robot_cfg, "ik.kabul_mesafesi_m"))
-        accept_rad = float(settings.get(self._robot_cfg, "ik.kabul_acisi_rad"))
+        accept_m = float(settings.get(self._robot_cfg, "ik.accept_distance_m"))
+        accept_rad = float(settings.get(self._robot_cfg, "ik.accept_angle_rad"))
         if target_joint is None or error_m > accept_m or error_rad > accept_rad:
             # Durum bozulması ve HATA logu yalnız gerçek bir hareket
             # denemesine aittir. Saf sorguda kol yerinden oynamamıştır ve
@@ -733,8 +733,8 @@ class PyBulletDriver(RobotDriver):
             self._tip_link_index,
             targetPosition=target_in_world.position_m,
             targetOrientation=target_in_world.orientation_quat,
-            maxNumIterations=int(settings.get(self._robot_cfg, "ik.maks_iterasyon")),
-            residualThreshold=float(settings.get(self._robot_cfg, "ik.kalinti_esigi_m")),
+            maxNumIterations=int(settings.get(self._robot_cfg, "ik.max_iterations")),
+            residualThreshold=float(settings.get(self._robot_cfg, "ik.residual_threshold_m")),
         )
         return self._wrap_into_limits(
             [float(angle) for angle in solution[: len(self._joint_indices)]], seed_angles
@@ -744,11 +744,11 @@ class PyBulletDriver(RobotDriver):
     def _geometry_from_settings(robot_cfg: dict[str, Any]) -> "analytic.ArmGeometry | None":
         """Kapalı form çözücünün geometrisi — bildirilmemişse sayısala düşülür.
 
-        Bildirim ayar dosyasında AÇIKÇA durur (robot.tasarim_dosyasi). Sessiz
+        Bildirim ayar dosyasında AÇIKÇA durur (robot.design_file). Sessiz
         bir varsayılan olsaydı, başka bir URDF yüklendiğinde çözücü yanlış bir
         geometriyle cevap üretir ve bu hiçbir yerde görünmezdi.
         """
-        path = settings.if_present(robot_cfg, "robot.tasarim_dosyasi")
+        path = settings.if_present(robot_cfg, "robot.design_file")
         if path is None:
             return None
         return analytic.ArmGeometry.from_settings(settings.load(str(path)))
@@ -843,14 +843,18 @@ class PyBulletDriver(RobotDriver):
         eklem açıları değil; ikisini birden aramak gereksiz sıkı olur.
         """
         angles, speeds = self._joint_states()
-        settle_threshold = float(settings.get(self._robot_cfg, "hareket.sukunet_hiz_esigi_rad_s"))
+        settle_threshold = float(
+            settings.get(self._robot_cfg, "motion.settle_speed_threshold_rad_s")
+        )
         if any(abs(speed) > settle_threshold for speed in speeds):
             return False
 
         if self._target_pose_in_robot_base is not None:
-            position_tolerance_m = float(settings.get(self._robot_cfg, "hareket.konum_tolerans_m"))
+            position_tolerance_m = float(
+                settings.get(self._robot_cfg, "motion.position_tolerance_m")
+            )
             angle_tolerance_rad = float(
-                settings.get(self._robot_cfg, "hareket.yonelim_tolerans_rad")
+                settings.get(self._robot_cfg, "motion.orientation_tolerance_rad")
             )
             end = self._tip_pose()
             if end.position_distance_m(self._target_pose_in_robot_base) > position_tolerance_m:
@@ -858,7 +862,7 @@ class PyBulletDriver(RobotDriver):
             return end.angle_distance_rad(self._target_pose_in_robot_base) <= angle_tolerance_rad
 
         if self._target_joint_angles_rad is not None:
-            joint_tolerance = float(settings.get(self._robot_cfg, "hareket.eklem_tolerans_rad"))
+            joint_tolerance = float(settings.get(self._robot_cfg, "motion.joint_tolerance_rad"))
             return all(
                 abs(current - target) <= joint_tolerance
                 for current, target in zip(angles, self._target_joint_angles_rad)
@@ -873,7 +877,7 @@ class PyBulletDriver(RobotDriver):
         self._path_last_solution = None
 
     def _timed_out(self) -> bool:
-        limit_s = float(settings.get(self._robot_cfg, "hareket.zaman_asimi_s"))
+        limit_s = float(settings.get(self._robot_cfg, "motion.timeout_s"))
         return (self._sim_time_s - self._command_start_s) > limit_s
 
     def _finish_motion(self, state: StatusCode) -> None:
@@ -897,7 +901,7 @@ class PyBulletDriver(RobotDriver):
     def _advance(self) -> None:
         """Simülasyonu duvar saatiyle uyumlu biçimde ilerletir.
 
-        gercek_zamanli kapalıysa her çağrıda tek adım atılır — testler böylece
+        real_time kapalıysa her çağrıda tek adım atılır — testler böylece
         hızlı ve belirlenimci koşar.
         """
         if self._client is None:
@@ -921,7 +925,7 @@ class PyBulletDriver(RobotDriver):
         # sim zamanı duvar saatinin gerisinde kalır; doğru davranış budur.
         step_count = min(
             max(1, int(elapsed_s / self._sim_step_s)),
-            int(settings.get(self._cell_cfg, "simulasyon.azami_yakalama_adimi")),
+            int(settings.get(self._cell_cfg, "simulation.max_catchup_steps")),
         )
         for _ in range(step_count):
             self._single_step()
@@ -942,7 +946,7 @@ class PyBulletDriver(RobotDriver):
         if not self._path or not self._is_moving:
             return
 
-        step_m = float(settings.get(self._robot_cfg, "hareket.dogrusal_adim_m"))
+        step_m = float(settings.get(self._robot_cfg, "motion.linear_step_m"))
         elapsed_s = self._sim_time_s - self._path_start_s
         requested_index = min(
             len(self._path) - 1, int(elapsed_s * self._path_speed_m_s / step_m)
@@ -954,7 +958,7 @@ class PyBulletDriver(RobotDriver):
         # demektir; sessizce sürüklenmek yerine hata verilir.
         lag_m = self._tip_pose().position_distance_m(self._path[self._path_index])
         max_lag_m = float(
-            settings.get(self._robot_cfg, "hareket.dogrusal_ara_tolerans_m")
+            settings.get(self._robot_cfg, "motion.linear_path_tolerance_m")
         )
         if lag_m > max_lag_m:
             log.error(
@@ -1012,7 +1016,7 @@ class PyBulletDriver(RobotDriver):
         return frames.express_in_frame(pose_in_world, self._robot_base_in_world())
 
     def _robot_base_in_world(self) -> Pose:
-        return self._pose_from_settings(settings.get(self._cell_cfg, "hucre.robot_tabani_dunyada"))
+        return self._pose_from_settings(settings.get(self._cell_cfg, "cell.robot_base_in_world"))
 
     # --- küçük yardımcılar ------------------------------------------------
 
@@ -1037,7 +1041,9 @@ class PyBulletDriver(RobotDriver):
 
     @staticmethod
     def _pose_from_settings(pose_cfg: dict[str, Any]) -> Pose:
-        return Pose.from_rpy(settings.get(pose_cfg, "konum_m"), settings.get(pose_cfg, "rpy_rad"))
+        return Pose.from_rpy(
+            settings.get(pose_cfg, "position_m"), settings.get(pose_cfg, "rpy_rad")
+        )
 
     @staticmethod
     def _resolve_urdf_path(source: str, path: str) -> str:

@@ -16,7 +16,7 @@ eşleşmemesi — üçü de `YaziYuklenemedi` ile pencereyi açtırmaz. Yanlış
 açılan bir panel, doğru yazıyla açılmayan bir panelden daha kötüdür: ikincisini
 herkes görür.
 
-Kullanılan ağırlıklar ayarda (`operator.hmi.yazi.agirliklar`); stil dosyası
+Kullanılan ağırlıklar ayarda (`operator.hmi.font.weights`); stil dosyası
 (`ui/formatting.py: hmi_qss`) yalnız onları ister.
 """
 
@@ -47,9 +47,9 @@ def load(hmi_cfg: Mapping[str, Any]) -> None:
 
     `QGuiApplication` kurulmuş olmalı. Tekrar çağrılması zararsızdır.
     """
-    font_cfg = settings.get(hmi_cfg, "yazi")
-    directory = (_REPO_ROOT / str(settings.get(font_cfg, "dizin"))).resolve()
-    for name in settings.get(font_cfg, "dosyalar"):
+    font_cfg = settings.get(hmi_cfg, "font")
+    directory = (_REPO_ROOT / str(settings.get(font_cfg, "directory"))).resolve()
+    for name in settings.get(font_cfg, "files"):
         path = (directory / str(name)).resolve()
         key = str(path)
         if key in _loaded:
@@ -73,8 +73,8 @@ def load(hmi_cfg: Mapping[str, Any]) -> None:
         _logger,
         "panel_yazilari_yuklendi",
         file=len(_loaded),
-        main_font=str(settings.get(font_cfg, "ana")),
-        technical_font=str(settings.get(font_cfg, "teknik")),
+        main_font=str(settings.get(font_cfg, "sans")),
+        technical_font=str(settings.get(font_cfg, "mono")),
     )
 
 
@@ -85,7 +85,7 @@ def missing_faces(font_cfg: Mapping[str, Any]) -> list[tuple[str, int]]:
     adı ya da ağırlık istenenden farklıysa yedek yazıya düşülmüş demektir.
     """
     missing: list[tuple[str, int]] = []
-    for role, weights in settings.get(font_cfg, "agirliklar").items():
+    for role, weights in settings.get(font_cfg, "weights").items():
         family_name = str(settings.get(font_cfg, role))
         for weight_value in weights:
             text_ink = QFont(family_name)
@@ -97,9 +97,9 @@ def missing_faces(font_cfg: Mapping[str, Any]) -> list[tuple[str, int]]:
 
 
 def font(hmi_cfg: Mapping[str, Any], role: str, size: str, weight_value: int) -> QFont:
-    """Ayardan bir `QFont`: `rol` 'ana' ya da 'teknik', `boyut` `boyut_px` anahtarı."""
-    font_cfg = settings.get(hmi_cfg, "yazi")
+    """Ayardan bir `QFont`: `rol` 'ana' ya da 'teknik', `boyut` `size_px` anahtarı."""
+    font_cfg = settings.get(hmi_cfg, "font")
     result = QFont(str(settings.get(font_cfg, role)))
-    result.setPixelSize(int(settings.get(font_cfg, f"boyut_px.{size}")))
+    result.setPixelSize(int(settings.get(font_cfg, f"size_px.{size}")))
     result.setWeight(QFont.Weight(int(weight_value)))
     return result

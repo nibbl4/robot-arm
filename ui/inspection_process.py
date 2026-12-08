@@ -32,16 +32,16 @@ from skills.gate import FlagGate
 from skills.inspection import Inspector
 from vision import drawing
 
-REQUEST_INSPECT = "denetle"
-REQUEST_SHUTDOWN = "kapan"
+REQUEST_INSPECT = "inspect"
+REQUEST_SHUTDOWN = "shutdown"
 # Bağlantıyı koparmadan denetlenen parça tarifini değiştirir (istek[1]: tarif
-# yolu, config/ köküne göre, ör. "parts/plaka_kucuk.yaml").
-REQUEST_RECIPE = "tarif"
+# yolu, config/ köküne göre, ör. "parts/plate_small.yaml").
+REQUEST_RECIPE = "recipe"
 
-MESSAGE_READY = "hazir"
-MESSAGE_RESULT = "sonuc"
-MESSAGE_ERROR = "hata"
-MESSAGE_RECIPE = "tarif"  # (ad, delik adedi)
+MESSAGE_READY = "ready"
+MESSAGE_RESULT = "result"
+MESSAGE_ERROR = "error"
+MESSAGE_RECIPE = "recipe"  # (ad, delik adedi)
 
 _CLASS = {
     quality.FINDING_OK: drawing.CLASS_QUALITY_OK,
@@ -84,14 +84,14 @@ def run(
 ) -> None:
     """Çocuk süreç: bir kez bağlanır, istekleri sırayla karşılar.
 
-    `tarif_yolu` None ise denetlenen tarif ayardaki `hucre.parca.tanim_dosyasi`dır.
+    `tarif_yolu` None ise denetlenen tarif ayardaki `cell.part.definition_file`dır.
     Sahnedeki (masadaki) plaka HER ZAMAN o ayardan gelir: simülasyonda "fiziksel
     parça" ile "denetlenecek tarif" iki ayrı şeydir.
     """
     # Pencere AÇILMAZ (olcum_sureci.kos'taki gerekçe): operatörün baktığı
     # tek yüzey Qt penceresi.
-    cell_cfg.setdefault("simulasyon", {})["gui"] = False
-    cell_cfg["simulasyon"]["gercek_zamanli"] = False
+    cell_cfg.setdefault("simulation", {})["gui"] = False
+    cell_cfg["simulation"]["real_time"] = False
     log.setup(settings.get(cell_cfg, "log"))
 
     start = time.monotonic()
@@ -102,7 +102,7 @@ def run(
             part_scene,
         ):
             _go_to_scan_pose(cell)
-            path = recipe_path or settings.get(cell_cfg, "hucre.parca.tanim_dosyasi")
+            path = recipe_path or settings.get(cell_cfg, "cell.part.definition_file")
             inspector, _name, _quantity = _build_inspector(cell.camera, path, vision_cfg, cell_cfg)
 
             scenarios: list[str] = []
@@ -122,7 +122,7 @@ def run(
 
 
 def _go_to_scan_pose(cell) -> None:
-    pose = settings.get(cell.cell_cfg, "tarama.pozlar")[0]
+    pose = settings.get(cell.cell_cfg, "scan.poses")[0]
     reason = scan_skill.go_to_scan_pose(cell, pose)
     if reason != scan_skill.REASON_OK:
         raise RuntimeError(f"tarama pozuna gidilemedi: {reason}")
@@ -172,6 +172,6 @@ def _bring_sim_part(part_scene, scenario_name) -> None:
         return
     from sim import defect_scenarios
 
-    _, filled, defects, _ = defect_scenarios.find(scenario_name or "saglam")
+    _, filled, defects, _ = defect_scenarios.find(scenario_name or "intact")
     part_scene.set_defects([tuple(d) for d in filled], defects)
     part_scene.place()

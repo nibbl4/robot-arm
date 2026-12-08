@@ -1,6 +1,6 @@
-# Küçük makinenin delikli plakası — config/parts/plaka.yaml'ın 0.50 ölçekli hâli.
+# Küçük makinenin delikli plakası — config/parts/plate.yaml'ın 0.50 ölçekli hâli.
 #
-# NEDEN AYRI DOSYA: plaka.yaml duruyor ve durmalı. İki parça arasındaki fark
+# NEDEN AYRI DOSYA: plate.yaml duruyor ve durmalı. İki parça arasındaki fark
 # ölçümlerin karşılaştırılabilir kalmasını sağlıyor; birini silmek Faz 8'in
 # "kol değişti mi parça mı" sorusunu cevapsız bırakırdı.
 #
@@ -18,64 +18,64 @@
 #   - gövde kalınlığı 6 mm: sac kalınlığı küçülmez
 # Ölçeklenen: plaka dış ölçüsü, delik aralığı, yerleşim gezinme aralığı.
 
-parca:
-  ad: delikli_plaka_kucuk
+part:
+  name: drilled_plate_small
 
-  govde:
+  body:
     # x ve y 0.50 ölçekli; z FİZİKSEL, ölçeklenmez.
-    boyut_m: [0.12, 0.08, 0.006]
+    size_m: [0.12, 0.08, 0.006]
 
-  delikler:
+  holes:
     # ÖLÇEKLENMEZ — vida boyu fizikseldir (PROJE.md §3 hata bütçesi de öyle).
-    cap_m: 0.012
-    derinlik_m: 0.004
-    dolu_cikinti_m: 0.002
+    diameter_m: 0.012
+    depth_m: 0.004
+    filled_protrusion_m: 0.002
 
-    izgara:
-      satir: 2
-      sutun: 3
-      satir_araligi_m: 0.040    # 0.080 x 0.50
-      sutun_araligi_m: 0.035    # 0.070 x 0.50
+    grid:
+      row: 2
+      col: 3
+      row_spacing_m: 0.040    # 0.080 x 0.50
+      col_spacing_m: 0.035    # 0.070 x 0.50
 
-    varsayilan_tip: vida
+    default_kind: screw
 
     # Tip tanımları. "hedef" = kol bu deliğe gider mi. Karar BURADA verilir,
     # dedektörde değil: dedektör ölçer, hangi deliğe gidileceği parça
     # tarifinin bilgisidir. Pim deliği ile vida deliği optik olarak aynıdır.
-    tipler:
-      vida:  {hedef: true}
-      pim:   {hedef: false}
-      gecis: {hedef: false}
+    kinds:
+      screw:  {target: true}
+      pin:   {target: false}
+      through: {target: false}
 
-    # plaka.yaml ile AYNI: (0,0) pim deliği. Kol oraya gitmez.
-    ozel_tipler:
-      - satir_sutun: [0, 0]
-        tip: pim
+    # plate.yaml ile AYNI: (0,0) pim deliği. Kol oraya gitmez.
+    special_kinds:
+      - row_col: [0, 0]
+        kind: pin
 
-    ek_delikler: []
+    extra_holes: []
 
   # 180° simetri belirsizliğini kıran besleme yönü bilgisi. Ölçekten bağımsız.
-  yonelim_onceli:
-    yaw_araligi_rad: [-0.5, 0.5]
+  orientation_prior:
+    yaw_range_rad: [-0.5, 0.5]
 
 
 # --- BURADAN AŞAĞISI SİMÜLASYONA AİTTİR --------------------------------------
-simulasyon:
-  govde:
-    renk_rgba: [0.72, 0.73, 0.75, 1.0]
-    kutle_kg: 0.0
+simulation:
+  body:
+    color_rgba: [0.72, 0.73, 0.75, 1.0]
+    mass_kg: 0.0
 
-  delikler:
-    renk_rgba: [0.08, 0.08, 0.09, 1.0]
-    dolu_renk_rgba: [0.62, 0.52, 0.20, 1.0]
-    dolu_olanlar:
+  holes:
+    color_rgba: [0.08, 0.08, 0.09, 1.0]
+    filled_color_rgba: [0.62, 0.52, 0.20, 1.0]
+    filled_ones:
       - [0, 1]
       - [1, 2]
 
   # Gezinme aralığı 0.50 ölçekli (0.12x0.18 -> 0.06x0.09). Zarf merkezi
   # cell.yaml'daki yeni yerleşimden gelir; buradaki aralık ona göre yazılır.
-  yerlesim:
-    rastgele:
-      x_araligi_m: [0.152, 0.212]    # merkez 0.182 (taban standoff), genişlik 0.06
-      y_araligi_m: [-0.045, 0.045]   # genişlik 0.09
-    tohum: 20260817
+  placement:
+    random:
+      x_range_m: [0.152, 0.212]    # merkez 0.182 (taban standoff), genişlik 0.06
+      y_range_m: [-0.045, 0.045]   # genişlik 0.09
+    seed: 20260817

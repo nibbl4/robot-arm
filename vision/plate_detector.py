@@ -47,7 +47,7 @@ from vision.diagnostics import Diagnostics, HoleFiltering
 _logger = logging.getLogger(__name__)
 
 _PLANE_BOTTOM = "dip"
-_PLANE_MOUTH = "agiz"
+_PLANE_MOUTH = "mouth"
 
 _THRESHOLD_OTSU = "otsu"
 
@@ -104,7 +104,7 @@ class PlateDetector(Detector):
         self._cell_cfg = cell_cfg
 
         self._projection_plane = str(
-            settings.get(vision_cfg, "dedektor.delik.izdusum_duzlemi")
+            settings.get(vision_cfg, "detector.hole.projection_plane")
         )
         if self._projection_plane not in (_PLANE_BOTTOM, _PLANE_MOUTH):
             raise DetectorError(
@@ -114,7 +114,7 @@ class PlateDetector(Detector):
         # Eşikleme yöntemi tek seçenekli ama ayardan DOĞRULANIR. Okunmasaydı
         # 'esikleme: adaptif' yazan biri sessizce Otsu ile koşar ve ayarın
         # yalan söylediğini ancak sonuçlar tutmayınca anlardı.
-        self._thresholding = str(settings.get(vision_cfg, "dedektor.plaka.esikleme"))
+        self._thresholding = str(settings.get(vision_cfg, "detector.plate.thresholding"))
         if self._thresholding != _THRESHOLD_OTSU:
             raise DetectorError(
                 f"bilinmeyen plaka esikleme yontemi: {self._thresholding}"
@@ -170,7 +170,7 @@ class PlateDetector(Detector):
                     plate_box, intrinsics_of, camera_pose_in_world, top_surface_z
                 )
             )
-        elif not bool(settings.get(self._cfg, "dedektor.plaka.bulunamazsa_tum_goruntu")):
+        elif not bool(settings.get(self._cfg, "detector.plate.search_whole_image_if_missing")):
             # Delik hiç aranmayacak; tanı yine de üretilir. Operatörün
             # sayılara en çok ihtiyaç duyduğu an tam olarak budur.
             return detections, self._make_diagnostics(
@@ -234,13 +234,13 @@ class PlateDetector(Detector):
         if not contours:
             return _PlateSearch(None, 0, None)
 
-        size_m = settings.get(self._part_cfg, "parca.govde.boyut_m")
+        size_m = settings.get(self._part_cfg, "part.body.size_m")
         expected_area_px = (float(size_m[0]) / scale_m) * (float(size_m[1]) / scale_m)
         minimum_value = expected_area_px * float(
-            settings.get(self._cfg, "dedektor.plaka.asgari_alan_orani")
+            settings.get(self._cfg, "detector.plate.min_area_ratio")
         )
         maximum_value = expected_area_px * float(
-            settings.get(self._cfg, "dedektor.plaka.azami_alan_orani")
+            settings.get(self._cfg, "detector.plate.max_area_ratio")
         )
 
         suitable = [k for k in contours if minimum_value <= cv2.contourArea(k) <= maximum_value]
@@ -296,7 +296,7 @@ class PlateDetector(Detector):
             pose_in_world=Pose.from_rpy(center, [0.0, 0.0, yaw]),
             confidence=1.0,
             attributes={
-                "uzun_kenar_m": longest_length,
+                "long_edge_m": longest_length,
                 # Dört köşe DÜNYA çerçevesinde bildirilir — piksel değil,
                 # yani dosya başındaki "dönen hiçbir şeyde piksel yok"
                 # kuralı duruyor. Zaten yukarıda hesaplanıyordu ve atılıyordu.
@@ -307,7 +307,7 @@ class PlateDetector(Detector):
                 # perspektif dörtgenidir ve operatörün önizlemeden alması
                 # gereken bilgi tam olarak aradaki farktır — plaka çarpık mı
                 # duruyor, bir köşesi kadrajdan taşıyor mu.
-                "koseler_dunyada": tuple(
+                "corners_in_world": tuple(
                     (float(corner[0]), float(corner[1]), float(corner[2]))
                     for corner in corners_in_world
                 ),
@@ -356,11 +356,11 @@ class PlateDetector(Detector):
         cv2.fillPoly(mask, [plate_box.astype(np.int32)], 255)
 
         # Kenara denk gelen delik kırpılmasın diye maske biraz genişletilir.
-        diameter_m = float(settings.get(self._part_cfg, "parca.delikler.cap_m"))
+        diameter_m = float(settings.get(self._part_cfg, "part.holes.diameter_m"))
         margin_px = int(
             round(
                 (diameter_m / scale_m)
-                * float(settings.get(self._cfg, "dedektor.plaka.maske_payi_delik_capi_kati"))
+                * float(settings.get(self._cfg, "detector.plate.mask_margin_hole_diameters"))
             )
         )
         if margin_px > 0:
@@ -390,9 +390,9 @@ class PlateDetector(Detector):
 
         # Yüzey parlaklığı TEK SAYI DEĞİL, uzamsal bir alandır. Gerekçesi ve
         # ölçümü `_yuzey_parlaklik_alani` docstring'inde.
-        diameter_px = float(settings.get(self._part_cfg, "parca.delikler.cap_m")) / scale_m
+        diameter_px = float(settings.get(self._part_cfg, "part.holes.diameter_m")) / scale_m
         window_px = diameter_px * float(
-            settings.get(self._cfg, "dedektor.delik.parlaklik_penceresi_delik_capi_kati")
+            settings.get(self._cfg, "detector.hole.brightness_window_hole_diameters")
         )
         # Alan PLAKADAN ölçülür, arama bölgesinden değil. Plaka bulunamadıysa
         # referans yok; o durumda eski davranış (tek sayı) korunur.
@@ -404,7 +404,7 @@ class PlateDetector(Detector):
         )
 
         blob_threshold = surface_region * float(
-            settings.get(self._cfg, "dedektor.delik.leke_esik_orani")
+            settings.get(self._cfg, "detector.hole.blob_threshold_ratio")
         )
         # `leke_esigi` artık dizi; karşılaştırma piksel piksel yayılıyor.
         blobs = ((gray < blob_threshold) & (mask > 0)).astype(np.uint8) * 255
@@ -419,16 +419,16 @@ class PlateDetector(Detector):
         # çıkarılır; bu bölgeye değen kontur eksik görülmüş demektir.
         inner_region = self._unclipped_region(mask)
 
-        diameter_m = float(settings.get(self._part_cfg, "parca.delikler.cap_m"))
+        diameter_m = float(settings.get(self._part_cfg, "part.holes.diameter_m"))
         expected_area_px = math.pi * (diameter_m / 2.0 / scale_m) ** 2
         min_area = expected_area_px * float(
-            settings.get(self._cfg, "dedektor.delik.asgari_alan_orani")
+            settings.get(self._cfg, "detector.hole.min_area_ratio")
         )
         max_area = expected_area_px * float(
-            settings.get(self._cfg, "dedektor.delik.azami_alan_orani")
+            settings.get(self._cfg, "detector.hole.max_area_ratio")
         )
-        min_solidity = float(settings.get(self._cfg, "dedektor.delik.asgari_solidity"))
-        empty_ratio = float(settings.get(self._cfg, "dedektor.delik.bos_parlaklik_orani"))
+        min_solidity = float(settings.get(self._cfg, "detector.hole.min_solidity"))
+        empty_ratio = float(settings.get(self._cfg, "detector.hole.empty_brightness_ratio"))
 
         detections: list[Detection] = []
         # DÖRT ELEME KAPISI DA SAYILIYOR (Faz 18 PR 6a). Üçü buraya kadar
@@ -496,17 +496,17 @@ class PlateDetector(Detector):
                     ),
                     confidence=self._confidence(area, expected_area_px, solidity),
                     attributes={
-                        "durum": state,
-                        "cap_m": 2.0 * math.sqrt(area / math.pi) * scale_m,
+                        "status": state,
+                        "diameter_m": 2.0 * math.sqrt(area / math.pi) * scale_m,
                         "solidity": solidity,
-                        "parlaklik_orani": brightness_ratio,
+                        "brightness_ratio": brightness_ratio,
                         # Dairesellik yalnız TEŞHİS için bildirilir, eleme
                         # yapmaz ve kapatılamaz: kontur çevresi ayrıklaştırma
                         # yüzünden fazla ölçülür, kusursuz bir dairede bile
                         # 0.8'e düşer. Eskiden bunu açıp kapatan bir ayar
                         # vardı ama kod onu hiç okumuyordu; ayar silindi,
                         # davranış olduğu gibi bırakıldı.
-                        "dairesellik": self._circularity(contour, area),
+                        "circularity": self._circularity(contour, area),
                     },
                 )
             )
@@ -544,7 +544,7 @@ class PlateDetector(Detector):
         """Kontur arama bölgesinin kenarına değiyor mu — yani eksik mi görüldü.
 
         NEDEN GEREKLİ: kırpılmış leke mevcut süzgeçlerin İKİSİNİ DE geçer.
-        Alan süzgeci `asgari_alan_orani: 0.30` olduğu için lekenin %63'ü
+        Alan süzgeci `min_area_ratio: 0.30` olduğu için lekenin %63'ü
         kesilene kadar eleme yapmaz; solidity ise hiç eleme YAPAMAZ, çünkü
         daireyi düz bir kenarla kesince kalan parça yine dışbükeydir.
         Ölçüldü (0.542 mm/piksel, 12 mm delik = 22.1 piksel):
@@ -555,7 +555,7 @@ class PlateDetector(Detector):
              %63        0.306       0.959           3.36 mm   <- hâlâ geçiyor
 
         3.36 mm, §3'ün TOPLAM hata bütçesinin (3.0 mm) tamamıdır. Daha
-        sinsisi: kayma eşleştiricinin `azami_artik_m` (3 mm) sınırının
+        sinsisi: kayma eşleştiricinin `max_residual_m` (3 mm) sınırının
         altında kaldığı sürece tespit geçerli bir inlier sayılır, oturtmayı
         içeriden bozar ve sapma istatistiğinde HİÇ görünmez.
 
@@ -564,7 +564,7 @@ class PlateDetector(Detector):
         değil: kontur bölgenin kenarına ya değer ya değmez. Teğet geçen
         (kırpılmamış) bir delik de elenir ama bedeli sıfırdır — kayması
         0.02 mm'dir ve tarama pozları yerleşim zarfının köşesinde bile
-        89 piksel kenar payı bırakıyor (cell.yaml, tarama.pozlar), yani
+        89 piksel kenar payı bırakıyor (cell.yaml, scan.poses), yani
         sağlam bir delik kenara zaten değmiyor.
         """
         points = contour.reshape(-1, 2)
@@ -632,7 +632,9 @@ class PlateDetector(Detector):
         gerçektir ama PR 3'ün (aydınlatmada oran sıkışması) sorusudur.
         Burada ölçülen şey dedektörün GÖRDÜĞÜDÜR.
         """
-        threshold_value = float(settings.get(self._cfg, "dedektor.tani.doygunluk_esigi"))
+        threshold_value = float(
+            settings.get(self._cfg, "detector.diagnostics.saturation_threshold")
+        )
         values = gray if reference_mask is None else gray[reference_mask > 0]
         if values.size == 0:
             return 0.0
@@ -802,11 +804,11 @@ class PlateDetector(Detector):
         """
         if state == STATE_FILLED:
             return top_surface_z + float(
-                settings.get(self._part_cfg, "parca.delikler.dolu_cikinti_m")
+                settings.get(self._part_cfg, "part.holes.filled_protrusion_m")
             )
         if self._projection_plane == _PLANE_BOTTOM:
             return top_surface_z - float(
-                settings.get(self._part_cfg, "parca.delikler.derinlik_m")
+                settings.get(self._part_cfg, "part.holes.depth_m")
             )
         return top_surface_z
 
@@ -835,7 +837,7 @@ class PlateDetector(Detector):
         düzlemle kesilir ve bütün delik konumları sessizce kayardı.
         """
         surface = float(
-            settings.get(self._cell_cfg, "hucre.calisma_yuzeyi_yuksekligi_m")
+            settings.get(self._cell_cfg, "cell.work_surface_height_m")
         )
-        thickness_px = float(settings.get(self._part_cfg, "parca.govde.boyut_m")[2])
+        thickness_px = float(settings.get(self._part_cfg, "part.body.size_m")[2])
         return surface + thickness_px

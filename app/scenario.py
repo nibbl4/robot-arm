@@ -82,38 +82,38 @@ class Result:
 
     def report(self) -> dict[str, Any]:
         if not self.total_errors:
-            return {"durum": "hicbir delige inilmedi", "tur": self.round_no}
+            return {"status": "hicbir delige inilmedi", "round": self.round_no}
         return {
-            "tur": self.round_no,
-            "tamamlanan_tur": self.completed_rounds,
-            "tarama_basarisiz": self.failed_scans,
-            "dokunus": self.touch_record,
-            "basarisiz_dokunus": self.failed_touches,
-            "yanlis_delige_gidildi": self.wrong_hole_visits,
-            "eslesmeyen_dokunus": self.unmatched_touches,
-            "sebepler": dict(self.reasons),
+            "round": self.round_no,
+            "completed_rounds": self.completed_rounds,
+            "failed_scan_count": self.failed_scans,
+            "touches": self.touch_record,
+            "failed_touches": self.failed_touches,
+            "went_to_wrong_hole": self.wrong_hole_visits,
+            "unmatched_touches": self.unmatched_touches,
+            "reasons": dict(self.reasons),
             # --- §3 birincil ölçüt ---
-            "toplam_ortalama_sapma_mm": _rounded(self.total_errors, statistics.mean),
-            "toplam_medyan_sapma_mm": _rounded(self.total_errors, statistics.median),
-            "toplam_en_kotu_sapma_mm": _rounded(self.total_errors, max),
+            "total_mean_error_mm": _rounded(self.total_errors, statistics.mean),
+            "total_median_error_mm": _rounded(self.total_errors, statistics.median),
+            "total_worst_error_mm": _rounded(self.total_errors, max),
             # --- bileşenler ---
-            "hedef_ortalama_mm": _rounded(self.target_components, statistics.mean),
-            "hedef_en_kotu_mm": _rounded(self.target_components, max),
-            "kol_ortalama_mm": _rounded(self.arm_components, statistics.mean),
-            "kol_en_kotu_mm": _rounded(self.arm_components, max),
+            "target_mean_mm": _rounded(self.target_components, statistics.mean),
+            "target_worst_mm": _rounded(self.target_components, max),
+            "arm_mean_mm": _rounded(self.arm_components, statistics.mean),
+            "arm_worst_mm": _rounded(self.arm_components, max),
             # --- DİKEY bileşen (işaretli; negatif = bastırma) ---
-            "dikey_ortalama_mm": _rounded(self.vertical_errors, statistics.mean),
-            "dikey_en_derin_mm": _rounded(self.vertical_errors, min),
-            "dikey_en_yuksek_mm": _rounded(self.vertical_errors, max),
-            "dikey_mutlak_en_kotu_mm": _rounded(
+            "vertical_mean_mm": _rounded(self.vertical_errors, statistics.mean),
+            "vertical_deepest_mm": _rounded(self.vertical_errors, min),
+            "vertical_highest_mm": _rounded(self.vertical_errors, max),
+            "vertical_abs_worst_mm": _rounded(
                 [abs(value) for value in self.vertical_errors], max
             ),
-            "bastiran_inis": sum(1 for value in self.vertical_errors if value < 0.0),
+            "pressing_descents": sum(1 for value in self.vertical_errors if value < 0.0),
             # --- ikincil ölçütler (§3) ---
-            "delik_basina_sure_s": _rounded(self.hole_durations_s, statistics.mean, 2),
-            "tur_suresi_s": _rounded(self.round_durations_s, statistics.mean, 2),
+            "time_per_hole_s": _rounded(self.hole_durations_s, statistics.mean, 2),
+            "round_time_s": _rounded(self.round_durations_s, statistics.mean, 2),
             # Dağılım: --fixed-part ile koşulduğunda tekrarlanabilirliktir.
-            "sapma_std_mm": round(statistics.pstdev(self.total_errors), 4)
+            "error_std_mm": round(statistics.pstdev(self.total_errors), 4)
             if len(self.total_errors) > 1
             else None,
         }
@@ -130,8 +130,8 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     # Senaryo penceresiz koşar; GUI istenirse ayardan değil bayraktan gelir
     # çünkü bu bir ölçüm koşusudur, gösteri değil.
-    cell_cfg["simulasyon"]["gui"] = options.gui
-    cell_cfg["simulasyon"]["gercek_zamanli"] = options.gui
+    cell_cfg["simulation"]["gui"] = options.gui
+    cell_cfg["simulation"]["real_time"] = options.gui
 
     arm = factory.make_robot_driver(robot_cfg, cell_cfg)
     arm.connect()
@@ -148,7 +148,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     # onu bulmaya çalışır. İkisinin ayrı olması testin bütün anlamı —
     # aynı dosya olsaydı sistem kendi kendini doğrulamış olurdu.
     part_cfg = settings.load(
-        options.part or settings.get(scenario_cfg, "senaryo.parca")
+        options.part or settings.get(scenario_cfg, "scenario.part")
     )
     cell = Cell(
         arm=arm,
@@ -167,7 +167,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     log.event(
         _logger,
         "senaryo_basladi",
-        name=settings.get(scenario_cfg, "senaryo.ad"),
+        name=settings.get(scenario_cfg, "scenario.name"),
         round_no=options.rounds,
     )
 
@@ -233,7 +233,7 @@ def _measure_touches(
 
     Gerçek delik ADA göre değil KONUMA göre bulunur. Ad tabanlı eşleme,
     tarifin sahneyle aynı delik adlarını kullanmasını şart koşar; öğretme
-    modunun ürettiği tarifte (Faz B) adlar `delik_0`, `delik_1`... olur ve
+    modunun ürettiği tarifte (Faz B) adlar `hole_0`, `hole_1`... olur ve
     sahnenin `vida_0_0` adlarını tutmaz — tutması da BEKLENMEZ, öğretme
     sahnenin iç adlarını bilmez ve bilmemelidir. Ad eşlemesi kullanıldığında
     bu sessizce "hiçbir deliğe inilmedi" olarak görünüyordu: kol aslında üç
@@ -241,7 +241,7 @@ def _measure_touches(
     """
     truths = part_scene.holes()
     target_poses = {target.model_name: target.pose_in_world for target in scan_result.targets}
-    match_factor = float(settings.get(vision_cfg, "olcum.eslesme_yaricap_kati"))
+    match_factor = float(settings.get(vision_cfg, "measurement.match_radius_factor"))
 
     for touch_record in tour.touches:
         result.touch_record += 1
@@ -256,7 +256,7 @@ def _measure_touches(
             continue
 
         # Hedef olmaması gereken bir deliğe gidildi mi.
-        if actual.state != "bos" or actual.kind != "vida":
+        if actual.state != "empty" or actual.kind != "screw":
             result.wrong_hole_visits += 1
 
         true_xy = actual.center_pose_in_world.position_m[:2]
@@ -276,7 +276,7 @@ def _measure_touches(
 def _find_true_hole(touch_record: Any, truths: Any, match_factor: float) -> Any:
     """Ucun indiği noktaya en yakın gerçek deliği bulur.
 
-    Eşik delik yarıçapının katıdır (config/vision.yaml: olcum.eslesme_yaricap_kati).
+    Eşik delik yarıçapının katıdır (config/vision.yaml: measurement.match_radius_factor).
     Bu bir KALİTE ölçütü değil EŞLEME ölçütüdür: "bu iniş hangi deliğe aitti"
     sorusunu cevaplar, "iyi mi" sorusunu değil. Kalite ayrıca ölçülür — ikisi
     karıştırılırsa kötü bir sistem her inişi bir deliğe eşleyip iyi görünür.
@@ -308,8 +308,8 @@ def cycle_time_exceeded(
     (skills/tour.py), yani simülasyonda adım sayısı x dt. Makineden ve
     CI yükünden bağımsız; iki ayrı koşu birebir aynı sayıyı veriyor.
     """
-    limit = settings.if_present(scenario_cfg, "senaryo.azami_delik_basina_sure_s")
-    measured = report.get("delik_basina_sure_s")
+    limit = settings.if_present(scenario_cfg, "scenario.max_time_per_hole_s")
+    measured = report.get("time_per_hole_s")
     if limit is None or measured is None:
         return None
     return float(limit) if float(measured) > float(limit) else None
@@ -319,19 +319,19 @@ def _evaluate_target(
     report: dict[str, Any], vision_cfg: dict, scenario_cfg: dict
 ) -> int:
     """Hedefe ulaşıldı mı — çıkış kodu bunu bildirir."""
-    if "toplam_ortalama_sapma_mm" not in report:
+    if "total_mean_error_mm" not in report:
         return 1
 
-    target_avg = float(settings.get(vision_cfg, "olcum.hedef_ortalama_sapma_mm"))
-    target_worst = float(settings.get(vision_cfg, "olcum.hedef_en_kotu_sapma_mm"))
+    target_avg = float(settings.get(vision_cfg, "measurement.target_mean_error_mm"))
+    target_worst = float(settings.get(vision_cfg, "measurement.target_worst_error_mm"))
     exceeded_limit = cycle_time_exceeded(report, scenario_cfg)
     held = (
-        report["toplam_ortalama_sapma_mm"] <= target_avg
-        and report["toplam_en_kotu_sapma_mm"] <= target_worst
-        and report["basarisiz_dokunus"] == 0
-        and report["tarama_basarisiz"] == 0
-        and report["yanlis_delige_gidildi"] == 0
-        and report["eslesmeyen_dokunus"] == 0
+        report["total_mean_error_mm"] <= target_avg
+        and report["total_worst_error_mm"] <= target_worst
+        and report["failed_touches"] == 0
+        and report["failed_scan_count"] == 0
+        and report["went_to_wrong_hole"] == 0
+        and report["unmatched_touches"] == 0
         and exceeded_limit is None
     )
     log.event(
@@ -357,7 +357,7 @@ def _read_options(argv: Optional[list[str]]) -> argparse.Namespace:
         help="kaç tur koşulacak (her tur parçayı yeni bir poza koyar)",
     )
     parser.add_argument(
-        "--scenario", default="senaryo/delik_dolasma.yaml", help="senaryo tarif dosyası",
+        "--scenario", default="scenarios/hole_tour.yaml", help="senaryo tarif dosyası",
     )
     parser.add_argument(
         "--part",

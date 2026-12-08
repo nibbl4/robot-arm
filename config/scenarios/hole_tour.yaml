@@ -7,54 +7,54 @@
 # onun içindedir. Tarife döngü girdiği an YAML bir programlama diline
 # dönüşür ve "senaryo kod değil" iddiası çöker.
 
-senaryo:
-  ad: delik_dolasma
+scenario:
+  name: hole_tour
   # HÜCREDEKİ PARÇAYLA AYNI OLMAK ZORUNDA (config/cell.yaml, hucre.parca).
   # Burası tarifin beyanıdır — "hatta hangi ürün var"; cell.yaml ise sahneye
   # o parçayı koyar. İkisi ayrışırsa hiçbir şey patlamaz: dedektör yanlış
   # ölçüde bir plaka arar, kontur alan süzgecini geçemez ve tarama
   # 'oturtma_gecersiz' der. Faz 8'de tam bu oldu — kol küçüldü, parça
   # plaka_kucuk'e geçti, bu satır geride kaldı.
-  parca: parts/plaka_kucuk.yaml
+  part: parts/plate_small.yaml
 
-  adimlar:
-    - yetenek: tara
+  steps:
+    - skill: scan_part
       # Hangi tarama pozlarından bakılacak (cell.yaml'daki adlar).
       # Birden çok poz olması tek bir bakış geometrisine körleşmemek için:
       # plaka kenara yakın düştüğünde başka açıdan bakmak çözer.
-      tarama_pozlari: [tarama_merkez, tarama_yan, tarama_carpik]
+      scan_poses: [scan_center, scan_side, scan_tilted]
       # İlk poz hedef üretirse diğerlerine bakılmaz (çevrim süresi).
-      ilk_basarili_yeter: true
+      first_success_is_enough: true
 
-    - yetenek: hedefleri_dolas
-      her_hedefte:
-        yetenek: dokun
+    - skill: tour_targets
+      at_each_target:
+        skill: touch
 
         # Deliğin bu kadar üstünde yaklaşma noktası. İniş oradan DÜZ ÇİZGİ
         # ile yapılır; serbest yolda uç plakanın üstünden geçebilir.
-        yaklasma_yuksekligi_m: 0.06
+        approach_height_m: 0.06
 
         # Uç delik AĞZINDA durur, içine girmez (0.0). Vida sıkmıyoruz
         # (§2), temas göstermek yeterli. Gerçek tornavida ucu takıldığında
         # bu değer negatife çekilir.
-        inis_derinligi_m: 0.0
+        descent_depth_m: 0.0
 
         # Temas anında bekleme. Simülasyonda 0: bitti_mi() zaten kolun
         # sükûnete ermesini şart koşuyor. GERÇEK DONANIMDA sıfır bırakılmaz;
         # basılmış kol duruş anında salınır.
-        temas_bekleme_s: 0.0
+        contact_dwell_s: 0.0
 
         # Ucun yönelimi: roll=pi -> uç dik aşağı bakar (yatay plaka).
         # Eğik parçada bu değerler delik ekseninden türetilmeli.
-        uc_roll_pitch_rad: [3.14159265, 0.0]
+        tip_roll_pitch_rad: [3.14159265, 0.0]
 
         # Yaw kolun uzanma yönüne göre HESAPLANIR. Keyfi değil: ters
         # kinematik yerel bir çözücüdür, yaw hizalanmazsa bilek limite
         # dayanıp çözüm bulunamaz (ölçüldü, cell.yaml'daki not).
-        yaw_otomatik: true
+        auto_yaw: true
 
   # Bir delik düşerse: atla_devam_et | durdur
-  hata_davranisi: atla_devam_et
+  on_error: skip_and_continue
 
   # PROJE.md §4'ün üç hata sınıfı (Faz 11). Sınıflandırma burada, kodda
   # değil: hangi hatanın operatörü çağıracağı işten işe değişir. Aynı
@@ -62,39 +62,39 @@ senaryo:
   # kola dokunmasın, gel bak" demektir.
   #
   # Burada adı geçmeyen sebep KURTARILABİLİR sayılır (skills/errors.py).
-  hata_siniflari:
+  error_classes:
     # Atla, say, devam et. Sanayide olağan olaylar.
-    kurtarilabilir:
-      - varilamadi
-      - kalkamadi
-      - zaman_asimi
-      - bastirma_butcesi_asildi
+    recoverable:
+      - not_reached
+      - could_not_retract
+      - timeout
+      - press_budget_exceeded
 
     # OPERATÖRE SORULUR. Ortak yanları: tekrar denemek aynı sonucu verir,
     # çünkü sebep hücrede duran fiziksel bir durumdur — erişilemeyen bir
     # hedef, masada olmayan bir parça, yola girmiş bir engel.
-    mudahale:
-      - ik_cozumsuz
-      - limit_ihlali
-      - tespit_yok
-      - hedef_yok
-      - oturtma_gecersiz
-      - carpisma_riski
+    intervention:
+      - ik_unsolvable
+      - limit_violation
+      - no_detection
+      - no_target
+      - invalid_fit
+      - collision_risk
 
     # Dur ve kilitlen. Sürücüyle haberleşme bozulmuştur; sonraki her komut
     # bilinmeyen bir kola gider.
-    olumcul:
-      - surucu_hatasi
+    fatal:
+      - driver_error
 
   # Kapısız koşuda (app/scenario.py, CI, testler) müdahale sınıfı bir hatada
   # ne yapılacağı. `atla` bugünkü davranıştır ve varsayılan öyle kalmalı:
   # kapı eklenirken §3'ün ölçüm sayıları kıpırdamamalı.
-  otomatik_cevap: atla
+  auto_answer: skip
 
   # Operatör "yeniden dene" derse en fazla kaç kez. Sınırsız olsaydı
   # `otomatik_cevap: yeniden_dene` yazan bir tarif çevrimi sonsuz döngüye
   # sokardı. PROJE.md §4: "iki kez olmadıysa hata döner".
-  azami_yeniden_deneme: 2
+  max_retries: 2
 
   # KURTARILABİLİR sınıfta operatöre sorulmadan kaç kez denenecek.
   # §4 o sınıf için "tekrar dene, atla" diyor; 2026-09-09'a kadar kodda
@@ -111,7 +111,7 @@ senaryo:
   # salınımı, sönmemiş titreşim, biraz kaymış parça. 1 seçildi çünkü bedeli
   # bilinen ve küçük (başarısız bir dokunuşun süresi kadar), kazancı ise
   # ancak gerçek kolda ölçülebilir. Faz 16'da yeniden değerlendirilir.
-  azami_otomatik_deneme: 1
+  max_auto_attempts: 1
 
   # ÇEVRİM SÜRESİ REGRESYON SINIRI — delik başına, saniye.
   #
@@ -136,9 +136,9 @@ senaryo:
   # (skills/tour.py), yani simülasyonda adım sayısı x dt. Makineden ve
   # CI yükünden bağımsız, tekrarlanabilir — iki ayrı koşu birebir aynı
   # sayıyı verdi. Duvar saati olsaydı test CI'da kararsız olurdu.
-  azami_delik_basina_sure_s: 7.5
+  max_time_per_hole_s: 7.5
 
   # Her turun sonunda kol başlangıç duruşuna döner. Bilinen bir noktadan
   # başlamak ters kinematiği belirlenimci kılar; ölçümün tekrarlanabilirliği
   # buna bağlı.
-  tur_sonunda_baslangica_don: true
+  return_to_start_after_round: true

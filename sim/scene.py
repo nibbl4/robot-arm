@@ -32,8 +32,8 @@ from kinematics import frames
 
 _logger = logging.getLogger(__name__)
 
-STATE_EMPTY = "bos"
-STATE_FILLED = "dolu"
+STATE_EMPTY = "empty"
+STATE_FILLED = "filled"
 
 
 @dataclass(frozen=True)
@@ -62,22 +62,22 @@ class Hole:
     state: str
 
 
-DEFECT_NOT_DRILLED = "acilmamis"
-DEFECT_SHIFTED = "kaymis"  # değer: parça x ekseninde metre cinsinden kayma
-DEFECT_OVERSIZED = "buyuk"  # değer: yarıçap çarpanı
+DEFECT_NOT_DRILLED = "not_drilled"
+DEFECT_SHIFTED = "shifted"  # değer: parça x ekseninde metre cinsinden kayma
+DEFECT_OVERSIZED = "oversized"  # değer: yarıçap çarpanı
 
 
 def _read_defects(
     records: Sequence[dict[str, Any]],
 ) -> dict[tuple[int, int], tuple[str, float]]:
-    """[{satir_sutun: [r, c], tur: ..., deger: ...}] -> {(r, c): (tur, deger)}."""
+    """[{row_col: [r, c], tur: ..., deger: ...}] -> {(r, c): (tur, deger)}."""
     result: dict[tuple[int, int], tuple[str, float]] = {}
     for record in records:
-        round_no = str(record["tur"])
+        round_no = str(record["type"])
         if round_no not in (DEFECT_NOT_DRILLED, DEFECT_SHIFTED, DEFECT_OVERSIZED):
             raise ValueError(f"bilinmeyen kusur turu: {round_no}")
-        row, col = record["satir_sutun"]
-        result[(int(row), int(col))] = (round_no, float(record.get("deger", 0.0)))
+        row, col = record["row_col"]
+        result[(int(row), int(col))] = (round_no, float(record.get("value", 0.0)))
     return result
 
 
@@ -104,14 +104,14 @@ class PartScene:
         self._filled_set = {
             (int(row), int(col))
             for row, col in settings.if_present(
-                part_cfg, "simulasyon.delikler.dolu_olanlar", []
+                part_cfg, "simulation.holes.filled_ones", []
             )
         }
         # Kasıtlı kusurlar: kalite kontrolün yakalaması gereken test verisi.
         # `dolu_olanlar` gibi yalnız simülasyona aittir; gerçek hücrede
         # kusuru parça getirir, biz çizmeyiz.
         self._defects = _read_defects(
-            settings.if_present(part_cfg, "simulasyon.kusurlar", []) or []
+            settings.if_present(part_cfg, "simulation.defects", []) or []
         )
         self._body_id: Optional[int] = None
         self._part_pose_in_world: Optional[Pose] = None
@@ -122,7 +122,7 @@ class PartScene:
         # ölçüm tek bir yerleşimi yüz kez ölçmüş olurdu. Tohum burada verildiği
         # için tekrarlanabilirlik korunur: aynı tohum aynı **diziyi** üretir.
         self._picker = random.Random(
-            settings.if_present(part_cfg, "simulasyon.yerlesim.tohum")
+            settings.if_present(part_cfg, "simulation.placement.seed")
         )
 
     # --- sim ayarları -----------------------------------------------------
@@ -145,11 +145,11 @@ class PartScene:
         gömülmez; eksikse cell.yaml'dan AyarHatasi gelir, sessiz varsayılan
         yoktur.
         """
-        value = settings.if_present(self._cfg, f"simulasyon.{path}")
+        value = settings.if_present(self._cfg, f"simulation.{path}")
         if value is not None:
             return value
         return settings.get(
-            self._cell_cfg, f"hucre.parca.simulasyon_varsayilanlari.{path}"
+            self._cell_cfg, f"cell.part.simulation_defaults.{path}"
         )
 
     def set_defects(
@@ -184,7 +184,7 @@ class PartScene:
         log.event(
             _logger,
             "parca_yerlesti",
-            name=settings.get(self._cfg, "parca.ad"),
+            name=settings.get(self._cfg, "part.name"),
             position_m=self._part_pose_in_world.position_m,
             hole_count=len(self._holes),
             empty_hole=len(self.empty_holes()),
@@ -235,13 +235,13 @@ class PartScene:
         """
         picker = self._picker
 
-        x_min, x_max = self._sim_setting("yerlesim.rastgele.x_araligi_m")
-        y_min, y_max = self._sim_setting("yerlesim.rastgele.y_araligi_m")
+        x_min, x_max = self._sim_setting("placement.random.x_range_m")
+        y_min, y_max = self._sim_setting("placement.random.y_range_m")
         # Yaw aralığı yerleşimin değil PARÇANIN bilgisidir (besleme yönü) ve
         # eşleştirici de aynı aralığı öncel olarak kullanır. Aynı sayı iki
         # yerde durursa biri güncellenip diğeri unutulur, ölçüm sessizce
         # anlamsızlaşır.
-        yaw_min, yaw_max = settings.get(self._cfg, "parca.yonelim_onceli.yaw_araligi_rad")
+        yaw_min, yaw_max = settings.get(self._cfg, "part.orientation_prior.yaw_range_rad")
 
         return Pose.from_rpy(
             [
@@ -254,13 +254,13 @@ class PartScene:
 
     def _make_body(self, pose_in_world: Pose) -> int:
         half_size = [
-            dimension / 2.0 for dimension in settings.get(self._cfg, "parca.govde.boyut_m")
+            dimension / 2.0 for dimension in settings.get(self._cfg, "part.body.size_m")
         ]
         collision = self._client.createCollisionShape(pb.GEOM_BOX, halfExtents=half_size)
         visual = self._client.createVisualShape(
             pb.GEOM_BOX,
             halfExtents=half_size,
-            rgbaColor=self._sim_setting("govde.renk_rgba"),
+            rgbaColor=self._sim_setting("body.color_rgba"),
         )
 
         # Delikler ve vida başları gövdenin çocuk şekilleridir; tek gövde
@@ -268,7 +268,7 @@ class PartScene:
         child_visuals, child_positions = self._hole_visuals()
 
         return self._client.createMultiBody(
-            baseMass=float(self._sim_setting("govde.kutle_kg")),
+            baseMass=float(self._sim_setting("body.mass_kg")),
             baseCollisionShapeIndex=collision,
             baseVisualShapeIndex=visual,
             basePosition=pose_in_world.position_m,
@@ -297,10 +297,10 @@ class PartScene:
         gerçek hayatta olmayan bir ipucu vermiş olurduk ve kimlik atamayı
         test etmek yerine kandırırdık.
         """
-        depth = float(settings.get(self._cfg, "parca.delikler.derinlik_m"))
-        protrusion = float(settings.get(self._cfg, "parca.delikler.dolu_cikinti_m"))
-        empty_color = self._sim_setting("delikler.renk_rgba")
-        filled_color = self._sim_setting("delikler.dolu_renk_rgba")
+        depth = float(settings.get(self._cfg, "part.holes.depth_m"))
+        protrusion = float(settings.get(self._cfg, "part.holes.filled_protrusion_m"))
+        empty_color = self._sim_setting("holes.color_rgba")
+        filled_color = self._sim_setting("holes.filled_color_rgba")
         top_surface_z = self._body_thickness_m() / 2.0
 
         visuals: list[int] = []
@@ -320,7 +320,7 @@ class PartScene:
                     # dedektör yarım bir delik görüyordu (ölçüldü, 8.3 mm,
                     # 'hatali'). Çocuk şekil listesi hizalı kalmak zorunda
                     # olduğu için şekil duruyor ama binde bir yarıçapta.
-                    color = self._sim_setting("govde.renk_rgba")
+                    color = self._sim_setting("body.color_rgba")
                     filled = False
                     height = depth
                     radius *= 0.001
@@ -386,7 +386,7 @@ class PartScene:
 
         Durum MODELE AİT DEĞİLDİR ve bilerek orada tutulmaz: gerçek üretimde
         hangi deliğin dolu olduğu önceden bilinmez, görüntüden gelir.
-        simulasyon.delikler.dolu_olanlar sahnenin test verisidir — gerçek
+        simulation.holes.filled_ones sahnenin test verisidir — gerçek
         hücrede karşılığı yoktur, tıpkı parçayı ışınlamak gibi. Parça
         tarifinin simulasyon.* bölümünde durmasının sebebi budur.
         """
@@ -397,7 +397,7 @@ class PartScene:
     # --- küçük yardımcılar ------------------------------------------------
 
     def _body_thickness_m(self) -> float:
-        return float(settings.get(self._cfg, "parca.govde.boyut_m")[2])
+        return float(settings.get(self._cfg, "part.body.size_m")[2])
 
     def _center_height_m(self) -> float:
         """Plaka merkezinin dünya z'si: çalışma yüzeyi + yarım kalınlık.
@@ -408,7 +408,7 @@ class PartScene:
         sayı tek yerde durduğu için ikisi ayrışamaz.
         """
         surface = float(
-            settings.get(self._cell_cfg, "hucre.calisma_yuzeyi_yuksekligi_m")
+            settings.get(self._cell_cfg, "cell.work_surface_height_m")
         )
         return surface + self._body_thickness_m() / 2.0
 
@@ -446,9 +446,9 @@ class Chessboard:
         self._client = client
         self._body_id_of: Optional[int] = None
 
-        inner_corners = settings.get(calibration_cfg, "ic_kose")
+        inner_corners = settings.get(calibration_cfg, "inner_corners")
         self._inner_corners = (int(inner_corners[0]), int(inner_corners[1]))
-        self._square_m = float(settings.get(calibration_cfg, "kare_m"))
+        self._square_m = float(settings.get(calibration_cfg, "square_m"))
         # İç köşe sayısı kare sayısının bir eksiğidir: 9x6 iç köşe = 10x7 kare.
         self._square_count = (self._inner_corners[0] + 1, self._inner_corners[1] + 1)
 
@@ -477,12 +477,12 @@ class Chessboard:
 
         gen = self._square_count[0] * self._square_m
         load_height = self._square_count[1] * self._square_m
-        thickness_px = float(settings.get(self._cfg, "taban_kalinligi_m"))
+        thickness_px = float(settings.get(self._cfg, "base_thickness_m"))
 
         base = self._client.createVisualShape(
             pb.GEOM_BOX,
             halfExtents=[gen / 2.0, load_height / 2.0, thickness_px / 2.0],
-            rgbaColor=settings.get(self._cfg, "acik_renk_rgba"),
+            rgbaColor=settings.get(self._cfg, "light_color_rgba"),
         )
         visuals, positions = self._square_visuals(gen, load_height, thickness_px)
 
@@ -523,8 +523,8 @@ class Chessboard:
         self, gen: float, load_height: float, thickness_px: float
     ) -> tuple[list[int], list[tuple[float, float, float]]]:
         """Koyu kareler tabanın üstüne, satranç düzeninde oturur."""
-        dark_color = settings.get(self._cfg, "koyu_renk_rgba")
-        relief = float(settings.get(self._cfg, "kare_kabartmasi_m"))
+        dark_color = settings.get(self._cfg, "dark_color_rgba")
+        relief = float(settings.get(self._cfg, "square_relief_m"))
 
         visuals: list[int] = []
         positions: list[tuple[float, float, float]] = []

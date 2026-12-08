@@ -5,7 +5,7 @@ Araç (app/measure_kinematics.py) tam taramayı 1000 turda koşar; bu dosya ayn�
 test aracın kendi fonksiyonunu çağırır, yoksa ikisi zamanla ayrışır.
 
 Testin işi "çözücü iyi mi" demek değil, BOZULMAYI yakalamaktır. Eşikler
-config/robot.yaml içindeki ik.dogrulama.esikler altındadır ve ölçüldükten
+config/robot.yaml içindeki ik.verification.thresholds altındadır ve ölçüldükten
 sonra yazılmıştır.
 
 Ayrıca kinematik metotların sözleşmesi sınanır: bunlar saf hesaptır — kolu
@@ -54,8 +54,8 @@ def scan(arm: RobotDriver, robot_cfg: dict) -> dict:
     return perform_scan(
         arm,
         robot_cfg,
-        round_count=int(settings.get(robot_cfg, "ik.dogrulama.test_tur_sayisi")),
-        random_seed=int(settings.get(robot_cfg, "ik.dogrulama.rastgele_tohumu")),
+        round_count=int(settings.get(robot_cfg, "ik.verification.test_round_count")),
+        random_seed=int(settings.get(robot_cfg, "ik.verification.random_seed")),
     )
 
 
@@ -68,11 +68,11 @@ def test_forward_kinematics_matches_live_pose(arm: RobotDriver, robot_cfg: dict)
     Bu test iki büyüklüğün aynı çerçevede ve aynı uç ofsetiyle hesaplandığını
     doğrular. Ayrışsalardı bütün ölçüm sessizce yanlış olurdu.
     """
-    configuration = list(settings.get(robot_cfg, "robot.baslangic_eklem_acilari_rad"))
+    configuration = list(settings.get(robot_cfg, "robot.start_joint_angles_rad"))
     computed = arm.forward_kinematics(configuration)
     live = arm.get_state().tip_pose_in_robot_base
 
-    tolerance_m = float(settings.get(robot_cfg, "ik.kabul_mesafesi_m"))
+    tolerance_m = float(settings.get(robot_cfg, "ik.accept_distance_m"))
     assert computed.position_distance_m(live) < tolerance_m
 
 
@@ -96,7 +96,7 @@ def test_kinematic_query_does_not_move_arm(arm: RobotDriver, robot_cfg: dict) ->
     # iki ölçüm arasında fizik kendiliğinden işler ve eklem açıları sayısal
     # gürültü kadar (~1e-8 rad) oynar. Sorulan soru "kol yerinden oynadı mı",
     # ölçütü de projenin kendi eklem toleransıdır.
-    tolerance_rad = float(settings.get(robot_cfg, "hareket.eklem_tolerans_rad"))
+    tolerance_rad = float(settings.get(robot_cfg, "motion.joint_tolerance_rad"))
     assert all(
         abs(new - old) < tolerance_rad
         for new, old in zip(after.joint_angles_rad, before.joint_angles_rad)
@@ -120,7 +120,7 @@ def test_unsolved_query_leaves_driver_intact(arm: RobotDriver) -> None:
 def test_joint_limits_consistent_with_urdf(arm: RobotDriver, robot_cfg: dict) -> None:
     """Etkin limitler eklem sayısı kadardır ve alt < ust olur."""
     limits = arm.joint_limits_rad()
-    assert len(limits) == len(settings.get(robot_cfg, "robot.baslangic_eklem_acilari_rad"))
+    assert len(limits) == len(settings.get(robot_cfg, "robot.start_joint_angles_rad"))
     assert all(lower < upper for lower, upper in limits)
 
 
@@ -128,7 +128,7 @@ def test_joint_limits_consistent_with_urdf(arm: RobotDriver, robot_cfg: dict) ->
 
 
 def test_sweep_measures_both_strategies(scan: dict, robot_cfg: dict) -> None:
-    round_count = int(settings.get(robot_cfg, "ik.dogrulama.test_tur_sayisi"))
+    round_count = int(settings.get(robot_cfg, "ik.verification.test_round_count"))
     assert set(scan) == {FAR_SEED, NEAR_SEED}
     assert all(strategy.round_no == round_count for strategy in scan.values())
 
@@ -170,7 +170,7 @@ def test_cold_seed_finds_same_configuration(scan: dict) -> None:
     seçimi açık bir karar hâline gelmiş demektir.
     """
     for name in (FAR_SEED, NEAR_SEED):
-        worst = scan[name].report()["durus_sicramasi_rad_en_kotu"]
+        worst = scan[name].report()["posture_jump_rad_worst"]
         assert worst == 0.0, f"{name}: duruş sıçraması {worst} rad"
 
 
@@ -181,8 +181,8 @@ def test_sweep_same_seed_same_result(
     recheck = perform_scan(
         arm,
         robot_cfg,
-        round_count=int(settings.get(robot_cfg, "ik.dogrulama.test_tur_sayisi")),
-        random_seed=int(settings.get(robot_cfg, "ik.dogrulama.rastgele_tohumu")),
+        round_count=int(settings.get(robot_cfg, "ik.verification.test_round_count")),
+        random_seed=int(settings.get(robot_cfg, "ik.verification.random_seed")),
     )
     for name in (FAR_SEED, NEAR_SEED):
         assert recheck[name].report() == scan[name].report()

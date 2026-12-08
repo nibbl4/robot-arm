@@ -151,7 +151,7 @@ def marks(scan: Any, model: Any) -> list[drawing.Mark]:
         )
 
     for detection in pose_fit.unmatched_detections:
-        state = detection.attributes.get("durum", STATE_EMPTY)
+        state = detection.attributes.get("status", STATE_EMPTY)
         marks.append(
             drawing.Mark(detection.pose_in_world.position_m, f"? {state}", drawing.CLASS_UNMATCHED)
         )
@@ -184,10 +184,10 @@ def panel_lines(
         scan_line += f" · {scan.used_scan_pose}"
 
     lines: list[tuple[str, str]] = [
-        ("tur", f"{round_number} / {round_count}"),
+        ("round", f"{round_number} / {round_count}"),
         ("bulunan delik", str(summary.found_holes)),
-        ("islenen", str(summary.processed)),
-        ("atlanan", str(summary.skipped_count())),
+        ("processed", str(summary.processed)),
+        ("skipped", str(summary.skipped_count())),
         ("", ""),
         ("ortalama sapma", _mm(summary.mean_error_mm)),
         ("en kotu sapma", _mm(summary.worst_error_mm)),
@@ -195,12 +195,12 @@ def panel_lines(
         ("", ""),
         ("cevrim suresi", f"{summary.round_duration_s:.2f} s"),
         ("delik basina", _seconds(summary.time_per_hole_s)),
-        ("tarama", scan_line),
+        ("scan", scan_line),
     ]
 
     if summary.skipped_items:
         lines.append(("", ""))
-        lines.append(("atlananlar", ""))
+        lines.append(("skipped_list", ""))
         lines.extend((f"  {name}", reason) for name, reason in summary.skipped_items)
 
     # Sebep histogramı. `OperatorOzeti.sebepler` 2026-10-20'ye kadar HİÇ
@@ -210,7 +210,7 @@ def panel_lines(
     # "neyin baskın olduğu" sorusunu bir bakışta cevaplar.
     if summary.reasons:
         lines.append(("", ""))
-        lines.append(("sebepler", ""))
+        lines.append(("reasons", ""))
         lines.extend(
             (f"  {reason}", str(count)) for reason, count in _reason_order(summary.reasons)
         )

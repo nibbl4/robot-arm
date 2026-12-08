@@ -39,12 +39,12 @@ from kinematics import frames
 from vision.detector import KIND_HOLE, KIND_PART, Detection
 
 # Öğretme neden başarısız — operatör ekranına aynen çıkar.
-REASON_OK = "tamam"
-REASON_NO_PLATE = "plaka_yok"
-REASON_NO_HOLES = "delik_yok"
-REASON_YAW_OUT_OF_RANGE = "yaw_aralik_disi"
-REASON_TOO_FEW_ROUNDS = "tur_yetersiz"
-REASON_SPREAD_TOO_LARGE = "sacilma_buyuk"
+REASON_OK = "ok"
+REASON_NO_PLATE = "no_plate"
+REASON_NO_HOLES = "no_holes"
+REASON_YAW_OUT_OF_RANGE = "yaw_out_of_range"
+REASON_TOO_FEW_ROUNDS = "too_few_rounds"
+REASON_SPREAD_TOO_LARGE = "spread_too_large"
 
 
 @dataclass
@@ -69,7 +69,7 @@ class MeasuredHole:
     olculen_cap_m: tespit alanından çıkan çap. Tarife GİRMEZ — oraya
         operatörün kumpas değeri yazılır. Çapraz kontroldür: ikisi
         uyuşmuyorsa ya yanlış parça masadadır ya ölçek yanlıştır.
-    ad: eşleştirme kimliği. `delik_0`, `delik_1`, ... biçimindedir ve TİPİ
+    ad: eşleştirme kimliği. `hole_0`, `hole_1`, ... biçimindedir ve TİPİ
         TAŞIMAZ — elle yazılmış tariflerdeki `vida_0_0` / `pim_0_0` kalıbının
         aksine. Sebebi: ad bir kimliktir, tip ise sonradan beyan edilen ve
         değişebilen bir bilgidir. Ad tipi taşısaydı operatör bir deliği pim
@@ -133,7 +133,7 @@ def to_plate_frame(
             (
                 local.position_m[0],
                 local.position_m[1],
-                float(detection.attributes.get("cap_m", 0.0)),
+                float(detection.attributes.get("diameter_m", 0.0)),
             )
         )
     return plate_pose_in_world, tuple(points)
@@ -173,17 +173,17 @@ def is_symmetric(
     örüntünün 180° dönmüş hâline gidebilir ve **sapma ölçüsünde bu hiç
     görünmez**: her delik bir deliğe oturur, yalnız YANLIŞ olanına.
 
-    Tolerans eşleştiricinin `azami_artik_m`'si ile aynı olmalı (3 mm):
+    Tolerans eşleştiricinin `max_residual_m`'si ile aynı olmalı (3 mm):
     orada "aynı delik" sayılan mesafe budur ve simetri testi daha sıkı
     olsaydı, eşleştiricinin belirsiz bulacağı bir parçayı biz simetrik
     saymazdık.
 
     Tek delikli ya da boş örüntü simetrik SAYILMAZ: orada zaten yönelim
-    çözülemez ve öğretme `asgari_delik` eşiğinde reddedilir.
+    çözülemez ve öğretme `min_holes` eşiğinde reddedilir.
 
     İKİ DELİKLİ ÖRÜNTÜ HER ZAMAN SİMETRİKTİR ve bu matematiksel bir
     gerçektir, kusur değil: iki nokta kendi orta noktasına göre daima
-    örtüşür. `eslestirici.asgari_tespit_sayisi` 2 olduğu için iki delikli
+    örtüşür. `matcher.min_detections` 2 olduğu için iki delikli
     bir parça öncelsiz öğretilirse uyarı DAİMA çıkar — doğrusu da budur,
     iki delikten yönelim çözülemez.
     """
@@ -233,7 +233,7 @@ def merge(
 ) -> TeachingResult:
     """Turların delik ölçümlerini kümeleyip tek bir tarif listesine indirger.
 
-    Turlar arası eşleme en yakın komşuyladır ve eşik `azami_artik_m`'dir —
+    Turlar arası eşleme en yakın komşuyladır ve eşik `max_residual_m`'dir —
     eşleştiricinin kullandığı sayının aynısı (3 mm). Delik yarıçapından (6 mm)
     küçük olduğu için gürültüye rahat, komşu deliğe kapalıdır.
 
@@ -241,11 +241,11 @@ def merge(
     sonuç ölçümlerin geliş sırasına bağlı olur — iki ölçüm birbirinden
     eşikten uzaksa hiçbir sıralama onları aynı deliğe koyamaz. Kusur değil,
     yöntemin matematiksel sınırı. Bu yüzden config/vision.yaml'daki
-    `ogretme.esikler.azami_sacilma_mm`, `eslestirici.azami_artik_m`'nin
+    `teaching.thresholds.max_spread_mm`, `matcher.max_residual_m`'nin
     yarısından küçük tutulur. Ölçülen saçılma 0.084 mm, yani o bölgeye hiç
     girilmiyor (marj ~18 kat).
 
-    `asgari_gorulme_orani` altında kalan kümeler ATILIR. Sebebi: tek bir
+    `min_sighting_ratio` altında kalan kümeler ATILIR. Sebebi: tek bir
     karede beliren bir yansıma ya da gölge de küme kurar. Gerçek bir delik
     her turda görünür; bir kez görünen şey delik değildir. Bu eleme olmadan
     öğretilen tarife hayalet delik girer ve kol boşluğa iner.
@@ -258,7 +258,7 @@ def merge(
     deliğin y'leri gürültü yüzünden birbirine eşit çıkmıyor (-0.040024 /
     -0.039998 / -0.039968 m), dolayısıyla karşılaştırma daha ilk alanda
     biter ve x hiç devreye girmez — sıra deliklerin gerçek dizilişini değil
-    gürültünün sırasını yansıtır. y bu yüzden `azami_artik_m` genişliğinde
+    gürültünün sırasını yansıtır. y bu yüzden `max_residual_m` genişliğinde
     bir banda yuvarlanır: o eşikten yakın iki delik zaten aynı delik sayılır,
     yani banttan dar bir satır ayrımı hiçbir durumda anlamlı olamaz.
     """
@@ -298,7 +298,7 @@ def merge(
         max_spread = max(max_spread, spread)
         holes.append(
             MeasuredHole(
-                name=f"delik_{idx}",
+                name=f"hole_{idx}",
                 center_xy_in_part_m=center,
                 sightings=len(cluster.members),
                 spread_m=spread,
@@ -325,7 +325,7 @@ def to_recipe(
 ) -> dict[str, Any]:
     """Ölçüm sonucunu config/parts/*.yaml biçimine çevirir.
 
-    Delikler `ek_delikler` listesinde AÇIKÇA durur ve `izgara` null'dır:
+    Delikler `extra_holes` listesinde AÇIKÇA durur ve `izgara` null'dır:
     gerçek plakada delikler ızgarada olmak zorunda değildir. Bu biçim mevcut
     hatta değişiklik gerektirmeden geçer — common/part_model.py ızgara
     yoksa boş liste döndürür ve eşleştirici satır/sütun bilgisine hiç bakmaz.
@@ -336,36 +336,36 @@ def to_recipe(
     ayrımının işe yaradığının kanıtıdır.
     """
     return {
-        "parca": {
-            "ad": name,
-            "govde": {"boyut_m": list(declaration["boyut_m"])},
-            "delikler": {
-                "cap_m": declaration["cap_m"],
-                "derinlik_m": declaration["derinlik_m"],
-                "dolu_cikinti_m": declaration["dolu_cikinti_m"],
+        "part": {
+            "name": name,
+            "body": {"size_m": list(declaration["size_m"])},
+            "holes": {
+                "diameter_m": declaration["diameter_m"],
+                "depth_m": declaration["depth_m"],
+                "filled_protrusion_m": declaration["filled_protrusion_m"],
                 # Izgara YOK: konumlar ölçüldü, türetilmedi.
-                "izgara": None,
-                "varsayilan_tip": declaration["varsayilan_tip"],
-                "tipler": kinds,
-                "ozel_tipler": [],
-                "ek_delikler": [
+                "grid": None,
+                "default_kind": declaration["default_kind"],
+                "kinds": kinds,
+                "special_kinds": [],
+                "extra_holes": [
                     {
-                        "ad": hole.name,
-                        "merkez_parcada_m": [
+                        "name": hole.name,
+                        "center_in_part_m": [
                             round(hole.center_xy_in_part_m[0], 6),
                             round(hole.center_xy_in_part_m[1], 6),
                         ],
-                        "tip": declaration["tip_atamalari"].get(
-                            hole.name, declaration["varsayilan_tip"]
+                        "kind": declaration["kind_assignments"].get(
+                            hole.name, declaration["default_kind"]
                         ),
                     }
                     for hole in result.holes
                 ],
             },
-            "yonelim_onceli": {
-                "yaw_araligi_rad": (
-                    list(declaration["yaw_araligi_rad"])
-                    if declaration["yaw_araligi_rad"] is not None
+            "orientation_prior": {
+                "yaw_range_rad": (
+                    list(declaration["yaw_range_rad"])
+                    if declaration["yaw_range_rad"] is not None
                     else None
                 )
             },

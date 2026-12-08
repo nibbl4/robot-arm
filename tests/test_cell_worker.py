@@ -31,13 +31,13 @@ requires_qt = pytest.mark.skipif(not _HAS_QT, reason="PySide6 kurulu degil")
 @pytest.fixture(scope="module")
 def cfgs() -> dict:
     cell_cfg = settings.load("cell.yaml")
-    cell_cfg["simulasyon"]["gui"] = False
+    cell_cfg["simulation"]["gui"] = False
     return {
         "robot_cfg": {},
-        "hucre_cfg": cell_cfg,
+        "cell_cfg": cell_cfg,
         "vision_cfg": {},
         "senaryo_cfg": {},
-        "parca_cfg": {},
+        "part_cfg": {},
     }
 
 
@@ -47,10 +47,10 @@ def _worker(cfgs: dict):
 
     return CellWorker(
         cfgs["robot_cfg"],
-        cfgs["hucre_cfg"],
+        cfgs["cell_cfg"],
         cfgs["vision_cfg"],
         cfgs["senaryo_cfg"],
-        cfgs["parca_cfg"],
+        cfgs["part_cfg"],
     )
 
 
@@ -85,11 +85,11 @@ def test_constructor_spawns_no_process(cfgs) -> None:
 
 @requires_qt
 def test_stop_budget_read_from_config(cfgs) -> None:
-    """Kodda sabit sayı yok: bütçe `operator.azami_durdurma_suresi_s`'den."""
+    """Kodda sabit sayı yok: bütçe `operator.max_stop_duration_s`'den."""
     worker = _worker(cfgs)
     try:
         assert worker._max_stop_s == float(
-            settings.get(cfgs["hucre_cfg"], "operator.azami_durdurma_suresi_s")
+            settings.get(cfgs["cell_cfg"], "operator.max_stop_duration_s")
         )
     finally:
         _release_worker(worker)
@@ -107,10 +107,10 @@ def test_answer_goes_to_gate_queue_not_request_queue(cfgs) -> None:
     """
     worker = _worker(cfgs)
     try:
-        worker.reply(4, "devam")
+        worker.reply(4, "resume")
 
         assert worker._gate_queue.get(timeout=2) == (
-            cell_process.REQUEST_ANSWER, 4, "devam",
+            cell_process.REQUEST_ANSWER, 4, "resume",
         )
         with pytest.raises(queue.Empty):
             worker._request_queue.get(timeout=0.3)
@@ -224,17 +224,17 @@ def _feed_pump(worker, messages, alive: bool = True, shutdown_message: bool = Tr
         queue_obj.put(message)
 
     emitted: list[tuple] = []
-    worker.ready.connect(lambda s: emitted.append(("hazir", s)))
+    worker.ready.connect(lambda s: emitted.append(("ready", s)))
     worker.calibration.connect(
-        lambda g, d, s: emitted.append(("kalibrasyon", g, d, s))
+        lambda g, d, s: emitted.append(("calibration", g, d, s))
     )
     worker.round_finished.connect(lambda p: emitted.append(("tur_bitti", p)))
-    worker.waiting_state.connect(lambda j, s: emitted.append(("bekliyor", j, s)))
+    worker.waiting_state.connect(lambda j, s: emitted.append(("waiting", j, s)))
     worker.asked.connect(
         lambda j, signal_box, m, s: emitted.append(("soruldu", j, signal_box, m, s))
     )
-    worker.answered.connect(lambda j, k: emitted.append(("cevaplandi", j, k)))
-    worker.rounds_done.connect(lambda: emitted.append(("bitti",)))
+    worker.answered.connect(lambda j, k: emitted.append(("answered", j, k)))
+    worker.rounds_done.connect(lambda: emitted.append(("done",)))
     worker.failed.connect(lambda m: emitted.append(("basarisiz", m)))
 
     worker._process = _FakeProcess(alive)
@@ -251,10 +251,10 @@ def test_messages_reach_correct_signals(cfgs) -> None:
             worker,
             [
                 (cell_process.MESSAGE_READY, 3.5),
-                (cell_process.MESSAGE_CALIBRATION, True, "gecti", [("a", "b")]),
-                (cell_process.MESSAGE_WAITING, 1, ("devam", "durdur")),
-                (cell_process.MESSAGE_QUESTION, 2, "ulasilamaz", "d3", ("atla",)),
-                (cell_process.MESSAGE_ANSWERED, 2, "atla"),
+                (cell_process.MESSAGE_CALIBRATION, True, "passed", [("a", "b")]),
+                (cell_process.MESSAGE_WAITING, 1, ("resume", "stop")),
+                (cell_process.MESSAGE_QUESTION, 2, "ulasilamaz", "d3", ("skip",)),
+                (cell_process.MESSAGE_ANSWERED, 2, "skip"),
                 (cell_process.MESSAGE_ROUND, "paket-yerine-gecen"),
                 (cell_process.MESSAGE_FINISHED,),
             ],
@@ -263,12 +263,12 @@ def test_messages_reach_correct_signals(cfgs) -> None:
 
         names = [y[0] for y in emitted]
         assert names == [
-            "hazir", "kalibrasyon", "bekliyor", "soruldu", "cevaplandi",
-            "tur_bitti", "bitti",
+            "ready", "calibration", "waiting", "soruldu", "answered",
+            "tur_bitti", "done",
         ]
-        assert emitted[0] == ("hazir", 3.5)
-        assert emitted[2] == ("bekliyor", 1, ("devam", "durdur"))
-        assert emitted[3] == ("soruldu", 2, "ulasilamaz", "d3", ("atla",))
+        assert emitted[0] == ("ready", 3.5)
+        assert emitted[2] == ("waiting", 1, ("resume", "stop"))
+        assert emitted[3] == ("soruldu", 2, "ulasilamaz", "d3", ("skip",))
         assert emitted[5] == ("tur_bitti", "paket-yerine-gecen")
     finally:
         _release_worker(worker)
@@ -288,7 +288,7 @@ def test_unknown_message_does_not_kill_pump(cfgs, caplog) -> None:
             )
 
         assert "bilinmeyen_cevrim_mesaji" in caplog.text
-        assert [y[0] for y in emitted] == ["bitti"]
+        assert [y[0] for y in emitted] == ["done"]
     finally:
         _release_worker(worker)
 
@@ -395,7 +395,7 @@ def test_waiting_message_keeps_stop_budget(cfgs) -> None:
         start = worker._stop_started_s
         _feed_pump(
             worker,
-            [(cell_process.MESSAGE_WAITING, 1, ("devam", "durdur"))],
+            [(cell_process.MESSAGE_WAITING, 1, ("resume", "stop"))],
             alive=False,
         )
         assert worker._stop_started_s == start
@@ -439,7 +439,7 @@ def test_stop_latency_measured(wait_s: float) -> None:
     mekanizmayı kullanıyor ama ayrı bir kapı (`KanalKapisi`) üzerinden ve
     ayrı bir kuyruk düzeniyle; ölçüm tekrarlanmadan "aynıdır" denmez.
 
-    DÖRT AYRI AN ÖLÇÜLÜYOR (`bekleme_s`) ve bu şart: gecikme, durdurmaya
+    DÖRT AYRI AN ÖLÇÜLÜYOR (`wait_s`) ve bu şart: gecikme, durdurmaya
     basıldığı anın kare render'ı içinde nereye denk geldiğine bağlı. Tek
     andan ölçmek, hep aynı yere denk gelen bir ölçümü "üst sınır" sanmak
     olurdu — ilk koşuda beş tekrarın hepsi 0.171-0.182 s çıktı, çünkü hepsi
@@ -474,22 +474,22 @@ def test_stop_latency_measured(wait_s: float) -> None:
     render + görüntü işleme hattı. İkisi aynı iş değil.
 
     KABUL ÖLÇÜTÜ: gecikme ayardaki zorlama
-    bütçesinin (`operator.azami_durdurma_suresi_s`) altında kalmalı, yoksa
+    bütçesinin (`operator.max_stop_duration_s`) altında kalmalı, yoksa
     yumuşak durdurma pratikte hiç tutmuyor ve her durdurma `terminate()`'e
     yükseliyor demektir — bağlantı her seferinde ölür.
 
     Ölçülen şey SÜREÇLER ARASI gecikme: olay kurulduğu an ile çocuğun
-    `operator_durdurdu` sebebiyle kapanan turu bildirdiği an arası.
+    `stopped_by_operator` sebebiyle kapanan turu bildirdiği an arası.
     """
     import multiprocessing
 
-    scenario_cfg = settings.load("senaryo/delik_dolasma.yaml")
+    scenario_cfg = settings.load("scenarios/hole_tour.yaml")
     cell_cfg = settings.load("cell.yaml")
-    cell_cfg["simulasyon"]["gui"] = False
-    cell_cfg["simulasyon"]["gercek_zamanli"] = False
+    cell_cfg["simulation"]["gui"] = False
+    cell_cfg["simulation"]["real_time"] = False
     robot_cfg = settings.load("robot.yaml")
     vision_cfg = settings.load("vision.yaml")
-    part_cfg = settings.load(settings.get(scenario_cfg, "senaryo.parca"))
+    part_cfg = settings.load(settings.get(scenario_cfg, "scenario.part"))
 
     context = multiprocessing.get_context("spawn")
     request_queue = context.Queue()
@@ -530,7 +530,7 @@ def test_stop_latency_measured(wait_s: float) -> None:
                 raise AssertionError(f"cocuk hata verdi: {message[1]}")
 
         print(f"\nOLCULEN durdurma gecikmesi ({wait_s} s sonra): {delay_s:.3f} s")
-        max_s = float(settings.get(cell_cfg, "operator.azami_durdurma_suresi_s"))
+        max_s = float(settings.get(cell_cfg, "operator.max_stop_duration_s"))
         assert delay_s < max_s, (
             f"durdurma gecikmesi {delay_s:.3f} s, zorlama butcesi {max_s} s -- "
             "yumusak durdurma pratikte tutmuyor"

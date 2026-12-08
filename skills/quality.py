@@ -29,25 +29,25 @@ from common.part_model import HoleModel, PartModel
 from vision.detector import STATE_FAULTY
 from vision.matcher import Fit
 
-VERDICT_PASS = "gecti"
-VERDICT_FAIL = "kaldi"
-VERDICT_RECHECK = "tekrar_bak"
+VERDICT_PASS = "passed"
+VERDICT_FAIL = "failed"
+VERDICT_RECHECK = "recheck"
 
 # Bir deliğin bulgusu. TAMAM dışındakiler kusur ya da belirsizliktir.
-FINDING_OK = "tamam"
-FINDING_NOT_DRILLED = "acilmamis"  # görüntüde hiç delik yok
-FINDING_SHIFTED = "kaymis"  # delik var ama tarifteki yerinde değil
-FINDING_BAD_DIAMETER = "cap_hatali"
-FINDING_WRONG_CONTENT = "ici_yanlis"  # pim eksik / vida deliği dolu
-FINDING_UNCERTAIN = "belirsiz"  # tespit var ama güvenilmez
+FINDING_OK = "ok"
+FINDING_NOT_DRILLED = "not_drilled"  # görüntüde hiç delik yok
+FINDING_SHIFTED = "shifted"  # delik var ama tarifteki yerinde değil
+FINDING_BAD_DIAMETER = "wrong_diameter"
+FINDING_WRONG_CONTENT = "wrong_content"  # pim eksik / vida deliği dolu
+FINDING_UNCERTAIN = "uncertain"  # tespit var ama güvenilmez
 
 _DEFECTS = (FINDING_NOT_DRILLED, FINDING_SHIFTED, FINDING_BAD_DIAMETER, FINDING_WRONG_CONTENT)
 
-REASON_INVALID_FIT = "oturtma_gecersiz"
-REASON_AMBIGUOUS_IDENTITY = "kimlik_belirsiz"
-REASON_SATURATION = "doygunluk"
-REASON_GLOBAL_ERROR = "genel_sapma"
-REASON_OK = "tamam"
+REASON_INVALID_FIT = "invalid_fit"
+REASON_AMBIGUOUS_IDENTITY = "ambiguous_identity"
+REASON_SATURATION = "saturation"
+REASON_GLOBAL_ERROR = "global_error"
+REASON_OK = "ok"
 
 
 @dataclass(frozen=True)
@@ -76,7 +76,7 @@ class QualityVerdict:
         return tuple(b for b in self.findings if b.finding in _DEFECTS)
 
     def summary(self) -> str:
-        """Operatör için tek satır: 'KALDI: vida_1_2 acilmamis, pim_0_0 ici_yanlis'."""
+        """Operatör için tek satır: 'KALDI: screw_1_2 not_drilled, pin_0_0 wrong_content'."""
         if self.verdict == VERDICT_PASS:
             return "GECTI"
         if self.verdict == VERDICT_RECHECK:
@@ -99,7 +99,7 @@ def evaluate(
         (simülasyonda pimi eksik parçaların %20'sine "geçti" denmişti).
     """
     if saturation_ratio is not None and saturation_ratio > float(
-        settings.get(vision_cfg, "kalite.azami_doygunluk_orani")
+        settings.get(vision_cfg, "quality.max_saturation_ratio")
     ):
         return QualityVerdict(VERDICT_RECHECK, (), REASON_SATURATION)
     if not pose_fit.valid:
@@ -107,17 +107,17 @@ def evaluate(
         # kusuru değil, o yüzden tek tek bulgu üretilmez.
         return QualityVerdict(VERDICT_RECHECK, (), REASON_INVALID_FIT)
 
-    max_shift_m = float(settings.get(vision_cfg, "kalite.azami_kayma_m"))
-    max_diameter_ratio = float(settings.get(vision_cfg, "kalite.azami_cap_sapmasi_orani"))
-    diameter_factor = float(settings.get(vision_cfg, "kalite.cap_olcum_katsayisi"))
+    max_shift_m = float(settings.get(vision_cfg, "quality.max_shift_m"))
+    max_diameter_ratio = float(settings.get(vision_cfg, "quality.max_diameter_error_ratio"))
+    diameter_factor = float(settings.get(vision_cfg, "quality.diameter_measurement_factor"))
     absolute_diameter_ratio = float(
-        settings.get(vision_cfg, "kalite.azami_mutlak_cap_sapmasi_orani")
+        settings.get(vision_cfg, "quality.max_absolute_diameter_error_ratio")
     )
-    min_peer_count = int(settings.get(vision_cfg, "kalite.cap_es_asgari_sayisi"))
+    min_peer_count = int(settings.get(vision_cfg, "quality.min_diameter_peers"))
     peer_diameter_mm = _peer_diameter_mm(pose_fit, min_peer_count)
-    expected_state = settings.get(vision_cfg, "kalite.beklenen_durum")
-    search_m = float(settings.get(vision_cfg, "kalite.kayip_arama_yaricapi_m"))
-    min_confidence = float(settings.get(vision_cfg, "dedektor.delik.asgari_guven"))
+    expected_state = settings.get(vision_cfg, "quality.expected_state")
+    search_m = float(settings.get(vision_cfg, "quality.missing_search_radius_m"))
+    min_confidence = float(settings.get(vision_cfg, "detector.hole.min_confidence"))
 
     # Konum, deliğin KENDİSİ dışarıda bırakılarak ölçülür: kaymış tek bir
     # delik en küçük kareler çözümünü kendine doğru çeker ve komşularına da
@@ -133,7 +133,7 @@ def evaluate(
             continue
 
         detection = matched.detection
-        diameter_mm = float(detection.attributes.get("cap_m", 0.0)) * 1000.0
+        diameter_mm = float(detection.attributes.get("diameter_m", 0.0)) * 1000.0
         error_mm = shift_m[hole.name] * 1000.0
 
         if detection.state() == STATE_FAULTY or detection.confidence < min_confidence:
@@ -188,7 +188,7 @@ def evaluate(
 
     return _decide_verdict(
         tuple(findings), pose_fit,
-        float(settings.get(vision_cfg, "kalite.genel_sapma_orani")),
+        float(settings.get(vision_cfg, "quality.global_error_ratio")),
     )
 
 
@@ -233,7 +233,7 @@ def _peer_diameter_mm(pose_fit: Fit, min_count: int) -> dict[tuple[float, str], 
     """
     groups: dict[tuple[float, str], list[float]] = {}
     for matched in pose_fit.matches:
-        diameter = float(matched.detection.attributes.get("cap_m", 0.0)) * 1000.0
+        diameter = float(matched.detection.attributes.get("diameter_m", 0.0)) * 1000.0
         if diameter > 0.0:
             key = (matched.model.diameter_m, matched.detection.state())
             groups.setdefault(key, []).append(diameter)

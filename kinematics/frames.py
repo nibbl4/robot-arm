@@ -29,7 +29,7 @@ IDENTITY = Pose(position_m=(0.0, 0.0, 0.0), orientation_quat=(0.0, 0.0, 0.0, 1.0
 def collides(outer_pose: Pose, inner_pose: Pose) -> Pose:
     """İki dönüşümü zincirler.
 
-    carp(uc_pozu_dunyada, kamera_pozu_ucta) -> kamera_pozu_dunyada
+    carp(uc_pozu_dunyada, kamera_pozu_ucta) -> camera_pose_in_world
 
     Yani ikinci argüman, birincinin çerçevesinde ifade edilmiştir; sonuç
     birincinin çerçevesinin üstündedir.
@@ -44,7 +44,7 @@ def collides(outer_pose: Pose, inner_pose: Pose) -> Pose:
 def inverse(pose: Pose) -> Pose:
     """Dönüşümün tersini verir.
 
-    ters(kamera_pozu_dunyada) -> dünyayı kamera çerçevesine taşıyan dönüşüm.
+    ters(camera_pose_in_world) -> dünyayı kamera çerçevesine taşıyan dönüşüm.
     """
     inverse_quat = _quat_conjugate(pose.orientation_quat)
     rotated_position = _rotate(inverse_quat, pose.position_m)
@@ -66,7 +66,7 @@ def express_in_frame(pose_in_parent_frame: Pose, target_frame_pose_in_parent: Po
 def transform_point(pose: Pose, point_m: Sequence[float]) -> tuple[float, float, float]:
     """Tek bir noktayı dönüşümden geçirir (yönelimi olmayan koordinat için).
 
-    nokta_donustur(kamera_pozu_dunyada, nokta_kamerada) -> nokta_dunyada
+    nokta_donustur(camera_pose_in_world, nokta_kamerada) -> nokta_dunyada
     """
     rotated = _rotate(pose.orientation_quat, point_m)
     return tuple(float(k + d) for k, d in zip(pose.position_m, rotated))

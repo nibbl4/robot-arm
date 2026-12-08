@@ -32,22 +32,22 @@ from vision import projection
 _logger = logging.getLogger(__name__)
 
 # İşaret sınıfları. Renkleri ayar dosyasından gelir; burada yalnız ad vardır.
-CLASS_TARGET = "hedef"
-CLASS_SKIPPED = "atlanan"
-CLASS_MISSING = "eksik"
-CLASS_UNMATCHED = "eslesmeyen"
+CLASS_TARGET = "target"
+CLASS_SKIPPED = "skipped"
+CLASS_MISSING = "missing"
+CLASS_UNMATCHED = "unmatched"
 # Kalite denetimi sınıfları (Faz 20). Üç renk üç cevaptır: sağlam, kusurlu,
 # emin değilim. "Yok" (açılmamış delik) çarpıyla çizilir: oraya baktık ve
 # delik GÖRMEDİK.
-CLASS_QUALITY_OK = "kalite_tamam"
-CLASS_QUALITY_DEFECT = "kalite_kusur"
-CLASS_QUALITY_UNCERTAIN = "kalite_belirsiz"
-CLASS_QUALITY_NONE = "kalite_yok"
+CLASS_QUALITY_OK = "quality_ok"
+CLASS_QUALITY_DEFECT = "quality_defect"
+CLASS_QUALITY_UNCERTAIN = "quality_uncertain"
+CLASS_QUALITY_NONE = "quality_none"
 # Önizleme sınıfları (Faz 18 PR 4): operatör ölçümden ÖNCE kameranın ne
 # gördüğüne bakar. Çevrim ekranındaki sınıflar orada anlamsızdır — daha
 # ortada bir model, bir hedef ya da bir atlama sebebi yoktur.
-CLASS_PLATE = "plaka"
-CLASS_CANDIDATE = "aday"
+CLASS_PLATE = "plate"
+CLASS_CANDIDATE = "candidate"
 
 
 @dataclass(frozen=True)
@@ -110,9 +110,9 @@ def draw_marks(
     atlanır, ekran çizilmeye devam eder.
     """
     canvas = frame_color.copy()
-    radius = int(settings.get(drawing_cfg, "isaret.yaricap_px"))
-    thickness_px = int(settings.get(drawing_cfg, "isaret.kalinlik"))
-    shift = settings.get(drawing_cfg, "isaret.etiket_kaymasi_px")
+    radius = int(settings.get(drawing_cfg, "mark.radius_px"))
+    thickness_px = int(settings.get(drawing_cfg, "mark.thickness"))
+    shift = settings.get(drawing_cfg, "mark.label_offset_px")
     # Yerleşmiş etiket kutuları; yenisi çakışırsa aşağı kaydırılır.
     placed: list[tuple[int, int, int, int]] = []
 
@@ -174,17 +174,17 @@ def _draw_number(
     parlaklığından (BT.601) verilir, renk adından değil; ayardaki renk
     değişirse rakam kendiliğinden uyar.
     """
-    r = int(settings.get(drawing_cfg, "isaret.numara_yaricap_px"))
-    shift = settings.get(drawing_cfg, "isaret.numara_kaymasi_px")
-    scale = float(settings.get(drawing_cfg, "isaret.numara_yazi_olcegi"))
-    thickness_px = int(settings.get(drawing_cfg, "isaret.numara_yazi_kalinligi"))
+    r = int(settings.get(drawing_cfg, "mark.number_radius_px"))
+    shift = settings.get(drawing_cfg, "mark.number_offset_px")
+    scale = float(settings.get(drawing_cfg, "mark.number_font_scale"))
+    thickness_px = int(settings.get(drawing_cfg, "mark.number_font_thickness"))
     centered = (center[0] + int(shift[0]), center[1] + int(shift[1]))
 
     cv2.circle(canvas, centered, r, color, -1, lineType=cv2.LINE_AA)
-    cv2.circle(canvas, centered, r, _color(drawing_cfg, "numara_cerceve"), 1, lineType=cv2.LINE_AA)
+    cv2.circle(canvas, centered, r, _color(drawing_cfg, "number_border"), 1, lineType=cv2.LINE_AA)
 
     brightness = 0.114 * color[0] + 0.587 * color[1] + 0.299 * color[2]
-    text_color = _color(drawing_cfg, "numara_koyu" if brightness > 150 else "numara_acik")
+    text_color = _color(drawing_cfg, "number_dark" if brightness > 150 else "number_light")
     text = str(int(no))
     (width, height), base = cv2.getTextSize(
         text, cv2.FONT_HERSHEY_SIMPLEX, scale, thickness_px
@@ -216,10 +216,10 @@ def _draw_label(
     yeni etiketi satır satır aşağı kaydırmak. Operatör ekranında okunmayan
     bir etiket, olmayan etikettir.
     """
-    scale = float(settings.get(drawing_cfg, "yazi.olcek"))
-    thickness_px = int(settings.get(drawing_cfg, "yazi.kalinlik"))
-    line_h = int(settings.get(drawing_cfg, "yazi.satir_yuksekligi_px"))
-    padding = int(settings.get(drawing_cfg, "isaret.etiket_dolgusu_px"))
+    scale = float(settings.get(drawing_cfg, "text.scale"))
+    thickness_px = int(settings.get(drawing_cfg, "text.thickness"))
+    line_h = int(settings.get(drawing_cfg, "text.line_height_px"))
+    padding = int(settings.get(drawing_cfg, "mark.label_padding_px"))
 
     (width, height), base = cv2.getTextSize(
         text, cv2.FONT_HERSHEY_SIMPLEX, scale, thickness_px
@@ -258,10 +258,10 @@ def _write_with_strip(
     if x2 <= x1 or y2 <= y1:
         return
 
-    opacity = float(settings.get(drawing_cfg, "isaret.etiket_serit_saydamligi"))
+    opacity = float(settings.get(drawing_cfg, "mark.label_strip_opacity"))
     strip_area = np.full_like(
         canvas[y1:y2, x1:x2],
-        np.array(_color(drawing_cfg, "arka_plan"), dtype=np.uint8),
+        np.array(_color(drawing_cfg, "background"), dtype=np.uint8),
     )
     canvas[y1:y2, x1:x2] = cv2.addWeighted(
         canvas[y1:y2, x1:x2], 1.0 - opacity, strip_area, opacity, 0.0
@@ -285,8 +285,8 @@ def needed_height(
     büyür ya satır gizler. Çağıran bunu görüntü yüksekliğiyle birlikte
     max()'a sokar (app/panel.py).
     """
-    clearance = int(settings.get(drawing_cfg, "yazi.kenar_boslugu_px"))
-    line_h = int(settings.get(drawing_cfg, "yazi.satir_yuksekligi_px"))
+    clearance = int(settings.get(drawing_cfg, "text.margin_px"))
+    line_h = int(settings.get(drawing_cfg, "text.line_height_px"))
     y = clearance + line_h
     if title_text:
         y += int(line_h * 1.6)
@@ -309,15 +309,15 @@ def draw_panel(
     Değeri boş bırakılan ve etiketi ile başlayan satır uyarı sayılır ve
     uyarı renginde çizilir — operatörün gözünün ilk gideceği yer orası olsun.
     """
-    width_px = int(settings.get(drawing_cfg, "panel_genisligi_px"))
-    clearance = int(settings.get(drawing_cfg, "yazi.kenar_boslugu_px"))
-    line_h = int(settings.get(drawing_cfg, "yazi.satir_yuksekligi_px"))
-    scale = float(settings.get(drawing_cfg, "yazi.olcek"))
-    thickness_px = int(settings.get(drawing_cfg, "yazi.kalinlik"))
+    width_px = int(settings.get(drawing_cfg, "panel_width_px"))
+    clearance = int(settings.get(drawing_cfg, "text.margin_px"))
+    line_h = int(settings.get(drawing_cfg, "text.line_height_px"))
+    scale = float(settings.get(drawing_cfg, "text.scale"))
+    thickness_px = int(settings.get(drawing_cfg, "text.thickness"))
 
     canvas = np.full(
         (height_px, width_px, 3),
-        np.array(_color(drawing_cfg, "arka_plan"), dtype=np.uint8),
+        np.array(_color(drawing_cfg, "background"), dtype=np.uint8),
         dtype=np.uint8,
     )
 
@@ -325,7 +325,7 @@ def draw_panel(
     if title_text:
         cv2.putText(
             canvas, title_text, (clearance, y), cv2.FONT_HERSHEY_SIMPLEX,
-            scale * 1.15, _color(drawing_cfg, "baslik"), thickness_px + 1, lineType=cv2.LINE_AA,
+            scale * 1.15, _color(drawing_cfg, "title"), thickness_px + 1, lineType=cv2.LINE_AA,
         )
         y += int(line_h * 1.6)
 
@@ -340,7 +340,7 @@ def draw_panel(
             cv2.putText(
                 canvas, f"+{len(lines) - order} satir gizlendi",
                 (clearance, height_px - clearance), cv2.FONT_HERSHEY_SIMPLEX,
-                scale, _color(drawing_cfg, "uyari"), thickness_px, lineType=cv2.LINE_AA,
+                scale, _color(drawing_cfg, "warning"), thickness_px, lineType=cv2.LINE_AA,
             )
             break
         if not label and not value:
@@ -348,7 +348,7 @@ def draw_panel(
             continue
 
         warning = label.startswith("!")
-        color = _color(drawing_cfg, "uyari" if warning else "yazi")
+        color = _color(drawing_cfg, "warning" if warning else "text")
         cv2.putText(
             canvas, label.lstrip("!"), (clearance, y), cv2.FONT_HERSHEY_SIMPLEX,
             scale, color, thickness_px, lineType=cv2.LINE_AA,
@@ -439,5 +439,5 @@ def _draw_cross(
 
 def _color(drawing_cfg: dict[str, Any], name: str) -> tuple[int, int, int]:
     """Ayardaki BGR üçlüsü. Renkler koda gömülmez (PROJE.md §4)."""
-    value = settings.get(drawing_cfg, f"renkler.{name}")
+    value = settings.get(drawing_cfg, f"colors.{name}")
     return (int(value[0]), int(value[1]), int(value[2]))

@@ -52,8 +52,8 @@ from driver.base import DriverError, IKUnsolvable, Pose, RobotDriver  # noqa: E4
 _logger = logging.getLogger("app.measure_kinematics")
 
 # Tohumlama ilkelerinin adları. Rapor anahtarlarında da bunlar kullanılır.
-FAR_SEED = "uzak_tohum"
-NEAR_SEED = "yakin_tohum"
+FAR_SEED = "far_seed"
+NEAR_SEED = "near_seed"
 
 # Çalışma alanı kırılımında kaç kuşak olacağı. Kuşak SINIRLARI sabit değildir:
 # örneklenen yarıçapların dilimlerinden türetilir, böylece kuşaklar bu kola ve
@@ -96,13 +96,13 @@ class Strategy:
 
     def report(self) -> dict[str, Any]:
         report: dict[str, Any] = {
-            "tur": self.round_no,
-            "cozumsuz": self.unsolved,
-            "cozumsuz_orani": round(self.unsolved_ratio(), 4),
+            "round": self.round_no,
+            "unsolved": self.unsolved,
+            "unsolved_ratio": round(self.unsolved_ratio(), 4),
         }
-        report.update(_distribution("konum_mm", self.position_errors_mm))
-        report.update(_distribution("yonelim_mrad", self.orientation_errors_mrad))
-        report.update(_distribution("durus_sicramasi_rad", self.configuration_jumps_rad))
+        report.update(_distribution("position_mm", self.position_errors_mm))
+        report.update(_distribution("orientation_mrad", self.orientation_errors_mrad))
+        report.update(_distribution("posture_jump_rad", self.configuration_jumps_rad))
         return report
 
     def bands(self) -> list[dict[str, Any]]:
@@ -134,11 +134,11 @@ class Strategy:
             if bucket:
                 output.append(
                     {
-                        "yaricap_alt_m": round(lower, 3),
-                        "yaricap_ust_m": round(bounds[order], 3),
+                        "radius_low_m": round(lower, 3),
+                        "radius_high_m": round(bounds[order], 3),
                         "adet": len(bucket),
-                        "ortalama_mm": round(statistics.fmean(bucket), 5),
-                        "en_kotu_mm": round(max(bucket), 5),
+                        "mean_mm": round(statistics.fmean(bucket), 5),
+                        "worst_mm": round(max(bucket), 5),
                     }
                 )
             lower = bounds[order]
@@ -153,9 +153,9 @@ def _distribution(prefix: str, values: Sequence[float]) -> dict[str, float]:
     # p95 için indeks: en az bir eleman kalacak biçimde kırpılır.
     p95_index = min(len(ordered) - 1, int(len(ordered) * 0.95))
     return {
-        f"{prefix}_ortalama": round(statistics.fmean(ordered), 5),
+        f"{prefix}_mean": round(statistics.fmean(ordered), 5),
         f"{prefix}_p95": round(ordered[p95_index], 5),
-        f"{prefix}_en_kotu": round(ordered[-1], 5),
+        f"{prefix}_worst": round(ordered[-1], 5),
     }
 
 
@@ -232,8 +232,8 @@ def perform_scan(
     hem regresyon testinde koşar, iki ayrı uygulama olmaz.
     """
     limits = arm.joint_limits_rad()
-    start_configuration = list(settings.get(robot_cfg, "robot.baslangic_eklem_acilari_rad"))
-    noise_rad = float(settings.get(robot_cfg, "ik.dogrulama.yakin_tohum_gurultusu_rad"))
+    start_configuration = list(settings.get(robot_cfg, "robot.start_joint_angles_rad"))
+    noise_rad = float(settings.get(robot_cfg, "ik.verification.near_seed_noise_rad"))
 
     maker = random.Random(random_seed)
     strategies = {FAR_SEED: Strategy(FAR_SEED), NEAR_SEED: Strategy(NEAR_SEED)}
@@ -266,9 +266,9 @@ def evaluate_thresholds(strategies: dict[str, Strategy], robot_cfg: dict[str, An
     Eşik tanımlı değilse ölçüm yine raporlanır ve geçmiş sayılır — eşikler
     ilk kez ÖLÇTÜKTEN sonra yazılır.
     """
-    thresholds = settings.if_present(robot_cfg, "ik.dogrulama.esikler", None)
+    thresholds = settings.if_present(robot_cfg, "ik.verification.thresholds", None)
     if not thresholds:
-        log.warning(_logger, "esik_tanimsiz", reason="ik.dogrulama.esikler bos")
+        log.warning(_logger, "esik_tanimsiz", reason="ik.verification.thresholds bos")
         return []
 
     exceeding: list[str] = []
@@ -276,12 +276,12 @@ def evaluate_thresholds(strategies: dict[str, Strategy], robot_cfg: dict[str, An
         strategy_threshold = settings.get(thresholds, name)
         report = strategy.report()
         measured_ones = (
-            ("konum_mm_en_kotu", report.get("konum_mm_en_kotu", 0.0),
-             float(settings.get(strategy_threshold, "azami_konum_sapmasi_m")) * 1000.0),
-            ("yonelim_mrad_en_kotu", report.get("yonelim_mrad_en_kotu", 0.0),
-             float(settings.get(strategy_threshold, "azami_yonelim_sapmasi_rad")) * 1000.0),
-            ("cozumsuz_orani", report["cozumsuz_orani"],
-             float(settings.get(strategy_threshold, "azami_cozumsuz_orani"))),
+            ("position_mm_worst", report.get("position_mm_worst", 0.0),
+             float(settings.get(strategy_threshold, "max_position_error_m")) * 1000.0),
+            ("orientation_mrad_worst", report.get("orientation_mrad_worst", 0.0),
+             float(settings.get(strategy_threshold, "max_orientation_error_rad")) * 1000.0),
+            ("unsolved_ratio", report["unsolved_ratio"],
+             float(settings.get(strategy_threshold, "max_unsolved_ratio"))),
         )
         for dimension, measured, limit in measured_ones:
             if measured > limit:
@@ -308,14 +308,14 @@ def main() -> int:
     log.setup(settings.get(cell_cfg, "log"))
 
     # Ölçüm penceresiz ve gerçek zamansız koşar; kol zaten hiç hareket etmiyor.
-    cell_cfg["simulasyon"]["gui"] = False
-    cell_cfg["simulasyon"]["gercek_zamanli"] = False
+    cell_cfg["simulation"]["gui"] = False
+    cell_cfg["simulation"]["real_time"] = False
 
-    round_count = options.rounds or int(settings.get(robot_cfg, "ik.dogrulama.tur_sayisi"))
+    round_count = options.rounds or int(settings.get(robot_cfg, "ik.verification.round_count"))
     random_seed = (
         options.seed
         if options.seed is not None
-        else int(settings.get(robot_cfg, "ik.dogrulama.rastgele_tohumu"))
+        else int(settings.get(robot_cfg, "ik.verification.random_seed"))
     )
 
     arm = factory.make_robot_driver(robot_cfg, cell_cfg)

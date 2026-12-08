@@ -12,7 +12,7 @@ sabit işaret (satranç tahtası) görülür ve zincirden işaretin DÜNYA pozu
 hesaplanır:
 
     işaret_dünyada = taban_dünyada · flanş_tabanda · kamera_flansta · işaret_kamerada
-                       (ayar)        (koldan)       (el_goz.yaml)     (solvePnP)
+                       (ayar)        (koldan)       (hand_eye.yaml)     (solvePnP)
 
 Bugünkü sonuç, referanstaki aynı poza ait sonuçla karşılaştırılır. Fark
 büyümüşse zincirin bir halkası oynamıştır — braket, kamera vidası ya da kolun
@@ -28,12 +28,12 @@ yetenek katmanı cv2 bilmez (PROJE.md §4). Kontrol, diğer iki kalibrasyon
 aracıyla aynı katmanda ve aynı kalıpta durur.
 
 **EŞİK UYDURULMAZ.** Kalibrasyonun kendi ölçülmüş saçılmasının katıdır
-(config/cell.yaml → kalibrasyon.kontrol.esik_kati). Kontrol "iyi mi" demez,
+(config/cell.yaml → calibration.check.threshold_factor). Kontrol "iyi mi" demez,
 "DEĞİŞTİ Mİ" der; eşiğin dayanağı da o yüzden bir kalite hedefi değil,
 ölçümün kendi gürültüsüdür.
 
-**REFERANS YOKSA KONTROL GEÇMEZ.** `config/calib/kontrol_referansi.yaml`
-bulunamazsa sonuç `referans_yok`'tur ve seans HAZIR'a geçmez. Sessizce
+**REFERANS YOKSA KONTROL GEÇMEZ.** `config/calib/check_reference.yaml`
+bulunamazsa sonuç `no_reference`'tur ve seans HAZIR'a geçmez. Sessizce
 "tamam" demek, kalibre edilmemiş bir hücreyi kalibre sanmaktır
 (common/calibration.py'nin doktrini).
 """
@@ -66,10 +66,10 @@ from skills.gate import Decision  # noqa: E402
 
 _logger = logging.getLogger("app.calibration_check")
 
-STATUS_PASSED = "gecti"
-STATUS_ERROR_GREW = "sapma_buyudu"
-STATUS_NO_REFERENCE = "referans_yok"
-STATUS_MARKER_NOT_SEEN = "isaret_gorulmedi"
+STATUS_PASSED = "passed"
+STATUS_ERROR_GREW = "error_grew"
+STATUS_NO_REFERENCE = "no_reference"
+STATUS_MARKER_NOT_SEEN = "marker_not_seen"
 
 
 @dataclass(frozen=True)
@@ -132,8 +132,8 @@ def check(
     Kapı verilmezse davranış eskisiyle BİREBİR aynıdır: ölçüm araçları ve
     testler kapısız çağırmaya devam eder.
     """
-    check_cfg = settings.get(cell_cfg, "kalibrasyon.kontrol")
-    budget_s = float(settings.get(check_cfg, "butce_s"))
+    check_cfg = settings.get(cell_cfg, "calibration.check")
+    budget_s = float(settings.get(check_cfg, "budget_s"))
 
     reference = reference if reference is not None else calibration.read_check_reference()
     if reference is None:
@@ -156,20 +156,20 @@ def check(
     errors_mm: list[float] = []
 
     try:
-        for record in reference["pozlar"]:
-            measured = context.measure(record["kamera_pozu_dunyada"])
+        for record in reference["poses"]:
+            measured = context.measure(record["camera_pose_in_world"])
             if measured is None:
                 continue
             errors_mm.append(
-                1000.0 * measured.position_distance_m(record["isaret_pozu_dunyada"])
+                1000.0 * measured.position_distance_m(record["marker_pose_in_world"])
             )
     finally:
         # Kontrol düşse de tahta masada bırakılmaz.
         context.remove_marker()
 
     duration_s = arm.get_state().timestamp_s - start_s
-    pose_count = len(reference["pozlar"])
-    minimum_value = int(settings.get(check_cfg, "asgari_poz"))
+    pose_count = len(reference["poses"])
+    minimum_value = int(settings.get(check_cfg, "min_poses"))
 
     if len(errors_mm) < minimum_value:
         log.error(
@@ -182,8 +182,8 @@ def check(
         )
 
     threshold_mm = (
-        1000.0 * float(reference["el_goz_artik_m"])
-        * float(settings.get(check_cfg, "esik_kati"))
+        1000.0 * float(reference["hand_eye_residual_m"])
+        * float(settings.get(check_cfg, "threshold_factor"))
     )
     worst = max(errors_mm)
     result = CheckResult(
@@ -245,15 +245,15 @@ class _CheckContext:
         if target is not None:
             # Simülasyonda tahtayı sahne koyar; gerçek hücrede operatör koymuştur.
             target.place(
-                _pose_from_settings(settings.get(cell_cfg, "kalibrasyon.ic.poz_dunyada"))
+                _pose_from_settings(settings.get(cell_cfg, "calibration.intrinsics.pose_in_world"))
             )
-        calib_cfg = settings.get(cell_cfg, "kalibrasyon.ic")
+        calib_cfg = settings.get(cell_cfg, "calibration.intrinsics")
         return cls(
             arm, camera, cell_cfg, intrinsics,
-            tuple(settings.get(calib_cfg, "ic_kose")),
+            tuple(settings.get(calib_cfg, "inner_corners")),
             calibration.object_points(calib_cfg),
             camera_in_flange,
-            _pose_from_settings(settings.get(cell_cfg, "hucre.robot_tabani_dunyada")),
+            _pose_from_settings(settings.get(cell_cfg, "cell.robot_base_in_world")),
             target,
             gate,
         )
@@ -322,7 +322,7 @@ class _CheckContext:
         if solution is None:
             return None
 
-        # ZİNCİR: taban(ayar) · flanş(kol) · kamera(el_goz.yaml) · işaret(solvePnP)
+        # ZİNCİR: taban(ayar) · flanş(kol) · kamera(hand_eye.yaml) · işaret(solvePnP)
         marker_in_camera = frames.from_matrix(solution[0], np.asarray(solution[1]).ravel())
         flange_in_world = frames.collides(self._base_in_world, flange_in_base)
         camera_in_world = frames.collides(flange_in_world, self._camera_in_flange)
@@ -340,12 +340,12 @@ def check_poses(cell_cfg: dict[str, Any]) -> list[Pose]:
     köşesindeki kaymayı görürdü.
 
     Poz sayısı 60 saniyelik bütçeden gelir (config/cell.yaml
-    kalibrasyon.kontrol.poz_sayisi) ve o sayı ÖLÇÜLEREK belirlenmiştir.
+    calibration.check.pose_count) ve o sayı ÖLÇÜLEREK belirlenmiştir.
     """
-    calib_cfg = settings.get(cell_cfg, "kalibrasyon.ic")
-    board_pose = _pose_from_settings(settings.get(calib_cfg, "poz_dunyada"))
+    calib_cfg = settings.get(cell_cfg, "calibration.intrinsics")
+    board_pose = _pose_from_settings(settings.get(calib_cfg, "pose_in_world"))
     all_items = calibrate_intrinsics.camera_poses(calib_cfg, board_pose, cell_cfg)
-    requested = int(settings.get(cell_cfg, "kalibrasyon.kontrol.poz_sayisi"))
+    requested = int(settings.get(cell_cfg, "calibration.check.pose_count"))
     if requested >= len(all_items):
         return all_items
     step = len(all_items) / requested
@@ -375,20 +375,20 @@ def make_reference(
             if measured is None:
                 continue
             records.append(
-                {"kamera_pozu_dunyada": camera_pose, "isaret_pozu_dunyada": measured}
+                {"camera_pose_in_world": camera_pose, "marker_pose_in_world": measured}
             )
     finally:
         context.remove_marker()
     log.event(
         _logger, "kontrol_referansi_olculdu",
-        requested=int(settings.get(cell_cfg, "kalibrasyon.kontrol.poz_sayisi")),
+        requested=int(settings.get(cell_cfg, "calibration.check.pose_count")),
         saved_items=len(records),
     )
     return records
 
 
 def _pose_from_settings(section: dict[str, Any]) -> Pose:
-    return Pose.from_rpy(settings.get(section, "konum_m"), settings.get(section, "rpy_rad"))
+    return Pose.from_rpy(settings.get(section, "position_m"), settings.get(section, "rpy_rad"))
 
 
 # --- betik ----------------------------------------------------------------
@@ -404,8 +404,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     robot_cfg = settings.load("robot.yaml")
     cell_cfg = settings.load("cell.yaml")
     log.setup(settings.get(cell_cfg, "log"))
-    cell_cfg["simulasyon"]["gui"] = options.gui
-    cell_cfg["simulasyon"]["gercek_zamanli"] = options.gui
+    cell_cfg["simulation"]["gui"] = options.gui
+    cell_cfg["simulation"]["real_time"] = options.gui
 
     arm = factory.make_robot_driver(robot_cfg, cell_cfg)
     arm.connect()

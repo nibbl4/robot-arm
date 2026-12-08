@@ -1,4 +1,4 @@
-"""config/kol_tasarimi.yaml -> urdf/kol.urdf üreticisi.
+"""config/arm_design.yaml -> urdf/arm.urdf üreticisi.
 
 NEDEN ÜRETİLİYOR. docs/CODING_RULES.md: "Kodda sabit sayı olmaz; hepsi config/ altındaki
 YAML dosyalarında." Elle yazılmış bir URDF tam olarak bunun ihlalidir — ve
@@ -17,7 +17,7 @@ paralel eksen teoremiyle bulunur. Faz 12'de CAD çıkınca ölçülen değerlerl
 değiştirilecek (PROJE.md §8).
 
 MOTORUN DURDUĞU YER SÜRDÜĞÜ EKLEMDEN AYRIDIR ve config'den gelir
-(tasarim.tahrik.motor_yerlesimi). 2026-09-07'ye kadar her motor sürdüğü
+(design.drive.motor_placement). 2026-09-07'ye kadar her motor sürdüğü
 eklemin merkezindeydi; PROJE.md §5 ise "motorlar mümkün olduğunca tabana
 yakın, kayış redüksiyonla sürülür" diyor. Bir uzvun başlangıcında birden çok
 motor toplanabilir — uzaktan sürmenin bütün anlamı budur.
@@ -27,7 +27,7 @@ BİLEK TİPİ:
   rpr -> J4 roll + J5 pitch + J6 roll   = 6 eksen (küresel bilek)
 
 Koşumu:  .venv/bin/python -m kinematics.generate_urdf          (ekrana basar)
-         .venv/bin/python -m kinematics.generate_urdf --write    (urdf/kol.urdf)
+         .venv/bin/python -m kinematics.generate_urdf --write    (urdf/arm.urdf)
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ from typing import Any, Sequence
 
 from common import settings
 
-OUTPUT_PATH = "urdf/kol.urdf"
+OUTPUT_PATH = "urdf/arm.urdf"
 
 # tool0 ve link_5 arasındaki sabit dönme. Keyfi DEĞİLDİR — kinematics/analytic.py
 # modül açıklamasına bakınız: onsuz "alet yaw'ı kolun uzanma yönünde" hâli
@@ -111,12 +111,12 @@ def _motor_point_masses(
         seated = str(settings.get(placement_cfg, driven))
         if seated not in order:
             raise UrdfError(
-                f"motor_yerlesimi.{driven}: bilinmeyen eklem {seated!r} "
+                f"motor_placement.{driven}: bilinmeyen eklem {seated!r} "
                 f"(secenekler: {', '.join(expected)})"
             )
         if order[seated] > order[driven]:
             raise UrdfError(
-                f"motor_yerlesimi.{driven}: motor {seated} cercevesinde duramaz, "
+                f"motor_placement.{driven}: motor {seated} cercevesinde duramaz, "
                 f"surdugu eklemin OTESINDE kalir"
             )
         # Bilek eksenleri daha hafif tahrik edilir (govde.bilek_motor_kutlesi_kg);
@@ -135,21 +135,21 @@ def _drive_limits(
     aynı fiziksel seçimden gelirler ve ZIT yönde hareket ederler: aynı
     motordan daha çok tork almak, aynı oranda hız kaybetmektir. Ayrı sayılar
     olarak birbiriyle çelişen bir çift yazılabiliyordu ve hiçbir şey itiraz
-    etmezdi (config/kol_tasarimi.yaml, tahrik bloğu).
+    etmezdi (config/arm_design.yaml, tahrik bloğu).
 
-        kuvvet(j) = yuvarla(motor_tork_nm * reduksiyon[j])
-        hiz(j)    = min(yuvarla(2*pi * motor_azami_tur_s / reduksiyon[j]),
-                        azami_hiz_siniri_rad_s)
+        kuvvet(j) = yuvarla(motor_torque_nm * reduksiyon[j])
+        hiz(j)    = min(yuvarla(2*pi * motor_max_rev_s / reduksiyon[j]),
+                        max_speed_limit_rad_s)
 
     Hız sınırı ÖLÇÜLMEMİŞ bir marjdır ve ayar dosyasında öyle işaretlidir;
     burada uygulanıyor, savunulmuyor.
     """
-    motor_nm = float(settings.get(drive_cfg, "motor_tork_nm"))
-    turn_s = float(settings.get(drive_cfg, "motor_azami_tur_s"))
-    step_nm = float(settings.get(drive_cfg, "yuvarlama_nm"))
-    step_rad_s = float(settings.get(drive_cfg, "yuvarlama_rad_s"))
-    speed_limit = float(settings.get(drive_cfg, "azami_hiz_siniri_rad_s"))
-    gear_ratio = settings.get(drive_cfg, "reduksiyon")
+    motor_nm = float(settings.get(drive_cfg, "motor_torque_nm"))
+    turn_s = float(settings.get(drive_cfg, "motor_max_rev_s"))
+    step_nm = float(settings.get(drive_cfg, "rounding_nm"))
+    step_rad_s = float(settings.get(drive_cfg, "rounding_rad_s"))
+    speed_limit = float(settings.get(drive_cfg, "max_speed_limit_rad_s"))
+    gear_ratio = settings.get(drive_cfg, "gear_ratio")
 
     def round_to(value: float, step: float) -> float:
         return round(round(value / step) * step, 6)
@@ -158,7 +158,7 @@ def _drive_limits(
     for name in expected:
         ratio = float(settings.get(gear_ratio, name))
         if ratio <= 0.0:
-            raise UrdfError(f"tahrik.reduksiyon.{name}: oran pozitif olmali, {ratio} verildi")
+            raise UrdfError(f"drive.gear_ratio.{name}: oran pozitif olmali, {ratio} verildi")
         effort = round_to(motor_nm * ratio, step_nm)
         speed = min(round_to(2.0 * math.pi * turn_s / ratio, step_rad_s), speed_limit)
         if effort <= 0.0 or speed <= 0.0:
@@ -272,14 +272,14 @@ def _camera_bracket(bracket_cfg: dict[str, Any]) -> str:
     kalırken braket URDF'e girer.
 
     ÇERÇEVE: eklem başlangıcı config/cell.yaml'daki
-    kamera.ucta.ofset_flans_cercevesinde ile AYNI sayıdır ve AYNI çerçevededir
+    camera.on_tip.offset_in_flange_frame ile AYNI sayıdır ve AYNI çerçevededir
     (tool0'daki sabit Rz(pi) zaten uygulanmış durumda). İki dosyada duran aynı
     sayıyı tests/test_cell_layout.py birbirine bağlar; ayrışırsa kamera
     modelde bir yerde, URDF'te başka yerde olur ve hiçbir şey patlamaz.
 
     KUTUNUN MERKEZİ MERCEK NOKTASIDIR — Faz 8 ve Faz 10 adım 0'daki bütün
-    braket boşluk ölçümlerinin varsaydığı düzen (config/kol_tasarimi.yaml,
-    kamera_braketi.govde_boyut_m açıklaması). Boyut sırası [radyal, yanal,
+    braket boşluk ölçümlerinin varsaydığı düzen (config/arm_design.yaml,
+    camera_bracket.body_size_m açıklaması). Boyut sırası [radyal, yanal,
     eksenel], yani tool çerçevesinde x, y, z.
 
     GÖRSEL GÖVDE YOK, YALNIZ ÇARPIŞMA. Ölçülmüş bir arızadır, tercih değil:
@@ -294,21 +294,21 @@ def _camera_bracket(bracket_cfg: dict[str, Any]) -> str:
     yani üretim sahnesinde ne gövdesi ne ağırlığı vardı ve §5'in yük tablosu
     kolun fiilen taşıdığı bir kütleyi hesaba katmıyordu.
     """
-    size = [float(o) for o in settings.get(bracket_cfg, "govde_boyut_m")]
-    mass = float(settings.get(bracket_cfg, "kutle_kg"))
-    radius = float(settings.get(bracket_cfg, "yanal_yaricap_m"))
+    size = [float(o) for o in settings.get(bracket_cfg, "body_size_m")]
+    mass = float(settings.get(bracket_cfg, "mass_kg"))
+    radius = float(settings.get(bracket_cfg, "lateral_radius_m"))
     shape = f'<box size="{_triple(size)}"/>'
     return (
         "  <!-- KAMERA BRAKETI - govdesi ve kutlesi. GORSEL YOK; sebebi\n"
         "       kinematics/generate_urdf.py _kamera_braketi aciklamasinda:\n"
         "       kamera tam bu kutunun MERKEZINDE oturuyor ve gorsel govde\n"
         "       konsa kendi mesh'inin icinde kalirdi. -->\n"
-        f'  <joint name="kamera_braketi_eklemi" type="fixed">\n'
+        f'  <joint name="camera_bracket_joint" type="fixed">\n'
         f'    <parent link="tool0"/>\n'
-        f'    <child link="kamera_braketi"/>\n'
+        f'    <child link="camera_bracket"/>\n'
         f'    <origin xyz="{_triple([radius, 0.0, 0.0])}" rpy="0 0 0"/>\n'
         f'  </joint>\n'
-        f'  <link name="kamera_braketi">\n'
+        f'  <link name="camera_bracket">\n'
         + _inertia_block(mass, 0.0, _box_inertia(mass, size))
         + _shape_block("collision", shape, 0.0)
         + '  </link>\n'
@@ -320,13 +320,13 @@ def _camera_bracket(bracket_cfg: dict[str, Any]) -> str:
 
 def generate(design_cfg: dict[str, Any]) -> str:
     """Tasarım ayarından tam URDF metni üretir."""
-    design = settings.get(design_cfg, "tasarim")
-    arm = settings.get(design_cfg, "kol")
-    body = settings.get(design, "govde")
-    drive = settings.get(design, "tahrik")
-    link = settings.get(arm, "uzuvlar")
+    design = settings.get(design_cfg, "design")
+    arm = settings.get(design_cfg, "arm")
+    body = settings.get(design, "body")
+    drive = settings.get(design, "drive")
+    link = settings.get(arm, "links")
 
-    wrist_kind = str(settings.get(arm, "bilek"))
+    wrist_kind = str(settings.get(arm, "wrist"))
     if wrist_kind not in ("pr", "rpr"):
         raise UrdfError(f"bilinmeyen bilek tipi: {wrist_kind} (pr ya da rpr olmali)")
 
@@ -334,9 +334,9 @@ def generate(design_cfg: dict[str, Any]) -> str:
     # modulden gelir. Ayrim bilincli: 6 eksene gecis flansa eklenen bir eksen
     # degil, bilegin komple degismesidir ve eksenler de degisir (pr'de j4
     # pitch, rpr'de j4 roll). Tek liste ikisini birden tasiyamaz.
-    joints = {str(settings.get(e, "ad")): e for e in settings.get(arm, "eklemler")}
-    wrist_module = settings.get(settings.get(arm, "bilek_eklemleri"), wrist_kind)
-    joints.update({str(settings.get(e, "ad")): e for e in wrist_module})
+    joints = {str(settings.get(e, "name")): e for e in settings.get(arm, "joints")}
+    wrist_module = settings.get(settings.get(arm, "wrist_joints"), wrist_kind)
+    joints.update({str(settings.get(e, "name")): e for e in wrist_module})
 
     expected = ("j1", "j2", "j3", "j4", "j5") if wrist_kind == "pr" else (
         "j1", "j2", "j3", "j4", "j5", "j6"
@@ -345,23 +345,23 @@ def generate(design_cfg: dict[str, Any]) -> str:
     if missing:
         raise UrdfError(f"bilek tipi {wrist_kind} icin eksik eklem tanimi: {missing}")
 
-    density = float(settings.get(body, "etkin_yogunluk_kg_m3"))
-    motor = float(settings.get(body, "motor_kutlesi_kg"))
-    wrist_motor = float(settings.get(body, "bilek_motor_kutlesi_kg"))
+    density = float(settings.get(body, "effective_density_kg_m3"))
+    motor = float(settings.get(body, "motor_mass_kg"))
+    wrist_motor = float(settings.get(body, "wrist_motor_mass_kg"))
     drive_limits = _drive_limits(expected, drive)
     point = _motor_point_masses(
-        expected, settings.get(drive, "motor_yerlesimi"), motor, wrist_motor
+        expected, settings.get(drive, "motor_placement"), motor, wrist_motor
     )
 
-    pedestal = float(settings.get(link, "kaide_m"))
-    upper_arm = float(settings.get(link, "ust_kol_m"))
-    forearm = float(settings.get(link, "on_kol_m"))
-    wrist = float(settings.get(link, "bilek_m"))
+    pedestal = float(settings.get(link, "pedestal_m"))
+    upper_arm = float(settings.get(link, "upper_arm_m"))
+    forearm = float(settings.get(link, "forearm_m"))
+    wrist = float(settings.get(link, "wrist_m"))
 
-    r_pedestal = float(settings.get(body, "kaide_yaricapi_m"))
-    section_upper = [float(v) for v in settings.get(body, "ust_kol_kesiti_m")]
-    section_fore = [float(v) for v in settings.get(body, "on_kol_kesiti_m")]
-    r_wrist = float(settings.get(body, "bilek_yaricapi_m"))
+    r_pedestal = float(settings.get(body, "pedestal_radius_m"))
+    section_upper = [float(v) for v in settings.get(body, "upper_arm_section_m")]
+    section_fore = [float(v) for v in settings.get(body, "forearm_section_m")]
+    r_wrist = float(settings.get(body, "wrist_radius_m"))
 
     # J4 gövdesi kısa bir eğim kutusudur; bilek uzunluğu J5 tüpündedir.
     pitch_length = round(min(0.025, wrist / 3.0), 6)
@@ -379,16 +379,16 @@ def generate(design_cfg: dict[str, Any]) -> str:
     lines: list[str] = [
         '<?xml version="1.0"?>',
         "<!-- URETILMISTIR - ELLE DUZENLEMEYIN.",
-        "     Kaynak: config/kol_tasarimi.yaml",
+        "     Kaynak: config/arm_design.yaml",
         "     Uretici: kinematics/generate_urdf.py  (.venv/bin/python -m kinematics.generate_urdf --write)",
         "     tests/test_urdf.py bu dosyanin ureticinin ciktisiyla ayni oldugunu dogrular. -->",
-        f'<robot name="{settings.get(arm, "ad")}">',
-        '  <material name="govde"><color rgba="0.30 0.32 0.36 1.0"/></material>',
-        '  <material name="uzuv"><color rgba="0.82 0.55 0.15 1.0"/></material>',
-        '  <material name="bilek"><color rgba="0.55 0.57 0.60 1.0"/></material>',
+        f'<robot name="{settings.get(arm, "name")}">',
+        '  <material name="body"><color rgba="0.30 0.32 0.36 1.0"/></material>',
+        '  <material name="link"><color rgba="0.82 0.55 0.15 1.0"/></material>',
+        '  <material name="wrist"><color rgba="0.55 0.57 0.60 1.0"/></material>',
         "",
         "  <!-- Taban: robotun civatalandigi yuzey. Calisma yuzeyiyle ayni duzlemdedir",
-        "       (config/kol_tasarimi.yaml, kaide_m calisma yuzeyinin ustundeki omuz yuksekligi).",
+        "       (config/arm_design.yaml, pedestal_m calisma yuzeyinin ustundeki omuz yuksekligi).",
         "",
         "       ATALET BLOKLARI BOS BIRAKILAMAZ. PyBullet inertial etiketi olmayan bir",
         "       uzva SESSIZCE mass=1, inertia=(1,1,1) atar. tool0 icin bu, flansta",
@@ -406,9 +406,9 @@ def generate(design_cfg: dict[str, Any]) -> str:
         e = joints[name]
         speed, effort = drive_limits[name]
         return (
-            float(settings.get(e, "alt_limit_rad")),
-            float(settings.get(e, "ust_limit_rad")),
-            [float(v) for v in settings.get(e, "eksen")],
+            float(settings.get(e, "lower_limit_rad")),
+            float(settings.get(e, "upper_limit_rad")),
+            [float(v) for v in settings.get(e, "axis")],
             speed,
             effort,
         )
@@ -417,31 +417,31 @@ def generate(design_cfg: dict[str, Any]) -> str:
     lower, upper, axis, speed, effort = limits_of("j1")
     add(_joint("j1", "base_link", "link_1", (0, 0, 0), axis, lower, upper, speed, effort))
     k, mz, at = cylinder(r_pedestal, pedestal, point["link_1"])
-    add(_cylinder_link("link_1", r_pedestal, pedestal, k, at, mz, "govde"))
+    add(_cylinder_link("link_1", r_pedestal, pedestal, k, at, mz, "body"))
 
     # J2 + ust kol
     lower, upper, axis, speed, effort = limits_of("j2")
     add(_joint("j2", "link_1", "link_2", (0, 0, pedestal), axis, lower, upper, speed, effort))
     k, mz, at = box(section_upper, upper_arm, point["link_2"])
-    add(_box_link("link_2", section_upper, upper_arm, k, at, mz, "uzuv"))
+    add(_box_link("link_2", section_upper, upper_arm, k, at, mz, "link"))
 
     # J3 + on kol
     lower, upper, axis, speed, effort = limits_of("j3")
     add(_joint("j3", "link_2", "link_3", (0, 0, upper_arm), axis, lower, upper, speed, effort))
     k, mz, at = box(section_fore, forearm, point["link_3"])
-    add(_box_link("link_3", section_fore, forearm, k, at, mz, "uzuv"))
+    add(_box_link("link_3", section_fore, forearm, k, at, mz, "link"))
 
     # Bilek modulu
     if wrist_kind == "pr":
         lower, upper, axis, speed, effort = limits_of("j4")
         add(_joint("j4", "link_3", "link_4", (0, 0, forearm), axis, lower, upper, speed, effort))
         k, mz, at = cylinder(r_wrist, pitch_length, point["link_4"])
-        add(_cylinder_link("link_4", r_wrist, pitch_length, k, at, mz, "bilek"))
+        add(_cylinder_link("link_4", r_wrist, pitch_length, k, at, mz, "wrist"))
 
         lower, upper, axis, speed, effort = limits_of("j5")
         add(_joint("j5", "link_4", "link_5", (0, 0, 0), axis, lower, upper, speed, effort))
         k, mz, at = cylinder(r_wrist, wrist, point["link_5"])
-        add(_cylinder_link("link_5", r_wrist, wrist, k, at, mz, "bilek"))
+        add(_cylinder_link("link_5", r_wrist, wrist, k, at, mz, "wrist"))
         last_link = "link_5"
     else:
         # Kuresel bilek: roll - pitch - roll. Uc eksen tek noktada kesisir,
@@ -451,19 +451,19 @@ def generate(design_cfg: dict[str, Any]) -> str:
         lower, upper, axis, speed, effort = limits_of("j4")
         add(_joint("j4", "link_3", "link_4", (0, 0, forearm), axis, lower, upper, speed, effort))
         k, mz, at = cylinder(r_wrist, roll_length, point["link_4"])
-        add(_cylinder_link("link_4", r_wrist, roll_length, k, at, mz, "bilek"))
+        add(_cylinder_link("link_4", r_wrist, roll_length, k, at, mz, "wrist"))
 
         lower, upper, axis, speed, effort = limits_of("j5")
         add(
             _joint("j5", "link_4", "link_5", (0, 0, roll_length), axis, lower, upper, speed, effort)
         )
         k, mz, at = cylinder(r_wrist, pitch_length, point["link_5"])
-        add(_cylinder_link("link_5", r_wrist, pitch_length, k, at, mz, "bilek"))
+        add(_cylinder_link("link_5", r_wrist, pitch_length, k, at, mz, "wrist"))
 
         lower, upper, axis, speed, effort = limits_of("j6")
         add(_joint("j6", "link_5", "link_6", (0, 0, 0), axis, lower, upper, speed, effort))
         k, mz, at = cylinder(r_wrist, wrist - roll_length, point["link_6"])
-        add(_cylinder_link("link_6", r_wrist, wrist - roll_length, k, at, mz, "bilek"))
+        add(_cylinder_link("link_6", r_wrist, wrist - roll_length, k, at, mz, "wrist"))
         last_link = "link_6"
 
     wrist_remainder = wrist if wrist_kind == "pr" else wrist - round(wrist / 2.0, 6)
@@ -476,7 +476,7 @@ def generate(design_cfg: dict[str, Any]) -> str:
         " aciklamasina bakiniz. -->"
     )
     lines.append(
-        f'  <joint name="flans_eklemi" type="fixed">\n'
+        f'  <joint name="flange_joint" type="fixed">\n'
         f'    <parent link="{last_link}"/>\n'
         f'    <child link="tool0"/>\n'
         f'    <origin xyz="0 0 {_number(wrist_remainder)}" rpy="{_triple(FLANGE_RPY)}"/>\n'
@@ -484,14 +484,14 @@ def generate(design_cfg: dict[str, Any]) -> str:
     )
     lines.append(_empty_inertia("tool0").rstrip("\n"))
     lines.append("")
-    lines.append(_camera_bracket(settings.get(design, "kamera_braketi")).rstrip("\n"))
+    lines.append(_camera_bracket(settings.get(design, "camera_bracket")).rstrip("\n"))
     lines.append("</robot>")
     return "\n".join(lines) + "\n"
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="config/kol_tasarimi.yaml -> urdf/kol.urdf")
-    parser.add_argument("--design", default="kol_tasarimi.yaml")
+    parser = argparse.ArgumentParser(description="config/arm_design.yaml -> urdf/arm.urdf")
+    parser.add_argument("--design", default="arm_design.yaml")
     parser.add_argument("--write", action="store_true", help=f"{OUTPUT_PATH} dosyasina yazar")
     options = parser.parse_args()
 

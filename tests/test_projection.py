@@ -53,7 +53,7 @@ def cell_cfg(cell_setting) -> dict:
     durduğundan bağımsız olmalıdır; uçtaki kamera aynı matematiği kullanır.
     """
     cfg = cell_setting()
-    cfg["kamera"]["mod"] = "sabit"
+    cfg["camera"]["mode"] = "fixed"
     return cfg
 
 
@@ -83,7 +83,7 @@ def scan_scene(robot_cfg: dict, cell_cfg: dict):
     düşerek koyu lekeyi büyütüyor.
     """
     cfg = copy.deepcopy(cell_cfg)
-    cfg["kamera"]["mod"] = "ucta"
+    cfg["camera"]["mode"] = "on_tip"
 
     arm: RobotDriver = factory.make_robot_driver(robot_cfg, cfg)
     arm.connect()
@@ -93,11 +93,11 @@ def scan_scene(robot_cfg: dict, cell_cfg: dict):
 
     # Tarama pozuna başlangıç duruşundan gidilir: ters kinematik yerel bir
     # çözücüdür ve mevcut eklem durumundan tohumlanır (cell.yaml'daki not).
-    arm.move_joints(settings.get(robot_cfg, "robot.baslangic_eklem_acilari_rad"))
+    arm.move_joints(settings.get(robot_cfg, "robot.start_joint_angles_rad"))
     while not arm.is_done():
         pass
-    scan = settings.get(cfg, "tarama.pozlar")[0]
-    arm.move_to_pose(Pose.from_rpy(settings.get(scan, "konum_m"), settings.get(scan, "rpy_rad")))
+    scan = settings.get(cfg, "scan.poses")[0]
+    arm.move_to_pose(Pose.from_rpy(settings.get(scan, "position_m"), settings.get(scan, "rpy_rad")))
     while not arm.is_done():
         pass
 
@@ -203,10 +203,10 @@ def test_intrinsics_match_render_matrix(cell_cfg: dict, scene_and_camera) -> Non
 
     matrix = np.array(
         pb.computeProjectionMatrixFOV(
-            fov=float(settings.get(cell_cfg, "kamera.gorus_acisi_dikey_derece")),
+            fov=float(settings.get(cell_cfg, "camera.vertical_fov_deg")),
             aspect=intrinsics.width / intrinsics.height,
-            nearVal=float(settings.get(cell_cfg, "kamera.yakin_duzlem_m")),
-            farVal=float(settings.get(cell_cfg, "kamera.uzak_duzlem_m")),
+            nearVal=float(settings.get(cell_cfg, "camera.near_plane_m")),
+            farVal=float(settings.get(cell_cfg, "camera.far_plane_m")),
         )
     ).reshape(4, 4, order="F")
 
@@ -215,7 +215,7 @@ def test_intrinsics_match_render_matrix(cell_cfg: dict, scene_and_camera) -> Non
     # Asal nokta: görüntü merkezi artı ayardaki ölçülmüş kayma. Bullet ideal
     # pinhole üretir (eğrilik yok) ama döndürdüğü görüntünün satır düzeni
     # dikeyde bir piksel kayıktır; kayma cell.yaml'da ölçülmüş olarak durur.
-    offset_u, offset_v = settings.get(cell_cfg, "kamera.asal_nokta_kaymasi_piksel")
+    offset_u, offset_v = settings.get(cell_cfg, "camera.principal_point_offset_px")
     assert math.isclose(intrinsics.cx, intrinsics.width / 2.0 + offset_u)
     assert math.isclose(intrinsics.cy, intrinsics.height / 2.0 + offset_v)
     assert not any(intrinsics.distortion)

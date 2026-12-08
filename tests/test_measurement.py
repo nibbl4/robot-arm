@@ -47,8 +47,8 @@ def test_measurement_tool_runs_and_meets_target() -> None:
 def test_measurement_targets_live_in_config() -> None:
     """Hedefler kodda değil `vision.yaml`'da; araç onları okuyor (docs/CODING_RULES.md)."""
     vision_cfg = settings.load("vision.yaml")
-    mean_value = float(settings.get(vision_cfg, "olcum.hedef_ortalama_sapma_mm"))
-    worst = float(settings.get(vision_cfg, "olcum.hedef_en_kotu_sapma_mm"))
+    mean_value = float(settings.get(vision_cfg, "measurement.target_mean_error_mm"))
+    worst = float(settings.get(vision_cfg, "measurement.target_worst_error_mm"))
 
     assert 0.0 < mean_value <= worst, "hedefler tutarsiz"
 

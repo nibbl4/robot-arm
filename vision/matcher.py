@@ -35,11 +35,11 @@ from vision.detector import KIND_HOLE, Detection
 _logger = logging.getLogger(__name__)
 
 # Oturtma neden geçersiz — operatöre gösterilecek sebepler.
-REASON_OK = "tamam"
-REASON_TOO_FEW_DETECTIONS = "yetersiz_tespit"
-REASON_NO_HYPOTHESIS = "hipotez_yok"
-REASON_RESIDUAL_TOO_LARGE = "artik_buyuk"
-REASON_TOO_FEW_INLIERS = "inlier_az"
+REASON_OK = "ok"
+REASON_TOO_FEW_DETECTIONS = "too_few_detections"
+REASON_NO_HYPOTHESIS = "no_hypothesis"
+REASON_RESIDUAL_TOO_LARGE = "residual_too_large"
+REASON_TOO_FEW_INLIERS = "too_few_inliers"
 
 
 @dataclass(frozen=True)
@@ -104,11 +104,11 @@ def fit_pose(
     rastgele örneklemenin garantili aramaya üstünlüğü yoktur, üstelik
     belirlenimcilik kazanırız — aynı görüntü her koşuda aynı sonucu verir.
     """
-    cfg = settings.get(vision_cfg, "eslestirici")
-    max_residual_m = float(settings.get(cfg, "azami_artik_m"))
-    min_detections = int(settings.get(cfg, "asgari_tespit_sayisi"))
-    min_inlier_ratio = float(settings.get(cfg, "asgari_inlier_orani"))
-    distance_margin_factor = float(settings.get(cfg, "hipotez_mesafe_payi_kati"))
+    cfg = settings.get(vision_cfg, "matcher")
+    max_residual_m = float(settings.get(cfg, "max_residual_m"))
+    min_detections = int(settings.get(cfg, "min_detections"))
+    min_inlier_ratio = float(settings.get(cfg, "min_inlier_ratio"))
+    distance_margin_factor = float(settings.get(cfg, "hypothesis_distance_factor"))
 
     hole_detections = [t for t in detections if t.kind == KIND_HOLE]
     model_holes = model.holes
@@ -155,7 +155,7 @@ def fit_pose(
         model_xy=model_xy,
         max_residual_m=max_residual_m,
         min_inlier_ratio=min_inlier_ratio,
-        ambiguity_ratio=float(settings.get(cfg, "belirsizlik_orani")),
+        ambiguity_ratio=float(settings.get(cfg, "ambiguity_ratio")),
     )
 
 

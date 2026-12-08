@@ -10,7 +10,7 @@ Okunacak sayılar:
   pahalı hatadır.
   "saglam" satırında KALDI sıfır olmalı (yanlış alarm).
   TEKRAR sütunu ikisine de sayılmaz; "emin değilim" demektir.
-  dogru_bulgu: kusurlu delikte hükmün doğru ADI koyduğu tur sayısı.
+  correct_findings: kusurlu delikte hükmün doğru ADI koyduğu tur sayısı.
 
     .venv/bin/python app/measure_quality.py
     .venv/bin/python app/measure_quality.py --rounds 10
@@ -85,7 +85,7 @@ def _run_scenarios(
         scene.set_defects([tuple(d) for d in filled], defects)
         result = Result(name, expected)
         # Kusur deliği: pim senaryosunda pim, ötekilerde vida.
-        defective_name = "pim_0_0" if name == "pim_eksik" else "vida_1_1"
+        defective_name = "pin_0_0" if name == "pin_missing" else "screw_1_1"
         for _ in range(round_no):
             scene.place()
             frame, intrinsics = _grab_frame(camera, condition)
@@ -108,13 +108,13 @@ def _run_scenarios(
             # hüküm doğru olsa bile operatörü yanlış deliğe yöneltir.
             result.innocent += sum(
                 1 for b in verdict.defects()
-                if b.name != defective_name and not (name == "vida_dolu" and b.name == "pim_0_0")
+                if b.name != defective_name and not (name == "screw_filled" and b.name == "pin_0_0")
             )
             if expected is not None and any(
                 b.finding == expected and b.name == defective_name for b in verdict.findings
             ):
                 result.correct += 1
-            if name == "saglam":
+            if name == "intact":
                 for b in verdict.findings:
                     if b.error_mm is not None:
                         healthy_residual.append(b.error_mm)
@@ -125,10 +125,10 @@ def _run_scenarios(
 
 
 def _write_detailed(results, healthy_residual, healthy_diameter) -> None:
-    print(f"{'senaryo':<16}{'tur':>4} {'GECTI':>6} {'KALDI':>6} {'TEKRAR':>7} "
-          f"{'dogru_bulgu':>12} {'masum_isaret':>13}")
+    print(f"{'scenario':<18}{'round':>4} {'GECTI':>6} {'KALDI':>6} {'TEKRAR':>7} "
+          f"{'correct_findings':>12} {'false_flags':>13}")
     for s in results:
-        print(f"{s.name:<16}{s.round_no:>4} {s.passed:>6} {s.failed_parts:>6} {s.recheck:>7} "
+        print(f"{s.name:<18}{s.round_no:>4} {s.passed:>6} {s.failed_parts:>6} {s.recheck:>7} "
               f"{(str(s.correct) if s.expected else '-'):>12} {s.innocent:>13}")
     if healthy_residual and healthy_diameter:
         print(f"\nsaglam parca gurultusu: kayma ort {statistics.mean(healthy_residual):.3f} mm, "
@@ -158,7 +158,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--rounds", type=int, default=10, help="senaryo basina tur")
     parser.add_argument(
         "--scan", action="store_true",
-        help="vision.yaml'daki kalite.bozunum_taramasi kosullarini sirayla kosar "
+        help="vision.yaml'daki quality.degradation_sweep kosullarini sirayla kosar "
         "ve kosul basina tek satir ozet yazar",
     )
     options = parser.parse_args(argv)
@@ -167,8 +167,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     cell_cfg = settings.load("cell.yaml")
     vision_cfg = settings.load("vision.yaml")
     log.setup(settings.get(cell_cfg, "log"))
-    cell_cfg["simulasyon"]["gui"] = False
-    cell_cfg["simulasyon"]["gercek_zamanli"] = False
+    cell_cfg["simulation"]["gui"] = False
+    cell_cfg["simulation"]["real_time"] = False
 
     arm = factory.make_robot_driver(robot_cfg, cell_cfg)
     arm.connect()
@@ -176,9 +176,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     camera.connect()
     scene = factory.make_part_scene(cell_cfg, arm)
     if scene is None:
-        log.error(_logger, "olcum_yapilamaz", reason="sahne_yok")
+        log.error(_logger, "olcum_yapilamaz", reason="no_scene")
         return 1
-    part_cfg = settings.load(settings.get(cell_cfg, "hucre.parca.tanim_dosyasi"))
+    part_cfg = settings.load(settings.get(cell_cfg, "cell.part.definition_file"))
     detector = factory.make_detector(vision_cfg, part_cfg, cell_cfg)
     model = part_model.load(part_cfg)
 
@@ -192,8 +192,8 @@ def main(argv: Optional[list[str]] = None) -> int:
             )
             _write_detailed(results, residual, diameter)
             return 0
-        for condition in settings.get(vision_cfg, "kalite.bozunum_taramasi"):
-            name, severity = str(condition["ad"]), float(condition["siddet"])
+        for condition in settings.get(vision_cfg, "quality.degradation_sweep"):
+            name, severity = str(condition["name"]), float(condition["severity"])
             results, _, _ = _run_scenarios(
                 camera, detector, scene, model, vision_cfg, options.rounds, (name, severity)
             )

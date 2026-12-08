@@ -1,15 +1,15 @@
-"""urdf/kol.urdf üreticinin çıktısıyla aynı mı — Faz 8'in temel iddiası.
+"""urdf/arm.urdf üreticinin çıktısıyla aynı mı — Faz 8'in temel iddiası.
 
 BU DOSYA DÖRT YERDE SÖZ VERİLMİŞTİ AMA YAZILMAMIŞTI (2026-09-05'te bulundu):
-`config/robot.yaml`, `config/kol_tasarimi.yaml`, `kinematics/generate_urdf.py`
+`config/robot.yaml`, `config/arm_design.yaml`, `kinematics/generate_urdf.py`
 ve üretilen URDF'in kendi başlığı "tests/test_urdf.py sürüklenmediğini
 doğrular" diyordu. Söz verilen güvence yoktu.
 
 Neyi koruduğu: docs/CODING_RULES.md "kodda sabit sayı olmaz" diyor ve elle yazılmış bir
 URDF tam olarak bunun ihlalidir — üstelik aynı uzuv uzunluğunu robot.yaml ile
 ikinci kez tutar. Üretici varken bile dosya elle "hızlıca" düzenlenebilir ve
-o an iki kaynak sessizce ayrışır: `kinematics/analytic.py` kol_tasarimi.yaml'ı
-okur, PyBullet urdf/kol.urdf'i okur. İkisi ayrışırsa kapalı form IK ile
+o an iki kaynak sessizce ayrışır: `kinematics/analytic.py` arm_design.yaml'ı
+okur, PyBullet urdf/arm.urdf'i okur. İkisi ayrışırsa kapalı form IK ile
 simülasyonun kinematiği farklı iki kolu tarif eder ve hiçbir yerde hata
 görünmez — yalnız sapma büyür.
 """
@@ -29,7 +29,7 @@ from kinematics import generate_urdf
 
 @pytest.fixture(scope="module")
 def design_cfg() -> dict:
-    return settings.load("kol_tasarimi.yaml")
+    return settings.load("arm_design.yaml")
 
 
 def _urdf_on_disk() -> str:
@@ -52,7 +52,7 @@ def test_urdf_matches_generator_output(design_cfg: dict) -> None:
         for order, (u, d) in enumerate(zip(generated_lines, disk_lines), 1):
             if u != d:
                 pytest.fail(
-                    f"urdf/kol.urdf ureticinin ciktisindan sapmis (satir {order}):\n"
+                    f"urdf/arm.urdf ureticinin ciktisindan sapmis (satir {order}):\n"
                     f"  uretilen: {u}\n"
                     f"  diskteki: {d}\n"
                     "Cozum: .venv/bin/python -m kinematics.generate_urdf --write"
@@ -70,47 +70,47 @@ def test_urdf_warns_against_hand_edits() -> None:
     """
     head = _urdf_on_disk()[:600]
     assert "URETILMISTIR" in head
-    assert "config/kol_tasarimi.yaml" in head
+    assert "config/arm_design.yaml" in head
     assert "generate_urdf" in head
 
 
 def test_urdf_joint_limits_match_design(design_cfg: dict) -> None:
-    """URDF'teki ham limitler kol_tasarimi.yaml'daki türetilmiş değerlerdir.
+    """URDF'teki ham limitler arm_design.yaml'daki türetilmiş değerlerdir.
 
     Bu, metin karşılaştırmasının yakalayamayacağı bir şeyi ayrıca sınamaz —
     ama arıza mesajını okunur kılar: "satır 32 farklı" yerine "j2'nin üst
     limiti kaymış" der.
     """
     on_disk = _urdf_on_disk()
-    arm = settings.get(design_cfg, "kol")
-    wrist_kind = str(settings.get(arm, "bilek"))
-    joints = list(settings.get(arm, "eklemler")) + list(
-        settings.get(settings.get(arm, "bilek_eklemleri"), wrist_kind)
+    arm = settings.get(design_cfg, "arm")
+    wrist_kind = str(settings.get(arm, "wrist"))
+    joints = list(settings.get(arm, "joints")) + list(
+        settings.get(settings.get(arm, "wrist_joints"), wrist_kind)
     )
 
     for joint in joints:
-        lower = float(settings.get(joint, "alt_limit_rad"))
-        upper = float(settings.get(joint, "ust_limit_rad"))
+        lower = float(settings.get(joint, "lower_limit_rad"))
+        upper = float(settings.get(joint, "upper_limit_rad"))
         # Üretici sayıları kendi biçimiyle yazıyor; ikisini de aynı biçimden
         # geçirip arıyoruz ki kıyas biçim farkına takılmasın.
         expected = f'lower="{generate_urdf._number(lower)}" upper="{generate_urdf._number(upper)}"'
         assert expected in on_disk, (
-            f"{settings.get(joint, 'ad')} limiti URDF'te bulunamadi: {expected}"
+            f"{settings.get(joint, 'name')} limiti URDF'te bulunamadi: {expected}"
         )
 
 
 def test_five_axes_and_tool0_exist(design_cfg: dict) -> None:
     """Sürücü uç link'i ADA GÖRE arıyor; adı değişirse hiçbir şey çalışmaz.
 
-    `config/robot.yaml` `robot.uc_link_adi: tool0` diyor. URDF'te o ad yoksa
+    `config/robot.yaml` `robot.tip_link_name: tool0` diyor. URDF'te o ad yoksa
     sürücü bağlanamaz — bu testin işi o sözleşmeyi sabitlemek.
     """
     on_disk = _urdf_on_disk()
     robot_cfg = settings.load("robot.yaml")
-    tip_name = str(settings.get(robot_cfg, "robot.uc_link_adi"))
+    tip_name = str(settings.get(robot_cfg, "robot.tip_link_name"))
     assert f'<link name="{tip_name}"' in on_disk
 
-    joint_count = len(settings.get(robot_cfg, "robot.baslangic_eklem_acilari_rad"))
+    joint_count = len(settings.get(robot_cfg, "robot.start_joint_angles_rad"))
     returned_value = on_disk.count('type="revolute"')
     assert returned_value == joint_count, (
         f"URDF'te {returned_value} doner eklem var, robot.yaml {joint_count} eksen bekliyor"
@@ -154,20 +154,20 @@ def _tree():
 
 
 def _bracket_link():
-    """Üretilen URDF'ten `kamera_braketi` uzvunu ayrıştırır."""
+    """Üretilen URDF'ten `camera_bracket` uzvunu ayrıştırır."""
     root = _tree()
     for link in root.findall("link"):
-        if link.get("name") == "kamera_braketi":
+        if link.get("name") == "camera_bracket":
             return link
-    pytest.fail("URDF'te kamera_braketi uzvu YOK")
+    pytest.fail("URDF'te camera_bracket uzvu YOK")
 
 
 def _bracket_joint():
     root = _tree()
     for joint in root.findall("joint"):
-        if joint.get("name") == "kamera_braketi_eklemi":
+        if joint.get("name") == "camera_bracket_joint":
             return joint
-    pytest.fail("URDF'te kamera_braketi_eklemi YOK")
+    pytest.fail("URDF'te camera_bracket_joint YOK")
 
 
 def test_camera_bracket_attached_to_tool0(design_cfg: dict) -> None:
@@ -181,9 +181,9 @@ def test_camera_bracket_attached_to_tool0(design_cfg: dict) -> None:
     joint = _bracket_joint()
     assert joint.get("type") == "fixed"
     assert joint.find("parent").get("link") == "tool0"
-    assert joint.find("child").get("link") == "kamera_braketi"
+    assert joint.find("child").get("link") == "camera_bracket"
 
-    radius = float(settings.get(design_cfg, "tasarim.kamera_braketi.yanal_yaricap_m"))
+    radius = float(settings.get(design_cfg, "design.camera_bracket.lateral_radius_m"))
     xyz = [float(v) for v in joint.find("origin").get("xyz").split()]
     assert xyz == pytest.approx([radius, 0.0, 0.0], abs=1e-12)
 
@@ -197,13 +197,13 @@ def test_camera_bracket_mass_and_box_from_config(design_cfg: dict) -> None:
     doğrusal yolu izleyemiyor. Yani buradaki sayı süs değil, §5'in yük
     marjının doğrudan karşılığı.
     """
-    bracket = settings.get(design_cfg, "tasarim.kamera_braketi")
+    bracket = settings.get(design_cfg, "design.camera_bracket")
     link = _bracket_link()
 
     mass = float(link.find("inertial/mass").get("value"))
-    assert mass == pytest.approx(float(settings.get(bracket, "kutle_kg")), abs=1e-12)
+    assert mass == pytest.approx(float(settings.get(bracket, "mass_kg")), abs=1e-12)
 
-    size = [float(v) for v in settings.get(bracket, "govde_boyut_m")]
+    size = [float(v) for v in settings.get(bracket, "body_size_m")]
     box = [float(v) for v in link.find("collision/geometry/box").get("size").split()]
     assert box == pytest.approx(size, abs=1e-12)
 
@@ -212,7 +212,7 @@ def test_camera_bracket_has_no_visual_body() -> None:
     """Braketin `<visual>`ı OLMAMALI — ölçülmüş bir arıza, üslup tercihi değil.
 
     Kameranın kendi origin'i tam bu kutunun MERKEZİNDEDİR (cell.yaml,
-    kamera.ucta.ofset_flans_cercevesinde ile aynı nokta). Görsel gövde
+    camera.on_tip.offset_in_flange_frame ile aynı nokta). Görsel gövde
     konulsaydı kamera kendi mesh'inin içinde kalırdı ve TinyRenderer'ın Linux
     derlemesi o düzende getCameraImage'da KİLİTLENİYOR — CI'ı 20 dakika
     donduran arıza buydu (PROJE.md §3). Yakın düzlemi 0.05 -> 0.15 m büyütmek
@@ -222,7 +222,7 @@ def test_camera_bracket_has_no_visual_body() -> None:
     """
     link = _bracket_link()
     assert link.find("visual") is None, (
-        "kamera_braketi'ne <visual> eklenmis; kamera o kutunun MERKEZINDE "
+        "camera_bracket'ne <visual> eklenmis; kamera o kutunun MERKEZINDE "
         "oturuyor ve TinyRenderer bu duzende donuyor (CI 20 dk kilitlendi)"
     )
     assert link.find("collision") is not None
@@ -246,7 +246,7 @@ def _link_masses(text: str) -> dict[str, float]:
 
 def _change_placement(design_cfg: dict, **new: str) -> dict:
     duplicate = copy.deepcopy(design_cfg)
-    settings.get(duplicate, "tasarim.tahrik.motor_yerlesimi").update(new)
+    settings.get(duplicate, "design.drive.motor_placement").update(new)
     return duplicate
 
 
@@ -270,9 +270,9 @@ def test_motor_placement_moves_mass_conserving_it(design_cfg: dict) -> None:
     # yuvarlamasını mekanik bir arıza gibi gösterirdi.
     assert sum(identity.values()) == pytest.approx(sum(relocated.values()), abs=1e-8)
 
-    body = settings.get(design_cfg, "tasarim.govde")
-    motor = float(settings.get(body, "motor_kutlesi_kg"))
-    wrist_motor = float(settings.get(body, "bilek_motor_kutlesi_kg"))
+    body = settings.get(design_cfg, "design.body")
+    motor = float(settings.get(body, "motor_mass_kg"))
+    wrist_motor = float(settings.get(body, "wrist_motor_mass_kg"))
 
     # j3'un motoru link_3'ten, j4'unki link_4'ten CIKIP link_2'ye eklenmeli.
     assert relocated["link_2"] - identity["link_2"] == pytest.approx(motor + wrist_motor, abs=1e-9)
@@ -351,16 +351,16 @@ def test_drive_derived_into_urdf_from_config(design_cfg: dict) -> None:
     kopsaydı Faz 13'te motor seçmek yine iki ayrı sayıyı elle güncellemek
     olurdu — ve biri unutulduğunda hiçbir şey itiraz etmezdi.
     """
-    drive = settings.get(design_cfg, "tasarim.tahrik")
-    motor_nm = float(settings.get(drive, "motor_tork_nm"))
-    turn_s = float(settings.get(drive, "motor_azami_tur_s"))
-    step_nm = float(settings.get(drive, "yuvarlama_nm"))
-    step_rad_s = float(settings.get(drive, "yuvarlama_rad_s"))
-    limit_of = float(settings.get(drive, "azami_hiz_siniri_rad_s"))
+    drive = settings.get(design_cfg, "design.drive")
+    motor_nm = float(settings.get(drive, "motor_torque_nm"))
+    turn_s = float(settings.get(drive, "motor_max_rev_s"))
+    step_nm = float(settings.get(drive, "rounding_nm"))
+    step_rad_s = float(settings.get(drive, "rounding_rad_s"))
+    limit_of = float(settings.get(drive, "max_speed_limit_rad_s"))
     on_disk = _urdf_on_disk()
 
     for name in ("j1", "j2", "j3", "j4", "j5"):
-        ratio = float(settings.get(drive, f"reduksiyon.{name}"))
+        ratio = float(settings.get(drive, f"gear_ratio.{name}"))
         expected_effort = round(round(motor_nm * ratio / step_nm) * step_nm, 6)
         expected_speed = min(
             round(round(2.0 * math.pi * turn_s / ratio / step_rad_s) * step_rad_s, 6), limit_of
@@ -380,12 +380,12 @@ def test_gear_ratio_moves_torque_and_speed_oppositely(design_cfg: dict) -> None:
     ödemesi demek. Test o takası sabitliyor.
     """
     duplicate = copy.deepcopy(design_cfg)
-    duplicate["tasarim"]["tahrik"]["reduksiyon"]["j2"] = 20.0
+    duplicate["design"]["drive"]["gear_ratio"]["j2"] = 20.0
     # Hız sınırı devrede kalmasın diye sınır da yükseltiliyor; amaç TAKASI
     # görmek, sınırın kırptığı bir sayıyı değil.
-    duplicate["tasarim"]["tahrik"]["azami_hiz_siniri_rad_s"] = 1000.0
+    duplicate["design"]["drive"]["max_speed_limit_rad_s"] = 1000.0
     basis = copy.deepcopy(design_cfg)
-    basis["tasarim"]["tahrik"]["azami_hiz_siniri_rad_s"] = 1000.0
+    basis["design"]["drive"]["max_speed_limit_rad_s"] = 1000.0
 
     speed_8, effort_8 = _joint_drive(generate_urdf.generate(basis), "j2")
     speed_20, effort_20 = _joint_drive(generate_urdf.generate(duplicate), "j2")
@@ -397,17 +397,17 @@ def test_gear_ratio_moves_torque_and_speed_oppositely(design_cfg: dict) -> None:
 
 
 def test_speed_limit_clips_derived_ceiling(design_cfg: dict) -> None:
-    """`azami_hiz_siniri_rad_s` bağlayıcı olduğunda URDF'e o sayı yazılmalı.
+    """`max_speed_limit_rad_s` bağlayıcı olduğunda URDF'e o sayı yazılmalı.
 
     Sınır ÖLÇÜLMEMİŞ bir marjdır (ayar dosyasında öyle işaretli) ve bugün
     8:1'de fiilen bağlayıcıdır: motordan türetilen tavan 7.9 rad/s, yazılan
     6.0. Sessizce devre dışı kalırsa kol, ölçülmemiş bir marjın koruduğu
     varsayılan hızın üstünde koşar.
     """
-    drive = settings.get(design_cfg, "tasarim.tahrik")
-    limit_of = float(settings.get(drive, "azami_hiz_siniri_rad_s"))
-    turn_s = float(settings.get(drive, "motor_azami_tur_s"))
-    ratio = float(settings.get(drive, "reduksiyon.j2"))
+    drive = settings.get(design_cfg, "design.drive")
+    limit_of = float(settings.get(drive, "max_speed_limit_rad_s"))
+    turn_s = float(settings.get(drive, "motor_max_rev_s"))
+    ratio = float(settings.get(drive, "gear_ratio.j2"))
 
     assert 2.0 * math.pi * turn_s / ratio > limit_of, (
         "bu test sinirın BAGLAYICI oldugu bir ayarda anlamli; ayar degistiyse "
@@ -420,7 +420,7 @@ def test_speed_limit_clips_derived_ceiling(design_cfg: dict) -> None:
 def test_invalid_gear_ratio_rejected(design_cfg: dict) -> None:
     """Sıfır ya da negatif oran hata vermeli — sessizce sonsuz tork üretmesin."""
     duplicate = copy.deepcopy(design_cfg)
-    duplicate["tasarim"]["tahrik"]["reduksiyon"]["j2"] = 0.0
+    duplicate["design"]["drive"]["gear_ratio"]["j2"] = 0.0
     with pytest.raises(generate_urdf.UrdfError, match="pozitif olmali"):
         generate_urdf.generate(duplicate)
 
@@ -446,6 +446,6 @@ def test_ratio_sweep_goes_through_generator() -> None:
         "modeli yazilmis olabilir"
     )
     # Tahrik formulunun kopyasi ARACA yazilmamis olmali.
-    assert "motor_tork_nm" not in source, (
+    assert "motor_torque_nm" not in source, (
         "tahrik formulu araca kopyalanmis; tek kaynak kinematics/generate_urdf"
     )

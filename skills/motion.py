@@ -56,7 +56,7 @@ def git(
     ihlali, zaman aşımı) sebebe çevrilir.
 
     KOMUT VERİLMEDEN ÖNCE YOL TARANIR (Faz 10 adım 3). Riskliyse kol hiç
-    kıpırdamaz ve sebep `carpisma_riski` olur. `izinli_delik` yalnız
+    kıpırdamaz ve sebep `collision_risk` olur. `izinli_delik` yalnız
     `dokun` tarafından verilir: aletin plakaya girmesine izin verilen tek
     yer komutlanan hedef deliktir (skills/guard.py).
 
@@ -64,7 +64,7 @@ def git(
     de aşağıdaki döngüde birleşiyor:
 
         duraklat → kol durur, operatör devam derse hareket YENİDEN KOMUTLANIR
-        durdur   → kol durur, sebep `operator_durdurdu` ile başarısız dönülür
+        durdur   → kol durur, sebep `stopped_by_operator` ile başarısız dönülür
 
     Duraklamadan sonra koruma denetimi YENİDEN koşar ve bu bir ayrıntı değil:
     `dur()` komutu iptal ettiği için (driver/base.py) devam etmek kalan yolu
@@ -139,9 +139,9 @@ def touch(
     Bu olmazsa kol deliğin içinde takılı kalır ve sonraki hedef denemesi de
     düşer — tek bir hata bütün çevrimi götürür.
     """
-    approach_height_m = float(settings.get(touch_cfg, "yaklasma_yuksekligi_m"))
-    descent_depth_m = float(settings.get(touch_cfg, "inis_derinligi_m"))
-    contact_dwell_s = float(settings.if_present(touch_cfg, "temas_bekleme_s", 0.0))
+    approach_height_m = float(settings.get(touch_cfg, "approach_height_m"))
+    descent_depth_m = float(settings.get(touch_cfg, "descent_depth_m"))
+    contact_dwell_s = float(settings.if_present(touch_cfg, "contact_dwell_s", 0.0))
 
     aligned = _align_tip_orientation(cell, target_pose_in_world, touch_cfg)
     approach = _change_height(aligned, approach_height_m)
@@ -246,7 +246,7 @@ def _guard_check(
     """Yolu komut verilmeden önce tarar. Risk yoksa None döner.
 
     IK ÇÖZÜLEMEZSE KORUMA SUSAR ve None döner: o hatayı sürücü kendi
-    kelimeleriyle bildirecek (`ik_cozumsuz`). Korumanın çözümsüz bir hedefi
+    kelimeleriyle bildirecek (`ik_unsolvable`). Korumanın çözümsüz bir hedefi
     "çarpışma riski" diye raporlaması, sebebi yanlış adlandırmak olurdu.
 
     Duruşlar SÜRÜCÜNÜN çözücüsünden alınır (koruma kendi IK'ini yazmaz);
@@ -288,13 +288,13 @@ def _linear_configurations(
 ) -> Optional[list[tuple[float, ...]]]:
     """Düz çizginin ara noktalarını eklem duruşlarına çevirir.
 
-    Adım, sürücünün kendi `dogrusal_adim_m`'i ile aynıdır — koruma başka bir
+    Adım, sürücünün kendi `linear_step_m`'i ile aynıdır — koruma başka bir
     sıklıkla tararsa, sürücünün geçtiği bir noktayı atlayabilir.
 
     Bir ara nokta çözülemezse None döner ve koruma susar: hareketi sürücü
-    zaten `ik_cozumsuz` ile düşürecektir.
+    zaten `ik_unsolvable` ile düşürecektir.
     """
-    step_m = float(settings.get(cell.robot_cfg, "hareket.dogrusal_adim_m"))
+    step_m = float(settings.get(cell.robot_cfg, "motion.linear_step_m"))
     start = start_in_base.position_m
     target = target_in_base.position_m
     length_m = math.dist(start, target)
@@ -327,20 +327,20 @@ def _allowed_hole(cell: Cell, model_name: str) -> Optional["guard_module.Allowed
     """
     if cell.guard is None:
         return None
-    collision_cfg = settings.if_present(cell.robot_cfg, "carpisma")
+    collision_cfg = settings.if_present(cell.robot_cfg, "collision")
     if collision_cfg is None:
         return None
     return cell.guard.allowed_hole(
-        model_name, float(settings.if_present(collision_cfg, "oturtma_payi_m", 0.0))
+        model_name, float(settings.if_present(collision_cfg, "fit_margin_m", 0.0))
     )
 
 
 def _press_budget_m(cell: Cell) -> Optional[float]:
     """Bastırma bütçesi — ayarda yoksa kontrol yapılmaz (None)."""
-    collision_cfg = settings.if_present(cell.robot_cfg, "carpisma")
+    collision_cfg = settings.if_present(cell.robot_cfg, "collision")
     if collision_cfg is None:
         return None
-    budget = settings.if_present(collision_cfg, "bastirma_butcesi_m")
+    budget = settings.if_present(collision_cfg, "press_budget_m")
     return float(budget) if budget is not None else None
 
 
@@ -363,8 +363,8 @@ def tip_orientation(target: Pose, base_in_world: Pose, touch_cfg: dict[str, Any]
     Kuralın ikinci bir kopyası yazılsaydı sessizce ayrışırdı: ölçüm bir duruşu,
     çevrim başkasını kullanırdı ve fark yalnız sayılarda görünürdü.
     """
-    roll, pitch = settings.get(touch_cfg, "uc_roll_pitch_rad")
-    if not bool(settings.if_present(touch_cfg, "yaw_otomatik", True)):
+    roll, pitch = settings.get(touch_cfg, "tip_roll_pitch_rad")
+    if not bool(settings.if_present(touch_cfg, "auto_yaw", True)):
         return target
 
     yaw = math.atan2(

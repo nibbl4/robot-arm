@@ -76,8 +76,8 @@ class Cell:
         )
 
     def robot_base_in_world(self) -> Pose:
-        record = settings.get(self.cell_cfg, "hucre.robot_tabani_dunyada")
-        return Pose.from_rpy(settings.get(record, "konum_m"), settings.get(record, "rpy_rad"))
+        record = settings.get(self.cell_cfg, "cell.robot_base_in_world")
+        return Pose.from_rpy(settings.get(record, "position_m"), settings.get(record, "rpy_rad"))
 
     def world_to_base(self, pose_in_world: Pose) -> Pose:
         return frames.express_in_frame(pose_in_world, self.robot_base_in_world())

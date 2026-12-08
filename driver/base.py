@@ -28,12 +28,12 @@ _logger = logging.getLogger(__name__)
 class StatusCode(Enum):
     """Sürücü durum makinesi. Her geçiş loglanır."""
 
-    OFF = "kapali"
-    CALIBRATION = "kalibrasyon"
-    READY = "hazir"
-    RUNNING = "calisiyor"
-    ERROR = "hata"
-    EMERGENCY_STOP = "acil_stop"
+    OFF = "off"
+    CALIBRATION = "calibration"
+    READY = "ready"
+    RUNNING = "running"
+    ERROR = "error"
+    EMERGENCY_STOP = "emergency_stop"
 
 
 class DriverError(Exception):
@@ -52,8 +52,8 @@ class LimitViolation(DriverError):
 class Pose:
     """Konum ve yönelim. Hangi çerçevede olduğu değişken adında taşınır.
 
-    konum_m: metre cinsinden (x, y, z)
-    yonelim_quat: birim kuaterniyon (x, y, z, w) — PyBullet ile aynı sıra
+    position_m: metre cinsinden (x, y, z)
+    orientation_quat: birim kuaterniyon (x, y, z, w) — PyBullet ile aynı sıra
     """
 
     position_m: tuple[float, float, float]
@@ -186,7 +186,7 @@ def register_connection(driver: object, name: str, strict: bool = False) -> None
     gevşek olması bilinçli ve geçici: bugün çalışan panel→öğretme yolu
     gerçekten iki bağlantı açıyor ve onu bu turda kırmak, birazdan doğru
     kılınacak bir değişmezi erken dayatmak olurdu. Ayar
-    `hucre.tek_kol_baglantisi` ile açılır.
+    `cell.single_arm_connection` ile açılır.
     """
     _purge_dead_records()
     previous_ones = [previous_name for previous_name, _ in _open_connections.values()]
@@ -330,16 +330,16 @@ class RobotDriver(ABC):
         True dönmesinin üç ayrı sebebi olabilir:
 
         1. **Varıldı.** Hedef tolerans içinde ve kol sükûnete erdi:
-           - eklem hareketinde her eklem için ``|q - q_hedef| <= eklem_tolerans_rad``
-           - kartezyen hareketlerde ``||p - p_hedef|| <= konum_tolerans_m`` ve
-             yönelim farkı ``<= yonelim_tolerans_rad``
-           - ayrıca tüm eklem hızları ``sukunet_hiz_esigi_rad_s`` altında
+           - eklem hareketinde her eklem için ``|q - q_hedef| <= joint_tolerance_rad``
+           - kartezyen hareketlerde ``||p - p_hedef|| <= position_tolerance_m`` ve
+             yönelim farkı ``<= orientation_tolerance_rad``
+           - ayrıca tüm eklem hızları ``settle_speed_threshold_rad_s`` altında
            Toleranslar config/robot.yaml içindeki ``hareket`` bölümünden gelir;
            kodda sabit değildir. Durum HAZIR olur.
 
         2. **İptal edildi.** dur() çağrıldı. Durum HAZIR olur.
 
-        3. **Başarısız oldu.** ``zaman_asimi_s`` aşıldı, ters kinematik
+        3. **Başarısız oldu.** ``timeout_s`` aşıldı, ters kinematik
            çözülemedi ya da limit ihlal edildi. Durum HATA (ya da dış
            müdahalede ACIL_STOP) olur.
 
@@ -403,7 +403,7 @@ class RobotDriver(ABC):
         söylemektir; ölçüm olduğundan iyi çıkar.
 
         Dönen açılar eklem limitlerinin içindedir. Çözüm hedefi tutturamıyorsa
-        (ayar dosyasındaki ik.kabul_mesafesi_m / ik.kabul_acisi_rad aşılırsa)
+        (ayar dosyasındaki ik.accept_distance_m / ik.accept_angle_rad aşılırsa)
         IKCozumsuz yükseltilir — hedef erişilemez demektir.
 
         Aynı poza birden çok duruş çözüm olabilir; hangisinin geleceği

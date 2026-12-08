@@ -70,23 +70,23 @@ def test_contrast_calculation_gives_known_values() -> None:
 # kombinasyonlar. `ui/formatting.py:qss` hangi rengi hangi zemine koyuyorsa
 # liste onu izliyor; uydurma çift yok.
 _TEXT_PAIRS = (
-    ("yazi", "zemin"),
-    ("yazi", "yuzey"),
-    ("yazi", "yuzey_yukseltilmis"),
-    ("yazi", "yuzey_vurgulu"),
-    ("yazi_ikincil", "zemin"),
-    ("uyari", "zemin"),
-    ("hata", "zemin"),
-    ("basari", "zemin"),
-    ("basari", "yuzey"),
-    ("birincil_yazi", "birincil"),
+    ("text", "ground"),
+    ("text", "surface"),
+    ("text", "surface_raised"),
+    ("text", "surface_highlight"),
+    ("text_secondary", "ground"),
+    ("warning", "ground"),
+    ("error", "ground"),
+    ("success", "ground"),
+    ("success", "surface"),
+    ("on_primary", "primary"),
 )
 # Bileşen ve DURUM göstergeleri: odak halkası ile birincil eylemin düğmesi.
 # `cerceve` BU LİSTEDE DEĞİL ve sebebi aşağıda iki ayrı testte yazılı —
 # dekoratif çizgi ile bir denetimin sınırı aynı şey değil.
 _GRAPHIC_PAIRS = (
-    ("odak", "yuzey"),
-    ("birincil", "zemin"),
+    ("focus", "surface"),
+    ("primary", "ground"),
 )
 
 
@@ -124,10 +124,10 @@ def test_input_field_border_visible_in_light_theme(qt_cfg) -> None:
     söylediği için koyulaştırıldı — "göze hoş geldi" diye değil.
     """
     palet = formatting.palet(qt_cfg, formatting.THEME_LIGHT)
-    assert contrast(palet["yuzey"], palet["zemin"]) < 1.2, (
+    assert contrast(palet["surface"], palet["ground"]) < 1.2, (
         "dolgu farki artik gorunur hale gelmis -- bu testin dayanagi degismis"
     )
-    ratio = contrast(palet["cerceve"], palet["zemin"])
+    ratio = contrast(palet["border"], palet["ground"])
     assert ratio >= _GRAPHIC_LIMIT, (
         f"acik temada giris alaninin siniri {ratio:.2f}:1, sinir "
         f"{_GRAPHIC_LIMIT}:1 -- operatör alanin nerede bittigini goremez"
@@ -149,7 +149,7 @@ def test_dark_theme_inherited_border_contrast_is_recorded(qt_cfg) -> None:
     düzeltilince bu test kırmızı yanar ve o gün bilerek elden geçirilir.
     """
     palet = formatting.palet(qt_cfg, formatting.THEME_DARK)
-    ratio = contrast(palet["cerceve"], palet["zemin"])
+    ratio = contrast(palet["border"], palet["ground"])
     assert ratio == pytest.approx(1.38, abs=0.01), (
         f"devralinan koyu palet oynadi: {ratio:.2f}:1 (kayitli 1.38:1)"
     )
@@ -192,7 +192,7 @@ def test_dark_palette_taken_from_teaching_window(qt_cfg) -> None:
     #           "geçti" göstermez.
     #   birincil_yazi: birincil düğmenin yazı rengi (Faz 20); öğretme
     #           penceresinde düğme yazısı ayrı bir renk olarak tanımlı değil.
-    added_later = {"basari", "birincil_yazi"}
+    added_later = {"success", "on_primary"}
     palet = formatting.palet(qt_cfg, formatting.THEME_DARK)
     for name, color in palet.items():
         if name in added_later:
@@ -211,16 +211,16 @@ def test_qss_takes_colors_from_config(qt_cfg) -> None:
     text = formatting.qss(qt_cfg, formatting.THEME_DARK)
     palet = formatting.palet(qt_cfg, formatting.THEME_DARK)
 
-    assert palet["zemin"] in text
-    assert palet["birincil"] in text
+    assert palet["ground"] in text
+    assert palet["primary"] in text
     # Açık temanın rengi koyu stylesheet'inde görünmemeli.
-    assert formatting.palet(qt_cfg, formatting.THEME_LIGHT)["zemin"] not in text
+    assert formatting.palet(qt_cfg, formatting.THEME_LIGHT)["ground"] not in text
 
 
 def test_qss_sets_touch_target_as_min_height(qt_cfg) -> None:
     """Hedef DOLGUYA değil `min-height`e giriyor: dolgu yazı boyutuyla
     oynar, hedefin boyu ise parmağa göre belirlenmiş bir tabandır."""
-    target_px = int(settings.get(qt_cfg, "dokunma_hedefi_px"))
+    target_px = int(settings.get(qt_cfg, "touch_target_px"))
     text = formatting.qss(qt_cfg, formatting.THEME_DARK)
 
     assert f"min-height: {target_px}px" in text
@@ -231,7 +231,7 @@ def test_qss_sets_touch_target_as_min_height(qt_cfg) -> None:
 def test_touch_target_above_hig_limits(qt_cfg) -> None:
     """48 px bir tercih ve gerekçesi ayarda: 44 px Apple, 48 dp Android,
     aralığın ÜSTÜ alınıyor çünkü eldivenli parmak ölçülmedi."""
-    assert int(settings.get(qt_cfg, "dokunma_hedefi_px")) >= 48
+    assert int(settings.get(qt_cfg, "touch_target_px")) >= 48
 
 
 def test_unknown_theme_produces_no_qss(qt_cfg) -> None:
@@ -263,7 +263,7 @@ def test_unqueryable_system_falls_back_to_documented_default() -> None:
 
 def test_configured_theme_is_a_valid_value(qt_cfg) -> None:
     """Depodaki ayar kendi kuralını geçmeli — yoksa panel açılışta düşer."""
-    assert formatting.select_theme(str(settings.get(qt_cfg, "tema")), None) in (
+    assert formatting.select_theme(str(settings.get(qt_cfg, "theme")), None) in (
         formatting.THEME_DARK,
         formatting.THEME_LIGHT,
     )
@@ -332,23 +332,23 @@ def hmi_cfg() -> dict:
 
 
 _HMI_TEXT_PAIRS = [
-    ("yazi", "panel"), ("yazi", "panel_baslik"), ("yazi", "yukseltilmis"),
-    ("yazi_ikincil", "panel"), ("yazi_ikincil", "panel_baslik"),
-    ("yazi_ikincil", "yukseltilmis"), ("yazi_ikincil", "zemin"),
-    ("durum_yazi", "bosta"), ("durum_yazi", "calisiyor"),
-    ("durum_yazi", "iyi"), ("durum_yazi", "kotu"),
-    ("dikkat_ust_yazi", "dikkat"),
-    ("iyi_metin", "iyi_zemin"), ("kotu_metin", "kotu_zemin"),
-    ("dikkat_metin", "dikkat_zemin"),
-    ("iyi_metin", "panel"), ("kotu_metin", "panel"), ("dikkat_metin", "panel"),
-    ("iyi_metin", "panel_baslik"), ("kotu_metin", "panel_baslik"),
-    ("bant_yazi", "bant"), ("bant_ikincil", "bant"),
-    ("vurgu_yazi", "vurgu"), ("vurgu_yazi", "vurgu_koyu"),
-    ("kamera_yazi", "kamera_baslik"), ("kamera_yazi", "kamera"),
+    ("text", "panel"), ("text", "panel_header"), ("text", "raised"),
+    ("text_secondary", "panel"), ("text_secondary", "panel_header"),
+    ("text_secondary", "raised"), ("text_secondary", "ground"),
+    ("on_status", "idle"), ("on_status", "running"),
+    ("on_status", "good"), ("on_status", "bad"),
+    ("on_caution", "caution"),
+    ("good_text", "good_ground"), ("bad_text", "bad_ground"),
+    ("caution_text", "caution_ground"),
+    ("good_text", "panel"), ("bad_text", "panel"), ("caution_text", "panel"),
+    ("good_text", "panel_header"), ("bad_text", "panel_header"),
+    ("bar_text", "bar"), ("bar_secondary", "bar"),
+    ("on_accent", "accent"), ("on_accent", "accent_dark"),
+    ("camera_text", "camera_header"), ("camera_text", "camera"),
     # Alt gezinti ve üst banttaki alarm sayaçları / büyük ölçü değerleri
-    ("vurgu_metin", "panel"), ("vurgu_metin", "bant"), ("secili_yazi", "secili_zemin"),
-    ("kotu_metin", "bant"), ("dikkat_metin", "bant"), ("yazi_ikincil", "bant"),
-    ("yazi", "yukseltilmis"),
+    ("accent_text", "panel"), ("accent_text", "bar"), ("selected_text", "selected_ground"),
+    ("bad_text", "bar"), ("caution_text", "bar"), ("text_secondary", "bar"),
+    ("text", "raised"),
 ]
 
 
@@ -367,13 +367,13 @@ def test_hmi_text_contrast_above_aa_limit(hmi_cfg, theme, text_ink, ground) -> N
 
 
 @pytest.mark.parametrize("theme", [formatting.THEME_LIGHT, formatting.THEME_DARK])
-@pytest.mark.parametrize("ground", ["yukseltilmis", "panel", "zemin"])
+@pytest.mark.parametrize("ground", ["raised", "panel", "ground"])
 def test_hmi_button_border_above_graphic_limit(hmi_cfg, theme, ground) -> None:
     """Parmakla basılan yerin sınırı: WCAG 1.4.11 (3:1). Panel çizgileri
-    BİLEREK soluk (`cizgi`, `cizgi_ince`) — o ayrım dekoratif, tuş değil;
+    BİLEREK soluk (`cizgi`, `line_thin`) — o ayrım dekoratif, tuş değil;
     ölçüldü: 1.68:1 ve test onları istemiyor."""
     palet = formatting.hmi_palet(hmi_cfg, theme)
-    assert contrast(palet["kontrol_cizgi"], palet[ground]) >= _GRAPHIC_LIMIT
+    assert contrast(palet["control_line"], palet[ground]) >= _GRAPHIC_LIMIT
 
 
 def test_hmi_qss_requests_only_configured_font_weights(hmi_cfg) -> None:
@@ -383,9 +383,9 @@ def test_hmi_qss_requests_only_configured_font_weights(hmi_cfg) -> None:
     doğrular, yani ikisi birlikte boşluksuz."""
     import re
 
-    font_cfg = settings.get(hmi_cfg, "yazi")
+    font_cfg = settings.get(hmi_cfg, "font")
     allowed = {
-        int(a) for items_list in settings.get(font_cfg, "agirliklar").values() for a in items_list
+        int(a) for items_list in settings.get(font_cfg, "weights").values() for a in items_list
     }
     text = formatting.hmi_qss(hmi_cfg, formatting.THEME_DARK)
     requested = {int(a) for a in re.findall(r"font-weight:\s*(\d+)", text)}
@@ -393,14 +393,14 @@ def test_hmi_qss_requests_only_configured_font_weights(hmi_cfg) -> None:
     assert requested <= allowed, f"ayarda olmayan agirlik: {sorted(requested - allowed)}"
     # Yalnız ayardaki iki aile adı kullanılıyor.
     families = set(re.findall(r'font-family:\s*"([^"]+)"', text))
-    assert families == {str(settings.get(font_cfg, "ana")), str(settings.get(font_cfg, "teknik"))}
+    assert families == {str(settings.get(font_cfg, "sans")), str(settings.get(font_cfg, "mono"))}
 
 
 def test_hmi_qss_built_for_both_themes_with_config_colors(hmi_cfg) -> None:
     for theme in (formatting.THEME_LIGHT, formatting.THEME_DARK):
         palet = formatting.hmi_palet(hmi_cfg, theme)
         text = formatting.hmi_qss(hmi_cfg, theme)
-        assert palet["panel"] in text and palet["kotu"] in text
+        assert palet["panel"] in text and palet["bad"] in text
     # Açık temanın paneli koyu stil dosyasında görünmemeli.
     assert formatting.hmi_palet(hmi_cfg, formatting.THEME_LIGHT)["panel"] not in formatting.hmi_qss(
         hmi_cfg, formatting.THEME_DARK
@@ -408,6 +408,6 @@ def test_hmi_qss_built_for_both_themes_with_config_colors(hmi_cfg) -> None:
 
 
 def test_hmi_buttons_above_touch_target(hmi_cfg, qt_cfg) -> None:
-    assert int(settings.get(hmi_cfg, "olcu.dugme_px")) >= int(
-        settings.get(qt_cfg, "dokunma_hedefi_px")
+    assert int(settings.get(hmi_cfg, "dimensions.button_px")) >= int(
+        settings.get(qt_cfg, "touch_target_px")
     )

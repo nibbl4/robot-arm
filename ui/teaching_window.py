@@ -100,15 +100,15 @@ PAGE_PREVIEW = 3
 # sözleşmesidir (vision/teaching.py SEBEP_*); cümleye çevirmek sunumun işidir
 # — `skills/gate.py`'nin "soru metni burada üretilmez" kuralının aynısı.
 _REASON_TEXTS = {
-    "plaka_yok": "Plaka görülemedi. Parçayı kameranın altına, düz koyun.",
-    "delik_yok": "Hiç delik bulunamadı. Aydınlatmayı ve parçayı kontrol edin.",
-    "yaw_aralik_disi": "Parça beyan edilen besleme yönünün dışında duruyor.",
-    "tur_yetersiz": "Yeterli sayıda delik ölçülemedi.",
-    "sacilma_buyuk": "Ölçümler tutarsız (saçılma büyük). Titreşim ya da "
+    "no_plate": "Plaka görülemedi. Parçayı kameranın altına, düz koyun.",
+    "no_holes": "Hiç delik bulunamadı. Aydınlatmayı ve parçayı kontrol edin.",
+    "yaw_out_of_range": "Parça beyan edilen besleme yönünün dışında duruyor.",
+    "too_few_rounds": "Yeterli sayıda delik ölçülemedi.",
+    "spread_too_large": "Ölçümler tutarsız (saçılma büyük). Titreşim ya da "
     "kayan parça olabilir.",
     # Bir ARIZA değil, operatörün KARARI. Metin bunu söylemeli ve en önemli
     # kısmı son cümle: bağlantı yaşadığı için yeniden denemek ucuz.
-    "operator_durdurdu": "Ölçüm durduruldu. Kol durdu ve bağlantı açık "
+    "stopped_by_operator": "Ölçüm durduruldu. Kol durdu ve bağlantı açık "
     "kaldı — beyanı düzeltip hemen yeniden ölçebilirsiniz.",
 }
 
@@ -151,7 +151,7 @@ class FrameView(QWidget):
 
     def __init__(self, colors: Mapping[str, str], parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
-        self._background = QColor(str(settings.get(colors, "arka_plan")))
+        self._background = QColor(str(settings.get(colors, "background")))
         self._pixmap: Optional[QPixmap] = None
         # Taban KÜÇÜK tutuluyor ve alan esneme payıyla büyüyor. Büyük bir
         # taban, altındaki tanı satırını aşağı itip kırpıyordu — üretilen
@@ -228,11 +228,11 @@ class PlateDrawing(QWidget):
         self, colors: Mapping[str, str], parent: Optional[QWidget] = None
     ) -> None:
         super().__init__(parent)
-        self._background = QColor(str(settings.get(colors, "arka_plan")))
-        self._plate_edge = QColor(str(settings.get(colors, "plaka_kenari")))
-        self._hole_color = QColor(str(settings.get(colors, "delik")))
-        self._symmetry_color = QColor(str(settings.get(colors, "simetri_golgesi")))
-        self._selection_color = QColor(str(settings.get(colors, "secim")))
+        self._background = QColor(str(settings.get(colors, "background")))
+        self._plate_edge = QColor(str(settings.get(colors, "plate_edge")))
+        self._hole_color = QColor(str(settings.get(colors, "hole")))
+        self._symmetry_color = QColor(str(settings.get(colors, "symmetry_shadow")))
+        self._selection_color = QColor(str(settings.get(colors, "selection")))
         self._size_m: tuple[float, float] = (0.0, 0.0)
         self._holes: tuple[Any, ...] = ()
         self._reflections: tuple[tuple[float, float], ...] = ()
@@ -388,7 +388,7 @@ class TeachingWindow(QWidget):
         # koşuda yakalandı).
         self._kind_order = list(self._kinds)
         self._default = str(
-            settings.get(vision_cfg, "ogretme.varsayilan_delik_tipi")
+            settings.get(vision_cfg, "teaching.default_hole_kind")
         )
 
         self._declaration: Optional[core.Declaration] = None
@@ -403,7 +403,7 @@ class TeachingWindow(QWidget):
 
         self.setWindowTitle("Parça öğretme")
         self.setMinimumSize(880, 620)
-        self._colors = settings.get(cell_cfg, "operator.ogretme.renkler")
+        self._colors = settings.get(cell_cfg, "operator.teaching.colors")
         self._last_preview: Optional[Any] = None
 
         self._pages = QStackedWidget()
@@ -426,14 +426,14 @@ class TeachingWindow(QWidget):
         layout_box.setSpacing(16)
 
         title_text = QLabel("Yeni parça tanıt")
-        title_text.setObjectName("baslik")
+        title_text.setObjectName("title")
         layout_box.addWidget(title_text)
 
         description_text = QLabel(
             "Kumpasla ölçtüğünüz değerleri girin. Delik KONUMLARINI sistem "
             "kendisi ölçecek."
         )
-        description_text.setObjectName("aciklama")
+        description_text.setObjectName("description")
         description_text.setWordWrap(True)
         layout_box.addWidget(description_text)
 
@@ -453,7 +453,7 @@ class TeachingWindow(QWidget):
         # değiştirmek demektir. Hata DEĞİL bir not — ad meşru olarak
         # yeniden öğretiliyor olabilir.
         self._name_note = QLabel("")
-        self._name_note.setObjectName("aciklama")
+        self._name_note.setObjectName("description")
         self._name_note.setWordWrap(True)
         identity_layout.addRow("", self._name_note)
         self._boxes[form.NAME].textChanged.connect(self._refresh_name_note)
@@ -480,7 +480,7 @@ class TeachingWindow(QWidget):
 
         layout_box.addStretch(1)
         self._form_error = QLabel("")
-        self._form_error.setObjectName("hata")
+        self._form_error.setObjectName("error")
         self._form_error.setWordWrap(True)
         layout_box.addWidget(self._form_error)
 
@@ -489,7 +489,7 @@ class TeachingWindow(QWidget):
         self.preview_button.clicked.connect(self.start_preview)
         buttons.addWidget(self.preview_button)
         self.measure_button = QPushButton("Ölç")
-        self.measure_button.setObjectName("birincil")
+        self.measure_button.setObjectName("primary")
         self.measure_button.clicked.connect(self.start_measurement)
         buttons.addWidget(self.measure_button)
         layout_box.addLayout(buttons)
@@ -500,7 +500,7 @@ class TeachingWindow(QWidget):
         box.setPlaceholderText(unit)
         self._boxes[key] = box
         error = QLabel("")
-        error.setObjectName("hata")
+        error.setObjectName("error")
         self._error_labels[key] = error
         wrapper = QWidget()
         horizontal = QHBoxLayout(wrapper)
@@ -523,7 +523,7 @@ class TeachingWindow(QWidget):
         layout_box.addStretch(1)
 
         title_text = QLabel("Ölçülüyor")
-        title_text.setObjectName("baslik")
+        title_text.setObjectName("title")
         layout_box.addWidget(title_text)
 
         self._progress_label = QLabel("Kol tarama pozuna gidiyor…")
@@ -536,7 +536,7 @@ class TeachingWindow(QWidget):
         warning = QLabel(
             "Kol hareket ediyor. Çalışma alanına girmeyin."
         )
-        warning.setObjectName("uyari")
+        warning.setObjectName("warning")
         layout_box.addWidget(warning)
 
         # TEK DÜĞME, İKİ KADEME (Faz 18 PR 5). Basıldığında önce YUMUŞAK
@@ -560,7 +560,7 @@ class TeachingWindow(QWidget):
         layout_box.setSpacing(12)
 
         title_text = QLabel("Ölçülenleri onaylayın")
-        title_text.setObjectName("baslik")
+        title_text.setObjectName("title")
         layout_box.addWidget(title_text)
 
         middle = QGridLayout()
@@ -587,7 +587,7 @@ class TeachingWindow(QWidget):
         layout_box.addLayout(middle, 1)
 
         self.warning_label = QLabel("")
-        self.warning_label.setObjectName("uyari")
+        self.warning_label.setObjectName("warning")
         self.warning_label.setWordWrap(True)
         layout_box.addWidget(self.warning_label)
 
@@ -606,12 +606,12 @@ class TeachingWindow(QWidget):
         # QMessageBox kullanılmadı: depoda hiç modal diyalog yok ve sayfa
         # durumu olarak kurmak pencere açmadan sınanabiliyor.
         self.overwrite_button = QPushButton("Üzerine yaz")
-        self.overwrite_button.setObjectName("uyari")
+        self.overwrite_button.setObjectName("warning")
         self.overwrite_button.clicked.connect(self._overwrite)
         self.overwrite_button.setVisible(False)
         buttons.addWidget(self.overwrite_button)
         self.save_button = QPushButton("Kaydet")
-        self.save_button.setObjectName("birincil")
+        self.save_button.setObjectName("primary")
         self.save_button.clicked.connect(self.save)
         buttons.addWidget(self.save_button)
         layout_box.addLayout(buttons)
@@ -700,7 +700,7 @@ class TeachingWindow(QWidget):
         layout_box.setSpacing(12)
 
         title_text = QLabel("Kameranın gördüğü")
-        title_text.setObjectName("baslik")
+        title_text.setObjectName("title")
         layout_box.addWidget(title_text)
 
         self._preview_status = QLabel("")
@@ -726,7 +726,7 @@ class TeachingWindow(QWidget):
         layout_box.addWidget(self._frame_view_widget, 1)
 
         self._diagnostics_label = QLabel("")
-        self._diagnostics_label.setObjectName("aciklama")
+        self._diagnostics_label.setObjectName("description")
         self._diagnostics_label.setWordWrap(True)
         # İKİ SATIRLIK YERİ GARANTİ EDİLİYOR. Sarmalı bir QLabel'in
         # yüksekliği genişliğine bağlıdır; düzen onu esneyen kare alanının
@@ -749,7 +749,7 @@ class TeachingWindow(QWidget):
         buttons.addWidget(self.preview_again_button)
         buttons.addStretch(1)
         self.measure_from_preview_button = QPushButton("Ölç")
-        self.measure_from_preview_button.setObjectName("birincil")
+        self.measure_from_preview_button.setObjectName("primary")
         self.measure_from_preview_button.clicked.connect(self.start_measurement)
         buttons.addWidget(self.measure_from_preview_button)
         layout_box.addLayout(buttons)
@@ -766,7 +766,7 @@ class TeachingWindow(QWidget):
         """Karar çekirdekten (`tarif_durumu`), cümle burada.
 
         Elle yazılmış dosya AYRI söyleniyor çünkü kaybedilen şey farklı:
-        `config/parts/plaka.yaml` senaryonun referansı ve içinde öğretmenin
+        `config/parts/plate.yaml` senaryonun referansı ve içinde öğretmenin
         ÜRETMEDİĞİ bir `simulasyon` bölümü var.
         """
         if not name:
@@ -789,7 +789,7 @@ class TeachingWindow(QWidget):
         if state == core.RECIPE_HAND_WRITTEN:
             return (
                 f"DİKKAT: '{name}' ELLE YAZILMIŞ bir tarif. Öğretmenin "
-                "üretmediği bölümler (ör. 'simulasyon') içerebilir ve "
+                "üretmediği bölümler (ör. 'simulation') içerebilir ve "
                 "üzerine yazılırsa o bölümler kaybolur."
             )
         return ""
@@ -881,7 +881,7 @@ class TeachingWindow(QWidget):
         """Operatörün "Durdur"u. Dosya YAZILMAZ, sayfa DEĞİŞMEZ.
 
         Sayfanın burada değişmemesi bilinçli: yumuşak durdurma kolun
-        durmasını bekliyor ve cevap çocuktan `operator_durdurdu` sonucu
+        durmasını bekliyor ve cevap çocuktan `stopped_by_operator` sonucu
         olarak geliyor. Hemen Beyan sayfasına dönmek, kol hâlâ hareket
         ediyorken operatöre "bitti" demek olurdu — oysa asıl bilmek
         istediği şey kolun durup durmadığı.
@@ -912,7 +912,7 @@ class TeachingWindow(QWidget):
         """Plakanın bulunup bulunmadığı, ve bulunmadıysa NEDEN.
 
         Bu iki cümle PR 4'ün varlık sebebi. Bugüne kadar ekranda yalnız
-        "plaka_yok" yazıyordu ve `ui/form.py:17-19`'un dediği gibi
+        "no_plate" yazıyordu ve `ui/form.py:17-19`'un dediği gibi
         *"sebebi operatöre hiç anlatılmaz."*
         """
         if preview.plate_found:
@@ -1010,12 +1010,12 @@ class TeachingWindow(QWidget):
         """Başarısızlığı gösterir — ve varsa SON KAREYİ de.
 
         İKİ AYRI YOLUN TEK SUNUMU: süreçten gelen hata (`MESAJ_HATA`) ile
-        çekirdekten gelen deliksiz ret (`plaka_yok`, `operator_durdurdu`)
+        çekirdekten gelen deliksiz ret (`no_plate`, `stopped_by_operator`)
         operatör açısından aynı şeydir — "olmadı, neden". İki ayrı ekran,
         aynı soruya iki farklı cevap vermek olurdu.
 
         Eskiden burada yalnız bir metin vardı ve Beyan sayfasına
-        dönülüyordu: operatör "plaka_yok" okuyup kadraj mı ışık mı beyan mı
+        dönülüyordu: operatör "no_plate" okuyup kadraj mı ışık mı beyan mı
         yanlış bilemeden yedi saniyelik ölçümü yeniden koşuyordu. Kare
         varsa artık önizleme sayfasında duruyor.
 
@@ -1042,14 +1042,14 @@ class TeachingWindow(QWidget):
     ) -> None:
         """Onay sayfasını doldurur ve Kaydet düğmesinin kaderini belirler.
 
-        DELİKSİZ BİR RET ONAY SAYFASINA GİTMEZ. `plaka_yok`,
-        `yaw_aralik_disi` ve `operator_durdurdu` ölçüm hiç delik üretmeden
+        DELİKSİZ BİR RET ONAY SAYFASINA GİTMEZ. `no_plate`,
+        `yaw_out_of_range` ve `stopped_by_operator` ölçüm hiç delik üretmeden
         döner; onay sayfası o durumda BOŞ BİR TABLO ve BOŞ BİR ÇİZİM
         gösteriyordu — operatörün okuyabileceği tek şey kenardaki uyarı
         satırıydı ve ekranın geri kalanı bozuk görünüyordu. Bakılacak yer
         tabloda değil KAREDE; ölçümün son karesi orada duruyor.
 
-        Delikleri OLAN bir ret (ör. `sacilma_buyuk`) onay sayfasında kalır:
+        Delikleri OLAN bir ret (ör. `spread_too_large`) onay sayfasında kalır:
         orada gerçekten bakılacak sayılar var.
         """
         self._set_busy(False)
@@ -1179,7 +1179,7 @@ class TeachingWindow(QWidget):
         if state == core.RECIPE_HAND_WRITTEN:
             return (
                 f"DİKKAT — {path} ELLE YAZILMIŞ bir tarif ve öğretmenin "
-                "üretmediği bölümler (ör. 'simulasyon') içerebilir; üzerine "
+                "üretmediği bölümler (ör. 'simulation') içerebilir; üzerine "
                 "yazılırsa o bölümler KAYBOLUR. Devam ederseniz eski hâli "
                 f"{core.backup_path(path).name} olarak saklanacak."
             )
@@ -1277,10 +1277,10 @@ class TeachingWindow(QWidget):
 
 _FORMAT = """
 QWidget { background: #14181d; color: #e6e9ee; font-size: 14px; }
-QLabel#baslik { font-size: 24px; font-weight: 600; }
-QLabel#aciklama { color: #9aa4b2; }
-QLabel#hata { color: #ff8a7a; }
-QLabel#uyari { color: #ffcc66; }
+QLabel#title { font-size: 24px; font-weight: 600; }
+QLabel#description { color: #9aa4b2; }
+QLabel#error { color: #ff8a7a; }
+QLabel#warning { color: #ffcc66; }
 QGroupBox { border: 1px solid #2b323b; border-radius: 6px; margin-top: 12px;
             padding: 12px; }
 QGroupBox::title { subcontrol-origin: margin; left: 10px; color: #9aa4b2; }
@@ -1290,13 +1290,13 @@ QLineEdit:focus { border-color: #4ea1ff; }
 QPushButton { background: #232a33; border: 1px solid #2b323b;
               border-radius: 4px; padding: 11px 26px; }
 QPushButton:hover { background: #2b333d; }
-QPushButton#birincil { background: #1f6feb; border-color: #1f6feb;
+QPushButton#primary { background: #1f6feb; border-color: #1f6feb;
                        font-weight: 600; }
-QPushButton#birincil:disabled { background: #2b323b; color: #6b7280;
+QPushButton#primary:disabled { background: #2b323b; color: #6b7280;
                                 border-color: #2b323b; }
 /* Geri alınamaz bir işlemin düğmesi birincil MAVİ olamaz: mavi bu ekranda
    "istenen yol" demek. Sarı çerçeve, uyarı etiketinin rengiyle aynı. */
-QPushButton#uyari { border-color: #ffcc66; color: #ffcc66; }
+QPushButton#warning { border-color: #ffcc66; color: #ffcc66; }
 QTableWidget { background: #1b2027; gridline-color: #2b323b; }
 QHeaderView::section { background: #232a33; border: 0; padding: 7px; }
 QProgressBar { border: 1px solid #2b323b; border-radius: 4px; height: 22px;

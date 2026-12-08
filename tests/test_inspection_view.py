@@ -9,11 +9,11 @@ from skills.inspection import FindingRow, InspectionPacket
 from ui import inspection_view as g
 
 
-def _packet(verdict, findings=(), reason="tamam") -> InspectionPacket:
+def _packet(verdict, findings=(), reason="ok") -> InspectionPacket:
     return InspectionPacket(None, verdict, reason, "", tuple(findings), 0.0, 0.1)
 
 
-def _b(name, finding, kind="vida", deviation=None, diameter=None):
+def _b(name, finding, kind="screw", deviation=None, diameter=None):
     return FindingRow(name, kind, finding, deviation, diameter, "")
 
 
@@ -46,16 +46,16 @@ def test_unknown_recheck_reason_still_gives_sentence():
 
 
 def test_defect_sentences_name_hole_with_number():
-    assert "açılmamış" in g.defect_sentence(_b("vida_1_1", quality.FINDING_NOT_DRILLED))
-    assert "0,80 mm" in g.defect_sentence(_b("vida_1_1", quality.FINDING_SHIFTED, deviation=0.8))
+    assert "açılmamış" in g.defect_sentence(_b("screw_1_1", quality.FINDING_NOT_DRILLED))
+    assert "0,80 mm" in g.defect_sentence(_b("screw_1_1", quality.FINDING_SHIFTED, deviation=0.8))
     assert "14,9 mm" in g.defect_sentence(
-        _b("vida_0_1", quality.FINDING_BAD_DIAMETER, diameter=14.9)
+        _b("screw_0_1", quality.FINDING_BAD_DIAMETER, diameter=14.9)
     )
     assert "pim takılı görünmüyor" in g.defect_sentence(
-        _b("pim_0_0", quality.FINDING_WRONG_CONTENT, kind="pim")
+        _b("pin_0_0", quality.FINDING_WRONG_CONTENT, kind="pin")
     )
-    assert "içi boş olmalıydı" in g.defect_sentence(_b("vida_1_2", quality.FINDING_WRONG_CONTENT))
-    assert g.defect_sentence(_b("vida_0_2", quality.FINDING_OK)) is None
+    assert "içi boş olmalıydı" in g.defect_sentence(_b("screw_1_2", quality.FINDING_WRONG_CONTENT))
+    assert g.defect_sentence(_b("screw_0_2", quality.FINDING_OK)) is None
 
 
 def test_counter_counts_and_finds_most_common_defect():
@@ -82,8 +82,8 @@ def test_hole_rows_and_defect_rows_use_same_number():
     hepsi `paket.bulgular` sırasından 1'den başlıyor."""
     packet = _packet(
         quality.VERDICT_FAIL,
-        [_b("pim_0", quality.FINDING_OK), _b("vida_1", quality.FINDING_SHIFTED, deviation=2.0),
-         _b("vida_2", quality.FINDING_OK), _b("vida_3", quality.FINDING_NOT_DRILLED)],
+        [_b("pin_0", quality.FINDING_OK), _b("screw_1", quality.FINDING_SHIFTED, deviation=2.0),
+         _b("screw_2", quality.FINDING_OK), _b("screw_3", quality.FINDING_NOT_DRILLED)],
     )
     assert [s.no for s in g.hole_rows(packet)] == [1, 2, 3, 4]
     assert [no for no, _ in g.defect_rows(packet)] == [2, 4]
@@ -91,26 +91,26 @@ def test_hole_rows_and_defect_rows_use_same_number():
 
 def test_banner_does_not_repeat_duration():
     packet = _packet(quality.VERDICT_FAIL, [_b("v", quality.FINDING_NOT_DRILLED)])
-    assert "s" not in g.machine_status("sonuc", packet).lower.split()  # süre kalite panelinde
+    assert "s" not in g.machine_status("result", packet).lower.split()  # süre kalite panelinde
 
 
 def test_metrics_follow_packet_and_dash_without_packet() -> None:
     assert g.dimensions(None) == [("En büyük sapma", "—", "mm"), ("Kusurlu delik", "—", "adet")]
-    shifted = FindingRow("v1", "vida", quality.FINDING_SHIFTED, -1.97, 13.2, "")
-    good = FindingRow("v2", "vida", quality.FINDING_OK, 0.03, 13.3, "")
-    p = InspectionPacket(None, quality.VERDICT_FAIL, "tamam", "", (good, shifted), 0.0, 0.5)
+    shifted = FindingRow("v1", "screw", quality.FINDING_SHIFTED, -1.97, 13.2, "")
+    good = FindingRow("v2", "screw", quality.FINDING_OK, 0.03, 13.3, "")
+    p = InspectionPacket(None, quality.VERDICT_FAIL, "ok", "", (good, shifted), 0.0, 0.5)
     # Sapmanın İŞARETİ değil büyüklüğü: -1,97 > 0,03.
     assert g.dimensions(p) == [("En büyük sapma", "1,97", "mm"), ("Kusurlu delik", "1", "adet")]
 
 
 def test_event_rows_and_counters() -> None:
-    passed = InspectionPacket(None, quality.VERDICT_PASS, "tamam", "", (), 0.0, 0.5)
+    passed = InspectionPacket(None, quality.VERDICT_PASS, "ok", "", (), 0.0, 0.5)
     s = g.event_row(passed)
-    assert (s.round_no, s.tone) == ("Hüküm", "iyi") and "GEÇTİ" in s.text
+    assert (s.round_no, s.tone) == ("Hüküm", "good") and "GEÇTİ" in s.text
     recheck = InspectionPacket(
         None, quality.VERDICT_RECHECK, quality.REASON_SATURATION, "", (), 0.0, 0.5
     )
-    assert g.event_row(recheck).tone == "dikkat"
+    assert g.event_row(recheck).tone == "caution"
     lines = [s, g.event_row(recheck), g.error_event("x"), g.connection_event(1.2)]
     assert g.event_counts(lines) == (1, 1, 2)
     assert "1,2 s" in g.connection_event(1.2).text

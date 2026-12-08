@@ -52,7 +52,7 @@ class Frame:
 
     renk: (yukseklik, genislik, 3) uint8, **BGR** kanal sırası — OpenCV düzeni.
           cv2.imshow ve cv2.imwrite doğrudan kullanılabilir.
-    derinlik_m: (yukseklik, genislik) float32, **metre** cinsinden. Derinlik
+    depth_m: (yukseklik, genislik) float32, **metre** cinsinden. Derinlik
           veremeyen kamerada None'dur; üst katman None gelebileceğini varsayar.
     zaman_damgasi_s: karenin alındığı an, kameranın kendi zaman tabanında saniye.
     """

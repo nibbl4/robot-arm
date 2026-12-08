@@ -1,15 +1,15 @@
 <?xml version="1.0"?>
 <!-- URETILMISTIR - ELLE DUZENLEMEYIN.
-     Kaynak: config/kol_tasarimi.yaml
+     Kaynak: config/arm_design.yaml
      Uretici: kinematics/generate_urdf.py  (.venv/bin/python -m kinematics.generate_urdf --write)
      tests/test_urdf.py bu dosyanin ureticinin ciktisiyla ayni oldugunu dogrular. -->
-<robot name="kucuk_kol_v1">
-  <material name="govde"><color rgba="0.30 0.32 0.36 1.0"/></material>
-  <material name="uzuv"><color rgba="0.82 0.55 0.15 1.0"/></material>
-  <material name="bilek"><color rgba="0.55 0.57 0.60 1.0"/></material>
+<robot name="small_arm_v1">
+  <material name="body"><color rgba="0.30 0.32 0.36 1.0"/></material>
+  <material name="link"><color rgba="0.82 0.55 0.15 1.0"/></material>
+  <material name="wrist"><color rgba="0.55 0.57 0.60 1.0"/></material>
 
   <!-- Taban: robotun civatalandigi yuzey. Calisma yuzeyiyle ayni duzlemdedir
-       (config/kol_tasarimi.yaml, kaide_m calisma yuzeyinin ustundeki omuz yuksekligi).
+       (config/arm_design.yaml, pedestal_m calisma yuzeyinin ustundeki omuz yuksekligi).
 
        ATALET BLOKLARI BOS BIRAKILAMAZ. PyBullet inertial etiketi olmayan bir
        uzva SESSIZCE mass=1, inertia=(1,1,1) atar. tool0 icin bu, flansta
@@ -40,7 +40,7 @@
     <visual>
       <origin xyz="0 0 0.075" rpy="0 0 0"/>
       <geometry><cylinder radius="0.06" length="0.15"/></geometry>
-      <material name="govde"/>
+      <material name="body"/>
     </visual>
     <collision>
       <origin xyz="0 0 0.075" rpy="0 0 0"/>
@@ -63,7 +63,7 @@
     <visual>
       <origin xyz="0 0 0.0765" rpy="0 0 0"/>
       <geometry><box size="0.05 0.04 0.153"/></geometry>
-      <material name="uzuv"/>
+      <material name="link"/>
     </visual>
     <collision>
       <origin xyz="0 0 0.0765" rpy="0 0 0"/>
@@ -86,7 +86,7 @@
     <visual>
       <origin xyz="0 0 0.0765" rpy="0 0 0"/>
       <geometry><box size="0.044 0.036 0.153"/></geometry>
-      <material name="uzuv"/>
+      <material name="link"/>
     </visual>
     <collision>
       <origin xyz="0 0 0.0765" rpy="0 0 0"/>
@@ -109,7 +109,7 @@
     <visual>
       <origin xyz="0 0 0.0116665" rpy="0 0 0"/>
       <geometry><cylinder radius="0.028" length="0.023333"/></geometry>
-      <material name="bilek"/>
+      <material name="wrist"/>
     </visual>
     <collision>
       <origin xyz="0 0 0.0116665" rpy="0 0 0"/>
@@ -132,7 +132,7 @@
     <visual>
       <origin xyz="0 0 0.035" rpy="0 0 0"/>
       <geometry><cylinder radius="0.028" length="0.07"/></geometry>
-      <material name="bilek"/>
+      <material name="wrist"/>
     </visual>
     <collision>
       <origin xyz="0 0 0.035" rpy="0 0 0"/>
@@ -144,7 +144,7 @@
        bulunmaz, config/tools/*.yaml'da durur. Kamera braketi de tool0'a
        baglanir, TCP'ye degil - alet degisince kamera kipirdamamali.
        rpy'deki pi keyfi degil: kinematics/analytic.py aciklamasina bakiniz. -->
-  <joint name="flans_eklemi" type="fixed">
+  <joint name="flange_joint" type="fixed">
     <parent link="link_5"/>
     <child link="tool0"/>
     <origin xyz="0 0 0.07" rpy="0 0 3.14159265"/>
@@ -161,12 +161,12 @@
        kinematics/generate_urdf.py _kamera_braketi aciklamasinda:
        kamera tam bu kutunun MERKEZINDE oturuyor ve gorsel govde
        konsa kendi mesh'inin icinde kalirdi. -->
-  <joint name="kamera_braketi_eklemi" type="fixed">
+  <joint name="camera_bracket_joint" type="fixed">
     <parent link="tool0"/>
-    <child link="kamera_braketi"/>
+    <child link="camera_bracket"/>
     <origin xyz="0.07 0 0" rpy="0 0 0"/>
   </joint>
-  <link name="kamera_braketi">
+  <link name="camera_bracket">
     <inertial>
       <origin xyz="0 0 0" rpy="0 0 0"/>
       <mass value="0.08"/>

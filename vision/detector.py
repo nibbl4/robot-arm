@@ -23,13 +23,13 @@ from driver.camera import Frame, Intrinsics
 
 # Tespit tipleri. Yeni parça ailesi yeni tip getirebilir; mevcut olanlar
 # değişmez.
-KIND_PART = "parca"
-KIND_HOLE = "delik"
+KIND_PART = "part"
+KIND_HOLE = "hole"
 
 # Delik durumları (PROJE.md §2, adım 3).
-STATE_EMPTY = "bos"
-STATE_FILLED = "dolu"
-STATE_FAULTY = "hatali"
+STATE_EMPTY = "empty"
+STATE_FILLED = "filled"
+STATE_FAULTY = "faulty"
 
 
 class DetectorError(Exception):
@@ -40,12 +40,12 @@ class DetectorError(Exception):
 class Detection:
     """Görüntüde bulunan tek bir nesne.
 
-    poz_dunyada: nesnenin dünya çerçevesindeki pozu. Delikler için delik
+    pose_in_world: nesnenin dünya çerçevesindeki pozu. Delikler için delik
         ağzının merkezi, plaka için plakanın merkezi ve açısıdır.
     guven: 0..1. Eşiğin altındaki tespitler üst katmanda elenir; eşik ayar
         dosyasındadır, burada değil.
     nitelikler: tipe özgü ek bilgi — delikte 'durum' (bos|dolu|hatali) ve
-        'cap_m', plakada 'delik_sayisi' gibi. Sözlük olması bilinçlidir:
+        'diameter_m', plakada 'delik_sayisi' gibi. Sözlük olması bilinçlidir:
         yeni parça tipi yeni alan getirdiğinde arayüz değişmez.
     """
 
@@ -60,7 +60,7 @@ class Detection:
         Sınıflandıramadığı deliği 'boş' sayan bir dedektör, kolu dolu deliğe
         gönderir. Bilinmeyen durum güvenli tarafa yuvarlanır.
         """
-        return str(self.attributes.get("durum", STATE_FAULTY))
+        return str(self.attributes.get("status", STATE_FAULTY))
 
 
 class Detector(ABC):
@@ -79,7 +79,7 @@ class Detector(ABC):
     ) -> Sequence[Detection]:
         """Karedeki nesneleri bulur ve dünya koordinatlarıyla döndürür.
 
-        kamera_pozu_dunyada, **bu kareyle aynı anda** alınmış poz olmalıdır;
+        camera_pose_in_world, **bu kareyle aynı anda** alınmış poz olmalıdır;
         uçtaki kamerada kol hareket hâlindeyken sonradan sorulan poz görüntüyle
         uyuşmaz ve tespitler kayar.
 

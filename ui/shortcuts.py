@@ -2,7 +2,7 @@
 
 `app/panel.py`'nin `_OZEL_TUSLAR` tablosunun ikizi. Orada tuş adları OpenCV
 kodlarına çevriliyor (`{"esc": 27, "bosluk": 32}`), burada Qt'nin anladığı
-dizilere. Tek ayar (`operator.tuslar`), iki sunum: aynı tuş iki arayüzde aynı
+dizilere. Tek ayar (`operator.keys`), iki sunum: aynı tuş iki arayüzde aynı
 işi yapıyor ve operatörün ezberi bozulmuyor.
 
 ÜÇ ŞEY KAZANDIRIYOR ve üçü de cv2 panelinde EKSİK:
@@ -43,27 +43,27 @@ from common import settings
 # OpenCV tablosunun karşılığı. Tek harfli adlar çevrilmez: Qt onları olduğu
 # gibi anlar ("s", "d", "q"), tabloya koymak gereksiz ikinci bir doğru olurdu.
 QT_NAMES = {
-    "bosluk": "Space",
+    "space": "Space",
     "esc": "Esc",
 }
 
 # Eylem adı -> ekranda görünecek etiket. Metin SUNUM katmanında duruyor,
 # ayarda değil: ayar tuşu söyler, ne yaptığını arayüz anlatır.
 LABELS = {
-    "baslat": "Baslat",
-    "duraklat": "Duraklat",
-    "durdur": "Durdur",
-    "devam": "Devam",
-    "cik": "Cik",
-    "ogret": "Yeni parca tanit",
+    "start": "Baslat",
+    "pause": "Duraklat",
+    "stop": "Durdur",
+    "resume": "Devam",
+    "quit": "Cik",
+    "teach": "Yeni parca tanit",
 }
 
 # Aynı tuşu paylaşması MEŞRU olan tek çift. `tests/test_panel.py`'nin
 # `beklenen_cakisma` beyaz listesini aynalıyor; orada da tek giriş var.
-ALLOWED_OVERLAPS = frozenset({frozenset({"duraklat", "devam"})})
+ALLOWED_OVERLAPS = frozenset({frozenset({"pause", "resume"})})
 
-ACTION_PAUSE = "duraklat"
-ACTION_RESUME = "devam"
+ACTION_PAUSE = "pause"
+ACTION_RESUME = "resume"
 
 
 def qt_sequence(key_name: str) -> str:

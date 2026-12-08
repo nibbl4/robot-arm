@@ -32,9 +32,9 @@ koyar. Değişen tek şey parçanın nereden geldiğidir.
 
     .venv/bin/python app/teach.py --name plaka_v2 \\
         --size 0.12 0.08 0.006 --diameter 0.012 --depth 0.004 \\
-        --kind vida_0=pim --measure
+        --kind screw_0=pin --measure
 
-Örnekteki ölçüler HÜCREDEKİ parçanındır (config/cell.yaml, hucre.parca).
+Örnekteki ölçüler HÜCREDEKİ parçanındır (config/cell.yaml, cell.part).
 Beyan sahnedeki plakayla uyuşmazsa dedektör yanlış ölçüde bir kontur arar,
 alan süzgecini geçemez ve öğretme "plaka_bulunamadi" der.
 """
@@ -69,8 +69,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     vision_cfg = settings.load("vision.yaml")
     log.setup(settings.get(cell_cfg, "log"))
 
-    cell_cfg["simulasyon"]["gui"] = options.gui
-    cell_cfg["simulasyon"]["gercek_zamanli"] = options.gui
+    cell_cfg["simulation"]["gui"] = options.gui
+    cell_cfg["simulation"]["real_time"] = options.gui
 
     declaration_dict = _build_declaration(options, vision_cfg)
     declaration = core.Declaration.from_dict(declaration_dict, name=options.name)
@@ -88,7 +88,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         # eziliyordu. Kapı artık çekirdekte (Faz 18 PR 6e); burada yalnız
         # yığın izi yerine anlaşılır bir ret yazılıyor.
         log.error(
-            _logger, "ogretme_baslamadi", reason="gecersiz_ad", message=str(error_of)
+            _logger, "ogretme_baslamadi", reason="invalid_name", message=str(error_of)
         )
         return 1
     state = core.recipe_status(output_path)
@@ -96,7 +96,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         log.error(
             _logger,
             "ogretme_baslamadi",
-            reason="tarif_zaten_var",
+            reason="recipe_exists",
             state=state,
             output=str(output_path),
             solution="--overwrite",
@@ -131,7 +131,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 _logger,
                 "ogretme_basarisiz",
                 reason=result.reason,
-                yaw_range_rad=declaration_dict["yaw_araligi_rad"],
+                yaw_range_rad=declaration_dict["yaw_range_rad"],
             )
         return 1
 
@@ -243,23 +243,23 @@ def _build_declaration(options: argparse.Namespace, vision_cfg: dict) -> dict[st
         raise SystemExit(f"tanimsiz delik tipi: {sorted(unknown)}")
 
     return {
-        "boyut_m": options.size,
-        "cap_m": options.diameter,
-        "derinlik_m": options.depth,
-        "dolu_cikinti_m": options.filled_protrusion,
-        "varsayilan_tip": options.default_kind
-        or str(settings.get(vision_cfg, "ogretme.varsayilan_delik_tipi")),
-        "yaw_araligi_rad": None if options.no_yaw_range else options.yaw_range,
-        "tip_atamalari": kind_assignments,
-        "tipler": kinds,
+        "size_m": options.size,
+        "diameter_m": options.diameter,
+        "depth_m": options.depth,
+        "filled_protrusion_m": options.filled_protrusion,
+        "default_kind": options.default_kind
+        or str(settings.get(vision_cfg, "teaching.default_hole_kind")),
+        "yaw_range_rad": None if options.no_yaw_range else options.yaw_range,
+        "kind_assignments": kind_assignments,
+        "kinds": kinds,
     }
 
 
 def _declaration_summary(declaration: dict) -> dict:
     return {
-        "boyut_m": declaration["boyut_m"],
-        "cap_m": declaration["cap_m"],
-        "yaw_araligi_rad": declaration["yaw_araligi_rad"],
+        "size_m": declaration["size_m"],
+        "diameter_m": declaration["diameter_m"],
+        "yaw_range_rad": declaration["yaw_range_rad"],
     }
 
 
@@ -345,7 +345,7 @@ def _read_options(argv: Optional[list[str]]) -> argparse.Namespace:
     )
     parser.add_argument(
         "--kind", action="append", metavar="AD=TIP",
-        help="bir deliğin tipini beyan eder, ör. --kind vida_0=pim (tekrarlanabilir)",
+        help="bir deliğin tipini beyan eder, ör. --kind screw_0=pin (tekrarlanabilir)",
     )
     parser.add_argument("--output", help="tarif dosyasının yazılacağı yol")
     parser.add_argument(

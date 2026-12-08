@@ -119,22 +119,22 @@ def test_second_connection_warns(caplog) -> None:
     Sessiz kalsaydı gerçek hücrede görülecek hatanın sebebi hiçbir yerde
     yazmazdı.
     """
-    first_one, second = FakeDriver("panel"), FakeDriver("ogretme")
+    first_one, second = FakeDriver("panel"), FakeDriver("teaching")
     first_one.connect()
     with caplog.at_level("WARNING"):
         second.connect()
     assert "ikinci_kol_baglantisi" in caplog.text
     # Uyarı İKİ SAHİBİ de söylemeli: hangisinin kaldığı tek başına yetmez.
-    assert "panel" in caplog.text and "ogretme" in caplog.text
-    assert set(driver_base.open_connection_names()) == {"panel", "ogretme"}
+    assert "panel" in caplog.text and "teaching" in caplog.text
+    assert set(driver_base.open_connection_names()) == {"panel", "teaching"}
 
 
 def test_strict_mode_rejects_second_connection() -> None:
-    """`hucre.tek_kol_baglantisi: true` ile ikinci bağlantı yükseltiyor."""
+    """`cell.single_arm_connection: true` ile ikinci bağlantı yükseltiyor."""
     first_one = FakeDriver("panel")
     first_one.connect()
 
-    second = FakeDriver("ogretme")
+    second = FakeDriver("teaching")
     second.strict = True
     with pytest.raises(DriverError, match="ikinci baglanti"):
         second.connect()
@@ -147,7 +147,7 @@ def test_disconnect_releases_and_next_is_clean(caplog) -> None:
     first_one.disconnect()
     assert driver_base.open_connection_names() == ()
 
-    second = FakeDriver("ogretme")
+    second = FakeDriver("teaching")
     second.strict = True  # katı kipte bile geçmeli: ortada açık bağlantı yok
     with caplog.at_level("WARNING"):
         second.connect()
@@ -226,8 +226,8 @@ def test_measurement_child_opens_no_window() -> None:
     from ui import measurement_process
 
     cell_cfg = {
-        "simulasyon": {"gui": True, "gercek_zamanli": True},
-        "log": {"seviye": "WARNING"},
+        "simulation": {"gui": True, "real_time": True},
+        "log": {"level": "WARNING"},
     }
     request = multiprocessing.Queue()
     answer = multiprocessing.Queue()
@@ -242,5 +242,5 @@ def test_measurement_child_opens_no_window() -> None:
         request.close()
         answer.close()
 
-    assert cell_cfg["simulasyon"]["gui"] is False
-    assert cell_cfg["simulasyon"]["gercek_zamanli"] is False
+    assert cell_cfg["simulation"]["gui"] is False
+    assert cell_cfg["simulation"]["real_time"] is False

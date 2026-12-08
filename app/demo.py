@@ -35,9 +35,9 @@ _logger = logging.getLogger("app.demo")
 # Tuş adı -> OpenCV kodu. Ayar değeri değil, isim tablosudur.
 _SPECIAL_KEYS = {"esc": 27}
 
-_KIND_JOINT = "eklem"
-_KIND_POSE = "poz"
-_KIND_LINEAR = "dogrusal"
+_KIND_JOINT = "joint"
+_KIND_POSE = "pose"
+_KIND_LINEAR = "linear"
 
 
 def main() -> int:
@@ -57,19 +57,19 @@ def main() -> int:
     if part_scene is not None:
         part_scene.place()
 
-    window_name = str(settings.get(cell_cfg, "demo.pencere_adi"))
-    exit_codes = _exit_codes(settings.get(cell_cfg, "demo.cikis_tuslari"))
-    wait_s = float(settings.get(cell_cfg, "demo.poz_bekleme_s"))
+    window_name = str(settings.get(cell_cfg, "demo.window_name"))
+    exit_codes = _exit_codes(settings.get(cell_cfg, "demo.exit_keys"))
+    wait_s = float(settings.get(cell_cfg, "demo.pose_wait_s"))
 
     log.event(
         _logger,
         "demo_basladi",
-        pose_count=len(settings.get(cell_cfg, "demo.pozlar")),
-        camera_mode=settings.get(cell_cfg, "kamera.mod"),
+        pose_count=len(settings.get(cell_cfg, "demo.poses")),
+        camera_mode=settings.get(cell_cfg, "camera.mode"),
     )
 
     try:
-        for order, pose_cfg in enumerate(settings.get(cell_cfg, "demo.pozlar"), start=1):
+        for order, pose_cfg in enumerate(settings.get(cell_cfg, "demo.poses"), start=1):
             if not _go_to_pose(arm, camera, pose_cfg, order, window_name, exit_codes):
                 break
             if not _wait(arm, camera, wait_s, window_name, exit_codes):
@@ -98,15 +98,15 @@ def _go_to_pose(
 
     Kullanıcı çıkış tuşuna bastıysa False döner.
     """
-    name = str(settings.get(pose_cfg, "ad"))
-    kind = str(settings.get(pose_cfg, "tip"))
+    name = str(settings.get(pose_cfg, "name"))
+    kind = str(settings.get(pose_cfg, "kind"))
     log.event(_logger, "poz_basladi", order=order, name=name, kind=kind)
 
     if kind == _KIND_JOINT:
-        arm.move_joints(settings.get(pose_cfg, "eklem_acilari_rad"))
+        arm.move_joints(settings.get(pose_cfg, "joint_angles_rad"))
     elif kind in (_KIND_POSE, _KIND_LINEAR):
         target_pose_in_robot_base = Pose.from_rpy(
-            settings.get(pose_cfg, "konum_m"), settings.get(pose_cfg, "rpy_rad")
+            settings.get(pose_cfg, "position_m"), settings.get(pose_cfg, "rpy_rad")
         )
         if kind == _KIND_POSE:
             arm.move_to_pose(target_pose_in_robot_base)
@@ -123,11 +123,11 @@ def _go_to_pose(
 
     state = arm.get_state()
     measurement = {
-        "sira": order,
-        "ad": name,
-        "durum": state.state.value,
+        "order": order,
+        "name": name,
+        "status": state.state.value,
         "sure_s": state.timestamp_s - start_s,
-        "uc_konumu_robot_tabaninda_m": state.tip_pose_in_robot_base.position_m,
+        "tip_position_in_robot_base_m": state.tip_pose_in_robot_base.position_m,
     }
     if state.state is StatusCode.READY:
         log.event(_logger, "poz_bitti", **measurement)

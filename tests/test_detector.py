@@ -48,27 +48,27 @@ pytestmark = pytest.mark.heavy
 
 
 # Regresyon sınırları AYARDAN gelir, burada sabit durmaz (docs/CODING_RULES.md "kodda
-# sabit sayı olmaz"). Ölçüm günlüğü ve her sınırın payı config/regresyon.yaml
+# sabit sayı olmaz"). Ölçüm günlüğü ve her sınırın payı config/regression.yaml
 # içinde; oraya bakılmadan bu sayılar değiştirilmemeli.
 #
 # 2026-09-21'e kadar bu iki sayı burada 0.30 / 1.00 olarak duruyordu ve
 # ölçülenin 5-6 katıydı: dedektörün doğruluğu o kadar bozulabilir, CI yine
 # yeşil kalırdı. Daraltmanın ön koşulu belirlenimciliğin ÖLÇÜLMESİYDİ ve
 # ölçüldü (aynı yerleşim 5 tekrar: fark 4e-8 mm; ayrı süreç: birebir aynı).
-_REGRESSION_CFG = settings.load("regresyon.yaml")
+_REGRESSION_CFG = settings.load("regression.yaml")
 _MEAN_THRESHOLD_MM = float(
-    settings.get(_REGRESSION_CFG, "dedektor.sabit_yerlesim.azami_ortalama_sapma_mm")
+    settings.get(_REGRESSION_CFG, "detector.fixed_placement.max_mean_error_mm")
 )
 _WORST_THRESHOLD_MM = float(
-    settings.get(_REGRESSION_CFG, "dedektor.sabit_yerlesim.azami_en_kotu_sapma_mm")
+    settings.get(_REGRESSION_CFG, "detector.fixed_placement.max_worst_error_mm")
 )
 _RESIDUAL_RMS_THRESHOLD_MM = float(
-    settings.get(_REGRESSION_CFG, "dedektor.sabit_yerlesim.azami_artik_rms_mm")
+    settings.get(_REGRESSION_CFG, "detector.fixed_placement.max_residual_rms_mm")
 )
 # Rastgele yerleşim zarfın her yerini deniyor ve kuyruk oradan geliyor;
 # sabit yerleşimden ayrı ve daha gevşek bir sınır bu yüzden.
 _RANDOM_WORST_THRESHOLD_MM = float(
-    settings.get(_REGRESSION_CFG, "dedektor.rastgele_yerlesim.azami_en_kotu_sapma_mm")
+    settings.get(_REGRESSION_CFG, "detector.random_placement.max_worst_error_mm")
 )
 
 
@@ -77,7 +77,7 @@ _RANDOM_WORST_THRESHOLD_MM = float(
 @pytest.fixture(scope="module")
 def cell_cfg(cell_setting) -> dict:
     cfg = cell_setting()
-    cfg["kamera"]["mod"] = "ucta"
+    cfg["camera"]["mode"] = "on_tip"
     return cfg
 
 
@@ -89,9 +89,9 @@ def part_cfg(cell_cfg: dict) -> dict:
     dosyayı okumak zorunda. Ayrı yazıldıklarında hiçbir şey patlamaz: dedektör
     yanlış ölçüde bir plaka arar, kontur alan süzgecini geçemez ve bütün
     tespit sessizce boşa düşer. Faz 8'de tam bu oldu — hücre plaka_kucuk'e
-    geçti, test dosyası plaka.yaml'da kaldı.
+    geçti, test dosyası plate.yaml'da kaldı.
     """
-    return settings.load(settings.get(cell_cfg, "hucre.parca.tanim_dosyasi"))
+    return settings.load(settings.get(cell_cfg, "cell.part.definition_file"))
 
 
 @pytest.fixture(scope="module")
@@ -113,11 +113,11 @@ def cell(robot_cfg: dict, cell_cfg: dict, part_cfg: dict, vision_cfg: dict):
     part_scene = factory.make_part_scene(cell_cfg, arm)
     detector = factory.make_detector(vision_cfg, part_cfg, cell_cfg)
 
-    arm.move_joints(settings.get(robot_cfg, "robot.baslangic_eklem_acilari_rad"))
+    arm.move_joints(settings.get(robot_cfg, "robot.start_joint_angles_rad"))
     while not arm.is_done():
         pass
-    scan = settings.get(cell_cfg, "tarama.pozlar")[0]
-    arm.move_to_pose(Pose.from_rpy(settings.get(scan, "konum_m"), settings.get(scan, "rpy_rad")))
+    scan = settings.get(cell_cfg, "scan.poses")[0]
+    arm.move_to_pose(Pose.from_rpy(settings.get(scan, "position_m"), settings.get(scan, "rpy_rad")))
     while not arm.is_done():
         pass
     assert arm.get_state().state is StatusCode.READY, "tarama pozuna gidilemedi"
@@ -150,18 +150,18 @@ def _horizontal_error_mm(detection: Detection, hole) -> float:
 def _placement(cell_cfg: dict, part_cfg: dict, corner: str) -> tuple[list[float], float]:
     """Parçanın gezinme zarfından üç belirlenimci yerleşim türetir.
 
-    Zarf parça tarifinde durur (simulasyon.yerlesim.rastgele); yükseklik
+    Zarf parça tarifinde durur (simulation.placement.random); yükseklik
     hücrenin çalışma yüzeyi artı plaka kalınlığının yarısıdır — sim/scene.py
     parçayı tam oraya koyar. Hiçbiri burada elle yazılmaz.
     """
-    interval = settings.get(part_cfg, "simulasyon.yerlesim.rastgele")
-    x_low, x_high = (float(value) for value in settings.get(interval, "x_araligi_m"))
-    y_low, y_high = (float(value) for value in settings.get(interval, "y_araligi_m"))
+    interval = settings.get(part_cfg, "simulation.placement.random")
+    x_low, x_high = (float(value) for value in settings.get(interval, "x_range_m"))
+    y_low, y_high = (float(value) for value in settings.get(interval, "y_range_m"))
     yaw_low, yaw_high = (
-        float(value) for value in settings.get(part_cfg, "parca.yonelim_onceli.yaw_araligi_rad")
+        float(value) for value in settings.get(part_cfg, "part.orientation_prior.yaw_range_rad")
     )
-    z = float(settings.get(cell_cfg, "hucre.calisma_yuzeyi_yuksekligi_m")) + float(
-        settings.get(part_cfg, "parca.govde.boyut_m")[2]
+    z = float(settings.get(cell_cfg, "cell.work_surface_height_m")) + float(
+        settings.get(part_cfg, "part.body.size_m")[2]
     ) / 2.0
 
     placements = {
@@ -320,9 +320,9 @@ def test_positions_stable_under_gradient(
     tests/test_detector_synthetic.py sonunda): elle çizilen plakada geçiş tek
     piksellik olduğu için eski kod da aynı sapmayı veriyor.
     """
-    gradient_cfg = settings.get(_REGRESSION_CFG, "dedektor.gradyan")
-    severity = float(settings.get(gradient_cfg, "siddet"))
-    limit_mm = float(settings.get(gradient_cfg, "azami_en_kotu_sapma_mm"))
+    gradient_cfg = settings.get(_REGRESSION_CFG, "detector.gradient")
+    severity = float(settings.get(gradient_cfg, "severity"))
+    limit_mm = float(settings.get(gradient_cfg, "max_worst_error_mm"))
 
     part_scene, camera, detector = cell
     position_m, yaw_rad = _placement(cell_cfg, part_cfg, corner)
@@ -512,21 +512,21 @@ def test_work_surface_matches_table_top(cell_cfg: dict) -> None:
     """
     tables = [
         box
-        for box in settings.get(cell_cfg, "hucre.kutular")
-        if settings.get(box, "ad") == "masa"
+        for box in settings.get(cell_cfg, "cell.boxes")
+        if settings.get(box, "name") == "table"
     ]
     assert len(tables) == 1, "hucrede tam olarak bir 'masa' kutusu bekleniyor"
 
     table_surface = tables[0]
     table_top_surface = (
-        float(settings.get(table_surface, "poz_dunyada.konum_m")[2])
-        + float(settings.get(table_surface, "boyut_m")[2]) / 2.0
+        float(settings.get(table_surface, "pose_in_world.position_m")[2])
+        + float(settings.get(table_surface, "size_m")[2]) / 2.0
     )
-    declared = float(settings.get(cell_cfg, "hucre.calisma_yuzeyi_yuksekligi_m"))
+    declared = float(settings.get(cell_cfg, "cell.work_surface_height_m"))
 
     assert table_top_surface == pytest.approx(declared, abs=1e-9), (
         f"masa ust yuzeyi {table_top_surface} m ama "
-        f"hucre.calisma_yuzeyi_yuksekligi_m {declared} m"
+        f"cell.work_surface_height_m {declared} m"
     )
 
 
@@ -585,35 +585,35 @@ def test_sim_fields_split_from_physical_section(part_cfg: dict) -> None:
     deliğin dolu olduğunu da önceden bilemez — o bilgi görüntüden gelir.
     """
     for key in (
-        "govde.renk_rgba",
-        "govde.kutle_kg",
-        "delikler.renk_rgba",
-        "delikler.dolu_renk_rgba",
-        "delikler.dolu_olanlar",
-        "yerlesim.tohum",
+        "body.color_rgba",
+        "body.mass_kg",
+        "holes.color_rgba",
+        "holes.filled_color_rgba",
+        "holes.filled_ones",
+        "placement.seed",
     ):
-        assert settings.if_present(part_cfg, f"simulasyon.{key}") is not None, (
-            f"simulasyon.{key} tarif dosyasinda yok"
+        assert settings.if_present(part_cfg, f"simulation.{key}") is not None, (
+            f"simulation.{key} tarif dosyasinda yok"
         )
-        assert settings.if_present(part_cfg, f"parca.{key}") is None, (
-            f"parca.{key} hala fiziksel bolumde; simulasyon.* altina tasinmali"
+        assert settings.if_present(part_cfg, f"part.{key}") is None, (
+            f"part.{key} hala fiziksel bolumde; simulasyon.* altina tasinmali"
         )
 
     # Ters yön: fiziksel ölçüler parca.* altında KALMALI. Dedektör bunları
     # okuyor (delik capi, derinligi, vida basi cikintisi) ve gerçek hücrede
     # hepsinin kumpasla ölçülen bir karşılığı var.
     for key in (
-        "govde.boyut_m",
-        "delikler.cap_m",
-        "delikler.derinlik_m",
-        "delikler.dolu_cikinti_m",
+        "body.size_m",
+        "holes.diameter_m",
+        "holes.depth_m",
+        "holes.filled_protrusion_m",
     ):
-        assert settings.if_present(part_cfg, f"parca.{key}") is not None, (
-            f"parca.{key} kayboldu; fiziksel olcu tarifte kalmali"
+        assert settings.if_present(part_cfg, f"part.{key}") is not None, (
+            f"part.{key} kayboldu; fiziksel olcu tarifte kalmali"
         )
 
     # Çalışma yüzeyi parçanın değil hücrenin bilgisidir; tarifte durmamalı.
-    assert settings.if_present(part_cfg, "parca.yerlesim.yuzey_yuksekligi_m") is None, (
+    assert settings.if_present(part_cfg, "part.placement.surface_height_m") is None, (
         "yuzey yuksekligi parca tarifinde; hucre ayarina tasinmali"
     )
 
@@ -662,7 +662,7 @@ def test_every_vision_setting_is_read_by_code() -> None:
     diyor; bu "ayar okunmayan davranışı ANLATMASIN" diyor.
 
     İhlal sessizdir ve yalan söyler: 2026-09-08'e kadar iki ölü ayar vardı —
-    `dedektor.plaka.esikleme` ve `dedektor.delik.dairesellik_bildir`. İkisi de
+    `detector.plate.thresholding` ve `dedektor.delik.dairesellik_bildir`. İkisi de
     gerekçeli yorumlarıyla dosyada duruyordu, ikisini de kod hiç okumuyordu.
     Değerini değiştiren biri davranışın değişmesini bekler, hiçbir şey olmaz.
     docs/CODING_RULES.md'nin "kodda sabit sayı olmaz" kuralının tersten ihlalidir:
@@ -673,8 +673,8 @@ def test_every_vision_setting_is_read_by_code() -> None:
     kalıp bunu gerektiriyor ve ikisi de gerçekten var:
 
       - alt sözlük okuma: eşleştirici kendi bölümünü alıp içinden
-        "azami_artik_m" diyor — okunan yol anahtarın SONU.
-      - alt ağaç okuma: `ogretme.delik_tipleri` bütün katalog olarak tek
+        "max_residual_m" diyor — okunan yol anahtarın SONU.
+      - alt ağaç okuma: `teaching.hole_kinds` bütün katalog olarak tek
         seferde okunuyor, altındaki her tip ve alanı onunla birlikte
         tüketiliyor — okunan yol anahtarın BAŞI.
 
@@ -716,6 +716,6 @@ def test_unknown_thresholding_method_rejected(
     yakalayamazdı — orada 'okunuyor mu' sorulur, 'sonucu var mı' değil.
     """
     distorted = copy.deepcopy(vision_cfg)
-    distorted["dedektor"]["plaka"]["esikleme"] = "adaptif"
+    distorted["detector"]["plate"]["thresholding"] = "adaptif"
     with pytest.raises(DetectorError):
         factory.make_detector(distorted, part_cfg, cell_cfg)

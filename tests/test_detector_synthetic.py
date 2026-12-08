@@ -52,7 +52,7 @@ def cell_cfg() -> dict:
 
 @pytest.fixture(scope="module")
 def part_cfg(cell_cfg: dict) -> dict:
-    return settings.load(settings.get(cell_cfg, "hucre.parca.tanim_dosyasi"))
+    return settings.load(settings.get(cell_cfg, "cell.part.definition_file"))
 
 
 @pytest.fixture(scope="module")
@@ -63,8 +63,8 @@ def vision_cfg() -> dict:
 @pytest.fixture(scope="module")
 def plane_z(cell_cfg: dict, part_cfg: dict) -> float:
     """Plakanın üst yüzeyi — dedektörün ışını kestiği düzlem."""
-    return float(settings.get(cell_cfg, "hucre.calisma_yuzeyi_yuksekligi_m")) + float(
-        settings.get(part_cfg, "parca.govde.boyut_m")[2]
+    return float(settings.get(cell_cfg, "cell.work_surface_height_m")) + float(
+        settings.get(part_cfg, "part.body.size_m")[2]
     )
 
 
@@ -88,11 +88,11 @@ def _camera_pose(plane_z: float) -> Pose:
 
 def _hole_centers_m(part_cfg: dict, center_m, yaw_rad: float) -> list[tuple]:
     """Izgaradaki deliklerin dünya konumları — tarif dosyasından türetilir."""
-    grid = settings.get(part_cfg, "parca.delikler.izgara")
-    row = int(settings.get(grid, "satir"))
-    col = int(settings.get(grid, "sutun"))
-    row_spacing = float(settings.get(grid, "satir_araligi_m"))
-    col_spacing = float(settings.get(grid, "sutun_araligi_m"))
+    grid = settings.get(part_cfg, "part.holes.grid")
+    row = int(settings.get(grid, "row"))
+    col = int(settings.get(grid, "col"))
+    row_spacing = float(settings.get(grid, "row_spacing_m"))
+    col_spacing = float(settings.get(grid, "col_spacing_m"))
 
     centers = []
     for i in range(row):
@@ -124,8 +124,8 @@ def _draw_test_frame(
     konum ile karenin gösterdiği konum arasında yorum farkı kalmaz.
     """
     image = np.full((_HEIGHT, _WIDTH, 3), _TABLE_GRAY, dtype=np.uint8)
-    size_m = settings.get(part_cfg, "parca.govde.boyut_m")
-    diameter_m = float(settings.get(part_cfg, "parca.delikler.cap_m"))
+    size_m = settings.get(part_cfg, "part.body.size_m")
+    diameter_m = float(settings.get(part_cfg, "part.holes.diameter_m"))
 
     def to_pixel(x: float, y: float) -> tuple[float, float]:
         return projection.project_to_pixel(
@@ -210,12 +210,12 @@ def test_hole_outside_frame_not_reported(
     """Görüntü kenarında kesilen delik tespit olarak DÖNMEMELİ.
 
     Kırpılmış leke mevcut süzgeçlerin ikisini de geçiyordu: alan süzgeci
-    (asgari_alan_orani 0.30) lekenin %63'ü kesilene kadar eleme yapmıyor,
+    (min_area_ratio 0.30) lekenin %63'ü kesilene kadar eleme yapmıyor,
     solidity ise hiç yapamıyor — daireyi düz bir kenarla kesince kalan parça
     yine dışbükeydir (ölçüldü: solidity %63 kırpmada bile 0.959).
 
     Bildirilseydi merkezi milimetrelerce kaymış olurdu; sinsi olan da bu:
-    kayma eşleştiricinin azami_artik_m sınırının (3 mm) altında kaldığı
+    kayma eşleştiricinin max_residual_m sınırının (3 mm) altında kaldığı
     sürece tespit GEÇERLİ inlier sayılır, oturtmayı içeriden bozar ve sapma
     istatistiğinde hiç görünmez.
     """
@@ -227,7 +227,7 @@ def test_hole_outside_frame_not_reported(
     scale_m = projection.metres_per_pixel(intrinsics, pose, plane_z)
     half_width_m = (_WIDTH / 2.0) * scale_m
     col_spacing = float(
-        settings.get(part_cfg, "parca.delikler.izgara.sutun_araligi_m")
+        settings.get(part_cfg, "part.holes.grid.col_spacing_m")
     )
     center = (-(half_width_m - col_spacing), 0.0)
 
@@ -255,7 +255,7 @@ def test_hole_outside_frame_not_reported(
 def _frame_without_plate(intrinsics, pose, plane_z, part_cfg):
     """Plaka konturunun bulunamadığı kare: yüzey tüm kadrajı dolduruyor.
 
-    Konturun alanı beklenenin azami_alan_orani katını (2.5) çok aşar, o
+    Konturun alanı beklenenin max_area_ratio katını (2.5) çok aşar, o
     yüzden plaka süzgeçten geçemez — gerçek hücrede plakanın kadrajı
     doldurması ya da kenardan taşmasıyla aynı durum.
     """
@@ -265,7 +265,7 @@ def _frame_without_plate(intrinsics, pose, plane_z, part_cfg):
 def test_missing_plate_searches_whole_image(
     vision_cfg, part_cfg, cell_cfg, plane_z
 ) -> None:
-    """bulunamazsa_tum_goruntu: true iken delikler yine bulunmalı."""
+    """search_whole_image_if_missing: true iken delikler yine bulunmalı."""
     intrinsics = _intrinsics()
     pose = _camera_pose(plane_z)
     frame, centers = _frame_without_plate(intrinsics, pose, plane_z, part_cfg)
@@ -289,7 +289,7 @@ def test_missing_plate_no_detection_when_disabled(
     bulunamayınca tüm görüntü aranıyor ve masadaki her koyu şey aday oluyor.
     """
     closed = copy.deepcopy(vision_cfg)
-    closed["dedektor"]["plaka"]["bulunamazsa_tum_goruntu"] = False
+    closed["detector"]["plate"]["search_whole_image_if_missing"] = False
 
     intrinsics = _intrinsics()
     pose = _camera_pose(plane_z)
@@ -324,8 +324,8 @@ def _frame_corner_m(intrinsics_of, camera_pose, plane_z, part_cfg):
     scale_m = projection.metres_per_pixel(
         intrinsics_of, camera_pose, plane_z
     )
-    size_m = settings.get(part_cfg, "parca.govde.boyut_m")
-    diameter_m = float(settings.get(part_cfg, "parca.delikler.cap_m"))
+    size_m = settings.get(part_cfg, "part.body.size_m")
+    diameter_m = float(settings.get(part_cfg, "part.holes.diameter_m"))
     return (
         (_WIDTH / 2.0) * scale_m - float(size_m[0]) / 2.0 - diameter_m,
         (_HEIGHT / 2.0) * scale_m - float(size_m[1]) / 2.0 - diameter_m,
@@ -388,7 +388,7 @@ def test_ignoring_distortion_exceeds_error_budget(
 
 
 def _apply_gradient(frame: Frame, severity: float) -> Frame:
-    """Soldan sağa doğrusal kararma — `vision/degradation.parlaklik_gradyani`
+    """Soldan sağa doğrusal kararma — `vision/degradation.brightness_gradient`
     ile aynı biçim, ama o modül ÜRETİM YOLUNDA KOŞMUYOR (AST testiyle
     zorlanıyor) ve testten de import edilemez; o yüzden burada kuruluyor.
     """
@@ -547,7 +547,7 @@ def test_saturation_measured_from_plate_not_search_region(
     """Oran GENİŞLETİLMEMİŞ plaka maskesinden ölçülmeli, arama bölgesinden değil.
 
     Arama maskesi kenardaki deliği kırpmamak için plakanın dışına bilerek
-    taşıyor (`maske_payi_delik_capi_kati`). Oradaki pikseller PLAKADAKİ
+    taşıyor (`mask_margin_hole_diameters`). Oradaki pikseller PLAKADAKİ
     ışığın kırpılıp kırpılmadığı hakkında hiçbir şey söylemez. Aynı ayrım
     PR 2'de yüzey parlaklığı alanında ölçülmüştü ve gözden kaçtığında
     10 turda 13 yanlış tespit üretmişti.
@@ -619,13 +619,13 @@ def test_plate_corners_reported_in_world(
     detections = detector.find(frame, intrinsics, pose)
     plate = next(t for t in detections if t.kind == KIND_PART)
 
-    corners = plate.attributes["koseler_dunyada"]
+    corners = plate.attributes["corners_in_world"]
     assert len(corners) == 4
     for corner in corners:
         assert len(corner) == 3
         assert corner[2] == pytest.approx(plane_z, abs=1e-9)
 
-    size_m = settings.get(part_cfg, "parca.govde.boyut_m")
+    size_m = settings.get(part_cfg, "part.body.size_m")
     half_x, half_y = float(size_m[0]) / 2.0, float(size_m[1]) / 2.0
     for corner in corners:
         assert abs(abs(corner[0] - center_m[0]) - half_x) < 0.002
@@ -669,9 +669,9 @@ def test_rejected_candidate_edges_reported(
     pose = _camera_pose(plane_z)
     frame, _ = _draw_test_frame(intrinsics, pose, plane_z, part_cfg, (0.0, 0.0))
 
-    true_size_m = settings.get(part_cfg, "parca.govde.boyut_m")
+    true_size_m = settings.get(part_cfg, "part.body.size_m")
     inflated = copy.deepcopy(part_cfg)
-    inflated["parca"]["govde"]["boyut_m"] = [
+    inflated["part"]["body"]["size_m"] = [
         float(true_size_m[0]) * 10.0,
         float(true_size_m[1]) * 10.0,
         float(true_size_m[2]),
@@ -734,7 +734,7 @@ def test_no_plate_leaves_filtering_none(
     ama bulunamadığını sanırdı; oysa plaka yoksa delik hiç aranmıyor.
     """
     cfg = copy.deepcopy(vision_cfg)
-    cfg["dedektor"]["plaka"]["bulunamazsa_tum_goruntu"] = False
+    cfg["detector"]["plate"]["search_whole_image_if_missing"] = False
     intrinsics = _intrinsics()
     pose = _camera_pose(plane_z)
     frame, _ = _frame_without_plate(intrinsics, pose, plane_z, part_cfg)
@@ -761,8 +761,8 @@ def test_wrong_declared_diameter_shows_area_gate(
     frame, _ = _draw_test_frame(intrinsics, pose, plane_z, part_cfg, (0.0, 0.0))
 
     wrong_part = copy.deepcopy(part_cfg)
-    true_diameter = float(settings.get(part_cfg, "parca.delikler.cap_m"))
-    wrong_part["parca"]["delikler"]["cap_m"] = true_diameter * 4.0
+    true_diameter = float(settings.get(part_cfg, "part.holes.diameter_m"))
+    wrong_part["part"]["holes"]["diameter_m"] = true_diameter * 4.0
 
     detector = factory.make_detector(vision_cfg, wrong_part, cell_cfg)
     _detections, diagnostics = detector.find_with_diagnostics(frame, intrinsics, pose)

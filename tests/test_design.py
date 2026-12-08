@@ -1,7 +1,7 @@
-"""config/kol_tasarimi.yaml'ın `kol:` bloğu bugün de türetilebiliyor mu.
+"""config/arm_design.yaml'ın `kol:` bloğu bugün de türetilebiliyor mu.
 
 BU DOSYA DA SÖZ VERİLMİŞTİ AMA YAZILMAMIŞTI (2026-09-05'te bulundu):
-`app/derive_design.py` ve `config/kol_tasarimi.yaml` "tests/test_design.py
+`app/derive_design.py` ve `config/arm_design.yaml` "tests/test_design.py
 aracın bugün de aynı sayıları ürettiğini doğrular" diyordu.
 
 NEYİ KORUDUĞU — dosyanın kendi kuralı: `tasarim.*` GİRDİDİR (elle yazılır),
@@ -34,7 +34,7 @@ _LIMIT_TOLERANCE_RAD = 1e-4
 
 @pytest.fixture(scope="module")
 def design_cfg() -> dict:
-    return settings.load("kol_tasarimi.yaml")
+    return settings.load("arm_design.yaml")
 
 
 @pytest.fixture(scope="module")
@@ -47,21 +47,21 @@ def derived(design_cfg: dict) -> dict:
     return derive(
         design_cfg,
         settings.load("cell.yaml"),
-        settings.load("senaryo/delik_dolasma.yaml"),
+        settings.load("scenarios/hole_tour.yaml"),
         settings.load("robot.yaml"),
     )
 
 
 def test_link_lengths_have_not_drifted(design_cfg: dict, derived: dict) -> None:
     """Yazılı uzuv boyları bugün türetilenlerle aynı olmalı."""
-    written_text = settings.get(design_cfg, "kol.uzuvlar")
-    geom = derived["geometri"]
+    written_text = settings.get(design_cfg, "arm.links")
+    geom = derived["geometry"]
 
     for key, computed in (
-        ("kaide_m", geom.pedestal_m),
-        ("ust_kol_m", geom.upper_arm_m),
-        ("on_kol_m", geom.forearm_m),
-        ("bilek_m", geom.wrist_m),
+        ("pedestal_m", geom.pedestal_m),
+        ("upper_arm_m", geom.upper_arm_m),
+        ("forearm_m", geom.forearm_m),
+        ("wrist_m", geom.wrist_m),
     ):
         assert float(settings.get(written_text, key)) == pytest.approx(
             computed, abs=_LINK_TOLERANCE_M
@@ -78,48 +78,48 @@ def test_reach_is_an_output(design_cfg: dict, derived: dict) -> None:
     olmalı. Ayrışırsa "0.376 m küçük makine kararı" artık hiçbir görevin
     cevabı değildir — yalnızca dosyada duran bir sayıdır.
     """
-    written_text = settings.get(design_cfg, "kol.uzuvlar")
+    written_text = settings.get(design_cfg, "arm.links")
     written_reach = sum(
-        float(settings.get(written_text, name)) for name in ("ust_kol_m", "on_kol_m", "bilek_m")
+        float(settings.get(written_text, name)) for name in ("upper_arm_m", "forearm_m", "wrist_m")
     )
     assert written_reach == pytest.approx(
-        derived["geometri"].reach_m, abs=_LINK_TOLERANCE_M
+        derived["geometry"].reach_m, abs=_LINK_TOLERANCE_M
     )
 
     # Erişim, tasarımın erişim bandı kuralını da sağlamalı: hiçbir hedef
     # omuzdan iki uzuv boyunun ust_oran'ından uzakta olamaz.
-    band = settings.get(design_cfg, "tasarim.erisim_bandi")
-    layout_math = derived["yerlesim"]
-    usage = layout_math["en_uzak_m"] / layout_math["iki_uzuv_m"]
-    assert usage <= float(settings.get(band, "ust_oran")) + 1e-9
-    assert layout_math["en_yakin_m"] / layout_math["iki_uzuv_m"] >= float(
-        settings.get(band, "alt_oran")
+    band = settings.get(design_cfg, "design.reach_band")
+    layout_math = derived["placement"]
+    usage = layout_math["farthest_m"] / layout_math["two_links_m"]
+    assert usage <= float(settings.get(band, "upper_ratio")) + 1e-9
+    assert layout_math["nearest_m"] / layout_math["two_links_m"] >= float(
+        settings.get(band, "lower_ratio")
     ) - 1e-9
 
 
 def test_joint_limits_have_not_drifted(design_cfg: dict, derived: dict) -> None:
     """Yazılı limitler, ölçülen aralık + pay ile aynı olmalı.
 
-    Limitler türetmenin en kırılgan çıktısı: `tarama_yan` pozu j4'ten
+    Limitler türetmenin en kırılgan çıktısı: `scan_side` pozu j4'ten
     105.1 derece istiyor ve pay hesaba katılmadan yazılan bir limit
-    sürücünün konum_pay_orani'yla (0.98) daralıp pozu çözümsüz bırakıyordu
-    (config/kol_tasarimi.yaml'daki not). O arıza bir kez yaşandı; bu test
+    sürücünün position_margin_ratio'yla (0.98) daralıp pozu çözümsüz bırakıyordu
+    (config/arm_design.yaml'daki not). O arıza bir kez yaşandı; bu test
     ikinci kez sessizce yaşanmasını engelliyor.
     """
-    arm = settings.get(design_cfg, "kol")
-    wrist_kind = str(settings.get(arm, "bilek"))
+    arm = settings.get(design_cfg, "arm")
+    wrist_kind = str(settings.get(arm, "wrist"))
     written_text = {
-        str(settings.get(e, "ad")): e
-        for e in list(settings.get(arm, "eklemler"))
-        + list(settings.get(settings.get(arm, "bilek_eklemleri"), wrist_kind))
+        str(settings.get(e, "name")): e
+        for e in list(settings.get(arm, "joints"))
+        + list(settings.get(settings.get(arm, "wrist_joints"), wrist_kind))
     }
 
-    for name, (lower, upper) in zip(JOINT_NAMES, derived["limitler_rad"]):
-        assert name in written_text, f"{name} kol_tasarimi.yaml'da yok"
-        assert float(settings.get(written_text[name], "alt_limit_rad")) == pytest.approx(
+    for name, (lower, upper) in zip(JOINT_NAMES, derived["limits_rad"]):
+        assert name in written_text, f"{name} arm_design.yaml'da yok"
+        assert float(settings.get(written_text[name], "lower_limit_rad")) == pytest.approx(
             lower, abs=_LIMIT_TOLERANCE_RAD
         ), f"{name} alt limiti surukelenmis"
-        assert float(settings.get(written_text[name], "ust_limit_rad")) == pytest.approx(
+        assert float(settings.get(written_text[name], "upper_limit_rad")) == pytest.approx(
             upper, abs=_LIMIT_TOLERANCE_RAD
         ), f"{name} ust limiti surukelenmis"
 
@@ -133,12 +133,12 @@ def test_derivation_is_deterministic(design_cfg: dict, derived: dict) -> None:
     recheck = derive(
         design_cfg,
         settings.load("cell.yaml"),
-        settings.load("senaryo/delik_dolasma.yaml"),
+        settings.load("scenarios/hole_tour.yaml"),
         settings.load("robot.yaml"),
     )
-    assert recheck["geometri"] == derived["geometri"]
-    assert recheck["limitler_rad"] == derived["limitler_rad"]
-    assert recheck["kamera_mesafesi_m"] == derived["kamera_mesafesi_m"]
+    assert recheck["geometry"] == derived["geometry"]
+    assert recheck["limits_rad"] == derived["limits_rad"]
+    assert recheck["camera_distance_m"] == derived["camera_distance_m"]
 
 
 def test_scale_consistent_with_scan_poses(derived: dict) -> None:
@@ -157,16 +157,16 @@ def test_scale_consistent_with_scan_poses(derived: dict) -> None:
     surface_z = 0.0  # tarama pozları taban çerçevesinde; taban çalışma yüzeyinde
     tool_z = float(
         settings.get(
-            settings.load(settings.get(cell_cfg, "alet.tanim_dosyasi")),
-            "alet.uc_ofseti.konum_m",
+            settings.load(settings.get(cell_cfg, "tool.definition_file")),
+            "tool.tip_offset.position_m",
         )[2]
     )
 
     distances = [
-        float(settings.get(pose, "konum_m")[2]) - surface_z + tool_z
-        for pose in settings.get(cell_cfg, "tarama.pozlar")
+        float(settings.get(pose, "position_m")[2]) - surface_z + tool_z
+        for pose in settings.get(cell_cfg, "scan.poses")
     ]
-    derived_m = derived["kamera_mesafesi_m"]
+    derived_m = derived["camera_distance_m"]
     for distance in distances:
         assert distance == pytest.approx(derived_m, rel=0.20), (
             f"tarama pozu kamerayi {distance:.3f} m'ye koyuyor ama kol "
@@ -184,17 +184,17 @@ def test_j5_range_covers_scan_yaws(design_cfg: dict) -> None:
     cell_cfg = settings.load("cell.yaml")
     yaws = [
         float(settings.get(pose, "rpy_rad")[2])
-        for pose in settings.get(cell_cfg, "tarama.pozlar")
+        for pose in settings.get(cell_cfg, "scan.poses")
     ]
     requested_rad = max(yaws) - min(yaws)
 
     wrist = settings.get(
-        settings.get(design_cfg, "kol.bilek_eklemleri"),
-        str(settings.get(design_cfg, "kol.bilek")),
+        settings.get(design_cfg, "arm.wrist_joints"),
+        str(settings.get(design_cfg, "arm.wrist")),
     )
-    j5 = next(e for e in wrist if str(settings.get(e, "ad")) == "j5")
-    interval = float(settings.get(j5, "ust_limit_rad")) - float(
-        settings.get(j5, "alt_limit_rad")
+    j5 = next(e for e in wrist if str(settings.get(e, "name")) == "j5")
+    interval = float(settings.get(j5, "upper_limit_rad")) - float(
+        settings.get(j5, "lower_limit_rad")
     )
     assert interval >= requested_rad, (
         f"j5 araligi {math.degrees(interval):.1f} derece ama tarama pozlari "

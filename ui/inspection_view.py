@@ -5,7 +5,7 @@ hangi renk anahtarının kullanılacağına burada karar verilir, pencere yalnı
 gösterir. Böylece cümleler pencere açılmadan sınanır.
 
 Dil kuralı: hata mesajı operatöre NE YAPACAĞINI söyler ve kod adı
-göstermez. "kimlik_belirsiz" bir operatörün anlayacağı şey değil; "parça
+göstermez. "ambiguous_identity" bir operatörün anlayacağı şey değil; "parça
 simetrik durduğu için hangi delik hangisi anlaşılamadı" öyledir.
 """
 
@@ -21,18 +21,18 @@ from skills.inspection import FindingRow, InspectionPacket
 
 # Palet anahtarları (operator.qt.renkler.<tema>). Yeni renk icat edilmedi:
 # kusur = "hata", emin değilim = "uyari"; yalnız "basari" eklendi.
-COLOR_PASS = "basari"
-COLOR_FAIL = "hata"
-COLOR_RECHECK = "uyari"
-COLOR_PENDING = "yazi_ikincil"
+COLOR_PASS = "success"
+COLOR_FAIL = "error"
+COLOR_RECHECK = "warning"
+COLOR_PENDING = "text_secondary"
 
 # Endüstriyel panelin ton adları (`ui/formatting.py: TONLAR`). Hükmün renk
 # anahtarı panelde bir TONA karşılık gelir; renk değerini palet verir.
 TONE = {
-    COLOR_PASS: "iyi",
-    COLOR_FAIL: "kotu",
-    COLOR_RECHECK: "dikkat",
-    COLOR_PENDING: "bosta",
+    COLOR_PASS: "good",
+    COLOR_FAIL: "bad",
+    COLOR_RECHECK: "caution",
+    COLOR_PENDING: "idle",
 }
 
 
@@ -115,7 +115,7 @@ def defect_sentence(finding: FindingRow) -> Optional[str]:
         mm = count(finding.diameter_mm, 1) if finding.diameter_mm is not None else "?"
         return f"{finding.name}: çapı komşu deliklerden farklı ({mm} mm ölçüldü)."
     if finding.finding == quality.FINDING_WRONG_CONTENT:
-        if finding.kind == "pim":
+        if finding.kind == "pin":
             return f"{finding.name}: pim takılı görünmüyor."
         return f"{finding.name}: içi boş olmalıydı ama dolu görünüyor."
     if finding.finding == quality.FINDING_UNCERTAIN:
@@ -129,12 +129,12 @@ def defect_sentences(packet: InspectionPacket) -> list[str]:
 
 # Delik tablosunun "Sonuç" sütunu: bulgu -> (kısa metin, ton).
 _FINDING_LABEL = {
-    quality.FINDING_OK: ("Uygun", "iyi"),
-    quality.FINDING_NOT_DRILLED: ("Açılmamış", "kotu"),
-    quality.FINDING_SHIFTED: ("Kaymış", "kotu"),
-    quality.FINDING_BAD_DIAMETER: ("Çap hatalı", "kotu"),
-    quality.FINDING_WRONG_CONTENT: ("İçi yanlış", "kotu"),
-    quality.FINDING_UNCERTAIN: ("Belirsiz", "dikkat"),
+    quality.FINDING_OK: ("Uygun", "good"),
+    quality.FINDING_NOT_DRILLED: ("Açılmamış", "bad"),
+    quality.FINDING_SHIFTED: ("Kaymış", "bad"),
+    quality.FINDING_BAD_DIAMETER: ("Çap hatalı", "bad"),
+    quality.FINDING_WRONG_CONTENT: ("İçi yanlış", "bad"),
+    quality.FINDING_UNCERTAIN: ("Belirsiz", "caution"),
 }
 
 
@@ -162,12 +162,12 @@ def hole_rows(packet: InspectionPacket) -> list[HoleRow]:
     `paket.bulgular` sırasından 1'den başlar (`ui/inspection_process.py`)."""
     lines = []
     for no, b in enumerate(packet.findings, start=1):
-        text, tone = _FINDING_LABEL.get(b.finding, (b.finding, "dikkat"))
+        text, tone = _FINDING_LABEL.get(b.finding, (b.finding, "caution"))
         accent = None
         if b.finding == quality.FINDING_SHIFTED:
-            accent = "sapma"
+            accent = "deviation"
         elif b.finding == quality.FINDING_BAD_DIAMETER:
-            accent = "cap"
+            accent = "diameter"
         lines.append(
             HoleRow(
                 no,
@@ -208,30 +208,30 @@ def machine_status(
     """Pencerenin aşaması -> bantta gösterilecek durum.
 
     Aşamalar: "baglaniyor", "hazir", "denetleniyor", "sonuc" (paket gerekir),
-    "hata"; Parça tanıt sekmesi için "ogretme" ve "ogretme_olcuyor".
+    "hata"; Parça tanıt sekmesi için "ogretme" ve "teaching_measuring".
     Kelimeler büyük harf; ekranın geri kalanı değil — durum alanı operatörün
     uzaktan okuduğu tek yer.
     """
-    if stage == "baglaniyor":
-        return MachineStatus("BAĞLANIYOR", "Kamera ve kol hazırlanıyor", "bosta")
-    if stage == "hazir":
-        return MachineStatus("HAZIR", "Parça bekleniyor", "bosta")
-    if stage == "denetleniyor":
-        return MachineStatus("DENETLENİYOR", "Kamera parçaya bakıyor", "calisiyor")
-    if stage == "hata":
-        return MachineStatus("HATA", "Denetim tamamlanamadı", "kotu")
-    if stage == "ogretme":
-        return MachineStatus("PARÇA TANITMA", "Kol sabit, beyan bekleniyor", "bosta")
-    if stage == "ogretme_olcuyor":
-        return MachineStatus("ÖLÇÜYOR", "Kol hareket ediyor", "calisiyor")
-    if stage == "sonuc" and packet is not None:
+    if stage == "connecting":
+        return MachineStatus("BAĞLANIYOR", "Kamera ve kol hazırlanıyor", "idle")
+    if stage == "ready":
+        return MachineStatus("HAZIR", "Parça bekleniyor", "idle")
+    if stage == "inspecting":
+        return MachineStatus("DENETLENİYOR", "Kamera parçaya bakıyor", "running")
+    if stage == "error":
+        return MachineStatus("HATA", "Denetim tamamlanamadı", "bad")
+    if stage == "teaching":
+        return MachineStatus("PARÇA TANITMA", "Kol sabit, beyan bekleniyor", "idle")
+    if stage == "teaching_measuring":
+        return MachineStatus("ÖLÇÜYOR", "Kol hareket ediyor", "running")
+    if stage == "result" and packet is not None:
         # Süre burada YOK: kalite panelinin başlığında duruyor; aynı bilgiyi
         # iki yerde yazmak ekranı kalabalıklaştırıyordu.
         if packet.verdict == quality.VERDICT_PASS:
-            return MachineStatus("GEÇTİ", "Parça uygun", "iyi")
+            return MachineStatus("GEÇTİ", "Parça uygun", "good")
         if packet.verdict == quality.VERDICT_FAIL:
-            return MachineStatus("KALDI", "Parça kusurlu", "kotu")
-        return MachineStatus("TEKRAR BAK", "Görüntü yetersiz", "dikkat")
+            return MachineStatus("KALDI", "Parça kusurlu", "bad")
+        return MachineStatus("TEKRAR BAK", "Görüntü yetersiz", "caution")
     raise ValueError(f"bilinmeyen asama: {stage!r}")
 
 
@@ -280,9 +280,9 @@ class InspectionCounter:
         most = self.most_common_defect()
         return [
             ("Bakılan", str(self.total), ""),
-            ("Geçti", str(self.passed), "iyi" if self.passed else ""),
-            ("Kaldı", str(self.failed_parts), "kotu" if self.failed_parts else ""),
-            ("Tekrar bakılacak", str(self.recheck), "dikkat" if self.recheck else ""),
+            ("Geçti", str(self.passed), "good" if self.passed else ""),
+            ("Kaldı", str(self.failed_parts), "bad" if self.failed_parts else ""),
+            ("Tekrar bakılacak", str(self.recheck), "caution" if self.recheck else ""),
             ("En sık kusur", most if most else "—", ""),
         ]
 
@@ -337,11 +337,11 @@ def event_row(packet: InspectionPacket) -> EventRow:
 
 
 def recipe_event(name: str, hole_quantity: int) -> EventRow:
-    return EventRow("Bilgi", "bosta", f"Denetim tarifi: {name} ({hole_quantity} delik).")
+    return EventRow("Bilgi", "idle", f"Denetim tarifi: {name} ({hole_quantity} delik).")
 
 
 def saved_event(name: str) -> EventRow:
-    return EventRow("Bilgi", "iyi", f"Yeni parça kaydedildi: {name}.")
+    return EventRow("Bilgi", "good", f"Yeni parça kaydedildi: {name}.")
 
 
 def recipe_list(directory: Path) -> list[tuple[str, str]]:
@@ -354,12 +354,12 @@ def recipe_list(directory: Path) -> list[tuple[str, str]]:
 
 
 def error_event(message: str) -> EventRow:
-    return EventRow("Hata", "kotu", message)
+    return EventRow("Hata", "bad", message)
 
 
 def connection_event(setup_s: float) -> EventRow:
     return EventRow(
-        "Bilgi", "bosta", f"Kamera ve kol hazır, bağlantı {count(setup_s, 1)} s sürdü."
+        "Bilgi", "idle", f"Kamera ve kol hazır, bağlantı {count(setup_s, 1)} s sürdü."
     )
 
 
@@ -369,6 +369,6 @@ def event_counts(lines: list[EventRow]) -> tuple[int, int, int]:
     Kırmızı = `kotu` tonlu satırlar (KALDI ve hata), sarı = `dikkat` (TEKRAR
     BAK), mavi = geri kalanı (GEÇTİ, bağlantı bilgisi).
     """
-    bad = sum(1 for s in lines if s.tone == "kotu")
-    caution = sum(1 for s in lines if s.tone == "dikkat")
+    bad = sum(1 for s in lines if s.tone == "bad")
+    caution = sum(1 for s in lines if s.tone == "caution")
     return bad, caution, len(lines) - bad - caution

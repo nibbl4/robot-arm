@@ -19,34 +19,34 @@
 # bilgisidir ve config/cell.yaml'da hucre.calisma_yuzeyi_yuksekligi_m olarak
 # durur. Aynı plaka başka yükseklikteki bir masaya konabilir.
 
-parca:
-  ad: delikli_plaka
+part:
+  name: drilled_plate
 
-  govde:
+  body:
     # Plakanın tam boyu (yarısı değil). Kumpasla ölçülür.
-    boyut_m: [0.24, 0.16, 0.006]
+    size_m: [0.24, 0.16, 0.006]
 
-  delikler:
-    cap_m: 0.012
+  holes:
+    diameter_m: 0.012
     # Delik derinliği ve vida başı çıkıntısı FİZİKSEL ölçülerdir, sahne
     # süslemesi değil: dedektör ışını hangi düzlemle keseceğine bunlarla
     # karar veriyor (vision/plate_detector.py _duzlem_yuksekligi_m).
     # Gerçek kör delikte görünen koyu leke deliğin DİBİDİR ve eğik bakışta
     # kayar; dolu delikte görünen ise vida başının ÜSTÜDÜR ve yüzeyin
     # üstünde durur. Her ikisi de kumpasla ölçülür.
-    derinlik_m: 0.004
-    dolu_cikinti_m: 0.002
+    depth_m: 0.004
+    filled_protrusion_m: 0.002
 
     # Delik merkezleri plaka çerçevesinde, plakanın merkezine göre.
     # Izgara: satır/sütun sayısı ve aralık verilir, merkezler türetilir.
-    izgara:
-      satir: 2
-      sutun: 3
-      satir_araligi_m: 0.08
-      sutun_araligi_m: 0.07
+    grid:
+      row: 2
+      col: 3
+      row_spacing_m: 0.08
+      col_spacing_m: 0.07
 
     # Izgaradan üretilen deliklerin varsayılan tipi.
-    varsayilan_tip: vida
+    default_kind: screw
 
     # Tip tanımları. "hedef" = kol bu deliğe gider mi.
     # BU KARAR BURADA VERİLİR, dedektörde değil (PROJE.md §4): dedektör
@@ -56,17 +56,17 @@ parca:
     # Tip BEYAN EDİLEN bilgidir, ölçülen değil: pim deliği ile vida deliği
     # optik olarak aynıdır. Öğretme modu konumları ölçer, tipleri operatöre
     # sorar (Faz B, B2).
-    tipler:
-      vida:  {hedef: true}
-      pim:   {hedef: false}
-      gecis: {hedef: false}
+    kinds:
+      screw:  {target: true}
+      pin:   {target: false}
+      through: {target: false}
 
     # Izgaradaki tek bir deliğin tipini değiştirir. (0,0) pim deliği:
     # boş görünür ama kol oraya GİTMEZ. "Her delik vida değil" durumunu
     # parçaya hiçbir şey eklemeden test eder.
-    ozel_tipler:
-      - satir_sutun: [0, 0]
-        tip: pim
+    special_kinds:
+      - row_col: [0, 0]
+        kind: pin
 
     # Izgaraya girmeyen gerçek delikler. Boş bırakılabilir.
     # Simetri kırmak amacıyla buraya delik EKLENMEZ — o iş yonelim_onceli'nin.
@@ -75,7 +75,7 @@ parca:
     # Öğretme modunun ürettiği tarifte delikler BU BİÇİMDE durur: ızgara
     # null olur, ölçülen her delik burada açıkça listelenir. Gerçek plakada
     # delikler ızgarada olmak zorunda değildir.
-    ek_delikler: []
+    extra_holes: []
 
   # Parçanın hattaki beklenen yönelim aralığı — PARÇANIN GERÇEĞİ, sim ayarı
   # değil. İki işi var:
@@ -92,8 +92,8 @@ parca:
   #
   # Besleme yönü gerçekten bilinmiyorsa null yazılır; eşleştirici o zaman
   # belirsizliği raporlar, uydurmaz.
-  yonelim_onceli:
-    yaw_araligi_rad: [-0.5, 0.5]
+  orientation_prior:
+    yaw_range_rad: [-0.5, 0.5]
 
 
 # --- BURADAN AŞAĞISI SİMÜLASYONA AİTTİR --------------------------------------
@@ -101,33 +101,33 @@ parca:
 # Gerçek hücrede bu bölümün hiçbir karşılığı yoktur. sim/scene.py okur;
 # dedektör, eşleştirici ve görev katmanı BURAYA BAKMAZ. Bakarsa simülasyonda
 # çalışıp gerçekte çalışmayan bir sistem üretmiş oluruz.
-simulasyon:
-  govde:
-    renk_rgba: [0.72, 0.73, 0.75, 1.0]   # açık gri, alüminyum benzeri
-    kutle_kg: 0.0                        # 0 = sabit; elle konmuş parça kaymaz
+simulation:
+  body:
+    color_rgba: [0.72, 0.73, 0.75, 1.0]   # açık gri, alüminyum benzeri
+    mass_kg: 0.0                        # 0 = sabit; elle konmuş parça kaymaz
 
-  delikler:
+  holes:
     # Delikler gövde yüzeyine gömülü koyu silindirlerdir. Gerçek delikli
     # mesh Faz 5'te CAD'den gelince yalnız bu blok değişecek.
-    renk_rgba: [0.08, 0.08, 0.09, 1.0]
-    dolu_renk_rgba: [0.62, 0.52, 0.20, 1.0]   # pirinç vida başı
+    color_rgba: [0.08, 0.08, 0.09, 1.0]
+    filled_color_rgba: [0.62, 0.52, 0.20, 1.0]   # pirinç vida başı
 
     # Izgaradaki hangi deliğin dolu olduğu. (satir, sutun) sıfırdan başlar.
     # SAHNENİN TEST VERİSİDİR: gerçek üretimde hangi deliğin dolu olduğu
     # önceden bilinmez, görüntüden gelir. Parça tarifinde durması "durumu
     # biliyoruz" demek olurdu ve dedektörü sınamak yerine kandırırdık.
-    dolu_olanlar:
+    filled_ones:
       - [0, 1]
       - [1, 2]
 
   # Parça masaya elle, gelişigüzel konur — fikstür yok (PROJE.md §2).
   # Her koşuda bu aralıklardan rastgele bir poz seçilir. Gerçek hücrede
   # parçayı operatör koyar; ışınlamanın karşılığı yoktur.
-  yerlesim:
-    rastgele:
-      x_araligi_m: [0.50, 0.62]
-      y_araligi_m: [-0.09, 0.09]
+  placement:
+    random:
+      x_range_m: [0.50, 0.62]
+      y_range_m: [-0.09, 0.09]
       # yaw aralığı burada YOK: parca.yonelim_onceli.yaw_araligi_rad'dan gelir.
     # Tohum: aynı sayı aynı yerleşimi üretir (tekrarlanabilir test).
     # null yazılırsa her koşu farklı olur.
-    tohum: 20260817
+    seed: 20260817

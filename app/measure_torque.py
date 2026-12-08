@@ -80,8 +80,8 @@ Koşumu:
 PROJE.md §5 "motorlar mümkün olduğunca tabana yakın, kayış redüksiyonla
 sürülür" diyor; model 2026-09-07'ye kadar her motoru kendi ekleminin
 merkezine koyuyordu, yani **şartnamenin yasakladığı montajı** ölçüyordu.
-Yerleşim URDF'in kendi üreticisinden geçer (config/kol_tasarimi.yaml,
-tasarim.tahrik.motor_yerlesimi); burada ikinci bir kütle modeli yoktur.
+Yerleşim URDF'in kendi üreticisinden geçer (config/arm_design.yaml,
+design.drive.motor_placement); burada ikinci bir kütle modeli yoktur.
 """
 
 from __future__ import annotations
@@ -129,14 +129,14 @@ def _build_client(urdf_path: str, cell_cfg: dict[str, Any], robot_cfg: dict[str,
     """
     client = bullet_client.BulletClient(pb.DIRECT)
     client.setAdditionalSearchPath(pybullet_data.getDataPath())
-    client.setGravity(*settings.get(cell_cfg, "simulasyon.yercekimi_m_s2"))
-    base = settings.get(cell_cfg, "hucre.robot_tabani_dunyada")
-    base_pose = Pose.from_rpy(settings.get(base, "konum_m"), settings.get(base, "rpy_rad"))
+    client.setGravity(*settings.get(cell_cfg, "simulation.gravity_m_s2"))
+    base = settings.get(cell_cfg, "cell.robot_base_in_world")
+    base_pose = Pose.from_rpy(settings.get(base, "position_m"), settings.get(base, "rpy_rad"))
     robot = client.loadURDF(
         urdf_path,
         basePosition=base_pose.position_m,
         baseOrientation=base_pose.orientation_quat,
-        useFixedBase=bool(settings.get(robot_cfg, "robot.urdf.taban_sabit")),
+        useFixedBase=bool(settings.get(robot_cfg, "robot.urdf.fixed_base")),
     )
     joints = [
         i
@@ -151,19 +151,19 @@ def _write_urdf(
     bracket_mass_kg: float,
     folder: Path,
     layout_math: Optional[dict[str, str]] = None,
-    label: str = "ayardan",
+    label: str = "from_settings",
 ) -> str:
     """Verilen braket kütlesi ve motor yerleşimiyle URDF üretir.
 
     Depodaki dosyaya DOKUNMAZ: ölçüm aracı ölçtüğü şeyi değiştirmez,
-    `urdf/kol.urdf` yerinde kalır ve taramanın her adımı geçici bir dosyaya
+    `urdf/arm.urdf` yerinde kalır ve taramanın her adımı geçici bir dosyaya
     yazılır. Ayar diskten taze okunuyor, çünkü tarama adımları birbirinin
     sözlüğünü kirletmemeli.
     """
-    cfg = settings.load("kol_tasarimi.yaml")
-    cfg["tasarim"]["kamera_braketi"]["kutle_kg"] = float(bracket_mass_kg)
+    cfg = settings.load("arm_design.yaml")
+    cfg["design"]["camera_bracket"]["mass_kg"] = float(bracket_mass_kg)
     if layout_math:
-        cfg["tasarim"]["tahrik"]["motor_yerlesimi"].update(layout_math)
+        cfg["design"]["drive"]["motor_placement"].update(layout_math)
     path = folder / f"kol_braket_{bracket_mass_kg:.3f}_{label}.urdf"
     path.write_text(generate_urdf.generate(cfg), encoding="utf-8")
     return str(path)
@@ -177,8 +177,8 @@ def _parse_placement(text: str) -> tuple[str, dict[str, str]]:
     Doğrulama BURADA YAPILMAZ: eklem adlarının geçerliliğini urdf_uret
     zaten sınıyor ve kural iki yerde durursa ayrışır.
     """
-    if text.strip() in ("", "ayardan"):
-        return ("ayardan", {})
+    if text.strip() in ("", "from_settings"):
+        return ("from_settings", {})
     layout_math: dict[str, str] = {}
     for part in text.split(","):
         if "=" not in part:
@@ -249,7 +249,7 @@ class TorqueMeter:
             urdf_path, cell_cfg, robot_cfg
         )
         self._geom = analytic.ArmGeometry.from_settings(design_cfg)
-        self._gravity = settings.get(cell_cfg, "simulasyon.yercekimi_m_s2")
+        self._gravity = settings.get(cell_cfg, "simulation.gravity_m_s2")
         self._tool_mass_kg = tool_mass_kg
         self._tool_com = tool_com_in_flange
         self._extra_load_kg = extra_load_kg
@@ -258,7 +258,7 @@ class TorqueMeter:
         """URDF'in o eklem için yazdığı ham `effort` (ayar payı UYGULANMADAN).
 
         `getJointInfo[10]` URDF'teki değeri birebir döndürür; sürücünün
-        `kuvvet_pay_orani` ile daralttığı sayı çağıranın işidir.
+        `force_margin_ratio` ile daralttığı sayı çağıranın işidir.
         """
         for idx in self._joints:
             if self._client.getJointInfo(self._robot, idx)[1].decode() == joint_name:
@@ -319,7 +319,7 @@ def task_configurations(
     (plakanın yerleşim zarfı taranır, her yerleşimde modelin HEDEF delikleri).
 
     IK sürücüden istenir, elle çözülmez: sürücü eklem limitlerini
-    `konum_pay_orani` ile daraltıyor ve TCP -> flanş dönüşümünü yapıyor.
+    `position_margin_ratio` ile daraltıyor ve TCP -> flanş dönüşümünü yapıyor.
     Burada ikinci bir çözücü kurmak, ölçümün çevrimin gitmediği duruşları
     ölçmesi demek olurdu.
 
@@ -328,31 +328,34 @@ def task_configurations(
     """
     configurations: list[tuple[str, tuple[float, ...]]] = []
 
-    for pose_record in settings.get(cell_cfg, "tarama.pozlar"):
+    for pose_record in settings.get(cell_cfg, "scan.poses"):
         target = Pose.from_rpy(
-            settings.get(pose_record, "konum_m"), settings.get(pose_record, "rpy_rad")
+            settings.get(pose_record, "position_m"), settings.get(pose_record, "rpy_rad")
         )
         try:
             configurations.append(
-                (f"tarama:{settings.get(pose_record, 'ad')}", tuple(arm.inverse_kinematics(target)))
+                (
+                    f"tarama:{settings.get(pose_record, 'name')}",
+                    tuple(arm.inverse_kinematics(target)),
+                )
             )
         except Exception:  # noqa: BLE001 - cozumsuz poz olcumu durdurmaz
-            log.warning(_logger, "tarama_pozu_cozulemedi", pose=settings.get(pose_record, "ad"))
+            log.warning(_logger, "tarama_pozu_cozulemedi", pose=settings.get(pose_record, "name"))
 
     model = part_model.load(part_cfg)
     touch_cfg = _touch_setting(scenario_cfg)
-    approach_m = float(settings.get(touch_cfg, "yaklasma_yuksekligi_m"))
-    descent_m = float(settings.get(touch_cfg, "inis_derinligi_m"))
-    surface_z = float(settings.get(cell_cfg, "hucre.calisma_yuzeyi_yuksekligi_m"))
-    base_record = settings.get(cell_cfg, "hucre.robot_tabani_dunyada")
+    approach_m = float(settings.get(touch_cfg, "approach_height_m"))
+    descent_m = float(settings.get(touch_cfg, "descent_depth_m"))
+    surface_z = float(settings.get(cell_cfg, "cell.work_surface_height_m"))
+    base_record = settings.get(cell_cfg, "cell.robot_base_in_world")
     base = Pose.from_rpy(
-        settings.get(base_record, "konum_m"), settings.get(base_record, "rpy_rad")
+        settings.get(base_record, "position_m"), settings.get(base_record, "rpy_rad")
     )
 
-    layout_math = settings.get(part_cfg, "simulasyon.yerlesim.rastgele")
-    x_range = [float(v) for v in settings.get(layout_math, "x_araligi_m")]
-    y_range = [float(v) for v in settings.get(layout_math, "y_araligi_m")]
-    yaw_range = [float(v) for v in settings.get(part_cfg, "parca.yonelim_onceli.yaw_araligi_rad")]
+    layout_math = settings.get(part_cfg, "simulation.placement.random")
+    x_range = [float(v) for v in settings.get(layout_math, "x_range_m")]
+    y_range = [float(v) for v in settings.get(layout_math, "y_range_m")]
+    yaw_range = [float(v) for v in settings.get(part_cfg, "part.orientation_prior.yaw_range_rad")]
 
     unsolved = 0
     for x, y, yaw in itertools.product(
@@ -371,7 +374,7 @@ def task_configurations(
                 [math.pi, 0.0, 0.0],
             )
             aligned = tip_orientation(target_in_world, base, touch_cfg)
-            for label, dz in (("inis", 0.0), ("yaklasma", approach_m)):
+            for label, dz in (("descent", 0.0), ("approach", approach_m)):
                 target = frames.express_in_frame(
                     Pose(
                         position_m=(
@@ -397,9 +400,9 @@ def task_configurations(
 
 def _touch_setting(scenario_cfg: dict[str, Any]) -> dict[str, Any]:
     """Senaryodaki `dokun` yeteneğinin ayarı — elle yazılmaz, tariften okunur."""
-    for step in settings.get(scenario_cfg, "senaryo.adimlar"):
-        at_each_target = settings.if_present(step, "her_hedefte")
-        if at_each_target is not None and str(settings.get(at_each_target, "yetenek")) == "dokun":
+    for step in settings.get(scenario_cfg, "scenario.steps"):
+        at_each_target = settings.if_present(step, "at_each_target")
+        if at_each_target is not None and str(settings.get(at_each_target, "skill")) == "touch":
             return at_each_target
     raise SystemExit("senaryoda 'dokun' adimi yok; tork olcumu gorev duruslarini kuramaz")
 
@@ -447,11 +450,11 @@ def _self_test(
     formül, braketin kendi pozunda. Tutmuyorsa aletin terimi de yanlıştır —
     ve alet URDF'te olmadığı için o yanlışlık başka hiçbir yerde görünmezdi.
     """
-    bracket = settings.get(design_cfg, "tasarim.kamera_braketi")
-    mass = float(settings.get(bracket, "kutle_kg"))
-    radius = float(settings.get(bracket, "yanal_yaricap_m"))
+    bracket = settings.get(design_cfg, "design.camera_bracket")
+    mass = float(settings.get(bracket, "mass_kg"))
+    radius = float(settings.get(bracket, "lateral_radius_m"))
     if mass <= 0.0:
-        log.warning(_logger, "kendini_sinama_atlandi", reason="braket_kutlesi_sifir")
+        log.warning(_logger, "kendini_sinama_atlandi", reason="bracket_mass_zero")
         return
 
     loaded_value = TorqueMeter(
@@ -491,13 +494,13 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     robot_cfg = settings.load("robot.yaml")
     cell_cfg = settings.load("cell.yaml")
-    design_cfg = settings.load(str(settings.get(robot_cfg, "robot.tasarim_dosyasi")))
+    design_cfg = settings.load(str(settings.get(robot_cfg, "robot.design_file")))
     scenario_cfg = settings.load(options.scenario)
-    part_cfg = settings.load(str(settings.get(cell_cfg, "hucre.parca.tanim_dosyasi")))
+    part_cfg = settings.load(str(settings.get(cell_cfg, "cell.part.definition_file")))
     log.setup(settings.get(cell_cfg, "log"))
 
-    cell_cfg["simulasyon"]["gui"] = False
-    cell_cfg["simulasyon"]["gercek_zamanli"] = False
+    cell_cfg["simulation"]["gui"] = False
+    cell_cfg["simulation"]["real_time"] = False
 
     from common import factory  # noqa: PLC0415 - PyBullet'i erken yuklememek icin
 
@@ -514,7 +517,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         return 1
 
     tool_mass, tool_com = _tool_load(cell_cfg)
-    force_margin_ratio = float(settings.get(robot_cfg, "limitler.kuvvet_pay_orani"))
+    force_margin_ratio = float(settings.get(robot_cfg, "limits.force_margin_ratio"))
 
     with tempfile.TemporaryDirectory(prefix="tork_olcum_") as temporary:
         folder = Path(temporary)
@@ -572,15 +575,15 @@ def _tool_load(cell_cfg: dict[str, Any]) -> tuple[float, Optional[Pose]]:
     değil: TCP ucun UCUDUR ve oraya kütle koymak moment kolunu iki katına
     çıkarırdı. Bu ayrım §5'in eski sayısında kontrol edilmeli.
     """
-    tool_path = settings.if_present(cell_cfg, "alet.tanim_dosyasi")
+    tool_path = settings.if_present(cell_cfg, "tool.definition_file")
     if tool_path is None:
         return 0.0, None
     tool_cfg = settings.load(str(tool_path))
-    mass = float(settings.if_present(tool_cfg, "alet.kutle_kg", 0.0) or 0.0)
-    collision = settings.if_present(tool_cfg, "alet.carpisma")
+    mass = float(settings.if_present(tool_cfg, "tool.mass_kg", 0.0) or 0.0)
+    collision = settings.if_present(tool_cfg, "tool.collision")
     if mass <= 0.0 or collision is None:
         return mass, None
-    length = float(settings.get(collision, "boy_m"))
+    length = float(settings.get(collision, "length_m"))
     return mass, Pose.from_rpy([0.0, 0.0, length / 2.0], [0.0, 0.0, 0.0])
 
 
@@ -604,7 +607,7 @@ def _read_options(argv: Optional[list[str]]) -> argparse.Namespace:
     parser.add_argument(
         "--bracket-mass-kg", type=float, action="append",
         help="taranacak braket kutlesi; birden cok kez verilebilir "
-             "(varsayilan: config/kol_tasarimi.yaml'daki deger)",
+             "(varsayilan: config/arm_design.yaml'daki deger)",
     )
     parser.add_argument(
         "--extra-load-kg", type=float, default=0.0,
@@ -616,7 +619,7 @@ def _read_options(argv: Optional[list[str]]) -> argparse.Namespace:
              "kez verilebilir. 'ayardan' config'dekini kullanir (varsayilan)",
     )
     parser.add_argument(
-        "--scenario", default="senaryo/delik_dolasma.yaml",
+        "--scenario", default="scenarios/hole_tour.yaml",
         help="gorev duruslarinin turetildigi senaryo tarifi",
     )
     parser.add_argument(
@@ -629,11 +632,11 @@ def _read_options(argv: Optional[list[str]]) -> argparse.Namespace:
     )
     options = parser.parse_args(argv)
     if not options.motor_placement:
-        options.motor_placement = ["ayardan"]
+        options.motor_placement = ["from_settings"]
     if not options.bracket_mass_kg:
-        design = settings.load("kol_tasarimi.yaml")
+        design = settings.load("arm_design.yaml")
         options.bracket_mass_kg = [
-            float(settings.get(design, "tasarim.kamera_braketi.kutle_kg"))
+            float(settings.get(design, "design.camera_bracket.mass_kg"))
         ]
     return options
 

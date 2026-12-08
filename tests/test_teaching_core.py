@@ -49,13 +49,13 @@ def declaration() -> core.Declaration:
         diameter_m=0.012,
         depth_m=0.004,
         filled_protrusion_m=0.002,
-        default_kind="vida",
+        default_kind="screw",
         yaw_range_rad=(-0.5, 0.5),
-        kind_assignments={"delik_0": "pim"},
+        kind_assignments={"hole_0": "pin"},
         kinds={
-            "vida": {"hedef": True},
-            "pim": {"hedef": False},
-            "gecis": {"hedef": False},
+            "screw": {"target": True},
+            "pin": {"target": False},
+            "through": {"target": False},
         },
     )
 
@@ -94,7 +94,7 @@ class FakeCell:
 
     def __init__(self, vision_cfg: dict, gate=None) -> None:
         self.vision_cfg = vision_cfg
-        self.cell_cfg = {"tarama": {"pozlar": []}}
+        self.cell_cfg = {"scan": {"poses": []}}
         self.arm = None
         self.camera = None
         self.detector = None
@@ -114,14 +114,14 @@ def test_declaration_from_dict_matches_command_line(declaration) -> None:
     satırı başka bir şey öğretirdi.
     """
     mapping = {
-        "boyut_m": [0.12, 0.08, 0.006],
-        "cap_m": 0.012,
-        "derinlik_m": 0.004,
-        "dolu_cikinti_m": 0.002,
-        "varsayilan_tip": "vida",
-        "yaw_araligi_rad": [-0.5, 0.5],
-        "tip_atamalari": {"delik_0": "pim"},
-        "tipler": declaration.kinds,
+        "size_m": [0.12, 0.08, 0.006],
+        "diameter_m": 0.012,
+        "depth_m": 0.004,
+        "filled_protrusion_m": 0.002,
+        "default_kind": "screw",
+        "yaw_range_rad": [-0.5, 0.5],
+        "kind_assignments": {"hole_0": "pin"},
+        "kinds": declaration.kinds,
     }
     assert core.Declaration.from_dict(mapping, name="plaka_test") == declaration
 
@@ -133,12 +133,12 @@ def test_unknown_feed_direction_leaves_yaw_none() -> None:
     edilmiyor" demektir ve ikincisi her plakayı reddederdi.
     """
     mapping = {
-        "boyut_m": [0.1, 0.1, 0.006],
-        "cap_m": 0.01,
-        "derinlik_m": 0.004,
-        "dolu_cikinti_m": 0.002,
-        "varsayilan_tip": "vida",
-        "yaw_araligi_rad": None,
+        "size_m": [0.1, 0.1, 0.006],
+        "diameter_m": 0.01,
+        "depth_m": 0.004,
+        "filled_protrusion_m": 0.002,
+        "default_kind": "screw",
+        "yaw_range_rad": None,
     }
     assert core.Declaration.from_dict(mapping).yaw_range_rad is None
 
@@ -146,11 +146,11 @@ def test_unknown_feed_direction_leaves_yaw_none() -> None:
 def test_temporary_recipe_has_empty_hole_list(declaration) -> None:
     """Öğretme sıfır delikle başlar — bulacağı şey odur."""
     recipe = core.temporary_recipe(declaration)
-    assert recipe["parca"]["delikler"]["ek_delikler"] == []
-    assert recipe["parca"]["delikler"]["izgara"] is None
+    assert recipe["part"]["holes"]["extra_holes"] == []
+    assert recipe["part"]["holes"]["grid"] is None
     # Dedektörün okuduğu dört alan beyandan gelmeli.
-    assert recipe["parca"]["govde"]["boyut_m"] == [0.12, 0.08, 0.006]
-    assert recipe["parca"]["delikler"]["cap_m"] == 0.012
+    assert recipe["part"]["body"]["size_m"] == [0.12, 0.08, 0.006]
+    assert recipe["part"]["holes"]["diameter_m"] == 0.012
 
 
 # --- kabul kararı --------------------------------------------------------
@@ -172,7 +172,7 @@ def test_missing_plate_rejects_measurement(monkeypatch, vision_cfg, declaration)
 
 def test_spread_over_threshold_blocks_recipe(monkeypatch, vision_cfg, declaration) -> None:
     """Kötü bir öğretmeyi dosyaya yazmak hatayı sonraki koşulara bulaştırır."""
-    limit_mm = float(settings.get(vision_cfg, "ogretme.esikler.azami_sacilma_mm"))
+    limit_mm = float(settings.get(vision_cfg, "teaching.thresholds.max_spread_mm"))
     excess_m = (limit_mm + 1.0) / 1000.0
 
     monkeypatch.setattr(
@@ -186,7 +186,7 @@ def test_spread_over_threshold_blocks_recipe(monkeypatch, vision_cfg, declaratio
     monkeypatch.setattr(
         teaching_logic,
         "merge",
-        lambda *a, **k: _raw([_hole("delik_0"), _hole("delik_1")], excess_m),
+        lambda *a, **k: _raw([_hole("hole_0"), _hole("hole_1")], excess_m),
     )
 
     result = core.measure(FakeCell(vision_cfg), declaration)
@@ -206,7 +206,7 @@ def test_below_min_holes_rejected(monkeypatch, vision_cfg, declaration) -> None:
     )
     monkeypatch.setattr(teaching_logic, "yaw_accepted", lambda pose, interval: True)
     monkeypatch.setattr(
-        teaching_logic, "merge", lambda *a, **k: _raw([_hole("delik_0")])
+        teaching_logic, "merge", lambda *a, **k: _raw([_hole("hole_0")])
     )
 
     result = core.measure(FakeCell(vision_cfg), declaration)
@@ -235,7 +235,7 @@ def test_diameter_warning_does_not_block_acceptance(monkeypatch, vision_cfg, dec
     Tarife yine operatörün kumpas değeri girer; ölçülen çap yalnız çapraz
     kontroldür (config/vision.yaml'da ölçülmüş sistematik %11 şişme).
     """
-    limit_mm = float(settings.get(vision_cfg, "ogretme.esikler.azami_cap_farki_mm"))
+    limit_mm = float(settings.get(vision_cfg, "teaching.thresholds.max_diameter_difference_mm"))
     outlier_diameter_m = declaration.diameter_m + (limit_mm + 1.0) / 1000.0
 
     monkeypatch.setattr(
@@ -249,12 +249,12 @@ def test_diameter_warning_does_not_block_acceptance(monkeypatch, vision_cfg, dec
     monkeypatch.setattr(
         teaching_logic,
         "merge",
-        lambda *a, **k: _raw([_hole("delik_0", outlier_diameter_m), _hole("delik_1")]),
+        lambda *a, **k: _raw([_hole("hole_0", outlier_diameter_m), _hole("hole_1")]),
     )
 
     result = core.measure(FakeCell(vision_cfg), declaration)
     assert result.accepted, "çap uyarısı öğretmeyi reddetmemeli"
-    assert [warning.hole for warning in result.diameter_warnings] == ["delik_0"]
+    assert [warning.hole for warning in result.diameter_warnings] == ["hole_0"]
     assert result.max_diameter_difference_mm(declaration) > limit_mm
 
 
@@ -278,7 +278,7 @@ def test_measurement_writes_no_file(monkeypatch, vision_cfg, declaration, tmp_pa
     monkeypatch.setattr(
         teaching_logic,
         "merge",
-        lambda *a, **k: _raw([_hole("delik_0"), _hole("delik_1")]),
+        lambda *a, **k: _raw([_hole("hole_0"), _hole("hole_1")]),
     )
     monkeypatch.setattr(core.settings, "CONFIG_ROOT", tmp_path)
 
@@ -303,7 +303,7 @@ def test_progress_reported_for_every_pose_and_frame(monkeypatch, vision_cfg) -> 
     Ölçüm üç poza gidip poz başına birkaç kare alıyor (~7 s). Geri çağrı saf
     Python'dur — çekirdek Qt tanımaz.
     """
-    vision_cfg["ogretme"]["poz_basina_kare"] = 2
+    vision_cfg["teaching"]["frames_per_pose"] = 2
 
     class FakeCamera:
         def get_pose_in_world(self):
@@ -326,10 +326,10 @@ def test_progress_reported_for_every_pose_and_frame(monkeypatch, vision_cfg) -> 
     cell.camera = FakeCamera()
     cell.detector = FakeDetector()
     cell.cell_cfg = {
-        "tarama": {
-            "pozlar": [
-                {"ad": "poz_a", "konum_m": [0, 0, 0], "rpy_rad": [0, 0, 0]},
-                {"ad": "poz_b", "konum_m": [0, 0, 0], "rpy_rad": [0, 0, 0]},
+        "scan": {
+            "poses": [
+                {"name": "poz_a", "position_m": [0, 0, 0], "rpy_rad": [0, 0, 0]},
+                {"name": "poz_b", "position_m": [0, 0, 0], "rpy_rad": [0, 0, 0]},
             ]
         }
     }
@@ -351,7 +351,7 @@ def test_progress_reported_for_every_pose_and_frame(monkeypatch, vision_cfg) -> 
 def test_measurement_runs_without_progress_callback(monkeypatch, vision_cfg) -> None:
     """Komut satırı geri çağrı vermez; None geçilmesi bir hata olmamalı."""
     cell = FakeCell(vision_cfg)
-    cell.cell_cfg = {"tarama": {"pozlar": []}}
+    cell.cell_cfg = {"scan": {"poses": []}}
     rounds, poses, _reason = core.collect_rounds(cell)
     assert rounds == [] and poses == []
 
@@ -382,9 +382,9 @@ def _fake_look_cell(
     cell.camera = FakeCamera()
     cell.detector = FakeDetector()
     cell.cell_cfg = {
-        "tarama": {
-            "pozlar": [
-                {"ad": name, "konum_m": [0, 0, 0], "rpy_rad": [0, 0, 0]}
+        "scan": {
+            "poses": [
+                {"name": name, "position_m": [0, 0, 0], "rpy_rad": [0, 0, 0]}
                 for name in pose_names
             ]
         }
@@ -396,10 +396,10 @@ def test_observer_sees_every_frame(monkeypatch, vision_cfg) -> None:
     """Ölçüm sırasında görülen HER kare gözlemciye düşmeli.
 
     Kanca, ölçüm düştüğünde operatöre son kareyi gösterebilmek için var:
-    bugün ekranda yalnız "plaka_yok" yazıyor ve kadraj mı ışık mı beyan mı
+    bugün ekranda yalnız "no_plate" yazıyor ve kadraj mı ışık mı beyan mı
     yanlış söylenmiyor.
     """
-    vision_cfg["ogretme"]["poz_basina_kare"] = 3
+    vision_cfg["teaching"]["frames_per_pose"] = 3
     cell = _fake_look_cell(vision_cfg)
 
     monkeypatch.setattr(scan_skill, "go_to_scan_pose", _always_ok)
@@ -423,7 +423,7 @@ def test_measurement_without_observer_uses_same_path(monkeypatch, vision_cfg) ->
     Komut satırı hiçbir şey geçmiyor (app/teach.py); kanca oraya
     sızsaydı aynı ölçüm iki yoldan farklı koşardı.
     """
-    vision_cfg["ogretme"]["poz_basina_kare"] = 2
+    vision_cfg["teaching"]["frames_per_pose"] = 2
     cell = _fake_look_cell(vision_cfg)
 
     monkeypatch.setattr(scan_skill, "go_to_scan_pose", _always_ok)
@@ -441,13 +441,13 @@ def test_preview_pose_selected_by_name(monkeypatch, vision_cfg) -> None:
     Pozların sırası bir gün değişirse önizleme sessizce başka bir açıdan
     bakmaya başlar ve operatör ölçümün kullanacağı kadrajı gördüğünü sanır.
     """
-    vision_cfg["ogretme"]["onizleme_pozu"] = "poz_b"
+    vision_cfg["teaching"]["preview_pose"] = "poz_b"
     cell = _fake_look_cell(vision_cfg)
 
     visited: list[str] = []
 
     def _go(cell, pose):
-        visited.append(str(pose["ad"]))
+        visited.append(str(pose["name"]))
         return REASON_OK
 
     monkeypatch.setattr(scan_skill, "go_to_scan_pose", _go)
@@ -460,7 +460,7 @@ def test_preview_pose_selected_by_name(monkeypatch, vision_cfg) -> None:
 
 def test_undefined_preview_pose_raises_settings_error(monkeypatch, vision_cfg) -> None:
     """Ayarda olmayan poz adı sessizce ilk poza düşmemeli."""
-    vision_cfg["ogretme"]["onizleme_pozu"] = "boyle_bir_poz_yok"
+    vision_cfg["teaching"]["preview_pose"] = "boyle_bir_poz_yok"
     cell = _fake_look_cell(vision_cfg)
 
     monkeypatch.setattr(scan_skill, "go_to_scan_pose", _always_ok)
@@ -475,7 +475,7 @@ def test_unreachable_preview_pose_is_not_silent(monkeypatch, vision_cfg) -> None
     Boş bir önizleme "kamera bir şey görmüyor" diye okunur; oysa sorun
     kolun oraya hiç gitmemiş olmasıdır.
     """
-    vision_cfg["ogretme"]["onizleme_pozu"] = "poz_a"
+    vision_cfg["teaching"]["preview_pose"] = "poz_a"
     cell = _fake_look_cell(vision_cfg)
 
     monkeypatch.setattr(scan_skill, "go_to_scan_pose", _always_fail)
@@ -509,7 +509,7 @@ def test_refresh_detector_uses_new_declaration(monkeypatch, vision_cfg, declarat
     assert cell.detector is not None
     assert len(given) == 1
     assert (
-        settings.get(given[0], "parca.govde.boyut_m")[0] == declaration.size_m[0]
+        settings.get(given[0], "part.body.size_m")[0] == declaration.size_m[0]
     ), "dedektor beyanin olculeriyle kurulmadi"
 
 
@@ -532,7 +532,7 @@ def test_stop_does_not_go_to_next_pose(monkeypatch, vision_cfg) -> None:
     visited: list[str] = []
 
     def _stop_event(cell_, scan_pose) -> str:
-        visited.append(str(scan_pose["ad"]))
+        visited.append(str(scan_pose["name"]))
         return REASON_OPERATOR_STOPPED
 
     monkeypatch.setattr(scan_skill, "go_to_scan_pose", _stop_event)
@@ -550,7 +550,7 @@ def test_unreachable_pose_tries_next_one(monkeypatch, vision_cfg) -> None:
     visited: list[str] = []
 
     def _fault(cell_, scan_pose) -> str:
-        visited.append(str(scan_pose["ad"]))
+        visited.append(str(scan_pose["name"]))
         return REASON_DRIVER_ERROR
 
     monkeypatch.setattr(scan_skill, "go_to_scan_pose", _fault)
@@ -603,7 +603,7 @@ def test_teaching_cell_without_gate_behaves_as_before(vision_cfg) -> None:
         vision_cfg=vision_cfg,
     )
     assert isinstance(cell.gate, AutoGate)
-    assert cell.gate.poll().value == "devam"
+    assert cell.gate.poll().value == "resume"
 
 
 # --- plaka boyu çapraz kontrolü (Faz 18 PR 5) ----------------------------
@@ -706,7 +706,7 @@ def test_zero_declaration_does_not_crash(vision_cfg) -> None:
 def _recipe_and_result():
     from vision import teaching as logic
 
-    return {"parca": {"ad": "x"}}, logic.TeachingResult(
+    return {"part": {"name": "x"}}, logic.TeachingResult(
         valid=True, reason=logic.REASON_OK, holes=(), round_count=1
     )
 
@@ -752,9 +752,9 @@ def test_recipe_status_distinguishes_hand_written() -> None:
     from common import settings
 
     parts = settings.CONFIG_ROOT / "parts"
-    assert core.recipe_status(parts / "plaka.yaml") == core.RECIPE_HAND_WRITTEN
+    assert core.recipe_status(parts / "plate.yaml") == core.RECIPE_HAND_WRITTEN
     assert (
-        core.recipe_status(parts / "plaka_ogretilen.yaml")
+        core.recipe_status(parts / "plate_taught.yaml")
         == core.RECIPE_TAUGHT
     )
     assert core.recipe_status(parts / "boyle_bir_parca_yok.yaml") == core.RECIPE_ABSENT
@@ -789,20 +789,20 @@ def test_can_stop_inside_frame_loop(monkeypatch, vision_cfg) -> None:
     ÖLÇÜLDÜ (2026-09-24): yoklama eklenmeden önce 1.204 s, sonra
     0.052-0.498 s (gecikme o anki kare render'ının kalanı).
     """
-    vision_cfg["ogretme"]["poz_basina_kare"] = 4
+    vision_cfg["teaching"]["frames_per_pose"] = 4
     stopped = {"evet": False}
     cell = _fake_look_cell(
         vision_cfg, gate=FlagGate(lambda: stopped["evet"])
     )
     monkeypatch.setattr(scan_skill, "go_to_scan_pose", _always_ok)
 
-    received_frames = {"sayi": 0}
+    received_frames = {"count": 0}
     original_look = core.look
 
     def _counting_look(cell_, pose_name=""):
-        received_frames["sayi"] += 1
+        received_frames["count"] += 1
         # İkinci karede operatör "Durdur"a bastı.
-        if received_frames["sayi"] == 2:
+        if received_frames["count"] == 2:
             stopped["evet"] = True
         return original_look(cell_, pose_name)
 
@@ -812,13 +812,13 @@ def test_can_stop_inside_frame_loop(monkeypatch, vision_cfg) -> None:
 
     assert reason == REASON_OPERATOR_STOPPED
     # Üçüncü kare HİÇ alınmamalı: iki poz x dört kare = 8 kare olacaktı.
-    assert received_frames["sayi"] == 2, f"durdurmadan sonra kare alinmis: {received_frames}"
+    assert received_frames["count"] == 2, f"durdurmadan sonra kare alinmis: {received_frames}"
 
 
 def test_frame_loop_polls_without_gate_too(monkeypatch, vision_cfg) -> None:
     """`OtomatikKapi` daima DEVAM döner: yoklama satırı komut satırı
     yolunda ATIL ve §3'ün rakamları kıpırdamaz."""
-    vision_cfg["ogretme"]["poz_basina_kare"] = 3
+    vision_cfg["teaching"]["frames_per_pose"] = 3
     cell = _fake_look_cell(vision_cfg)
     monkeypatch.setattr(scan_skill, "go_to_scan_pose", _always_ok)
     monkeypatch.setattr(

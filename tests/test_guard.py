@@ -45,7 +45,7 @@ def cell(robot_cfg, cell_cfg):
     # Ayarlar tests/conftest.py'den (Faz 18 PR 6g); burada da kopyalanmadan
     # değiştiriliyordu.
     vision_cfg = settings.load("vision.yaml")
-    part_cfg = settings.load(str(settings.get(cell_cfg, "hucre.parca.tanim_dosyasi")))
+    part_cfg = settings.load(str(settings.get(cell_cfg, "cell.part.definition_file")))
 
     arm = factory.make_robot_driver(robot_cfg, cell_cfg)
     arm.connect()
@@ -71,10 +71,10 @@ def cell(robot_cfg, cell_cfg):
 
 
 def _touch_setting(cell: Cell) -> dict:
-    scenario = settings.load("senaryo/delik_dolasma.yaml")
-    for step in settings.get(scenario, "senaryo.adimlar"):
-        at_each_target = settings.if_present(step, "her_hedefte")
-        if at_each_target is not None and str(settings.get(at_each_target, "yetenek")) == "dokun":
+    scenario = settings.load("scenarios/hole_tour.yaml")
+    for step in settings.get(scenario, "scenario.steps"):
+        at_each_target = settings.if_present(step, "at_each_target")
+        if at_each_target is not None and str(settings.get(at_each_target, "skill")) == "touch":
             return at_each_target
     raise AssertionError("senaryoda dokun adimi yok")
 
@@ -95,7 +95,7 @@ def _target_hole(cell: Cell):
             ),
             [math.pi, 0.0, 0.0],
         )
-        surface_z = float(settings.get(cell.cell_cfg, "hucre.calisma_yuzeyi_yuksekligi_m"))
+        surface_z = float(settings.get(cell.cell_cfg, "cell.work_surface_height_m"))
         thickness_px = float(cell.model.body_size_m[2])
         target = Pose(
             position_m=(in_world.position_m[0], in_world.position_m[1], surface_z + thickness_px),
@@ -157,7 +157,7 @@ def test_artificial_obstacle_on_table_seen(cell: Cell) -> None:
     # temas görevin kendisi. Verilmezse yol engelsiz hâlde bile riskli çıkar.
     allowed = guard.allowed_hole(
         hole.name,
-        float(settings.if_present(cell.robot_cfg, "carpisma.oturtma_payi_m", 0.0)),
+        float(settings.if_present(cell.robot_cfg, "collision.fit_margin_m", 0.0)),
     )
     path = guard.joint_path(start, target_angles)
     assert guard.inspect(path, allowed).safe, "engel yokken yol zaten riskli cikti"
@@ -184,27 +184,27 @@ def test_press_budget_consistent_with_measurement() -> None:
 
     Üç sayı üç ayrı yerde duruyor ve hiçbiri diğerini kontrol etmiyordu:
 
-        config/senaryo/delik_dolasma.yaml   inis_derinligi_m
-        config/robot.yaml                   olculen_en_derin_bastirma_m
-        config/robot.yaml                   bastirma_butcesi_m
+        config/scenarios/hole_tour.yaml   descent_depth_m
+        config/robot.yaml                   measured_deepest_press_m
+        config/robot.yaml                   press_budget_m
 
     Kırılma yolu somut: iniş derinliği negatife çekilir (gerçek tornavida ucu
     takıldığında olacak) ya da bütçe yeniden ölçüm yapılmadan daraltılır; o
-    an her iniş bütçeyi aşar ve çevrim baştan sona `bastirma_butcesi_asildi`
+    an her iniş bütçeyi aşar ve çevrim baştan sona `press_budget_exceeded`
     verir. Test bunu ayar düzeyinde, koşmadan yakalar.
     """
     robot_cfg = settings.load("robot.yaml")
-    scenario_cfg = settings.load("senaryo/delik_dolasma.yaml")
+    scenario_cfg = settings.load("scenarios/hole_tour.yaml")
     touch_cfg = None
-    for step in settings.get(scenario_cfg, "senaryo.adimlar"):
-        at_each_target = settings.if_present(step, "her_hedefte")
-        if at_each_target is not None and str(settings.get(at_each_target, "yetenek")) == "dokun":
+    for step in settings.get(scenario_cfg, "scenario.steps"):
+        at_each_target = settings.if_present(step, "at_each_target")
+        if at_each_target is not None and str(settings.get(at_each_target, "skill")) == "touch":
             touch_cfg = at_each_target
     assert touch_cfg is not None
 
-    descent_m = float(settings.get(touch_cfg, "inis_derinligi_m"))
-    measured_m = float(settings.get(robot_cfg, "carpisma.olculen_en_derin_bastirma_m"))
-    budget_m = float(settings.get(robot_cfg, "carpisma.bastirma_butcesi_m"))
+    descent_m = float(settings.get(touch_cfg, "descent_depth_m"))
+    measured_m = float(settings.get(robot_cfg, "collision.measured_deepest_press_m"))
+    budget_m = float(settings.get(robot_cfg, "collision.press_budget_m"))
 
     assert descent_m + measured_m <= budget_m, (
         f"komutlanan derinlik {descent_m*1000:.2f} mm + olculen asma "
@@ -243,7 +243,7 @@ def test_disabled_collision_warns_without_guard(caplog) -> None:
     """Bilinçli kapatma da loglanır: hangi ölçümün korumasız alındığı sorulur."""
     robot_cfg = settings.load("robot.yaml")
     cell_cfg = settings.load("cell.yaml")
-    robot_cfg["carpisma"]["etkin"] = False
+    robot_cfg["collision"]["enabled"] = False
 
     with caplog.at_level("WARNING"):
         guard = guard_module.Guard.from_settings(robot_cfg, cell_cfg)

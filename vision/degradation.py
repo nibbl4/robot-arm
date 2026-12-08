@@ -21,26 +21,26 @@ import cv2
 import numpy as np
 
 # Bozunum adları — ayar dosyası, ölçüm çıktısı ve testler aynı sabiti kullanır.
-BRIGHTNESS_GRADIENT = "parlaklik_gradyani"
+BRIGHTNESS_GRADIENT = "brightness_gradient"
 # Gamanın iki yönü AYRI süpürülür: tek listede karışsalardı "ilk kopmada
 # dur" mantığı anlamını yitirirdi — karartma dayanırken aydınlatma
 # kopuyor ve tek bir kopma noktası ikisini birden anlatamaz (ölçüldü).
-GAMMA_DARKEN = "gama_karartma"
-GAMMA_BRIGHTEN = "gama_aydinlatma"
-GLARE = "parlama"
-GAUSSIAN_NOISE = "gauss_gurultusu"
-OCCLUSION = "ortusme"
-FRAMING_SHIFT = "kadraj_kaymasi"
+GAMMA_DARKEN = "gamma_darken"
+GAMMA_BRIGHTEN = "gamma_brighten"
+GLARE = "glare"
+GAUSSIAN_NOISE = "gaussian_noise"
+OCCLUSION = "occlusion"
+FRAMING_SHIFT = "framing_shift"
 # Gerçek kameranın üç tipik kusuru (Faz 20). İlk üçü simülasyonda hiç yoktu:
 # PyBullet keskin, sıkıştırmasız ve bükülmesiz görüntü verir.
-BLUR = "bulaniklik"
-JPEG_COMPRESSION = "jpeg_sikistirma"
+BLUR = "blur"
+JPEG_COMPRESSION = "jpeg_compression"
 # Mercek bükülmesi İKİ AYRI soru: (1) bükülme var ve dedektör bilmiyor =
 # kalibrasyon yapılmamış ya da bozulmuş; (2) bükülme var ve kalibrasyon onu
 # biliyor = olağan çalışma. Görüntü ikisinde de aynı, fark dedektöre verilen
 # iç parametrelerde (app/measure_robustness.py).
-LENS_DISTORTION = "mercek_bukulmesi"
-LENS_DISTORTION_CALIBRATED = "mercek_bukulmesi_kalibreli"
+LENS_DISTORTION = "lens_distortion"
+LENS_DISTORTION_CALIBRATED = "lens_distortion_calibrated"
 
 # Görüntü alanında uygulananlar. Kadraj kayması BURADA YOKTUR ve olmamalı:
 # o, parçanın dünyadaki yerini değiştirir, pikselleri değil (aşağıdaki nota
@@ -113,7 +113,7 @@ def gamma(image: np.ndarray, severity: float) -> np.ndarray:
     """Ortam ışığı değişimi. siddet = gama üssü (1.0 = değişiklik yok).
 
     >1 kareyi karartır, <1 aydınlatır. Dedektörün eşikleri ORANSAL olduğu
-    için (leke_esik_orani, bos_parlaklik_orani) buna dayanması BEKLENİYORDU.
+    için (blob_threshold_ratio, empty_brightness_ratio) buna dayanması BEKLENİYORDU.
 
     ÖLÇÜM BEKLENTİYİ YALANLADI ve asimetrik çıktı (§3 dayanıklılık
     tablosu): karartma 4.0'a kadar kopmuyor, AYDINLATMA 0.6'da kopuyor.

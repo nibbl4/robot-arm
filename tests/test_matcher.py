@@ -32,12 +32,12 @@ def vision_cfg() -> dict:
     return settings.load("vision.yaml")
 
 
-def _model(yaw_range=(-0.5, 0.5), off_target: str = "pim_0_0") -> PartModel:
+def _model(yaw_range=(-0.5, 0.5), off_target: str = "pin_0_0") -> PartModel:
     """2x3 ızgara — gerçek plakanın deseni."""
     holes = []
     for row in range(2):
         for col in range(3):
-            name = f"delik_{row}_{col}"
+            name = f"hole_{row}_{col}"
             holes.append(
                 HoleModel(
                     name=name,
@@ -48,7 +48,7 @@ def _model(yaw_range=(-0.5, 0.5), off_target: str = "pim_0_0") -> PartModel:
                         (row - 0.5) * ROW_SPACING_M,
                     ),
                     diameter_m=0.012,
-                    kind="pim" if name == off_target else "vida",
+                    kind="pin" if name == off_target else "screw",
                     target=name != off_target,
                 )
             )
@@ -60,14 +60,14 @@ def _model(yaw_range=(-0.5, 0.5), off_target: str = "pim_0_0") -> PartModel:
     )
 
 
-def _detection(x: float, y: float, state: str = "bos", confidence: float = 0.9) -> Detection:
+def _detection(x: float, y: float, state: str = "empty", confidence: float = 0.9) -> Detection:
     return Detection(
         kind=KIND_HOLE,
         pose_in_world=Pose(
             position_m=(x, y, TOP_SURFACE_Z_M), orientation_quat=(0.0, 0.0, 0.0, 1.0)
         ),
         confidence=confidence,
-        attributes={"durum": state, "cap_m": 0.012},
+        attributes={"status": state, "diameter_m": 0.012},
     )
 
 

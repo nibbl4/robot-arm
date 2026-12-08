@@ -17,7 +17,7 @@ kolu itebilir. Ölçüm aracı ölçtüğü şeyi kıpırdatmaz (app/scenario.py
 delik konumlarını yalnız OKUMASI ile aynı ilke).
 
 BU LİSTE 2026-09-06'DA (adım 1c) KISALDI: kamera braketi artık URDF'in bir
-uzvudur (`kamera_braketi`, tool0'a cıvatalı) ve her sahnede vardır, kütlesiyle
+uzvudur (`camera_bracket`, tool0'a cıvatalı) ve her sahnede vardır, kütlesiyle
 birlikte. İkize özel kalan tek gövde ALETTİR — alet geometrisi bilinçli olarak
 robotun tarifinde değil config/tools/*.yaml'dadır ve onu üretim sahnesine
 koymak §3'ün bütün sapma sayılarını değiştirirdi (PROJE.md §3).
@@ -52,9 +52,9 @@ ve link_3 kutudur. Yani bayrak konmazsa boşlukların bir kısmı 1 mm karamsar,
 bir kısmı tam çıkar — ve fark, gerçek bir geometri farkı sanılır.
 
 İki somut sonucu oldu:
-  1. `link_1 <-> masa` -1.000 mm çıkıyordu; girme DEĞİL, kaide masaya tam
+  1. `link_1 <-> table` -1.000 mm çıkıyordu; girme DEĞİL, kaide masaya tam
      oturuyor (0.000). Marj olmasa yanlışlıkla "kol masanın içinde" denirdi.
-  2. config/kol_tasarimi.yaml'daki braket boşluk tablosu (+26.5 mm dahil)
+  2. config/arm_design.yaml'daki braket boşluk tablosu (+26.5 mm dahil)
      bu marjla ölçülmüş, yani 1 mm karamsar. Engel link_5, bir silindir.
 
 Bayrak bu yüzden AÇIK: ölçülen sayı geometrinin kendisi olsun. Faz 10'un
@@ -178,13 +178,13 @@ class Twin:
         self._client.setAdditionalSearchPath(pybullet_data.getDataPath())
 
         self._base_in_world = _pose_from_settings(
-            settings.get(cell_cfg, "hucre.robot_tabani_dunyada")
+            settings.get(cell_cfg, "cell.robot_base_in_world")
         )
         self._robot = self._load_robot()
         self._joint_indices = self._find_joints()
         self._link_names = self._read_link_names()
         self._flange_index = self._link_index(
-            str(settings.get(robot_cfg, "robot.uc_link_adi"))
+            str(settings.get(robot_cfg, "robot.tip_link_name"))
         )
 
         self._obstacles = self._load_obstacles()
@@ -199,12 +199,12 @@ class Twin:
     def _load_robot(self) -> int:
         return self._client.loadURDF(
             _urdf_path(
-                settings.get(self._robot_cfg, "robot.urdf.kaynak"),
-                settings.get(self._robot_cfg, "robot.urdf.yol"),
+                settings.get(self._robot_cfg, "robot.urdf.source"),
+                settings.get(self._robot_cfg, "robot.urdf.path"),
             ),
             basePosition=self._base_in_world.position_m,
             baseOrientation=self._base_in_world.orientation_quat,
-            useFixedBase=bool(settings.get(self._robot_cfg, "robot.urdf.taban_sabit")),
+            useFixedBase=bool(settings.get(self._robot_cfg, "robot.urdf.fixed_base")),
             # IMPLICIT_CYLINDER olmadan silindir uzuvlar 1 mm marj taşır
             # (dosya başındaki ölçüme bakınız). SELF_COLLISION fiziği açar;
             # sorgu ondan bağımsız çalışıyor ama ikiz ileride adımlanmak
@@ -237,24 +237,24 @@ class Twin:
     def _load_obstacles(self) -> dict[str, int]:
         """Zemin ve mobilya — üretim sahnesindekiyle aynı ayarlardan."""
         obstacles = {
-            "zemin": self._client.loadURDF(
+            "ground": self._client.loadURDF(
                 _urdf_path(
-                    settings.get(self._cell_cfg, "hucre.zemin.kaynak"),
-                    settings.get(self._cell_cfg, "hucre.zemin.yol"),
+                    settings.get(self._cell_cfg, "cell.ground.source"),
+                    settings.get(self._cell_cfg, "cell.ground.path"),
                 )
             )
         }
-        for box in settings.if_present(self._cell_cfg, "hucre.kutular", []):
-            pose = _pose_from_settings(settings.get(box, "poz_dunyada"))
-            obstacles[str(settings.get(box, "ad"))] = self._make_box(
-                settings.get(box, "boyut_m"), pose
+        for box in settings.if_present(self._cell_cfg, "cell.boxes", []):
+            pose = _pose_from_settings(settings.get(box, "pose_in_world"))
+            obstacles[str(settings.get(box, "name"))] = self._make_box(
+                settings.get(box, "size_m"), pose
             )
         return obstacles
 
     def _load_tool(self) -> tuple[Optional[int], Optional[Pose]]:
         """Tornavida ucunun kaba gövdesi — bu da hiçbir sahnede YOK.
 
-        config/tools/vidalama_ucu.yaml `carpisma:` bölümünü taşıyor ve
+        config/tools/screwdriver_tip.yaml `carpisma:` bölümünü taşıyor ve
         yorumu "Faz 10 (çarpışma) okuyacak" diyor; bugüne kadar okunmadı.
         Sonucu şu: uç plakaya iner, deliğe girer ve ÇARPIŞACAK BİR GÖVDESİ
         OLMADIĞI için hiçbir temas hiçbir yerde görünmez. Ölçüm bu boşluğu
@@ -263,16 +263,16 @@ class Twin:
         Silindir, flanş yüzünden TCP'ye doğru uzanır; merkezi ikisinin
         ortasındadır.
         """
-        tool_path = settings.if_present(self._cell_cfg, "alet.tanim_dosyasi")
+        tool_path = settings.if_present(self._cell_cfg, "tool.definition_file")
         if tool_path is None:
             return None, None
         tool_cfg = settings.load(str(tool_path))
-        collision = settings.if_present(tool_cfg, "alet.carpisma")
+        collision = settings.if_present(tool_cfg, "tool.collision")
         if collision is None:
             return None, None
 
-        length_m = float(settings.get(collision, "boy_m"))
-        radius_m = float(settings.get(collision, "yaricap_m"))
+        length_m = float(settings.get(collision, "length_m"))
+        radius_m = float(settings.get(collision, "radius_m"))
         body = self._client.createMultiBody(
             baseMass=0.0,
             baseCollisionShapeIndex=self._client.createCollisionShape(
@@ -303,9 +303,9 @@ class Twin:
         """
         if self._part is None:
             self._part = self._make_box(
-                settings.get(self._part_cfg, "parca.govde.boyut_m"), pose_in_world
+                settings.get(self._part_cfg, "part.body.size_m"), pose_in_world
             )
-            self._obstacles["parca"] = self._part
+            self._obstacles["part"] = self._part
         else:
             self._client.resetBasePositionAndOrientation(
                 self._part, pose_in_world.position_m, pose_in_world.orientation_quat
@@ -340,13 +340,13 @@ class Twin:
 
         Braket 2026-09-06'ya kadar burada elle eklenen bir kutuydu; adım 1c'de
         URDF'e girince bu liste onu `_link_adlari`'ndan kendiliğinden alıyor.
-        Çift adı da o yüzden "braket" değil "kamera_braketi" oldu.
+        Çift adı da o yüzden "braket" değil "camera_bracket" oldu.
         """
         bodies = [
             (name, self._robot, link) for link, name in sorted(self._link_names.items())
         ]
         if self._tool is not None:
-            bodies.append(("alet", self._tool, -1))
+            bodies.append(("tool", self._tool, -1))
         return bodies
 
     def pairs(self) -> list[tuple[str, tuple[int, int], tuple[int, int]]]:
@@ -544,7 +544,7 @@ class Measurement:
         """Aşma ile oturmuş hatanın ayrıştırılmış hâli. Hepsi mm."""
         pressers = self.pressing_segments()
         if not pressers:
-            return {"temas_inisi": 0, "segment": len(self.segments)}
+            return {"contact_descent": 0, "segment": len(self.segments)}
         deepest_values = [-segment.deepest_m * 1000.0 for segment in pressers]
         ends_values = [-segment.end_value_m * 1000.0 for segment in pressers]
         retractions = [
@@ -552,31 +552,31 @@ class Measurement:
         ]
         return {
             "segment": len(self.segments),
-            "temas_inisi": len(pressers),
-            "dalip_ustunde_biten": self.dip_segment_count(),
+            "contact_descent": len(pressers),
+            "dipped_ending_above": self.dip_segment_count(),
             # Hareket SIRASINDA ulaşılan en derin nokta — aşma.
-            "asma_ortalama_mm": round(statistics.mean(deepest_values), 3),
-            "asma_en_derin_mm": round(max(deepest_values), 3),
+            "overshoot_mean_mm": round(statistics.mean(deepest_values), 3),
+            "overshoot_deepest_mm": round(max(deepest_values), 3),
             # Hareket BİTTİĞİNDEKİ değer — oturmuş hata.
-            "oturmus_ortalama_mm": round(statistics.mean(ends_values), 3),
-            "oturmus_en_derin_mm": round(max(ends_values), 3),
+            "settled_mean_mm": round(statistics.mean(ends_values), 3),
+            "settled_deepest_mm": round(max(ends_values), 3),
             # İkisinin farkı: kol ne kadar dalıp geri çıkmış.
-            "geri_cikis_ortalama_mm": round(statistics.mean(retractions), 3),
-            "geri_cikis_en_buyuk_mm": round(max(retractions), 3),
+            "retreat_mean_mm": round(statistics.mean(retractions), 3),
+            "retreat_max_mm": round(max(retractions), 3),
         }
 
     def report(self) -> dict[str, Any]:
         if not self.pairs:
-            return {"durum": "hicbir cift tarama mesafesine girmedi", "ornek": self.sample}
+            return {"status": "hicbir cift tarama mesafesine girmedi", "sample": self.sample}
         ordered = sorted(self.pairs.values(), key=lambda record: record.tightest_m)
         tightest = ordered[0]
         return {
-            "ornek": self.sample,
-            "olculen_ornek": self.sample - self.skipped_samples,
-            "cift_sayisi": len(self.pairs),
-            "en_dar_bosluk_mm": round(tightest.tightest_m * 1000.0, 3),
-            "en_dar_cift": tightest.name,
-            "cakisan_cift_sayisi": sum(1 for record in ordered if record.tightest_m < 0.0),
+            "sample": self.sample,
+            "measured_samples": self.sample - self.skipped_samples,
+            "pair_count": len(self.pairs),
+            "min_clearance_mm": round(tightest.tightest_m * 1000.0, 3),
+            "closest_pair": tightest.name,
+            "overlapping_pair_count": sum(1 for record in ordered if record.tightest_m < 0.0),
         }
 
     def ordered_pairs(self) -> list[PairRecord]:
@@ -720,22 +720,22 @@ def _obstacles_to_boxes(
     yapılır ki iki çerçeve karışmasın (docs/CODING_RULES.md: her koordinat hangi
     çerçevede olduğunu adında taşır).
     """
-    base = _pose_from_settings(settings.get(cell_cfg, "hucre.robot_tabani_dunyada"))
+    base = _pose_from_settings(settings.get(cell_cfg, "cell.robot_base_in_world"))
     obstacles = []
-    for box in settings.if_present(cell_cfg, "hucre.kutular", []):
-        pose_in_world = _pose_from_settings(settings.get(box, "poz_dunyada"))
+    for box in settings.if_present(cell_cfg, "cell.boxes", []):
+        pose_in_world = _pose_from_settings(settings.get(box, "pose_in_world"))
         obstacles.append(
             collision.Box.from_pose(
-                str(settings.get(box, "ad")),
+                str(settings.get(box, "name")),
                 frames.express_in_frame(pose_in_world, base),
-                settings.get(box, "boyut_m"),
+                settings.get(box, "size_m"),
             )
         )
     obstacles.append(
         collision.Box.from_pose(
-            "parca",
+            "part",
             frames.express_in_frame(part_pose_in_world, base),
-            settings.get(part_cfg, "parca.govde.boyut_m"),
+            settings.get(part_cfg, "part.body.size_m"),
         )
     )
     return obstacles
@@ -856,8 +856,8 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     # Ölçüm koşusu penceresizdir ve gerçek zamansızdır: her bitti_mi() tek
     # sim adımı atsın, örnekleme duvar saatinin hızına bağlı olmasın.
-    cell_cfg["simulasyon"]["gui"] = False
-    cell_cfg["simulasyon"]["gercek_zamanli"] = False
+    cell_cfg["simulation"]["gui"] = False
+    cell_cfg["simulation"]["real_time"] = False
 
     for assignment in options.setting:
         _override_setting(robot_cfg, assignment)
@@ -873,7 +873,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         return 1
 
     part_cfg = settings.load(
-        options.part or settings.get(scenario_cfg, "senaryo.parca")
+        options.part or settings.get(scenario_cfg, "scenario.part")
     )
 
     twin = Twin(robot_cfg, cell_cfg, part_cfg)
@@ -885,16 +885,16 @@ def main(argv: Optional[list[str]] = None) -> int:
         # kaynak, aynı tohum.
         part_pose = part_scene.place()
         twin.put_part(part_pose)
-        tool_path = settings.if_present(cell_cfg, "alet.tanim_dosyasi")
+        tool_path = settings.if_present(cell_cfg, "tool.definition_file")
         model = collision.ArmModel.from_settings(
-            settings.load(str(settings.get(robot_cfg, "robot.tasarim_dosyasi"))),
+            settings.load(str(settings.get(robot_cfg, "robot.design_file"))),
             settings.load(str(tool_path)) if tool_path else None,
         )
         obstacles = _obstacles_to_boxes(cell_cfg, part_cfg, part_pose)
         try:
             return validate_model(
                 twin, model, obstacles, arm.joint_limits_rad(),
-                settings.get(robot_cfg, "robot.baslangic_eklem_acilari_rad"),
+                settings.get(robot_cfg, "robot.start_joint_angles_rad"),
                 options,
             )
         finally:
@@ -907,8 +907,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     )
     reader = ProductionReader(
         arm.client(),
-        str(settings.get(robot_cfg, "robot.ad")),
-        str(settings.get(robot_cfg, "robot.uc_link_adi")),
+        str(settings.get(robot_cfg, "robot.name")),
+        str(settings.get(robot_cfg, "robot.tip_link_name")),
     )
 
     cell = Cell(
@@ -1016,7 +1016,7 @@ def _override_setting(source: dict[str, Any], assignment: str) -> None:
 
 
 def _pose_from_settings(record: dict[str, Any]) -> Pose:
-    return Pose.from_rpy(settings.get(record, "konum_m"), settings.get(record, "rpy_rad"))
+    return Pose.from_rpy(settings.get(record, "position_m"), settings.get(record, "rpy_rad"))
 
 
 def _urdf_path(source: str, path: str) -> str:
@@ -1034,7 +1034,7 @@ def _read_options(argv: Optional[list[str]]) -> argparse.Namespace:
         "--rounds", type=int, default=5, help="kaç tur koşulacak",
     )
     parser.add_argument(
-        "--scenario", default="senaryo/delik_dolasma.yaml", help="senaryo tarif dosyası",
+        "--scenario", default="scenarios/hole_tour.yaml", help="senaryo tarif dosyası",
     )
     parser.add_argument("--part", help="parça tarifini buradan al")
     parser.add_argument(
@@ -1056,7 +1056,7 @@ def _read_options(argv: Optional[list[str]]) -> argparse.Namespace:
              "Birden cok kez verilebilir",
     )
     parser.add_argument(
-        "--watched-pair", default="alet <-> parca",
+        "--watched-pair", default="tool <-> part",
         help="dikey profili cikarilacak cift; bu ciftin boslugu, ucun "
              "komutlanan duzleme gore isaretli konumudur",
     )
@@ -1081,7 +1081,7 @@ def _read_options(argv: Optional[list[str]]) -> argparse.Namespace:
     )
     parser.add_argument(
         "--seed", type=int,
-        default=int(settings.get(settings.load("robot.yaml"), "ik.dogrulama.rastgele_tohumu")),
+        default=int(settings.get(settings.load("robot.yaml"), "ik.verification.random_seed")),
         help="yapısal tarama rastgele tohumu (varsayılan robot.yaml'daki ölçüm tohumu)",
     )
     return parser.parse_args(argv)

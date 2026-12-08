@@ -8,7 +8,7 @@
 # NEDEN AYRI DOSYA: 2026-09-21'e kadar bu eşikler test kodunda sabitti
 # (`tests/test_detector.py` `_ORTALAMA_ESIK_MM = 0.30` gibi). docs/CODING_RULES.md
 # "kodda sabit sayı olmaz" diyor ve kural test tarafında uygulanmamıştı.
-# Kalıp zaten vardı: çevrim süresi sınırı `senaryo/delik_dolasma.yaml`'da
+# Kalıp zaten vardı: çevrim süresi sınırı `scenarios/hole_tour.yaml`'da
 # duruyor.
 #
 # ÖLÇÜLEN BOŞLUK (2026-09-21, bu dosya yazılmadan önce):
@@ -21,7 +21,7 @@
 # DEĞİLDİR: ne bozuldu ve neden. Sınır ancak ölçüm günlüğüyle birlikte,
 # §3'e yeni satır eklenerek değişir.
 
-dedektor:
+detector:
   # BELİRLENİMCİLİK ÖLÇÜLDÜ (2026-09-21), varsayılmadı — sıkı sınır koymanın
   # ön koşulu buydu:
   #   aynı yerleşim, 5 tekrar    fark 3.97e-11 m (4e-8 mm, float gürültüsü)
@@ -34,7 +34,7 @@ dedektor:
   # Yerelde ölçülemez. Sınırlar bu yüzden ~1.6 kat payla kondu; CI ilk
   # koşuda farkı söyleyecek ve fark çıkarsa §3'e YAZILACAK, gizlenmeyecek.
 
-  sabit_yerlesim:
+  fixed_placement:
     # `tests/test_detector.py` parça tarifinin gezinme zarfından üç
     # belirlenimci yerleşim türetiyor (merkez / yakın köşe / uzak köşe).
     # Ölçülenler (2026-09-21, küçük makine):
@@ -48,14 +48,14 @@ dedektor:
     # ve o skaler "düzlem kameraya dik" varsayıyor (o fonksiyonun kendi
     # docstring'i "eğik bakışta kenarlara doğru sapar" diyor). Burası o
     # varsayımın bedelinin ilk kez sayıyla göründüğü yer.
-    azami_ortalama_sapma_mm: 0.10   # ölçülen en kötü 0.0647 · pay 1.55x
-    azami_en_kotu_sapma_mm: 0.28    # ölçülen en kötü 0.1772 · pay 1.58x
+    max_mean_error_mm: 0.10   # ölçülen en kötü 0.0647 · pay 1.55x
+    max_worst_error_mm: 0.28    # ölçülen en kötü 0.1772 · pay 1.58x
 
     # Oturtma artığının MUTLAK sınırı. Bugüne kadar yalnız göreli bir test
     # vardı ("oturtulmuş < ham") ve o, kimlik kaybını YAKALAMAZ: yaw önceli
     # kaldırıldığında ham tespit bit düzeyinde aynı kalmış, oturtulmuş sapma
     # 0.0196 mm'den 37.58 mm'ye çıkmıştı. Göreli test bunu görmezdi.
-    azami_artik_rms_mm: 0.13        # ölçülen en kötü 0.0779 · pay 1.67x
+    max_residual_rms_mm: 0.13        # ölçülen en kötü 0.0779 · pay 1.67x
 
   # Parlaklık gradyanı altında sapma. §3'teki dayanıklılık tablosunun
   # SESSİZ satırı buydu: gradyan 0.4'te delik SAYISI doğru kalıyor ama
@@ -69,17 +69,17 @@ dedektor:
   # Sentetik karede sınanAMAZ ve denendi: elle çizilen plakada geçiş tek
   # piksellik olduğu için eski kod da aynı sapmayı veriyor. Bu yüzden test
   # render'lı (`tests/test_detector.py`).
-  gradyan:
-    siddet: 0.4
-    azami_en_kotu_sapma_mm: 0.50
+  gradient:
+    severity: 0.4
+    max_worst_error_mm: 0.50
 
-  rastgele_yerlesim:
+  random_placement:
     # Ardışık rastgele yerleşimler (tohumlu dizi). Sabit yerleşimden daha
     # gevşek, çünkü zarfın her yerini deniyor ve kuyruk buradan geliyor:
     # §3'ün 100 turluk / 600 delikli koşusunda en kötü 0.210 mm ölçüldü.
-    azami_en_kotu_sapma_mm: 0.35    # ölçülen en kötü 0.210 · pay 1.67x
+    max_worst_error_mm: 0.35    # ölçülen en kötü 0.210 · pay 1.67x
 
-senaryo:
+scenario:
   # Uç indiğinde sapma — §3'ün BİRİNCİL ölçütü. 2026-09-05'te 60 dokunuşta
   # 0.366 ortalama / 0.506 en kötü ölçüldü. Sınır test kodunda 1.0 idi;
   # sayı değişmedi, yalnız yeri değişti.
@@ -88,11 +88,11 @@ senaryo:
   # sapmasını artık KOL domine ediyor (görüntü bileşeni 0.021 mm, kol
   # bileşeni 0.359 mm — §3). Kol bileşeni servo takip hatasıdır ve
   # dedektöre yapılan hiçbir düzeltme onu kıpırdatmaz.
-  azami_uc_sapmasi_mm: 1.00
+  max_tip_error_mm: 1.00
 
-ogretme:
+teaching:
   # Öğretilen delik konumlarının GERÇEĞE karşı sapması (uçtan uca öğretme
   # koşusu). Ölçülen 0.070 ortalama / 0.185 en kötü. Sayılar test kodundan
   # taşındı, değiştirilmedi.
-  azami_ortalama_sapma_mm: 0.30
-  azami_en_kotu_sapma_mm: 0.60
+  max_mean_error_mm: 0.30
+  max_worst_error_mm: 0.60

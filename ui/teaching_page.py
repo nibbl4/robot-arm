@@ -5,7 +5,7 @@ gibi durur; yalnız sarmalanır. Görünümü yeniden tasarlanırken bu dosya de
 `ui/teaching_window.py` değişir.
 
 İç pencere ilk açılışta kurulur (`ac`), pencere açılırken değil: kurulumu
-`delik_tipleri(vision_cfg)` okur ve operatör çoğu vardiyada bu sekmeye hiç
+`hole_kinds(vision_cfg)` okur ve operatör çoğu vardiyada bu sekmeye hiç
 girmeyebilir.
 
 Kol ve kamera bağlantısının kime ait olduğuna KABUK karar verir
@@ -36,7 +36,7 @@ class TeachingPage(Page):
         window_factory: Optional[Callable[[], Any]] = None,
         parent=None,
     ) -> None:
-        super().__init__("ogretme", "Parça tanıt", "ogretme", (), parent)
+        super().__init__("teaching", "Parça tanıt", "teaching", (), parent)
         self._factory = window_factory or (
             lambda: TeachingWindow(robot_cfg, cell_cfg, vision_cfg)
         )

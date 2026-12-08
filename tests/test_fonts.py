@@ -42,16 +42,16 @@ def test_configured_fonts_load_and_weights_are_real_faces(qapp, hmi_cfg):
     from ui import fonts
 
     fonts.load(hmi_cfg)
-    assert fonts.missing_faces(settings.get(hmi_cfg, "yazi")) == []
+    assert fonts.missing_faces(settings.get(hmi_cfg, "font")) == []
 
 
 @requires_qt
 def test_font_files_in_repo_with_license():
     from pathlib import Path
 
-    hmi = settings.get(settings.load("cell.yaml"), "operator.hmi.yazi")
-    root_dir = Path(__file__).resolve().parent.parent / str(hmi["dizin"])
-    for name in hmi["dosyalar"]:
+    hmi = settings.get(settings.load("cell.yaml"), "operator.hmi.font")
+    root_dir = Path(__file__).resolve().parent.parent / str(hmi["directory"])
+    for name in hmi["files"]:
         assert (root_dir / name).is_file(), name
     assert (root_dir / "LICENSE-IBMPlex.txt").is_file()
 
@@ -61,7 +61,7 @@ def test_missing_weight_not_accepted_silently(qapp, hmi_cfg):
     """IBM Plex Mono 600 yok: ayarda istenirse pencere açılmamalı."""
     from ui import fonts
 
-    hmi_cfg["yazi"]["agirliklar"]["teknik"] = [400, 500, 600]
+    hmi_cfg["font"]["weights"]["mono"] = [400, 500, 600]
     with pytest.raises(fonts.FontNotLoaded, match="IBM Plex Mono 600"):
         fonts.load(hmi_cfg)
 
@@ -70,7 +70,7 @@ def test_missing_weight_not_accepted_silently(qapp, hmi_cfg):
 def test_missing_file_blocks_window(qapp, hmi_cfg):
     from ui import fonts
 
-    hmi_cfg["yazi"]["dosyalar"] = [*hmi_cfg["yazi"]["dosyalar"], "YOK.ttf"]
+    hmi_cfg["font"]["files"] = [*hmi_cfg["font"]["files"], "YOK.ttf"]
     with pytest.raises(fonts.FontNotLoaded, match="YOK.ttf"):
         fonts.load(hmi_cfg)
 
@@ -80,8 +80,8 @@ def test_missing_family_detected_as_fallback(qapp, hmi_cfg):
     """Ailenin adı yanlış yazılırsa Qt sistem yazısına düşer; bu yakalanmalı."""
     from ui import fonts
 
-    hmi_cfg["yazi"]["ana"] = "IBM Plex Sansss"
-    assert fonts.missing_faces(hmi_cfg["yazi"]), "yanlis aile adi yakalanmadi"
+    hmi_cfg["font"]["sans"] = "IBM Plex Sansss"
+    assert fonts.missing_faces(hmi_cfg["font"]), "yanlis aile adi yakalanmadi"
 
 
 @requires_qt

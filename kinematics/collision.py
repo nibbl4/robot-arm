@@ -234,7 +234,7 @@ def _circumradius_m(section_m: Sequence[float]) -> float:
 class ArmModel:
     """Kolun gövdeleri: ayardan kurulur, duruştan hesaplanır.
 
-    Geometrinin tek kaynağı config/kol_tasarimi.yaml'dır — URDF de oradan
+    Geometrinin tek kaynağı config/arm_design.yaml'dır — URDF de oradan
     üretilir (kinematics/generate_urdf.py), yani model ile simülasyon aynı
     sayılara bakar. Alet ise robotun tarifinde değildir ve ayrı gelir
     (config/tools/*.yaml), tıpkı URDF'te olduğu gibi.
@@ -272,35 +272,35 @@ class ArmModel:
         design_cfg: dict[str, Any],
         tool_cfg: Optional[dict[str, Any]] = None,
     ) -> "ArmModel":
-        design = settings.get(design_cfg, "tasarim")
-        body = settings.get(design, "govde")
+        design = settings.get(design_cfg, "design")
+        body = settings.get(design, "body")
         geom = ArmGeometry.from_settings(design_cfg)
 
-        bracket = settings.get(design, "kamera_braketi")
-        bracket_size = [float(o) for o in settings.get(bracket, "govde_boyut_m")]
+        bracket = settings.get(design, "camera_bracket")
+        bracket_size = [float(o) for o in settings.get(bracket, "body_size_m")]
         # Kutuyu saran kapsül: eksen uzun kenar boyunca, yarıçap kesitin
         # çevrel yarıçapı. Kutunun sekiz köşesi de tam olarak bu kapsülün
         # yüzeyinde kalır (daha büyük değil, daha küçük de değil).
         bracket_offset = Pose.from_rpy(
-            [float(settings.get(bracket, "yanal_yaricap_m")), 0.0, 0.0], [0.0, 0.0, 0.0]
+            [float(settings.get(bracket, "lateral_radius_m")), 0.0, 0.0], [0.0, 0.0, 0.0]
         )
 
         tool_offset = None
         tool_r = 0.0
         if tool_cfg is not None:
-            collision = settings.if_present(tool_cfg, "alet.carpisma")
+            collision = settings.if_present(tool_cfg, "tool.collision")
             if collision is not None:
-                tool_r = float(settings.get(collision, "yaricap_m"))
+                tool_r = float(settings.get(collision, "radius_m"))
                 tool_offset = Pose.from_rpy(
-                    [0.0, 0.0, float(settings.get(collision, "boy_m"))], [0.0, 0.0, 0.0]
+                    [0.0, 0.0, float(settings.get(collision, "length_m"))], [0.0, 0.0, 0.0]
                 )
 
         return cls(
             geom=geom,
-            pedestal_radius_m=float(settings.get(body, "kaide_yaricapi_m")),
-            upper_arm_radius_m=_circumradius_m(settings.get(body, "ust_kol_kesiti_m")),
-            forearm_radius_m=_circumradius_m(settings.get(body, "on_kol_kesiti_m")),
-            wrist_radius_m=float(settings.get(body, "bilek_yaricapi_m")),
+            pedestal_radius_m=float(settings.get(body, "pedestal_radius_m")),
+            upper_arm_radius_m=_circumradius_m(settings.get(body, "upper_arm_section_m")),
+            forearm_radius_m=_circumradius_m(settings.get(body, "forearm_section_m")),
+            wrist_radius_m=float(settings.get(body, "wrist_radius_m")),
             # URDF üreticisiyle AYNI kural (urdf_uret.uret, egim_boyu).
             pitch_length_m=round(min(0.025, geom.wrist_m / 3.0), 6),
             bracket_offset_in_flange=bracket_offset,
@@ -341,7 +341,7 @@ class ArmModel:
             )
             bodies.append(
                 Capsule(
-                    "kamera_braketi",
+                    "camera_bracket",
                     center - flange_z * self._bracket_half_length,
                     center + flange_z * self._bracket_half_length,
                     self._bracket_r,
@@ -354,7 +354,7 @@ class ArmModel:
             # Alet DÜZ UÇLUDUR (duz_uc=True) — Kapsul açıklamasındaki ölçüme
             # bakınız. Kapsül-kapsül karşılaştırmalarında yine kapsül gibi
             # davranır; orada fazlalık güvenli yöndedir ve o çiftler dar değil.
-            bodies.append(Capsule("alet", flange, end, self._tool_r, flat_end=True))
+            bodies.append(Capsule("tool", flange, end, self._tool_r, flat_end=True))
         return bodies
 
     def structural_pairs(self, joint_angles_rad: Sequence[float]) -> set[str]:

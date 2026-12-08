@@ -37,8 +37,8 @@ def main(argv: list[str] | None = None) -> int:
     # PyBullet penceresi AÇILMAZ: ölçüm arka planda koşuyor ve macOS'ta iki
     # ayrı pencere sistemi (Qt + PyBullet GUI) aynı süreçte olay döngüsü için
     # yarışır. Operatörün göreceği tek pencere Qt'nin penceresidir.
-    cell_cfg["simulasyon"]["gui"] = False
-    cell_cfg["simulasyon"]["gercek_zamanli"] = False
+    cell_cfg["simulation"]["gui"] = False
+    cell_cfg["simulation"]["real_time"] = False
 
     from PySide6.QtWidgets import QApplication
 

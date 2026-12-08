@@ -19,14 +19,14 @@ from common import log
 
 def _log_cfg(directory: Path, light: bool = True, retention_days: int = 30) -> dict:
     return {
-        "seviye": "INFO",
-        "bicim": "%(asctime)s %(levelname)s pid=%(process)d %(name)s %(message)s",
-        "zaman_bicimi": "%Y-%m-%d %H:%M:%S",
-        "dosya": {
-            "acik": light,
-            "dizin": str(directory),
-            "ad_bicimi": "%Y-%m-%d",
-            "saklama_gun": retention_days,
+        "level": "INFO",
+        "format": "%(asctime)s %(levelname)s pid=%(process)d %(name)s %(message)s",
+        "time_format": "%Y-%m-%d %H:%M:%S",
+        "file": {
+            "light": light,
+            "directory": str(directory),
+            "name_format": "%Y-%m-%d",
+            "retention_days": retention_days,
         },
     }
 

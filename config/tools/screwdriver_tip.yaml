@@ -12,8 +12,8 @@
 #
 # Birimler: metre ve radyan.
 
-alet:
-  ad: vidalama_ucu
+tool:
+  name: screwdriver_tip
 
   # TCP'nin FLANŞ ÇERÇEVESİNDEKİ yeri. Flanşın +z ekseni dışarı, yani alet
   # yönünde bakar; alet dik aşağı bakarken bu dünya -z'sidir.
@@ -35,20 +35,20 @@ alet:
   # mertebededir — ama "ölçülmüş gerekçesi" artık geçerli değil, sayı
   # yalnızca makul. Gerçek uç takıldığı gün kumpasla ölçülüp yazılacak,
   # sonra 4-nokta yöntemiyle doğrulanacak (Faz 9).
-  uc_ofseti:
-    konum_m: [0.0, 0.0, 0.06]
+  tip_offset:
+    position_m: [0.0, 0.0, 0.06]
     rpy_rad: [0.0, 0.0, 0.0]
 
   # Aletin kütlesi ve kaba çarpışma gövdesi. Bugün kullanılmıyor; Faz 10
   # (çarpışma) ve Faz 13 (tahrik boyutlandırma) okuyacak. Burada durmasının
   # sebebi, alet değiştiğinde değişen HER ŞEYİN tek dosyada olması.
-  kutle_kg: 0.09
-  carpisma:
-    sekil: silindir
-    yaricap_m: 0.008
-    boy_m: 0.06
+  mass_kg: 0.09
+  collision:
+    shape: cylinder
+    radius_m: 0.008
+    length_m: 0.06
 
   # Davranış arayüzü (tut/bırak) BU FAZDA YAZILMADI — PROJE.md §4'teki `Tool`
   # arayüzü hâlâ yok. Bugünkü "alet" pasif bir pimdir ve vida sıkılmıyor
   # (§2). Alan burada duruyor ki yazıldığı gün dosya biçimi değişmesin.
-  surucu_tipi: pasif
+  drive_type: passive

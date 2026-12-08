@@ -16,12 +16,12 @@ cıvatalıdır; uçtaki alet değiştiğinde kamera kıpırdamaz. TCP verilseydi
 tasarım değeriyle karşılaştırılamazdı — aradaki fark alet boyudur (60 mm).
 
 NEDEN ŞİMDİ: simülasyonda doğru cevap biliniyor —
-cell.yaml'daki `kamera.ucta.ofset_flans_cercevesinde`. Kalibrasyonun bulduğu
+cell.yaml'daki `camera.on_tip.offset_in_flange_frame`. Kalibrasyonun bulduğu
 değer onunla karşılaştırılır. Gerçek kolda karşılaştırılacak bir doğru
 olmayacak; orada güven ölçütü pozlar arası saçılmadır.
 
 ÖNEMLİ AYRIM: cell.yaml'daki ofset **tasarımdır** (kamera nereye monte
-edilecek), bu aracın ürettiği el_goz.yaml ise **ölçümdür** (fiilen nereye
+edilecek), bu aracın ürettiği hand_eye.yaml ise **ölçümdür** (fiilen nereye
 monte edilmiş). Gerçek hücrede ikisi tutmaz ve doğru olan ölçümdür.
 """
 
@@ -67,13 +67,13 @@ def select_intrinsics(camera: Camera) -> tuple[Intrinsics, str]:
     """
     from_file = calibration.read_intrinsics()
     if from_file is not None:
-        return from_file, "kalibrasyon_dosyasi"
+        return from_file, "calibration_file"
     log.warning(
         _logger,
         "ic_parametre_dosyasi_yok",
         reason="once app/calibrate_intrinsics.py --write kosulmali",
     )
-    return camera.intrinsics_of(), "kameranin_kendi_degeri"
+    return camera.intrinsics_of(), "camera_own_value"
 
 
 def board_pose_in_camera(
@@ -148,12 +148,12 @@ def calibrate(
     kalibrasyon dosyası makineye özeldir (.gitignore) ve varlığına bağlı bir
     test temiz bir klonda başka sonuç verir.
     """
-    calib_cfg = settings.get(cell_cfg, "kalibrasyon.ic")
+    calib_cfg = settings.get(cell_cfg, "calibration.intrinsics")
 
     if intrinsics_of is None:
         intrinsics, intrinsics_source = select_intrinsics(camera)
     else:
-        intrinsics, intrinsics_source = intrinsics_of, "cagirandan"
+        intrinsics, intrinsics_source = intrinsics_of, "from_caller"
     obj, image, flange_poses, _ = collected or calibrate_intrinsics.perform_scan(
         arm, camera, target, cell_cfg
     )
@@ -189,15 +189,15 @@ def calibrate(
     spread_m, spread_rad, subset = _subset_spread(
         used_flange,
         board_in_camera,
-        int(settings.get(calib_cfg, "pozlar.rastgele_tohumu")),
+        int(settings.get(calib_cfg, "poses.random_seed")),
     )
     return {
-        "kare_sayisi": len(used_flange),
-        "ic_parametre_kaynagi": intrinsics_source,
-        "kamera_pozu_flans_cercevesinde": solution,
-        "saclima_m": spread_m,
-        "saclima_rad": spread_rad,
-        "alt_kume_sayisi": subset,
+        "frame_count": len(used_flange),
+        "intrinsics_source": intrinsics_source,
+        "camera_pose_in_flange_frame": solution,
+        "spread_m": spread_m,
+        "spread_rad": spread_rad,
+        "subset_count": subset,
     }
 
 
@@ -209,39 +209,39 @@ def compare_with_design(result: dict[str, Any], cell_cfg: dict[str, Any]) -> dic
     montaj hatasıdır — kalibrasyonun hatası değil.
     """
     design = calibrate_intrinsics._pose_from_settings(
-        settings.get(cell_cfg, "kamera.ucta.ofset_flans_cercevesinde")
+        settings.get(cell_cfg, "camera.on_tip.offset_in_flange_frame")
     )
-    measured = result["kamera_pozu_flans_cercevesinde"]
+    measured = result["camera_pose_in_flange_frame"]
     return {
-        "konum_hatasi_mm": 1000.0 * measured.position_distance_m(design),
-        "aci_hatasi_mrad": 1000.0 * measured.angle_distance_rad(design),
+        "position_error_mm": 1000.0 * measured.position_distance_m(design),
+        "angle_error_mrad": 1000.0 * measured.angle_distance_rad(design),
     }
 
 
 def evaluate_thresholds(result: dict[str, Any], cell_cfg: dict[str, Any]) -> list[str]:
     """Eşiği aşan ölçüleri döndürür. Boş liste = geçti."""
-    thresholds = settings.if_present(cell_cfg, "kalibrasyon.el_goz.esikler", None)
+    thresholds = settings.if_present(cell_cfg, "calibration.hand_eye.thresholds", None)
     if not thresholds:
-        log.warning(_logger, "esik_tanimsiz", reason="kalibrasyon.el_goz.esikler bos")
+        log.warning(_logger, "esik_tanimsiz", reason="calibration.hand_eye.thresholds bos")
         return []
 
     comparison = compare_with_design(result, cell_cfg)
     measured_ones = (
-        ("konum_hatasi_mm", comparison["konum_hatasi_mm"],
-         float(settings.get(thresholds, "azami_konum_hatasi_mm"))),
-        ("aci_hatasi_mrad", comparison["aci_hatasi_mrad"],
-         float(settings.get(thresholds, "azami_aci_hatasi_mrad"))),
-        ("saclima_mm", 1000.0 * result["saclima_m"],
-         float(settings.get(thresholds, "azami_saclima_mm"))),
+        ("position_error_mm", comparison["position_error_mm"],
+         float(settings.get(thresholds, "max_position_error_mm"))),
+        ("angle_error_mrad", comparison["angle_error_mrad"],
+         float(settings.get(thresholds, "max_angle_error_mrad"))),
+        ("spread_mm", 1000.0 * result["spread_m"],
+         float(settings.get(thresholds, "max_spread_mm"))),
     )
     exceeding = [
         f"{dimension}: {measured:.4f} > {limit}"
         for dimension, measured, limit in measured_ones
         if measured > limit
     ]
-    min_frames = int(settings.get(thresholds, "asgari_kare"))
-    if result["kare_sayisi"] < min_frames:
-        exceeding.append(f"kare_sayisi: {result['kare_sayisi']} < {min_frames}")
+    min_frames = int(settings.get(thresholds, "min_frames"))
+    if result["frame_count"] < min_frames:
+        exceeding.append(f"frame_count: {result['frame_count']} < {min_frames}")
 
     for message in exceeding:
         log.error(_logger, "esik_asildi", details=message)
@@ -251,15 +251,15 @@ def evaluate_thresholds(result: dict[str, Any], cell_cfg: dict[str, Any]) -> lis
 def main() -> int:
     parser = argparse.ArgumentParser(description="El-göz kalibrasyonu (§9)")
     parser.add_argument(
-        "--write", action="store_true", help="sonucu config/calib/el_goz.yaml'a yaz"
+        "--write", action="store_true", help="sonucu config/calib/hand_eye.yaml'a yaz"
     )
     options = parser.parse_args()
 
     robot_cfg = settings.load("robot.yaml")
     cell_cfg = settings.load("cell.yaml")
     log.setup(settings.get(cell_cfg, "log"))
-    cell_cfg["simulasyon"]["gui"] = False
-    cell_cfg["simulasyon"]["gercek_zamanli"] = False
+    cell_cfg["simulation"]["gui"] = False
+    cell_cfg["simulation"]["real_time"] = False
 
     arm = factory.make_robot_driver(robot_cfg, cell_cfg)
     arm.connect()
@@ -287,25 +287,25 @@ def main() -> int:
     if result is None:
         return 1
 
-    measured = result["kamera_pozu_flans_cercevesinde"]
+    measured = result["camera_pose_in_flange_frame"]
     log.event(
         _logger,
         "elgoz_bitti",
-        frame_count=result["kare_sayisi"],
-        intrinsics_source_name=result["ic_parametre_kaynagi"],
+        frame_count=result["frame_count"],
+        intrinsics_source_name=result["intrinsics_source"],
         position_m=[round(value, 6) for value in measured.position_m],
-        spread_mm=round(1000.0 * result["saclima_m"], 4),
-        spread_mrad=round(1000.0 * result["saclima_rad"], 4),
-        subset_count=result["alt_kume_sayisi"],
+        spread_mm=round(1000.0 * result["spread_m"], 4),
+        spread_mrad=round(1000.0 * result["spread_rad"], 4),
+        subset_count=result["subset_count"],
     )
     log.event(_logger, "tasarimla_karsilastirma", **compare_with_design(result, cell_cfg))
 
     if options.write:
         written = calibration.write_hand_eye(
             measured,
-            residual_m=result["saclima_m"],
-            residual_rad=result["saclima_rad"],
-            frame_count=result["kare_sayisi"],
+            residual_m=result["spread_m"],
+            residual_rad=result["spread_rad"],
+            frame_count=result["frame_count"],
         )
         log.event(_logger, "yazildi", path=str(written))
 
@@ -314,7 +314,7 @@ def main() -> int:
         # ve kontrol onu bir daha göremezdi.
         if reference_records:
             written = calibration.write_check_reference(
-                reference_records, hand_eye_residual_m=result["saclima_m"]
+                reference_records, hand_eye_residual_m=result["spread_m"]
             )
             log.event(
                 _logger, "kontrol_referansi_yazildi",
@@ -347,7 +347,7 @@ def _measure_reference(
     if result is None:
         return []
     return calibration_check.make_reference(
-        arm, camera, cell_cfg, result["kamera_pozu_flans_cercevesinde"]
+        arm, camera, cell_cfg, result["camera_pose_in_flange_frame"]
     )
 
 

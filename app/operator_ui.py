@@ -34,8 +34,8 @@ def main(argv: list[str] | None = None) -> int:
     log.setup(settings.get(cell_cfg, "log"))
 
     # PyBullet penceresi AÇILMAZ (app/teach_ui.py'deki gerekçe).
-    cell_cfg["simulasyon"]["gui"] = False
-    cell_cfg["simulasyon"]["gercek_zamanli"] = False
+    cell_cfg["simulation"]["gui"] = False
+    cell_cfg["simulation"]["real_time"] = False
 
     from PySide6.QtWidgets import QApplication
 

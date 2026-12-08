@@ -55,8 +55,8 @@ FORCE_STOPPED_MESSAGE = "olcum zorla sonlandirildi (durdurma cevapsiz kaldi)"
 # ölçüm üç poz gezip 12 kare alıyor, önizleme tek poz tek kare. 60 saniyelik
 # bir önizleme beklemek takılmayı görünmez kılardı.
 PENDING_NONE = None
-PENDING_PREVIEW = "onizleme"
-PENDING_MEASUREMENT = "olcum"
+PENDING_PREVIEW = "preview"
+PENDING_MEASUREMENT = "measurement"
 
 
 class MeasurementWorker(QThread):
@@ -71,7 +71,7 @@ class MeasurementWorker(QThread):
       `durdur()`   YUMUŞAK. Bir olay kurulur, çocuk onu `BayrakKapisi` ile
                    hareket döngüsünün içinden görür ve kolu orada durdurur
                    (skills/waiting.py). **Bağlantı yaşar**, süreç yaşar,
-                   ölçüm `operator_durdurdu` sonucuyla döner ve bir sonraki
+                   ölçüm `stopped_by_operator` sonucuyla döner ve bir sonraki
                    istek kurulum bedelini YENİDEN ÖDEMEZ.
       `iptal_et()` ZORLAMA. Süreci `terminate()` eder; bağlantı da ölür ve
                    pencere bir sonraki istekte yeni bir işçi kurar. Yalnız
@@ -106,13 +106,13 @@ class MeasurementWorker(QThread):
         self._cell_cfg = cell_cfg
         self._vision_cfg = vision_cfg
         self._max_measurement_s = float(
-            settings.get(vision_cfg, "ogretme.azami_olcum_suresi_s")
+            settings.get(vision_cfg, "teaching.max_measurement_time_s")
         )
         self._max_preview_s = float(
-            settings.get(vision_cfg, "ogretme.azami_onizleme_suresi_s")
+            settings.get(vision_cfg, "teaching.max_preview_time_s")
         )
         self._max_stop_s = float(
-            settings.get(vision_cfg, "ogretme.azami_durdurma_suresi_s")
+            settings.get(vision_cfg, "teaching.max_stop_duration_s")
         )
         self._process: Optional[Any] = None
         self._cancel = False
@@ -173,9 +173,9 @@ class MeasurementWorker(QThread):
 
         Olayı kurar ve döner; bloklamaz. Çocuk onu hareket yoklama
         döngüsünün içinde görür, kolu orada durdurur ve ölçümü
-        `operator_durdurdu` sonucuyla bitirir — **bağlantı yaşar**.
+        `stopped_by_operator` sonucuyla bitirir — **bağlantı yaşar**.
 
-        Cevap `azami_durdurma_suresi_s` içinde gelmezse pompa `iptal_et()`'e
+        Cevap `max_stop_duration_s` içinde gelmezse pompa `iptal_et()`'e
         yükselir. Yükselme sistemin işidir, operatörün değil.
         """
         log.event(_logger, "olcum_durduruluyor", pending=str(self._pending))
@@ -326,7 +326,7 @@ class MeasurementWorker(QThread):
             log.error(
                 _logger,
                 "ogretme_arayuz_olcum_kesildi",
-                reason="olcum_sureci",
+                reason="measurement_process",
                 message=str(message[1]),
             )
             self.failed.emit(str(message[1]), message[2])

@@ -47,11 +47,11 @@ _REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 TOP_SURFACE_Z_M = 0.306
 
 TOUCH_CFG = {
-    "yaklasma_yuksekligi_m": 0.06,
-    "inis_derinligi_m": 0.0,
-    "temas_bekleme_s": 0.0,
-    "uc_roll_pitch_rad": [math.pi, 0.0],
-    "yaw_otomatik": True,
+    "approach_height_m": 0.06,
+    "descent_depth_m": 0.0,
+    "contact_dwell_s": 0.0,
+    "tip_roll_pitch_rad": [math.pi, 0.0],
+    "auto_yaw": True,
 }
 
 
@@ -76,7 +76,7 @@ class SlowArm:
         self._target: Pose | None = None
         self._state = StatusCode.READY
         self._configuration = tuple(
-            settings.get(settings.load("robot.yaml"), "robot.baslangic_eklem_acilari_rad")
+            settings.get(settings.load("robot.yaml"), "robot.start_joint_angles_rad")
         )
 
     def _command(self, name: str, target: Pose | None) -> None:
@@ -251,7 +251,7 @@ def test_can_stop_while_paused(cfgs) -> None:
 def test_stop_ignores_skip_and_continue(cfgs) -> None:
     """Operatör durdurduysa sıradaki deliğe GİDİLMEZ.
 
-    `atla_devam_et` sanayide doğru varsayılandır (bir deliğin tutmaması
+    `skip_and_continue` sanayide doğru varsayılandır (bir deliğin tutmaması
     olağandır), ama operatör durdurması bir arıza değil bir KARARDIR ve
     ona uygulanırsa tuşun anlamı kalmaz.
     """
@@ -290,7 +290,7 @@ def test_stopped_touch_retracts_to_safe_height(cfgs) -> None:
     last_targets = [target for _, target in arm.commands if target is not None]
     assert last_targets[-1].position_m[2] > hole_mouth_in_base_z
     assert last_targets[-1].position_m[2] == pytest.approx(
-        hole_mouth_in_base_z + TOUCH_CFG["yaklasma_yuksekligi_m"]
+        hole_mouth_in_base_z + TOUCH_CFG["approach_height_m"]
     )
 
 
@@ -302,11 +302,11 @@ def test_stop_during_dwell_leaves_no_tool_in_hole(cfgs) -> None:
     delikte kalıyordu. Bırakılsaydı sonraki tur oradan başlar ve tek bir
     durdurma bütün çevrimi götürürdü (`dokun` docstring'indeki gerekçe).
 
-    Diğer durdurma testleri bu yolu göremezdi: `temas_bekleme_s` orada
+    Diğer durdurma testleri bu yolu göremezdi: `contact_dwell_s` orada
     sıfır ve bekleme döngüsüne hiç girilmiyor.
     """
     arm = SlowArm(step_count=3)
-    touch_cfg = dict(TOUCH_CFG, temas_bekleme_s=0.5, inis_derinligi_m=0.004)
+    touch_cfg = dict(TOUCH_CFG, contact_dwell_s=0.5, descent_depth_m=0.004)
     # Yaklaşma 2, iniş 2 yoklama tüketir; beşincisi temas beklemesindedir.
     gate = ScriptedGate(decisions=[Decision.CONTINUE] * 4 + [Decision.STOP])
     cell = _cell(arm, cfgs, gate)
@@ -317,11 +317,11 @@ def test_stop_during_dwell_leaves_no_tool_in_hole(cfgs) -> None:
     assert result.reason == results.REASON_OPERATOR_STOPPED
 
     hole_mouth_in_base_z = cell.world_to_base(_target_pose()).position_m[2]
-    descent_z = hole_mouth_in_base_z - touch_cfg["inis_derinligi_m"]
+    descent_z = hole_mouth_in_base_z - touch_cfg["descent_depth_m"]
     last_targets = [target for _, target in arm.commands if target is not None]
     assert last_targets[-1].position_m[2] > descent_z, "alet delikte birakildi"
     assert last_targets[-1].position_m[2] == pytest.approx(
-        hole_mouth_in_base_z + touch_cfg["yaklasma_yuksekligi_m"]
+        hole_mouth_in_base_z + touch_cfg["approach_height_m"]
     )
 
 
@@ -331,16 +331,18 @@ def test_stop_during_dwell_leaves_no_tool_in_hole(cfgs) -> None:
 def test_auto_gate_gives_configured_answer() -> None:
     from skills import gate as gate_module
 
-    automatic = gate_module.from_settings({"senaryo": {"otomatik_cevap": ANSWER_STOP}})
-    assert automatic.ask(Question(reason="ik_cozumsuz")).choice == ANSWER_STOP
+    automatic = gate_module.from_settings({"scenario": {"auto_answer": ANSWER_STOP}})
+    assert automatic.ask(Question(reason="ik_unsolvable")).choice == ANSWER_STOP
 
 
 def test_auto_gate_default_is_current_behaviour() -> None:
     """Tarifte yazmıyorsa `atla` — kapı eklenirken davranış sessizce değişmemeli."""
     from skills import gate as gate_module
 
-    assert gate_module.from_settings(None).ask(Question(reason="ik_cozumsuz")).choice == ANSWER_SKIP
-    assert gate_module.from_settings({}).ask(Question(reason="ik_cozumsuz")).choice == ANSWER_SKIP
+    assert (
+        gate_module.from_settings(None).ask(Question(reason="ik_unsolvable")).choice == ANSWER_SKIP
+    )
+    assert gate_module.from_settings({}).ask(Question(reason="ik_unsolvable")).choice == ANSWER_SKIP
 
 
 def test_unknown_auto_answer_rejected() -> None:
@@ -373,7 +375,7 @@ class DroppingArm(SlowArm):
 
 
 def _classes(**record) -> ErrorClasses:
-    return ErrorClasses.from_settings({"senaryo": record})
+    return ErrorClasses.from_settings({"scenario": record})
 
 
 def test_intervention_class_asks_operator(cfgs) -> None:
@@ -383,7 +385,7 @@ def test_intervention_class_asks_operator(cfgs) -> None:
 
     tour_targets(
         cell, targets, TOUCH_CFG, ON_ERROR_SKIP,
-        _classes(hata_siniflari={"mudahale": ["ik_cozumsuz"]}),
+        _classes(error_classes={"intervention": ["ik_unsolvable"]}),
     )
 
     assert len(gate.asked_items) == 1
@@ -398,7 +400,7 @@ def test_recoverable_class_does_not_ask(cfgs) -> None:
 
     result = tour_targets(
         _cell(DroppingArm(), cfgs, gate), targets, TOUCH_CFG, ON_ERROR_SKIP,
-        _classes(hata_siniflari={"kurtarilabilir": ["ik_cozumsuz"]}),
+        _classes(error_classes={"recoverable": ["ik_unsolvable"]}),
     )
 
     assert gate.asked_items == []
@@ -412,7 +414,7 @@ def test_fatal_class_stops_tour(cfgs) -> None:
 
     result = tour_targets(
         _cell(DroppingArm(), cfgs, gate), targets, TOUCH_CFG, ON_ERROR_SKIP,
-        _classes(hata_siniflari={"olumcul": ["ik_cozumsuz"]}),
+        _classes(error_classes={"fatal": ["ik_unsolvable"]}),
     )
 
     assert gate.asked_items == []
@@ -459,8 +461,8 @@ def _fatal_round(monkeypatch, cfgs, reason=results.REASON_DRIVER_ERROR):
         cycle_module.scan_skill, "return_to_start", fake_return
     )
 
-    scenario_cfg = settings.load("senaryo/delik_dolasma.yaml")
-    scenario_cfg["senaryo"]["hata_siniflari"] = {"olumcul": [reason]}
+    scenario_cfg = settings.load("scenarios/hole_tour.yaml")
+    scenario_cfg["scenario"]["error_classes"] = {"fatal": [reason]}
 
     round_no = cycle_module.run_one_round(_cell(SlowArm(), cfgs), scenario_cfg)
     return round_no, returned
@@ -501,8 +503,8 @@ def test_non_fatal_error_round_finishes_normally(monkeypatch, cfgs) -> None:
     )
     # Sebep 'olumcul' listesine kondu; onu kurtarılabilir yapmak için
     # sınıflandırmayı boşaltıp yeniden koşuyoruz.
-    scenario_cfg = settings.load("senaryo/delik_dolasma.yaml")
-    scenario_cfg["senaryo"]["hata_siniflari"] = {"kurtarilabilir": ["ik_cozumsuz"]}
+    scenario_cfg = settings.load("scenarios/hole_tour.yaml")
+    scenario_cfg["scenario"]["error_classes"] = {"recoverable": ["ik_unsolvable"]}
     round_no = cycle_module.run_one_round(_cell(SlowArm(), cfgs), scenario_cfg)
 
     assert round_no.fatal is False
@@ -540,7 +542,7 @@ def test_retry_answer_retries_with_a_limit(cfgs) -> None:
     tour_targets(
         _cell(arm, cfgs, gate), [FakeTarget("d1", _target_pose())],
         TOUCH_CFG, ON_ERROR_SKIP,
-        _classes(hata_siniflari={"mudahale": ["ik_cozumsuz"]}, azami_yeniden_deneme=2),
+        _classes(error_classes={"intervention": ["ik_unsolvable"]}, max_retries=2),
     )
 
     # İlk deneme + iki yeniden deneme = üç dokunuş girişimi.
@@ -553,7 +555,7 @@ def test_end_round_answer_skips_next_hole(cfgs) -> None:
 
     result = tour_targets(
         _cell(DroppingArm(), cfgs, gate), targets, TOUCH_CFG, ON_ERROR_SKIP,
-        _classes(hata_siniflari={"mudahale": ["ik_cozumsuz"]}),
+        _classes(error_classes={"intervention": ["ik_unsolvable"]}),
     )
 
     assert len(result.touches) == 1
@@ -573,7 +575,7 @@ def test_without_classification_current_behaviour(cfgs) -> None:
 
 
 def test_undefined_reason_counts_as_recoverable() -> None:
-    classes = _classes(hata_siniflari={"mudahale": ["ik_cozumsuz"]})
+    classes = _classes(error_classes={"intervention": ["ik_unsolvable"]})
     assert classes.category("bugun_eklenen_yeni_sebep") == CLASS_RECOVERABLE
 
 
@@ -584,7 +586,7 @@ def test_recipe_classification_matches_real_reasons() -> None:
     yazan bir tarif, operatöre hiç sorulmayan bir hücre üretir ve bunu
     hiçbir şey bildirmez.
     """
-    scenario_cfg = settings.load("senaryo/delik_dolasma.yaml")
+    scenario_cfg = settings.load("scenarios/hole_tour.yaml")
     classes = ErrorClasses.from_settings(scenario_cfg)
     known = {
         value for name, value in vars(results).items()
@@ -627,7 +629,7 @@ def test_error_exits_only_to_closed() -> None:
     """§4 ölümcül hata için 'dur ve kilitlen' diyor."""
     session = Session()
     session.transition(SessionState.CALIBRATION)
-    session.transition(SessionState.ERROR, "surucu_hatasi")
+    session.transition(SessionState.ERROR, "driver_error")
     assert not session.can_transition(SessionState.READY)
     assert not session.can_transition(SessionState.RUNNING)
     assert session.can_transition(SessionState.OFF)
@@ -652,8 +654,8 @@ def test_emergency_stop_is_no_transition_target() -> None:
 def test_session_line_carries_reason() -> None:
     session = Session()
     session.transition(SessionState.CALIBRATION)
-    session.transition(SessionState.ERROR, "referans_yok")
-    assert "referans_yok" in session.row()
+    session.transition(SessionState.ERROR, "no_reference")
+    assert "no_reference" in session.row()
 
 
 # --- kalibrasyon kontrolü (PROJE.md §9) ---------------------------------
@@ -674,7 +676,7 @@ def test_no_hand_eye_file_never_says_passed(monkeypatch) -> None:
     """Zincirin ortası eksikken tasarım değerine düşülmez."""
     monkeypatch.setattr(calibration, "read_hand_eye", lambda: None)
     cell_cfg = settings.load("cell.yaml")
-    reference = {"el_goz_artik_m": 0.001, "pozlar": []}
+    reference = {"hand_eye_residual_m": 0.001, "poses": []}
 
     result = calibration_check.check(None, None, cell_cfg, reference)
 
@@ -688,13 +690,13 @@ def _run_check(monkeypatch, errors_m, threshold_factor=3.0, residual_m=0.001):
     kalan (eşik hesabı, asgari poz, bütçe) gerçek koddur.
     """
     cell_cfg = settings.load("cell.yaml")
-    cell_cfg["kalibrasyon"]["kontrol"]["esik_kati"] = threshold_factor
+    cell_cfg["calibration"]["check"]["threshold_factor"] = threshold_factor
 
     reference_pose = Pose(position_m=(0.2, 0.0, 0.3), orientation_quat=(0.0, 0.0, 0.0, 1.0))
     reference = {
-        "el_goz_artik_m": residual_m,
-        "pozlar": [
-            {"kamera_pozu_dunyada": reference_pose, "isaret_pozu_dunyada": reference_pose}
+        "hand_eye_residual_m": residual_m,
+        "poses": [
+            {"camera_pose_in_world": reference_pose, "marker_pose_in_world": reference_pose}
             for _ in errors_m
         ],
     }
@@ -764,13 +766,13 @@ def test_check_poses_chosen_evenly() -> None:
     """Baştan N tane alınsaydı hepsi aynı azimut bölgesinden gelirdi."""
     cell_cfg = settings.load("cell.yaml")
     poses = calibration_check.check_poses(cell_cfg)
-    requested = int(settings.get(cell_cfg, "kalibrasyon.kontrol.poz_sayisi"))
+    requested = int(settings.get(cell_cfg, "calibration.check.pose_count"))
     assert len(poses) == requested
 
-    calib_cfg = settings.get(cell_cfg, "kalibrasyon.ic")
+    calib_cfg = settings.get(cell_cfg, "calibration.intrinsics")
     board = Pose.from_rpy(
-        settings.get(calib_cfg, "poz_dunyada.konum_m"),
-        settings.get(calib_cfg, "poz_dunyada.rpy_rad"),
+        settings.get(calib_cfg, "pose_in_world.position_m"),
+        settings.get(calib_cfg, "pose_in_world.rpy_rad"),
     )
     all_items = calibrate_intrinsics.camera_poses(calib_cfg, board, cell_cfg)
     # Seçilenler listenin BAŞINA yığılmamış olmalı.
@@ -791,9 +793,9 @@ def test_keys_read_from_config() -> None:
     """Kodda tuş sabiti olmamalı — tuşlar config/cell.yaml'da."""
     source = (_REPO_ROOT / "app" / "panel.py").read_text(encoding="utf-8")
     cell_cfg = settings.load("cell.yaml")
-    record = settings.get(cell_cfg, "operator.tuslar")
+    record = settings.get(cell_cfg, "operator.keys")
 
-    for name in ("baslat", "duraklat", "durdur", "devam", "cik"):
+    for name in ("start", "pause", "stop", "resume", "quit"):
         assert name in record, name
     # Tuş harfleri kaynakta geçmemeli.
     for letter in ("ord(\'d\')", "ord(\'c\')", "ord(\'q\')"):
@@ -802,7 +804,7 @@ def test_keys_read_from_config() -> None:
 
 def test_stop_key_gives_stop_decision(monkeypatch) -> None:
     gate = _cv_gate(monkeypatch, {
-        "cik": set(), "durdur": {ord("d")}, "duraklat": set(), "devam": set(),
+        "quit": set(), "stop": {ord("d")}, "pause": set(), "resume": set(),
     })
     assert gate._key_to_decision(ord("d"), arm_stopped=False) is Decision.STOP
     assert not gate.exit_requested
@@ -810,7 +812,7 @@ def test_stop_key_gives_stop_decision(monkeypatch) -> None:
 
 def test_pause_key_gives_pause_decision(monkeypatch) -> None:
     gate = _cv_gate(monkeypatch, {
-        "cik": set(), "durdur": set(), "duraklat": {32}, "devam": set(),
+        "quit": set(), "stop": set(), "pause": {32}, "resume": set(),
     })
     assert gate._key_to_decision(32, arm_stopped=False) is Decision.PAUSE
 
@@ -818,7 +820,7 @@ def test_pause_key_gives_pause_decision(monkeypatch) -> None:
 def test_exit_key_stops_and_flags(monkeypatch) -> None:
     """Çıkış, durdurmanın üstüne bir de seansı bitirmeli."""
     gate = _cv_gate(monkeypatch, {
-        "cik": {ord("q")}, "durdur": set(), "duraklat": set(), "devam": set(),
+        "quit": {ord("q")}, "stop": set(), "pause": set(), "resume": set(),
     })
     assert gate._key_to_decision(ord("q"), arm_stopped=False) is Decision.STOP
     assert gate.exit_requested
@@ -834,7 +836,7 @@ def test_no_key_no_decision(monkeypatch) -> None:
     Sözleşme artık doğru katmanda: çeviri `None` der, bağlam karar verir.
     """
     gate = _cv_gate(monkeypatch, {
-        "cik": {ord("q")}, "durdur": {ord("d")}, "duraklat": {32}, "devam": {ord("c")},
+        "quit": {ord("q")}, "stop": {ord("d")}, "pause": {32}, "resume": {ord("c")},
     })
     assert gate._key_to_decision(255, arm_stopped=False) is None
     assert gate._key_to_decision(255, arm_stopped=True) is None
@@ -857,12 +859,12 @@ def _waitkey_sequence(monkeypatch, return_values):
     """
     from app import panel as panel_module
 
-    state = {"sira": 0, "cagri": 0}
+    state = {"order": 0, "cagri": 0}
 
     def fake_waitkey(delay_ms):
         state["cagri"] += 1
-        i = state["sira"]
-        state["sira"] += 1
+        i = state["order"]
+        state["order"] += 1
         return return_values[i] if i < len(return_values) else -1
 
     monkeypatch.setattr(panel_module.cv2, "waitKey", fake_waitkey)
@@ -878,8 +880,8 @@ def test_wait_to_resume_blocks_until_key(monkeypatch) -> None:
     beklemeli ve ancak devam tuşu gelince DEVAM demelidir.
     """
     keys_map = {
-        "cik": {ord("q")}, "durdur": {ord("d")},
-        "duraklat": {32}, "devam": {ord("c")},
+        "quit": {ord("q")}, "stop": {ord("d")},
+        "pause": {32}, "resume": {ord("c")},
     }
     gate = _cv_gate(monkeypatch, keys_map)
     state = _waitkey_sequence(monkeypatch, [-1, -1, -1, -1, -1, ord("c")])
@@ -897,8 +899,8 @@ def test_wait_to_resume_ignores_undefined_key(monkeypatch) -> None:
     klavyeye çarpsa kol yürürdü. Burada üç tanımsız tuştan sonra DURDUR gelir.
     """
     keys_map = {
-        "cik": {ord("q")}, "durdur": {ord("d")},
-        "duraklat": {32}, "devam": {ord("c")},
+        "quit": {ord("q")}, "stop": {ord("d")},
+        "pause": {32}, "resume": {ord("c")},
     }
     gate = _cv_gate(monkeypatch, keys_map)
     state = _waitkey_sequence(
@@ -916,8 +918,8 @@ def test_wait_to_resume_does_not_treat_pause_as_resume(monkeypatch) -> None:
     duraklat tuşuna basmak çıkış sebebi olamaz.
     """
     keys_map = {
-        "cik": {ord("q")}, "durdur": {ord("d")},
-        "duraklat": {ord("p")}, "devam": {ord("c")},
+        "quit": {ord("q")}, "stop": {ord("d")},
+        "pause": {ord("p")}, "resume": {ord("c")},
     }
     gate = _cv_gate(monkeypatch, keys_map)
     state = _waitkey_sequence(monkeypatch, [ord("p"), ord("p"), ord("c")])
@@ -936,13 +938,13 @@ def test_space_pauses_when_moving_resumes_when_stopped(monkeypatch) -> None:
     """
     from app import panel as panel_module
 
-    record = settings.get(settings.load("cell.yaml"), "operator.tuslar")
+    record = settings.get(settings.load("cell.yaml"), "operator.keys")
     keys_map = {
         name: panel_module._key_codes(record[name])
-        for name in ("baslat", "duraklat", "durdur", "devam", "cik")
+        for name in ("start", "pause", "stop", "resume", "quit")
     }
-    clearance = panel_module._SPECIAL_KEYS["bosluk"]
-    assert clearance in keys_map["duraklat"] and clearance in keys_map["devam"], (
+    clearance = panel_module._SPECIAL_KEYS["space"]
+    assert clearance in keys_map["pause"] and clearance in keys_map["resume"], (
         "ayar boslugu aç/kapa olarak tanimlamiyor; bu test o niyeti sinar"
     )
 
@@ -954,8 +956,8 @@ def test_space_pauses_when_moving_resumes_when_stopped(monkeypatch) -> None:
 def test_stop_and_exit_valid_in_both_contexts(monkeypatch) -> None:
     """Operatör "dur" dediğinde hiçbir eşleşme onu geçersiz kılmamalı."""
     keys_map = {
-        "cik": {ord("q")}, "durdur": {ord("d")},
-        "duraklat": {32}, "devam": {ord("c")},
+        "quit": {ord("q")}, "stop": {ord("d")},
+        "pause": {32}, "resume": {ord("c")},
     }
     for halted in (False, True):
         gate = _cv_gate(monkeypatch, keys_map)
@@ -971,8 +973,8 @@ def test_poll_without_key_says_continue(monkeypatch) -> None:
     waitKey burada gerçek cv2 gibi -1 döner.
     """
     keys_map = {
-        "cik": {ord("q")}, "durdur": {ord("d")},
-        "duraklat": {32}, "devam": {ord("c")},
+        "quit": {ord("q")}, "stop": {ord("d")},
+        "pause": {32}, "resume": {ord("c")},
     }
     gate = _cv_gate(monkeypatch, keys_map)
     _waitkey_sequence(monkeypatch, [-1])
@@ -1001,7 +1003,7 @@ def test_polling_is_throttled(monkeypatch) -> None:
     monkeypatch.setattr(panel_module.cv2, "waitKey", _fake_waitkey)
     monkeypatch.setattr(panel_module.time, "monotonic", lambda: clock["t"])
     gate = _cv_gate(monkeypatch, {
-        "cik": set(), "durdur": set(), "duraklat": set(), "devam": set(),
+        "quit": set(), "stop": set(), "pause": set(), "resume": set(),
     }, interval_s=0.05)
 
     for _ in range(50):
@@ -1031,7 +1033,7 @@ def test_polling_also_refreshes_screen(monkeypatch) -> None:
     monkeypatch.setattr(panel_module.time, "monotonic", lambda: clock["t"])
 
     gate = panel_module.CvGate(
-        {"cik": set(), "durdur": set(), "duraklat": set(), "devam": set()},
+        {"quit": set(), "stop": set(), "pause": set(), "resume": set()},
         0.05,
         lambda *a, **k: calls.append("ciz"),
     )
@@ -1059,7 +1061,7 @@ def test_panel_opens_window_before_cycle() -> None:
 
 
 def _key_table() -> dict:
-    record = settings.get(settings.load("cell.yaml"), "operator.tuslar")
+    record = settings.get(settings.load("cell.yaml"), "operator.keys")
     from app.panel import _key_codes
 
     return {name: _key_codes(record[name]) for name in record}
@@ -1120,7 +1122,7 @@ def test_operator_keys_do_not_conflict() -> None:
     olarak bakılıyor.
     """
     table = _key_table()
-    expected_overlap = {frozenset({"devam", "duraklat"})}
+    expected_overlap = {frozenset({"resume", "pause"})}
     names = sorted(table)
     for order, name in enumerate(names):
         for other in names[order + 1 :]:
@@ -1152,8 +1154,8 @@ def test_recoverable_class_retries_and_succeeds(cfgs) -> None:
         _cell(arm, cfgs, gate), [FakeTarget("d1", _target_pose())],
         TOUCH_CFG, ON_ERROR_SKIP,
         _classes(
-            hata_siniflari={"kurtarilabilir": ["ik_cozumsuz"]},
-            azami_otomatik_deneme=1,
+            error_classes={"recoverable": ["ik_unsolvable"]},
+            max_auto_attempts=1,
         ),
     )
 
@@ -1170,8 +1172,8 @@ def test_auto_retry_count_limited_by_recipe(cfgs) -> None:
         _cell(arm, cfgs, ScriptedGate()), [FakeTarget("d1", _target_pose())],
         TOUCH_CFG, ON_ERROR_SKIP,
         _classes(
-            hata_siniflari={"kurtarilabilir": ["ik_cozumsuz"]},
-            azami_otomatik_deneme=1,
+            error_classes={"recoverable": ["ik_unsolvable"]},
+            max_auto_attempts=1,
         ),
     )
 
@@ -1189,7 +1191,7 @@ def test_zero_auto_retry_is_current_behaviour(cfgs) -> None:
     tour_targets(
         _cell(arm, cfgs, ScriptedGate()), [FakeTarget("d1", _target_pose())],
         TOUCH_CFG, ON_ERROR_SKIP,
-        _classes(hata_siniflari={"kurtarilabilir": ["ik_cozumsuz"]}),
+        _classes(error_classes={"recoverable": ["ik_unsolvable"]}),
     )
     assert arm.fall == 1
     assert ErrorClasses({}).max_auto_attempts == 0
@@ -1207,9 +1209,9 @@ def test_two_retry_counters_use_separate_budgets(cfgs) -> None:
         _cell(arm, cfgs, gate), [FakeTarget("d1", _target_pose())],
         TOUCH_CFG, ON_ERROR_SKIP,
         _classes(
-            hata_siniflari={"mudahale": ["ik_cozumsuz"]},
-            azami_yeniden_deneme=2,
-            azami_otomatik_deneme=1,
+            error_classes={"intervention": ["ik_unsolvable"]},
+            max_retries=2,
+            max_auto_attempts=1,
         ),
     )
     # Operatör bir kez "yeniden dene" dedi: 2 deneme. Otomatik deneme
@@ -1223,11 +1225,11 @@ def test_recipe_asks_for_retry_on_recoverable_class() -> None:
 
     Ayarda 0 kalsaydı kod yazılmış ama davranış eski hâlinde kalmış olurdu.
     """
-    recipe = settings.load("senaryo/delik_dolasma.yaml")
+    recipe = settings.load("scenarios/hole_tour.yaml")
     classes = ErrorClasses.from_settings(recipe)
     assert classes.max_auto_attempts >= 1
     assert classes.max_auto_attempts == int(
-        settings.get(recipe, "senaryo.azami_otomatik_deneme")
+        settings.get(recipe, "scenario.max_auto_attempts")
     )
 
 
@@ -1273,7 +1275,7 @@ def test_flag_gate_wait_says_stop_without_blocking() -> None:
 def test_flag_gate_stops_on_intervention_question() -> None:
     """Operatörsüz bir kanalda "yeniden dene" demek, kimsenin bakmadığı
     bir döngü kurmaktır."""
-    assert FlagGate(lambda: True).ask(Question(reason="ik_cozumsuz")).choice == ANSWER_STOP
+    assert FlagGate(lambda: True).ask(Question(reason="ik_unsolvable")).choice == ANSWER_STOP
 
 
 def test_flag_gate_implements_operator_gate_contract() -> None:
@@ -1300,10 +1302,10 @@ class _FakeChannel:
         self.poll_count = 0
 
     def send_waiting(self, token, options) -> None:
-        self.sent_items.append(("bekleme", token, options))
+        self.sent_items.append(("waiting", token, options))
 
     def send_question(self, token, reason, model_name, options) -> None:
-        self.sent_items.append(("soru", token, reason, model_name, options))
+        self.sent_items.append(("question", token, reason, model_name, options))
 
     def receive_answer(self, timeout_s):
         self.poll_count += 1
@@ -1341,14 +1343,14 @@ def test_channel_gate_pause_flag() -> None:
 
 def test_channel_gate_receives_resume_answer() -> None:
     """`BayrakKapisi`nin yapamadığı şey: operatör gerçekten "devam" diyebiliyor."""
-    channel = _FakeChannel(answers=[(1, "devam")])
+    channel = _FakeChannel(answers=[(1, "resume")])
     assert _channel_gate(channel).wait_to_resume() is Decision.CONTINUE
-    assert channel.sent_items[0][0] == "bekleme"
-    assert channel.finished_items == [(1, "devam")]
+    assert channel.sent_items[0][0] == "waiting"
+    assert channel.finished_items == [(1, "resume")]
 
 
 def test_channel_gate_receives_stop_answer() -> None:
-    channel = _FakeChannel(answers=[(1, "durdur")])
+    channel = _FakeChannel(answers=[(1, "stop")])
     assert _channel_gate(channel).wait_to_resume() is Decision.STOP
 
 
@@ -1359,7 +1361,7 @@ def test_timeout_is_a_heartbeat_not_a_failure() -> None:
     demek, kimsenin ölçmediği bir sayıyla iki yönde de güvensiz bir karar
     vermek olurdu.
     """
-    channel = _FakeChannel(answers=[None, None, None, (1, "devam")])
+    channel = _FakeChannel(answers=[None, None, None, (1, "resume")])
     assert _channel_gate(channel).wait_to_resume() is Decision.CONTINUE
     assert channel.poll_count == 4
 
@@ -1370,19 +1372,19 @@ def test_stop_flag_interrupts_wait() -> None:
     Çıplak bloklayan bir okuma burada sonsuza kadar asılırdı.
     """
     channel = _FakeChannel()  # hiç cevap yok
-    state = {"durduruldu": False}
+    state = {"stopped": False}
 
     def _stopped():
         # İlk yoklamadan sonra pencere kapanıyor.
         if channel.poll_count >= 2:
-            state["durduruldu"] = True
-        return state["durduruldu"]
+            state["stopped"] = True
+        return state["stopped"]
 
     gate = ChannelGate(
         channel, is_stopped=_stopped, poll_interval_s=0.001
     )
     assert gate.wait_to_resume() is Decision.STOP
-    assert channel.finished_items == [(1, "durdur")], "bekleme ekranda asili kalirdi"
+    assert channel.finished_items == [(1, "stop")], "bekleme ekranda asili kalirdi"
 
 
 def test_already_stopped_never_asks() -> None:
@@ -1398,7 +1400,7 @@ def test_stale_answer_dropped_and_logged(caplog) -> None:
     Jetonsuz, 1. soru için tıklanan ama geç ulaşan bir cevabı 2. soru
     yerdi. Yarış SESSİZCE yutulmuyor, loglanıyor.
     """
-    channel = _FakeChannel(answers=[(99, "devam"), (1, "durdur")])
+    channel = _FakeChannel(answers=[(99, "resume"), (1, "stop")])
     with caplog.at_level("WARNING"):
         decision = _channel_gate(channel).wait_to_resume()
     assert decision is Decision.STOP
@@ -1411,7 +1413,7 @@ def test_invalid_choice_not_guessed(caplog) -> None:
     "Herhâlde durdur demek istedi" demek, operatörün vermediği bir kararı
     ona atfetmek olurdu.
     """
-    channel = _FakeChannel(answers=[(1, "mavi"), (1, "devam")])
+    channel = _FakeChannel(answers=[(1, "mavi"), (1, "resume")])
     with caplog.at_level("WARNING"):
         decision = _channel_gate(channel).wait_to_resume()
     assert decision is Decision.CONTINUE
@@ -1421,23 +1423,23 @@ def test_invalid_choice_not_guessed(caplog) -> None:
 def test_ask_offers_intervention_options() -> None:
     """`sor()` artık gerçekten soruyor — `BayrakKapisi` koşulsuz durduruyordu."""
     channel = _FakeChannel(answers=[(1, ANSWER_RETRY)])
-    answer = _channel_gate(channel).ask(Question(reason="ik_cozumsuz", model_name="vida_3"))
+    answer = _channel_gate(channel).ask(Question(reason="ik_unsolvable", model_name="screw_3"))
     assert answer.choice == ANSWER_RETRY
     kind, _, reason, model, options = channel.sent_items[0]
-    assert (kind, reason, model) == ("soru", "ik_cozumsuz", "vida_3")
+    assert (kind, reason, model) == ("question", "ik_unsolvable", "screw_3")
     assert ANSWER_SKIP in options
 
 
 def test_ask_returns_stop_when_stopped() -> None:
     """Soru sırasında pencere kapanırsa cevap `durdur` olmalı."""
     channel = _FakeChannel()
-    answer = _channel_gate(channel, stopped=True).ask(Question(reason="ik_cozumsuz"))
+    answer = _channel_gate(channel, stopped=True).ask(Question(reason="ik_unsolvable"))
     assert answer.choice == ANSWER_STOP
 
 
 def test_token_increases_on_every_wait() -> None:
     """Ardışık beklemeler ayırt edilebilir olmalı; jeton bunun taşıyıcısı."""
-    channel = _FakeChannel(answers=[(1, "devam"), (2, "devam")])
+    channel = _FakeChannel(answers=[(1, "resume"), (2, "resume")])
     gate = _channel_gate(channel)
     gate.wait_to_resume()
     gate.wait_to_resume()

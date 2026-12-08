@@ -35,7 +35,7 @@ def _base_z_m(cell_cfg: dict) -> float:
     monte edildi (z = 0.30) ve iki çerçeve artık çakışmıyor — bu testlerin
     beklentileri o güne kadar farkı görmediği için dünya sayısıyla yazılıydı.
     """
-    return float(settings.get(cell_cfg, "hucre.robot_tabani_dunyada.konum_m")[2])
+    return float(settings.get(cell_cfg, "cell.robot_base_in_world.position_m")[2])
 
 
 class FakeArm:
@@ -48,7 +48,7 @@ class FakeArm:
     def __init__(
         self,
         command_to_fail: int | None = None,
-        failure_kind: str = "durum",
+        failure_kind: str = "status",
         arrival_shift_m: tuple[float, float, float] = (0.0, 0.0, 0.0),
     ) -> None:
         self.commands: list[tuple[str, Pose | None]] = []
@@ -63,7 +63,7 @@ class FakeArm:
         self._state = StatusCode.READY
         # Kolun bilinen başlangıç duruşu — ters_kinematik açıklamasına bakınız.
         self._configuration = tuple(
-            settings.get(settings.load("robot.yaml"), "robot.baslangic_eklem_acilari_rad")
+            settings.get(settings.load("robot.yaml"), "robot.start_joint_angles_rad")
         )
 
     def _command(self, name: str, target: Pose) -> None:
@@ -141,11 +141,11 @@ def _cell(arm: FakeArm, cfgs) -> Cell:
 
 
 TOUCH_CFG = {
-    "yaklasma_yuksekligi_m": 0.06,
-    "inis_derinligi_m": 0.0,
-    "temas_bekleme_s": 0.0,
-    "uc_roll_pitch_rad": [math.pi, 0.0],
-    "yaw_otomatik": True,
+    "approach_height_m": 0.06,
+    "descent_depth_m": 0.0,
+    "contact_dwell_s": 0.0,
+    "tip_roll_pitch_rad": [math.pi, 0.0],
+    "auto_yaw": True,
 }
 
 
@@ -175,7 +175,7 @@ def test_move_limit_violation_returns_reason(cfgs) -> None:
 
 def test_move_error_state_reports_timeout(cfgs) -> None:
     """bitti_mi() "vardım" demez, "hareket bitti" der; ayrımı durum yapar."""
-    arm = FakeArm(command_to_fail=1, failure_kind="durum")
+    arm = FakeArm(command_to_fail=1, failure_kind="status")
     result = git(_cell(arm, cfgs), _target_pose())
 
     assert not result.success
@@ -197,7 +197,7 @@ def test_successful_move_returns_actual_pose(cfgs) -> None:
 def test_touch_follows_approach_descend_retract(cfgs) -> None:
     """İniş ve kalkış DÜZ ÇİZGİ olmalı: serbest yolda uç plakadan geçebilir."""
     arm = FakeArm()
-    result = touch(_cell(arm, cfgs), "vida_1_1", _target_pose(), TOUCH_CFG)
+    result = touch(_cell(arm, cfgs), "screw_1_1", _target_pose(), TOUCH_CFG)
 
     assert result.success
     assert [name for name, _ in arm.commands] == ["poz_git", "dogrusal_git", "dogrusal_git"]
@@ -217,7 +217,7 @@ def test_touch_yaw_aligned_with_reach_direction(cfgs) -> None:
     arm = FakeArm()
     target = Pose(position_m=(0.55, 0.16, TOP_SURFACE_Z_M), orientation_quat=(0.0, 0.0, 0.0, 1.0))
 
-    touch(_cell(arm, cfgs), "vida_1_2", target, TOUCH_CFG)
+    touch(_cell(arm, cfgs), "screw_1_2", target, TOUCH_CFG)
 
     commanded = arm.commands[0][1]
     x, y, z, w = commanded.orientation_quat
@@ -228,7 +228,7 @@ def test_touch_yaw_aligned_with_reach_direction(cfgs) -> None:
 def test_failed_descent_retracts_arm(cfgs) -> None:
     """Kol deliğin içinde takılı kalırsa sonraki hedef de düşer — kurtarma şart."""
     arm = FakeArm(command_to_fail=2, failure_kind="ik")
-    result = touch(_cell(arm, cfgs), "vida_1_1", _target_pose(), TOUCH_CFG)
+    result = touch(_cell(arm, cfgs), "screw_1_1", _target_pose(), TOUCH_CFG)
 
     assert not result.success
     assert result.reason == results.REASON_IK_UNSOLVABLE
@@ -243,7 +243,7 @@ def test_failed_descent_retracts_arm(cfgs) -> None:
 def test_failed_approach_skips_descent(cfgs) -> None:
     """Yaklaşamadıysak inmeye kalkmak kolu bilinmeyen bir yerden indirmektir."""
     arm = FakeArm(command_to_fail=1, failure_kind="ik")
-    result = touch(_cell(arm, cfgs), "vida_1_1", _target_pose(), TOUCH_CFG)
+    result = touch(_cell(arm, cfgs), "screw_1_1", _target_pose(), TOUCH_CFG)
 
     assert not result.success
     assert [name for name, _ in arm.commands] == ["poz_git"]
@@ -251,8 +251,8 @@ def test_failed_approach_skips_descent(cfgs) -> None:
 
 def test_failed_retract_still_reports_error(cfgs) -> None:
     """İniş ölçümü kalkıştan önce alınır; kalkış düşse de sayı kaybolmaz."""
-    arm = FakeArm(command_to_fail=3, failure_kind="durum")
-    result = touch(_cell(arm, cfgs), "vida_1_1", _target_pose(), TOUCH_CFG)
+    arm = FakeArm(command_to_fail=3, failure_kind="status")
+    result = touch(_cell(arm, cfgs), "screw_1_1", _target_pose(), TOUCH_CFG)
 
     assert not result.success
     assert result.reason == results.REASON_COULD_NOT_RETRACT
@@ -328,7 +328,7 @@ def test_vertical_error_negative_when_pressing(cfgs) -> None:
     değmemekle aynı sayıya düşer.
     """
     arm = FakeArm(arrival_shift_m=(0.0, 0.0, -0.003))
-    result = touch(_cell(arm, cfgs), "delik", _target_pose(), TOUCH_CFG)
+    result = touch(_cell(arm, cfgs), "hole", _target_pose(), TOUCH_CFG)
 
     assert result.vertical_error_m == pytest.approx(-0.003, abs=1e-9)
 
@@ -349,7 +349,7 @@ def test_vertical_error_positive_when_not_touching(cfgs) -> None:
     raporlanırsa ortalamada birbirini götürür ve ikisi de görünmez olur.
     """
     arm = FakeArm(arrival_shift_m=(0.0, 0.0, 0.002))
-    result = touch(_cell(arm, cfgs), "delik", _target_pose(), TOUCH_CFG)
+    result = touch(_cell(arm, cfgs), "hole", _target_pose(), TOUCH_CFG)
 
     assert result.success
     assert result.vertical_error_m == pytest.approx(0.002, abs=1e-9)
@@ -363,7 +363,7 @@ def test_horizontal_error_unaffected_by_vertical(cfgs) -> None:
     karşılaştırılamaz — bu yüzden dikey bileşen yerine değil YANINA kondu.
     """
     arm = FakeArm(arrival_shift_m=(0.0, 0.0, -0.005))
-    result = touch(_cell(arm, cfgs), "delik", _target_pose(), TOUCH_CFG)
+    result = touch(_cell(arm, cfgs), "hole", _target_pose(), TOUCH_CFG)
 
     assert result.error_m == pytest.approx(0.0, abs=1e-12)
     assert result.vertical_error_m == pytest.approx(-0.005, abs=1e-9)
@@ -372,7 +372,7 @@ def test_horizontal_error_unaffected_by_vertical(cfgs) -> None:
 def test_horizontal_error_measures_horizontal(cfgs) -> None:
     """Karşı sınav: yatay kayma varken yatay sapma onu göstermeli."""
     arm = FakeArm(arrival_shift_m=(0.003, 0.004, 0.0))
-    result = touch(_cell(arm, cfgs), "delik", _target_pose(), TOUCH_CFG)
+    result = touch(_cell(arm, cfgs), "hole", _target_pose(), TOUCH_CFG)
 
     assert result.error_m == pytest.approx(0.005, abs=1e-9)
     assert result.vertical_error_m == pytest.approx(0.0, abs=1e-12)

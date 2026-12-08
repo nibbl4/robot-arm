@@ -124,7 +124,7 @@ def test_clean_level_is_not_breakdown() -> None:
 def test_missed_hole_is_breakdown() -> None:
     """Kaçırılan delik sapma ölçüsünde HİÇ görünmez: kol o deliğe hiç
     gitmez ve geri kalan tespitler pırıl pırıl çıkar."""
-    assert "kacirilan" in is_breakdown(_level(missed=1), 0, 0, 1.0, 1.5)
+    assert "missed" in is_breakdown(_level(missed=1), 0, 0, 1.0, 1.5)
 
 
 def test_loss_under_invisibility_is_not_breakdown() -> None:
@@ -136,19 +136,19 @@ def test_loss_under_invisibility_is_not_breakdown() -> None:
     level = _level(missed=3)
     assert is_breakdown(level, 0, 0, 1.0, 1.5, invisibility_expected=True) == ""
     with_false = _level(missed=3, false_detections=1)
-    assert "yanlis_tespit" in is_breakdown(
+    assert "false_detections" in is_breakdown(
         with_false, 0, 0, 1.0, 1.5, invisibility_expected=True
     )
 
 
 def test_error_over_target_is_breakdown() -> None:
     level = _level(errors_mm=[0.1, 2.0])
-    assert "ortalama_sapma" in is_breakdown(level, 0, 0, 1.0, 1.5)
+    assert "mean_error" in is_breakdown(level, 0, 0, 1.0, 1.5)
     # Ortalama eşiğin ALTINDA (0.85 < 1.0) ama en kötü üstünde (1.6 > 1.5):
     # iki ölçüt ayrı ayrı bakılmazsa böyle bir kopma gözden kaçar.
     level = _level(errors_mm=[0.1, 1.6])
     assert level.mean_error_mm < 1.0, "test kurgusu bozuk"
-    assert "en_kotu_sapma" in is_breakdown(level, 0, 0, 1.0, 1.5)
+    assert "worst_error" in is_breakdown(level, 0, 0, 1.0, 1.5)
 
 
 # --- ayar ile kod aynı şeyi mi söylüyor ----------------------------------
@@ -160,14 +160,14 @@ def test_every_configured_degradation_can_be_applied(vision_cfg: dict) -> None:
     Yazım hatası aracı ancak koşarken düşürürdü ve süpürme dakikalar sürüyor.
     """
     known = set(degradation.IMAGE_DEGRADATIONS) | {degradation.FRAMING_SHIFT}
-    names = set(settings.get(vision_cfg, "dayaniklilik.bozunumlar"))
+    names = set(settings.get(vision_cfg, "robustness.degradations"))
     assert names == known, f"ayar ile kod ayrisiyor: {names ^ known}"
 
     for name in names:
-        severities = settings.get(vision_cfg, f"dayaniklilik.bozunumlar.{name}")
+        severities = settings.get(vision_cfg, f"robustness.degradations.{name}")
         assert len(severities) >= 2, f"{name}: supurme icin en az iki seviye lazim"
 
-    expected = set(settings.get(vision_cfg, "dayaniklilik.gorunmezlik_bekleniyor"))
+    expected = set(settings.get(vision_cfg, "robustness.invisibility_expected"))
     assert expected <= names, "gorunmezlik listesi tanimsiz bozunum iceriyor"
 
 
@@ -181,7 +181,7 @@ def test_degradation_not_run_in_production_path() -> None:
     allowed = {"app/measure_robustness.py", "tests/test_robustness.py"}
     leaks = []
     for folder in ("app", "arayuz", "common", "driver", "kinematics", "sim",
-                   "vision", "yetenek", "tests"):
+                   "vision", "skill", "tests"):
         for source in sorted((_ROOT / folder).rglob("*.py")):
             relative = source.relative_to(_ROOT).as_posix()
             if relative in allowed:

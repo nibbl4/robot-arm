@@ -56,17 +56,17 @@ def test_channel_implements_operator_channel_contract() -> None:
 def test_waiting_and_question_written_to_reply_queue() -> None:
     channel, reply_queue, gate_queue = _channel()
 
-    channel.send_waiting(7, ("devam", "durdur"))
-    channel.send_question(8, "ulasilamaz", "d3", ("atla", "durdur"))
-    channel.waiting_done(8, "atla")
+    channel.send_waiting(7, ("resume", "stop"))
+    channel.send_question(8, "ulasilamaz", "d3", ("skip", "stop"))
+    channel.waiting_done(8, "skip")
 
     assert reply_queue.get_nowait() == (
-        cell_process.MESSAGE_WAITING, 7, ("devam", "durdur"),
+        cell_process.MESSAGE_WAITING, 7, ("resume", "stop"),
     )
     assert reply_queue.get_nowait() == (
-        cell_process.MESSAGE_QUESTION, 8, "ulasilamaz", "d3", ("atla", "durdur"),
+        cell_process.MESSAGE_QUESTION, 8, "ulasilamaz", "d3", ("skip", "stop"),
     )
-    assert reply_queue.get_nowait() == (cell_process.MESSAGE_ANSWERED, 8, "atla")
+    assert reply_queue.get_nowait() == (cell_process.MESSAGE_ANSWERED, 8, "skip")
     # Sorular EBEVEYNE gider; cevap kuyruğu ters yöndedir ve kirlenmemeli.
     assert gate_queue.empty()
 
@@ -84,8 +84,8 @@ def test_receive_answer_returns_none_on_timeout() -> None:
 
 def test_receive_answer_decodes_token_and_choice() -> None:
     channel, _, gate_queue = _channel()
-    gate_queue.put((cell_process.REQUEST_ANSWER, 3, "devam"))
-    assert channel.receive_answer(0.1) == (3, "devam")
+    gate_queue.put((cell_process.REQUEST_ANSWER, 3, "resume"))
+    assert channel.receive_answer(0.1) == (3, "resume")
 
 
 def test_unexpected_gate_message_not_swallowed(caplog) -> None:
@@ -95,7 +95,7 @@ def test_unexpected_gate_message_not_swallowed(caplog) -> None:
     görünür ve kapı sonsuza kadar beklerdi — teşhis edilemez bir donma.
     """
     channel, _, gate_queue = _channel()
-    gate_queue.put(("bambaska_bir_mesaj", 1, "devam"))
+    gate_queue.put(("bambaska_bir_mesaj", 1, "resume"))
 
     with caplog.at_level("WARNING"):
         assert channel.receive_answer(0.1) is None
@@ -117,12 +117,12 @@ def test_gate_receives_answer_over_two_queues() -> None:
 
     # Cevap ÖNCE konuyor: kapı `sor()` içinde bloklar ve testte ikinci bir iş
     # parçacığı açmak, sınanan şeyi (jeton eşleşmesi) gürültüye boğardı.
-    gate_queue.put((cell_process.REQUEST_ANSWER, 1, "atla"))
-    answer = gate.ask(Question(reason="ulasilamaz", model_name="d3", options=("atla",)))
+    gate_queue.put((cell_process.REQUEST_ANSWER, 1, "skip"))
+    answer = gate.ask(Question(reason="ulasilamaz", model_name="d3", options=("skip",)))
 
-    assert answer.choice == "atla"
+    assert answer.choice == "skip"
     assert reply_queue.get_nowait()[0] == cell_process.MESSAGE_QUESTION
-    assert reply_queue.get_nowait() == (cell_process.MESSAGE_ANSWERED, 1, "atla")
+    assert reply_queue.get_nowait() == (cell_process.MESSAGE_ANSWERED, 1, "skip")
 
 
 def test_stale_answer_rejected_by_token() -> None:
@@ -134,7 +134,7 @@ def test_stale_answer_rejected_by_token() -> None:
     durdurma bayrağıyla çıkmalı.
     """
     channel, _, gate_queue = _channel()
-    gate_queue.put((cell_process.REQUEST_ANSWER, 99, "atla"))
+    gate_queue.put((cell_process.REQUEST_ANSWER, 99, "skip"))
 
     class _StopsAtOnce:
         """İlk yoklamada geçirir (soru gönderilsin), sonrakinde durdurur."""
@@ -147,7 +147,7 @@ def test_stale_answer_rejected_by_token() -> None:
             return self.count > 2
 
     gate = ChannelGate(channel, is_stopped=_StopsAtOnce(), poll_interval_s=0.001)
-    answer = gate.ask(Question(reason="ulasilamaz", model_name="d3", options=("atla",)))
+    answer = gate.ask(Question(reason="ulasilamaz", model_name="d3", options=("skip",)))
 
     assert answer.choice == ANSWER_STOP, "bayat cevap soruyu yedi"
 
@@ -162,20 +162,20 @@ def test_round_packet_is_picklable() -> None:
         round_number=1,
         round_count=3,
         annotated_frame_bgr=np.zeros((4, 4, 3), dtype=np.uint8),
-        panel_lines=[("tur", "1 / 3")],
-        status_lines=[("surucu", "hazir")],
+        panel_lines=[("round", "1 / 3")],
+        status_lines=[("driver", "ready")],
         fatal=False,
         completed=True,
-        reason="tamam",
+        reason="ok",
     )
 
     resolved = pickle.loads(pickle.dumps(packet))
 
     assert resolved.round_number == 1
-    assert resolved.panel_lines == [("tur", "1 / 3")]
-    assert resolved.status_lines == [("surucu", "hazir")]
+    assert resolved.panel_lines == [("round", "1 / 3")]
+    assert resolved.status_lines == [("driver", "ready")]
     assert resolved.annotated_frame_bgr.shape == (4, 4, 3)
-    assert resolved.reason == "tamam"
+    assert resolved.reason == "ok"
 
 
 def test_packet_without_frame_is_picklable() -> None:
@@ -183,7 +183,7 @@ def test_packet_without_frame_is_picklable() -> None:
     packet = cell_process.RoundPacket(
         round_number=1, round_count=1, annotated_frame_bgr=None,
         panel_lines=[], status_lines=[], fatal=True,
-        completed=False, reason="surucu_hatasi",
+        completed=False, reason="driver_error",
     )
     assert pickle.loads(pickle.dumps(packet)).annotated_frame_bgr is None
 
@@ -224,7 +224,7 @@ def test_child_overrides_window_setting_at_its_boundary() -> None:
     `kos()` kendisine verilen ayarı KOPYALAYIP pencereyi kapatıyor; çağıranın
     sözlüğü de kirlenmemeli, yoksa ebeveynin kendi ayarı sessizce değişirdi.
     """
-    cell_cfg = {"simulasyon": {"gui": True, "gercek_zamanli": True}}
+    cell_cfg = {"simulation": {"gui": True, "real_time": True}}
 
     cell_process.run(
         request_queue=queue.Queue(),
@@ -239,7 +239,7 @@ def test_child_overrides_window_setting_at_its_boundary() -> None:
         part_cfg={},
     )
 
-    assert cell_cfg["simulasyon"]["gui"] is True, "cagiranin ayari kirlendi"
+    assert cell_cfg["simulation"]["gui"] is True, "cagiranin ayari kirlendi"
 
 
 # --- ASIL KABUL ÖLÇÜTÜ: sayılar yer değiştirmeyle oynamaz ----------------
@@ -249,16 +249,16 @@ _ROUND_COUNT = 1
 
 
 def _settings():
-    scenario_cfg = settings.load("senaryo/delik_dolasma.yaml")
+    scenario_cfg = settings.load("scenarios/hole_tour.yaml")
     cell_cfg = settings.load("cell.yaml")
-    cell_cfg["simulasyon"]["gui"] = False
-    cell_cfg["simulasyon"]["gercek_zamanli"] = False
+    cell_cfg["simulation"]["gui"] = False
+    cell_cfg["simulation"]["real_time"] = False
     return {
         "robot_cfg": settings.load("robot.yaml"),
-        "hucre_cfg": cell_cfg,
+        "cell_cfg": cell_cfg,
         "vision_cfg": settings.load("vision.yaml"),
         "senaryo_cfg": scenario_cfg,
-        "parca_cfg": settings.load(settings.get(scenario_cfg, "senaryo.parca")),
+        "part_cfg": settings.load(settings.get(scenario_cfg, "scenario.part")),
     }
 
 
@@ -268,26 +268,26 @@ def _in_process_round(cfgs):
     `(ozet, tarama, model, ic_parametreler)` döner — çocuğun ürettiği
     satırların referansı bunlardan kuruluyor.
     """
-    arm = factory.make_robot_driver(cfgs["robot_cfg"], cfgs["hucre_cfg"])
+    arm = factory.make_robot_driver(cfgs["robot_cfg"], cfgs["cell_cfg"])
     arm.connect()
     try:
-        camera = factory.make_camera(cfgs["hucre_cfg"], arm)
+        camera = factory.make_camera(cfgs["cell_cfg"], arm)
         camera.connect()
         try:
             cell = Cell(
                 arm=arm,
                 camera=camera,
                 detector=factory.make_detector(
-                    cfgs["vision_cfg"], cfgs["parca_cfg"], cfgs["hucre_cfg"]
+                    cfgs["vision_cfg"], cfgs["part_cfg"], cfgs["cell_cfg"]
                 ),
-                model=part_model.load(cfgs["parca_cfg"]),
+                model=part_model.load(cfgs["part_cfg"]),
                 robot_cfg=cfgs["robot_cfg"],
-                cell_cfg=cfgs["hucre_cfg"],
+                cell_cfg=cfgs["cell_cfg"],
                 vision_cfg=cfgs["vision_cfg"],
             )
-            part_scene = factory.make_part_scene(cfgs["hucre_cfg"], arm)
+            part_scene = factory.make_part_scene(cfgs["cell_cfg"], arm)
             # TEK yerleştirme, TAZE sahne: `sim/scene.py:96-101` üreteci sahne
-            # başına bir kez kuruyor ve tohum `config/parts/plaka_kucuk.yaml`'da
+            # başına bir kez kuruyor ve tohum `config/parts/plate_small.yaml`'da
             # sabit (20260817), yani iki koşu AYNI yerleşime bakıyor.
             # Tekrarlanabilirlik buna dayanıyor, varsayıma değil.
             if part_scene is not None:
@@ -321,9 +321,9 @@ def _packet_from_child(cfgs) -> cell_process.RoundPacket:
         target=cell_process.run,
         args=(
             request_queue, gate_queue, reply_queue, stop_signal, pause_signal,
-            dict(cfgs["robot_cfg"]), dict(cfgs["hucre_cfg"]),
+            dict(cfgs["robot_cfg"]), dict(cfgs["cell_cfg"]),
             dict(cfgs["vision_cfg"]), dict(cfgs["senaryo_cfg"]),
-            dict(cfgs["parca_cfg"]),
+            dict(cfgs["part_cfg"]),
         ),
         daemon=True,
     )
@@ -376,7 +376,7 @@ def test_child_round_matches_in_process_round() -> None:
 
     TEKRARLANABİLİRLİĞİN DAYANAĞI ÖLÇÜLÜ, varsayım değil: yerleşim üreteci
     sahne başına bir kez kuruluyor (`sim/scene.py:96-101`) ve tohum
-    `config/parts/plaka_kucuk.yaml:81`'de sabit (20260817), yani taze sahnede
+    `config/parts/plate_small.yaml:81`'de sabit (20260817), yani taze sahnede
     tek `yerlestir()` iki koşuda da aynı yerleşimi verir. Simülasyonun süreç
     sınırı boyunca determinist olduğu ayrıca ölçülmüş: §3 dökümünün 243 ham
     satırı iki ayrı süreçte birebir aynı çıkıyor.
@@ -409,4 +409,4 @@ def test_child_round_matches_in_process_round() -> None:
     assert packet.annotated_frame_bgr.shape == expected_scan.frame.color.shape
     # Sürücü durumu YALNIZ çocuğun bilebileceği satır: kol bağlantısının
     # sahibi o süreç (Faz 19 PR 6c-1).
-    assert dict(packet.status_lines)["surucu"], "surucu durumu satiri bos"
+    assert dict(packet.status_lines)["driver"], "surucu durumu satiri bos"

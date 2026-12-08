@@ -55,7 +55,7 @@ from vision import drawing  # noqa: E402
 _logger = logging.getLogger("app.panel")
 
 # Tuş adı -> OpenCV kodu (app/demo.py ile aynı tablo).
-_SPECIAL_KEYS = {"esc": 27, "bosluk": 32}
+_SPECIAL_KEYS = {"esc": 27, "space": 32}
 
 
 # --- cv2 kapısı -----------------------------------------------------------
@@ -71,7 +71,7 @@ class CvGate(OperatorGate):
     simülasyon gerçek zamansız koşabiliyor.
 
     Kısmanın bedeli gecikmedir ve ölçülebilir: tuşa basma ile kolun durması
-    arasında en fazla `yoklama_araligi_s` geçer. Donanımsal acil stop bu
+    arasında en fazla `poll_interval_s` geçer. Donanımsal acil stop bu
     gecikmeye tabi değildir — o zaten yazılımdan bağımsızdır (§5, §13).
     """
 
@@ -133,7 +133,7 @@ class CvGate(OperatorGate):
         while True:
             self._draw(("DURDURULDU", option))
             button = cv2.waitKey(30) & 0xFF
-            if self._teach is not None and button in self._buttons["ogret"]:
+            if self._teach is not None and button in self._buttons["teach"]:
                 # Pencere açılırken cv2 penceresi kapatılır: iki pencere
                 # sistemi aynı anda ön planda olunca operatör hangisine
                 # baktığını kaybeder. Dönüşte panel kendini yeniden çizer.
@@ -187,22 +187,22 @@ class CvGate(OperatorGate):
         Durdurma ve çıkış her iki bağlamda da aynıdır ve önce bakılır:
         operatör "dur" dediğinde başka hiçbir eşleşme onu geçersiz kılmamalı.
         """
-        if button in self._buttons["cik"]:
+        if button in self._buttons["quit"]:
             self.exit_requested = True
             return Decision.STOP
-        if button in self._buttons["durdur"]:
+        if button in self._buttons["stop"]:
             return Decision.STOP
 
         if arm_stopped:
             # Kol durmuş: aranan şey DEVAM. Duraklatma tuşu burada anlamsız
             # (zaten duraklı) ve `None` ile beklemeye çevrilir.
-            if button in self._buttons["devam"]:
+            if button in self._buttons["resume"]:
                 return Decision.CONTINUE
             return None
 
-        if button in self._buttons["duraklat"]:
+        if button in self._buttons["pause"]:
             return Decision.PAUSE
-        if button in self._buttons["devam"]:
+        if button in self._buttons["resume"]:
             return Decision.CONTINUE
         return None
 
@@ -216,14 +216,14 @@ class Panel:
     def __init__(self, options, cfgs: dict[str, Any]) -> None:
         self._options = options
         self._robot_cfg = cfgs["robot"]
-        self._cell_cfg = cfgs["hucre"]
+        self._cell_cfg = cfgs["cell"]
         self._vision_cfg = cfgs["vision"]
-        self._scenario_cfg = cfgs["senaryo"]
-        self._part_cfg = cfgs["parca"]
+        self._scenario_cfg = cfgs["scenario"]
+        self._part_cfg = cfgs["part"]
         self._operator_cfg = settings.get(self._cell_cfg, "operator")
 
-        self._seans = Session()
-        self._window_name = str(settings.get(self._operator_cfg, "pencere_adi"))
+        self._session = Session()
+        self._window_name = str(settings.get(self._operator_cfg, "window_name"))
         self._last_screen = None
         self._check_result: Optional[calibration_check.CheckResult] = None
 
@@ -263,7 +263,7 @@ class Panel:
                 return 1
             return self._run_rounds()
         except DriverError as error_of:
-            self._seans.transition(SessionState.ERROR, type(error_of).__name__)
+            self._session.transition(SessionState.ERROR, type(error_of).__name__)
             log.error(
                 _logger, "panel_kesildi",
                 reason=type(error_of).__name__, message=str(error_of),
@@ -273,8 +273,8 @@ class Panel:
             self._disconnect()
 
     def _attach(self) -> None:
-        self._cell_cfg["simulasyon"]["gui"] = self._options.gui
-        self._cell_cfg["simulasyon"]["gercek_zamanli"] = self._options.gui
+        self._cell_cfg["simulation"]["gui"] = self._options.gui
+        self._cell_cfg["simulation"]["real_time"] = self._options.gui
 
         self._arm = factory.make_robot_driver(self._robot_cfg, self._cell_cfg)
         self._arm.connect()
@@ -327,16 +327,16 @@ class Panel:
             return gate_module.from_settings(self._scenario_cfg)
         return CvGate(
             self._read_keys(),
-            float(settings.get(self._operator_cfg, "yoklama_araligi_s")),
+            float(settings.get(self._operator_cfg, "poll_interval_s")),
             self._draw_status_strip,
             teach_part=self._open_teaching,
         )
 
     def _read_keys(self) -> dict[str, set]:
-        record = settings.get(self._operator_cfg, "tuslar")
+        record = settings.get(self._operator_cfg, "keys")
         return {
             name: _key_codes(record[name])
-            for name in ("baslat", "duraklat", "durdur", "devam", "cik", "ogret")
+            for name in ("start", "pause", "stop", "resume", "quit", "teach")
         }
 
     # --- öğretme (Faz 17 adım 4) -----------------------------------------
@@ -380,7 +380,7 @@ class Panel:
         Üçü BİRLİKTE değişmek zorunda. Biri eskide kalsaydı hiçbir şey
         patlamazdı: dedektör yanlış ölçüde plaka arar, kontur alan
         süzgecini geçemez ve bütün tespit sessizce boşa düşerdi
-        (tests/test_detector.py'nin `parca_cfg` fixture'ının anlattığı hata).
+        (tests/test_detector.py'nin `part_cfg` fixture'ının anlattığı hata).
         """
         part_cfg = settings.load(path)
         self._part_cfg = part_cfg
@@ -393,7 +393,7 @@ class Panel:
         # varsayılanlarıyla kurulur (öğretilen tarifte `simulasyon:` yoktur).
         if self._part_scene is not None:
             self._part_scene.remove_part()
-            self._cell_cfg["hucre"]["parca"]["tanim_dosyasi"] = str(path)
+            self._cell_cfg["cell"]["part"]["definition_file"] = str(path)
             self._part_scene = factory.make_part_scene(
                 self._cell_cfg, self._arm
             )
@@ -408,7 +408,7 @@ class Panel:
             self._camera.disconnect()
         if self._arm is not None:
             self._arm.disconnect()
-        self._seans.transition(SessionState.OFF)
+        self._session.transition(SessionState.OFF)
         if not self._options.save:
             cv2.destroyAllWindows()
 
@@ -416,13 +416,13 @@ class Panel:
 
     def _check_calibration(self) -> bool:
         """§9'un seans başı rutini. Geçmezse seans HAZIR'a çıkmaz."""
-        self._seans.transition(SessionState.CALIBRATION)
+        self._session.transition(SessionState.CALIBRATION)
         if self._options.unchecked:
             # Kontrolü ATLAMAK bir seçenektir ama sessiz değildir: loga
             # yazılır ve panelde satırı "atlandi" der. Gerçek hücrede bu
             # bayrak, kalibrasyonu bozuk bir hücreyle çalışmak demektir.
             log.warning(_logger, "kalibrasyon_kontrolu_atlandi", reason="--unchecked")
-            self._seans.transition(SessionState.READY, "kontrol atlandi")
+            self._session.transition(SessionState.READY, "kontrol atlandi")
             return True
 
         # Kapı GEÇİLİR: kontrol sırasında da kol durdurulabilmeli. Kapısız
@@ -431,11 +431,11 @@ class Panel:
             self._arm, self._camera, self._cell_cfg, gate=self._gate
         )
         if self._check_result.passed:
-            self._seans.transition(SessionState.READY)
+            self._session.transition(SessionState.READY)
             return True
 
         # §9: "Sapma büyümüşse mekanik oynamıştır — yazılımda hata aranmaz."
-        self._seans.transition(SessionState.ERROR, self._check_result.state)
+        self._session.transition(SessionState.ERROR, self._check_result.state)
         return False
 
     # --- turlar ----------------------------------------------------------
@@ -445,7 +445,7 @@ class Panel:
             if self._part_scene is not None:
                 self._part_scene.place()
 
-            self._seans.transition(SessionState.RUNNING)
+            self._session.transition(SessionState.RUNNING)
             round_no = cycle.run_one_round(self._cell, self._scenario_cfg)
             # Koruma durumu HER TUR bildiriliyor: sayaçlar seans boyu
             # birikiyor, yani son turun özeti seansın tamamını anlatır.
@@ -465,7 +465,7 @@ class Panel:
             # KAPALI'ya (app/session.py). Operatör sebebi giderip seansı
             # yeniden başlatır.
             if round_no.fatal:
-                self._seans.transition(SessionState.ERROR, summary.reason)
+                self._session.transition(SessionState.ERROR, summary.reason)
                 log.error(
                     _logger, "panel_olumcul_hatada_kilitlendi",
                     round_no=round_number, reason=summary.reason,
@@ -475,7 +475,7 @@ class Panel:
                 return 1
 
             stopped = _is_stopped(self._gate)
-            self._seans.transition(
+            self._session.transition(
                 SessionState.STOPPED if stopped else SessionState.READY,
                 summary.reason if not summary.completed else "",
             )
@@ -487,7 +487,7 @@ class Panel:
             if self._has_exited():
                 break
 
-        log.event(_logger, "panel_bitti", state=self._seans.state.value)
+        log.event(_logger, "panel_bitti", state=self._session.state.value)
         return 0
 
     def _has_exited(self) -> bool:
@@ -520,7 +520,7 @@ class Panel:
             cv2.waitKey(1)
 
     def _panel_only(self, summary, round_number: int):
-        height = int(settings.get(self._cell_cfg, "kamera.cozunurluk.yukseklik"))
+        height = int(settings.get(self._cell_cfg, "camera.resolution.height"))
         lines = self._status_lines()
         if summary is not None:
             lines += [("", "")] + screen.panel_lines(
@@ -539,17 +539,17 @@ class Panel:
         operatör istemiyor. Tek satıra indirilseydi "kol neden kıpırdamıyor"
         sorusunun cevabı kaybolurdu.
         """
-        prefix = "!" if self._seans.state in (SessionState.ERROR, SessionState.STOPPED) else ""
+        prefix = "!" if self._session.state in (SessionState.ERROR, SessionState.STOPPED) else ""
         lines = [
-            (f"{prefix}seans", self._seans.row()),
-            ("surucu", driver_line(
+            (f"{prefix}seans", self._session.row()),
+            ("driver", driver_line(
                 self._arm.get_state().state if self._arm is not None else None
             )),
         ]
         if self._check_result is not None:
             lines += [("", "")] + self._check_result.lines()
         elif self._options.unchecked:
-            lines.append(("!kalibrasyon kontrolu", "atlandi"))
+            lines.append(("!kalibrasyon kontrolu", "skipped"))
         if getattr(self._gate, "last_question", None) is not None:
             lines += [
                 ("", ""),
@@ -569,15 +569,15 @@ class Panel:
         hareket sırasında saniyede 20 kez koşuyor (CviKapisi.yokla) ve
         panelin canlı kalmasını sağlayan şey odur.
         """
-        lines = [title_text or (self._seans.state.value.upper(), ""), ("", "")]
+        lines = [title_text or (self._session.state.value.upper(), ""), ("", "")]
         lines += self._status_lines()
         if options:
-            lines += [("", ""), ("secenekler", "")]
+            lines += [("", ""), ("options", "")]
             lines += [(f"  {order}", name) for order, name in enumerate(options, 1)]
 
         height = (
             self._last_screen.shape[0] if self._last_screen is not None
-            else int(settings.get(self._cell_cfg, "kamera.cozunurluk.yukseklik"))
+            else int(settings.get(self._cell_cfg, "camera.resolution.height"))
         )
         top_line = lines[0][0]
         strip_area = drawing.draw_panel(
@@ -608,12 +608,12 @@ def _is_stopped(gate) -> bool:
 
 def _log_fields(summary) -> dict:
     return {
-        "bulunan": summary.found_holes,
-        "islenen": summary.processed,
-        "atlanan": summary.skipped_count(),
-        "ortalama_sapma_mm": summary.mean_error_mm,
+        "found_count": summary.found_holes,
+        "processed": summary.processed,
+        "skipped": summary.skipped_count(),
+        "mean_error_mm": summary.mean_error_mm,
         "sure_s": round(summary.round_duration_s, 2),
-        "sebepler": dict(summary.reasons),
+        "reasons": dict(summary.reasons),
     }
 
 
@@ -638,7 +638,7 @@ def _read_options(argv: Optional[list[str]]) -> argparse.Namespace:
     )
     parser.add_argument("--rounds", type=int, default=5, help="kaç çevrim koşulacak")
     parser.add_argument(
-        "--scenario", default="senaryo/delik_dolasma.yaml", help="senaryo tarif dosyası"
+        "--scenario", default="scenarios/hole_tour.yaml", help="senaryo tarif dosyası"
     )
     parser.add_argument(
         "--part", help="parça tarifini senaryodakinin yerine buradan al"
@@ -667,11 +667,11 @@ def main(argv: Optional[list[str]] = None) -> int:
         options,
         {
             "robot": settings.load("robot.yaml"),
-            "hucre": cell_cfg,
+            "cell": cell_cfg,
             "vision": settings.load("vision.yaml"),
-            "senaryo": scenario_cfg,
-            "parca": settings.load(
-                options.part or settings.get(scenario_cfg, "senaryo.parca")
+            "scenario": scenario_cfg,
+            "part": settings.load(
+                options.part or settings.get(scenario_cfg, "scenario.part")
             ),
         },
     ).run()

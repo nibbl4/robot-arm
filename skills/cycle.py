@@ -11,7 +11,7 @@ sonuç nesnesiyle bildirir. Sebebi iki ayrı tüketicisi olması:
 Çevrim ikisinde ayrı ayrı yazılsaydı biri değişip diğeri unutulduğunda ekran
 ile ölçüm sessizce ayrışırdı: operatör bir şey görür, rapor başka şey söyler.
 
-Tarifte döngü ve koşul YOKTUR (PROJE.md §4). "hedefleri_dolas" bir yetenektir,
+Tarifte döngü ve koşul YOKTUR (PROJE.md §4). "tour_targets" bir yetenektir,
 döngü onun içindedir. Buradaki döngü tarifin adımları üzerindedir, tekrar
 üzerinde değil — tur sayısını çağıran belirler.
 """
@@ -37,8 +37,8 @@ from skills.tour import tour_targets
 
 _logger = logging.getLogger(__name__)
 
-_SKILL_SCAN = "tara"
-_SKILL_TOUR = "hedefleri_dolas"
+_SKILL_SCAN = "scan_part"
+_SKILL_TOUR = "tour_targets"
 
 
 @dataclass(frozen=True)
@@ -62,7 +62,7 @@ class RoundResult:
     tamamlandi: bütün adımlar koşuldu mu. Tarama hedef üretemediğinde tur
         yarıda kalır ve bu False olur; çağıran tarafın onu nasıl sayacağı
         (hata mı, olağan mı) kendi kararıdır.
-    basarisiz_tarama: turu yarıda bırakan tarama. Dolu olması tek başına
+    failed_scans: turu yarıda bırakan tarama. Dolu olması tek başına
         "arıza" demek değildir — masada parça olmayabilir.
     sebep: tur tamamlanmadıysa NİÇİN. Tarama sebebinden ayrı bir alan olması
         şart: operatör turun sonunda, tarama çoktan başarıyla bittikten sonra
@@ -95,14 +95,14 @@ def run_one_round(cell: Cell, scenario_cfg: dict[str, Any]) -> RoundResult:
     bir sonraki tur oraya kendi gidecektir.
     """
     round_start_s = cell.arm.get_state().timestamp_s
-    error_behaviour = str(settings.get(scenario_cfg, "senaryo.hata_davranisi"))
+    error_behaviour = str(settings.get(scenario_cfg, "scenario.on_error"))
     classes = ErrorClasses.from_settings(scenario_cfg)
 
     scan_result: Optional[ScanResult] = None
     tours: list[TourRecord] = []
 
-    for step in settings.get(scenario_cfg, "senaryo.adimlar"):
-        skill_name = str(settings.get(step, "yetenek"))
+    for step in settings.get(scenario_cfg, "scenario.steps"):
+        skill_name = str(settings.get(step, "skill"))
 
         if skill_name == _SKILL_SCAN:
             scan_result = scan_skill.scan_part(cell, step)
@@ -131,7 +131,7 @@ def run_one_round(cell: Cell, scenario_cfg: dict[str, Any]) -> RoundResult:
             tour_result = tour_targets(
                 cell,
                 scan_result.targets,
-                settings.get(step, "her_hedefte"),
+                settings.get(step, "at_each_target"),
                 error_behaviour,
                 classes,
             )
@@ -185,7 +185,7 @@ def run_one_round(cell: Cell, scenario_cfg: dict[str, Any]) -> RoundResult:
             raise DriverError(f"tarifte bilinmeyen yetenek: {skill_name!r}")
 
     return_reason = REASON_OK
-    if bool(settings.if_present(scenario_cfg, "senaryo.tur_sonunda_baslangica_don", True)):
+    if bool(settings.if_present(scenario_cfg, "scenario.return_to_start_after_round", True)):
         return_reason = scan_skill.return_to_start(cell)
 
     return RoundResult(

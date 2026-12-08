@@ -31,23 +31,23 @@ pytestmark = pytest.mark.heavy
 
 
 # §3'ün birincil ölçütünün regresyon sınırı. Sayı değişmedi (1.0 mm), yalnız
-# YERİ değişti: kodda sabit durmak yerine config/regresyon.yaml'dan okunuyor
+# YERİ değişti: kodda sabit durmak yerine config/regression.yaml'dan okunuyor
 # (docs/CODING_RULES.md). Ölçüm günlüğü ve neden daraltılmadığı orada.
 _TIP_ERROR_THRESHOLD_MM = float(
-    settings.get(settings.load("regresyon.yaml"), "senaryo.azami_uc_sapmasi_mm")
+    settings.get(settings.load("regression.yaml"), "scenario.max_tip_error_mm")
 )
 
 
 @pytest.fixture(scope="module")
 def scenario_cfg() -> dict:
-    return settings.load("senaryo/delik_dolasma.yaml")
+    return settings.load("scenarios/hole_tour.yaml")
 
 
 @pytest.fixture(scope="module")
 def cell_and_scene(scenario_cfg: dict, robot_cfg, cell_cfg):
     # Ayarlar tests/conftest.py'den (Faz 18 PR 6g).
     vision_cfg = settings.load("vision.yaml")
-    part_cfg = settings.load(settings.get(scenario_cfg, "senaryo.parca"))
+    part_cfg = settings.load(settings.get(scenario_cfg, "scenario.part"))
 
     arm = factory.make_robot_driver(robot_cfg, cell_cfg)
     arm.connect()
@@ -70,8 +70,8 @@ def cell_and_scene(scenario_cfg: dict, robot_cfg, cell_cfg):
 
 
 def _step(scenario_cfg: dict, skill_name: str) -> dict:
-    for step in settings.get(scenario_cfg, "senaryo.adimlar"):
-        if settings.get(step, "yetenek") == skill_name:
+    for step in settings.get(scenario_cfg, "scenario.steps"):
+        if settings.get(step, "skill") == skill_name:
             return step
     raise AssertionError(f"tarifte {skill_name} adimi yok")
 
@@ -82,13 +82,13 @@ def round_no(cell_and_scene, scenario_cfg: dict):
     cell, part_scene = cell_and_scene
     part_scene.place()
 
-    scan_result = scan_skill.scan_part(cell, _step(scenario_cfg, "tara"))
+    scan_result = scan_skill.scan_part(cell, _step(scenario_cfg, "scan_part"))
     assert scan_result.success, f"tarama basarisiz: {scan_result.reason}"
 
     tour = tour_targets(
         cell,
         scan_result.targets,
-        settings.get(_step(scenario_cfg, "hedefleri_dolas"), "her_hedefte"),
+        settings.get(_step(scenario_cfg, "tour_targets"), "at_each_target"),
     )
     return cell, part_scene, scan_result, tour
 
@@ -111,7 +111,7 @@ def test_pin_and_filled_holes_not_visited(round_no) -> None:
     """
     _, part_scene, _, tour = round_no
     truths = list(part_scene.holes())
-    off_target = [d for d in truths if d.kind != "vida" or d.state != "bos"]
+    off_target = [d for d in truths if d.kind != "screw" or d.state != "empty"]
     assert off_target, "tarif dosyasinda hedef disi delik yok; test anlamsiz"
 
     for touch_record in tour.touches:
@@ -119,8 +119,8 @@ def test_pin_and_filled_holes_not_visited(round_no) -> None:
         nearest = min(
             truths, key=lambda d: math.dist(d.center_pose_in_world.position_m[:2], tip_xy)
         )
-        assert nearest.kind == "vida", f"kol {nearest.kind} deligine indi: {nearest.name}"
-        assert nearest.state == "bos", f"kol dolu delige indi: {nearest.name}"
+        assert nearest.kind == "screw", f"kol {nearest.kind} deligine indi: {nearest.name}"
+        assert nearest.state == "empty", f"kol dolu delige indi: {nearest.name}"
         assert nearest.name == touch_record.model_name, "kimlik ile fiili konum uyusmuyor"
 
 
@@ -162,7 +162,7 @@ def test_tip_stops_over_hole_center(round_no) -> None:
 
 
 def test_tip_stops_at_hole_mouth_without_entering(round_no) -> None:
-    """Uç delik ağzında durur (inis_derinligi_m = 0); plakanın içine girmez."""
+    """Uç delik ağzında durur (descent_depth_m = 0); plakanın içine girmez."""
     _, part_scene, _, tour = round_no
     top_surface_z = part_scene.top_surface_height_m()
 
@@ -178,8 +178,8 @@ def test_returns_to_start_after_round(round_no) -> None:
     assert scan_skill.return_to_start(cell) == REASON_OK
     state = cell.arm.get_state()
     assert state.state is StatusCode.READY
-    expected = settings.get(cell.robot_cfg, "robot.baslangic_eklem_acilari_rad")
-    tolerance = float(settings.get(cell.robot_cfg, "hareket.eklem_tolerans_rad"))
+    expected = settings.get(cell.robot_cfg, "robot.start_joint_angles_rad")
+    tolerance = float(settings.get(cell.robot_cfg, "motion.joint_tolerance_rad"))
     for current, target in zip(state.joint_angles_rad, expected):
         assert abs(current - target) <= tolerance
 
@@ -189,7 +189,7 @@ def test_scan_skips_non_target_holes_with_reason(round_no) -> None:
     reasons = {skipped.reason for skipped in scan_result.skipped_items}
 
     assert scan_result.skipped_items, "hicbir delik atlanmadi; test anlamsiz"
-    assert "tip_hedef_degil" in reasons
+    assert "kind_not_target" in reasons
 
 
 # --- çevrim süresi regresyon sınırı (§3, 2026-09-09) ---------------------
@@ -207,20 +207,20 @@ def test_cycle_time_limit_configured_and_read() -> None:
     """Sınır tarifte durmalı, kodda değil (docs/CODING_RULES.md)."""
     from app.scenario import cycle_time_exceeded
 
-    recipe = settings.load("senaryo/delik_dolasma.yaml")
-    limit = float(settings.get(recipe, "senaryo.azami_delik_basina_sure_s"))
+    recipe = settings.load("scenarios/hole_tour.yaml")
+    limit = float(settings.get(recipe, "scenario.max_time_per_hole_s"))
     assert limit > 0
 
-    assert cycle_time_exceeded({"delik_basina_sure_s": limit - 0.1}, recipe) is None
-    assert cycle_time_exceeded({"delik_basina_sure_s": limit + 0.1}, recipe) == limit
+    assert cycle_time_exceeded({"time_per_hole_s": limit - 0.1}, recipe) is None
+    assert cycle_time_exceeded({"time_per_hole_s": limit + 0.1}, recipe) == limit
 
 
 def test_no_limit_recipe_no_check() -> None:
     """Sınır yazılmamış bir tarif eskisi gibi koşar — sessizce kırılmaz."""
     from app.scenario import cycle_time_exceeded
 
-    assert cycle_time_exceeded({"delik_basina_sure_s": 999.0}, {"senaryo": {}}) is None
-    assert cycle_time_exceeded({}, settings.load("senaryo/delik_dolasma.yaml")) is None
+    assert cycle_time_exceeded({"time_per_hole_s": 999.0}, {"scenario": {}}) is None
+    assert cycle_time_exceeded({}, settings.load("scenarios/hole_tour.yaml")) is None
 
 
 def test_real_cycle_time_below_limit() -> None:
@@ -238,8 +238,8 @@ def test_real_cycle_time_below_limit() -> None:
 
     limit = float(
         settings.get(
-            settings.load("senaryo/delik_dolasma.yaml"),
-            "senaryo.azami_delik_basina_sure_s",
+            settings.load("scenarios/hole_tour.yaml"),
+            "scenario.max_time_per_hole_s",
         )
     )
 

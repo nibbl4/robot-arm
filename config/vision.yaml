@@ -9,10 +9,10 @@
 # (vision/projection.py: piksel_basina_metre). Kamera yükseldiğinde ya da
 # delik çapı değiştiğinde burada tek bir sayı elle güncellenmez.
 
-dedektor:
-  tip: plaka_opencv
+detector:
+  kind: plate_opencv
 
-  plaka:
+  plate:
     # Plaka konturu YALNIZCA "nerede delik arayayım" maskesi olarak kullanılır.
     # Delik konumları buradan türetilmez: plaka 6 mm kalın olduğu için eğik
     # bakışta yan duvarı da siluete giriyor ve kontur uzak kenarda ~2.5 mm
@@ -22,19 +22,19 @@ dedektor:
     # Eşik: plaka masadan açık, Otsu iki kümeyi ayırır. Bugün tek geçerli
     # değer budur ve dedektör bunu DOĞRULAR: başka bir şey yazılırsa
     # DedektorHatasi verir, sessizce Otsu'ya düşmez.
-    esikleme: otsu
+    thresholding: otsu
     # Bulunan konturun alanı, beklenen plaka alanının bu oranları arasında
     # olmalı. Beklenen alan parça ölçüsünden ve ölçekten hesaplanır.
-    asgari_alan_orani: 0.35
-    azami_alan_orani: 2.5
+    min_area_ratio: 0.35
+    max_area_ratio: 2.5
     # Maske, delikler kenara denk gelirse kırpılmasın diye bu kadar genişletilir.
     # Delik çapının katı olarak verilir; piksele dedektör çevirir.
-    maske_payi_delik_capi_kati: 1.5
+    mask_margin_hole_diameters: 1.5
     # Plaka bulunamazsa tüm görüntüde delik aranır. Kapanma ya da kenardan
     # taşma durumunda tespiti tamamen kaybetmemek için.
-    bulunamazsa_tum_goruntu: true
+    search_whole_image_if_missing: true
 
-  delik:
+  hole:
     # Işının kesileceği düzlem:
     #   agiz -> üst yüzey
     #   dip  -> üst yüzey eksi delik derinliği
@@ -50,15 +50,15 @@ dedektor:
     #
     # 'dip' seçeneği duruyor çünkü GERÇEK kör delikte leke gerçekten diptedir
     # ve o zaman doğru seçim odur. Geçişte yalnız bu satır değişir.
-    izdusum_duzlemi: agiz
+    projection_plane: mouth
 
     # Eleme ölçütleri. Beklenen alan, delik çapından ve ölçekten hesaplanır.
-    asgari_alan_orani: 0.30
-    azami_alan_orani: 3.0
+    min_area_ratio: 0.30
+    max_area_ratio: 3.0
 
     # Solidity = alan / dışbükey zarf alanı. Hem merdiven basamaklarına hem
     # perspektife dayanıklıdır; birincil şekil ölçütü budur.
-    asgari_solidity: 0.85
+    min_solidity: 0.85
 
     # Yüzey parlaklığı TEK SAYI DEĞİL, uzamsal bir alan olarak ölçülür ve
     # bu pencere o alanın çözünürlüğüdür: görüntü bu kenarlı bloklara
@@ -82,12 +82,12 @@ dedektor:
     # ancak ~beşte birini delik kaplayabiliyor, yani 75. persentil hâlâ
     # yüzeyi ölçüyor. Daha küçük pencere gradyanı daha iyi izler ama blok
     # başına yüzey pikseli azalır; daha büyüğü tek sayıya yaklaşır.
-    parlaklik_penceresi_delik_capi_kati: 4.0
+    brightness_window_hole_diameters: 4.0
 
     # Leke ayıklama: plaka yüzeyinin bu oranından koyu pikseller aday lekedir.
     # Ölçülen değerler (plaka yüzeyi 174 gri): boş delik 17 (oran 0.10),
     # dolu delik 110 (oran 0.63). 0.80 ikisini de yakalar, plakayı almaz.
-    leke_esik_orani: 0.80
+    blob_threshold_ratio: 0.80
 
     # Boş/dolu ayrımı: lekenin ortalama parlaklığı, plaka yüzeyininkine oranla
     # bu eşiğin altındaysa delik boş (koyu), üstündeyse dolu (vida başı).
@@ -107,12 +107,12 @@ dedektor:
     # Oran yine de korunuyor: alternatifi mutlak gri eşiği ve o aydınlatmaya
     # DAHA duyarlı. Düzeltmenin yönü PR 3'ün konusu ve eşiği uydurulmayacak,
     # `tani.doygunluk_orani` ölçümünden seçilecek.
-    bos_parlaklik_orani: 0.35
+    empty_brightness_ratio: 0.35
 
     # Bu güvenin altındaki tespitler üst katmana bildirilir ama hedef
     # listesine girmez. Güven, şekil ve boyut ölçütlerine ne kadar uyduğundan
     # hesaplanır.
-    asgari_guven: 0.5
+    min_confidence: 0.5
 
   # Teşhis — ÖLÇÜLÜR VE BİLDİRİLİR, HİÇBİR KARARA GİRMEZ.
   #
@@ -120,7 +120,7 @@ dedektor:
   # kameranın gördüğünü görür"). Tek bir eşiği, elemeyi ya da
   # sınıflandırmayı beslemezler; beslemedikleri için de §3 rakamları bu
   # blok eklendiğinde bit düzeyinde kıpırdamadı.
-  tani:
+  diagnostics:
     # Doygunluk oranı: plaka maskesinin yüzde kaçı bu değere DAYANMIŞ.
     #
     # 255 YAZILMADI: gama ve nicemleme sonrası 8-bit sensörler tam 255'e
@@ -132,9 +132,9 @@ dedektor:
     # çıkıyor. Sebebin doygunluk olduğundan şüpheleniliyor ve şüphe
     # ölçülmeden düzeltilmeyecek — bu sayı o ölçümün aletidir. Dedektörün
     # doygunlukta NE YAPTIĞI ayrı bir işin konusu (PR 3).
-    doygunluk_esigi: 250
+    saturation_threshold: 250
 
-eslestirici:
+matcher:
   # Tespit takımını parça modeline oturtan katman (vision/matcher.py).
   # Deliklere kimlik veren yer burasıdır: dedektör isimsiz leke döndürür,
   # eşleştirici "bu leke pim_0_0" der.
@@ -144,55 +144,55 @@ eslestirici:
   # küçük tutulur: yarıçaptan büyük olsaydı komşu deliğe kayan bir eşleşme de
   # kabul edilirdi. Ölçülen tespit sapması 0.082 mm ort / 0.393 mm en kötü;
   # 3 mm bunun ~8 katı, yani gürültüye rahat, komşuya kapalı.
-  azami_artik_m: 0.003
+  max_residual_m: 0.003
 
   # Yaw çözülebilmesi için en az iki nokta gerekir; tek noktadan yönelim
   # çıkmaz. Daha yükseğe çekmek zayıf görüntüde oturtmayı reddettirir.
-  asgari_tespit_sayisi: 2
+  min_detections: 2
 
   # Modeldeki deliklerin en az bu oranı eşleşmezse oturtma reddedilir —
   # "yanlış parça geldi" sinyali budur. 0.6: 6 delikten en az 4'ü bulunmalı.
   # Ayrı bir yanlış-ürün dedektörüne gerek kalmaması bu satır sayesinde.
-  asgari_inlier_orani: 0.6
+  min_inlier_ratio: 0.6
 
   # Hipotez ön elemesi: iki nokta arasındaki mesafe dönmeyle değişmez, bu
   # yüzden mesafeleri uyuşmayan çiftler hiç denenmez. Pay, azami_artik_m'nin
   # bu katıdır — iki uçtaki nokta da kayabileceği için 2.0 doğal sınırdır.
-  hipotez_mesafe_payi_kati: 2.0
+  hypothesis_distance_factor: 2.0
 
   # Belirsizlik: aynı tespitleri BAŞKA deliklere atayan rakip bir çözümün oyu,
   # kazananın bu oranına ulaşırsa kimlik güvenilmez sayılır ve raporlanır.
   # 1.0 = ancak tam eşitlikte belirsiz. Simetrik parçada yönelim önceli
   # yoksa tam olarak bu durum oluşur.
-  belirsizlik_orani: 1.0
+  ambiguity_ratio: 1.0
 
-hedefler:
+targets:
   # Kolun delikleri hangi sırayla dolaşacağı.
   #   model_adi -> tarif dosyasındaki ad sırası (belirlenimci, okunur)
   #   konum     -> dünya x-y sırası
   # Kol yolunu kısaltan bir eniyileme HENÜZ YOK; çevrim süresi ölçülüp
   # değdiği görülünce eklenir, tahminle değil.
-  siralama: model_adi
+  sort_by: model_name
 
-olcum:
+measurement:
   # Bir tespit, gerçek deliğe ancak bu kadar yakınsa "aynı delik" sayılır.
   # DİKKAT: bu bir KALİTE ölçütü değil, EŞLEME ölçütüdür. Gevşek olması
   # kasıtlıdır; sadece "bu tespit hangi deliğe ait" sorusunu cevaplar.
   # Kalite ayrı raporlanır. Bu ikisi karıştırılırsa kötü bir dedektör her
   # tespiti bir deliğe eşleyip iyi görünür.
   # Delik yarıçapının katı olarak verilir.
-  eslesme_yaricap_kati: 1.0
+  match_radius_factor: 1.0
 
   # Kaç tur ölçülecek. Her turda plaka yeni bir rastgele poza ışınlanır.
-  tur_sayisi: 100
+  round_count: 100
 
   # Kabul hedefi (PROJE.md §3). Hata bütçesinden geliyor: 12 mm delik ve
   # ~6 mm pim toplam 3.0 mm radyal boşluk bırakır, bu boşluk tespit hatası
   # ile kol doğruluğu arasında paylaşılır.
-  hedef_ortalama_sapma_mm: 1.0
-  hedef_en_kotu_sapma_mm: 1.5
+  target_mean_error_mm: 1.0
+  target_worst_error_mm: 1.5
 
-dayaniklilik:
+robustness:
   # Dedektörün NEREDE KOPTUĞUNU ölçen aracın ayarları
   # (app/measure_robustness.py). Üretim yolunda okunmaz.
   #
@@ -208,14 +208,14 @@ dayaniklilik:
   # Her şiddet seviyesinde kaç yerleşim denenir. Düşük tutuldu çünkü süpürme
   # altı bozunum x altı seviye demek ve kare başına ~0.57 s (ölçüldü).
   # Aranan şey kesin bir olasılık değil, KOPMA NOKTASININ mertebesi.
-  tur_sayisi: 3
+  round_count: 3
 
   # Kopma ölçütü. Sapma sınırı §3'ün hedefinden gelir (olcum.hedef_*),
   # burada tekrar yazılmaz — iki sayı ayrışırsa hangisinin geçerli olduğu
   # bilinmez. Kaçırılan delik ise tek başına kopmadır: kol o deliğe hiç
   # gitmez ve sapma ölçüsünde bu HİÇ görünmez.
-  azami_kacirilan: 0
-  azami_yanlis_tespit: 0
+  max_missed: 0
+  max_false_detections: 0
 
   # Bu bozunumlarda delik KAYBI beklenen sonuçtur, kusur değil: örtülen ya
   # da kadraj dışına çıkan delik gerçekten görünmüyor ve görünmeyeni
@@ -225,13 +225,13 @@ dayaniklilik:
   #
   # Kaçırılan yine de tabloya yazılır: kaçından kaçının kaybolduğu, kolun
   # o turda kaç deliğe gideceğini söyler.
-  gorunmezlik_bekleniyor: [ortusme, kadraj_kaymasi]
+  invisibility_expected: [occlusion, framing_shift]
 
   # Süpürülen şiddetler. Sıfırıncı (ya da gama için 1.0) seviye REFERANSTIR:
   # bozunumsuz koşu da aynı yoldan geçsin ki karşılaştırma anlamlı olsun.
-  bozunumlar:
+  degradations:
     # En karanlık kenarda kalan parlaklık düşüşü (oran).
-    parlaklik_gradyani: [0.0, 0.2, 0.4, 0.5, 0.6, 0.7, 0.8]
+    brightness_gradient: [0.0, 0.2, 0.4, 0.5, 0.6, 0.7, 0.8]
 
     # Gama üssü; 1.0 = değişiklik yok. İki yön AYRI süpürülür — tek
     # listede karışsalardı "ilk kopmada dur" mantığı anlamını yitirirdi.
@@ -241,41 +241,41 @@ dayaniklilik:
     # ayrı süpürülmesi tam bu yüzden işe yaradı: karartma 4.0'a kadar
     # dayanıyor, aydınlatma 0.6'da kopuyor. Ayrıntı `bos_parlaklik_orani`
     # açıklamasında.
-    gama_karartma: [1.0, 1.5, 2.0, 2.5, 3.0, 4.0]
-    gama_aydinlatma: [1.0, 0.85, 0.7, 0.6, 0.5, 0.4]
+    gamma_darken: [1.0, 1.5, 2.0, 2.5, 3.0, 4.0]
+    gamma_brighten: [1.0, 0.85, 0.7, 0.6, 0.5, 0.4]
 
     # Tepe noktasında eklenen parlaklık (gri seviye, 0-255).
-    parlama: [0, 40, 80, 120, 160, 200]
+    glare: [0, 40, 80, 120, 160, 200]
 
     # Gauss gürültüsünün standart sapması (gri seviye).
-    gauss_gurultusu: [0, 5, 10, 20, 30, 45, 60]
+    gaussian_noise: [0, 5, 10, 20, 30, 45, 60]
 
     # Örtü karesinin kenarı, karenin kısa kenarının oranı olarak.
-    ortusme: [0.0, 0.1, 0.2, 0.3, 0.4, 0.5]
+    occlusion: [0.0, 0.1, 0.2, 0.3, 0.4, 0.5]
 
     # Kadraj kayması METRE cinsindendir ve GÖRÜNTÜYE UYGULANMAZ: parça
     # dünyada kaydırılır. Pikselleri ötelemek, boşalan yere olmayan bir
     # içerik uydurmak olurdu; parçayı gerçekten kadrajın dışına itmek ise
     # kameranın göreceği şeyin ta kendisidir.
-    kadraj_kaymasi: [0.0, 0.02, 0.04, 0.06, 0.08, 0.10]
+    framing_shift: [0.0, 0.02, 0.04, 0.06, 0.08, 0.10]
 
     # Gerçek kameranın üç kusuru (Faz 20). Simülasyon bunların hiçbirini
     # üretmediği için bugüne kadar HİÇ ölçülmediler.
     #
     # Gauss çekirdeğinin sigması (piksel). 0 = yok.
-    bulaniklik: [0.0, 0.5, 1.0, 1.5, 2.0, 3.0]
+    blur: [0.0, 0.5, 1.0, 1.5, 2.0, 3.0]
 
     # JPEG kalite kaybı: kalite = 100 - değer. 0 = yok.
-    jpeg_sikistirma: [0, 20, 40, 60, 80, 90]
+    jpeg_compression: [0, 20, 40, 60, 80, 90]
 
     # Fıçı bükülmesi, -k1. Telefon kameralarında tipik 0.05-0.3.
     # İKİ AYRI SORU: `mercek_bukulmesi` dedektör bükülmeyi BİLMİYOR (kalibrasyon
     # yok); `mercek_bukulmesi_kalibreli` biliyor. İkisi arasındaki fark,
     # iç kalibrasyonun (app/calibrate_intrinsics.py) neye değdiğidir.
-    mercek_bukulmesi: [0.0, 0.05, 0.1, 0.2, 0.3]
-    mercek_bukulmesi_kalibreli: [0.0, 0.05, 0.1, 0.2, 0.3]
+    lens_distortion: [0.0, 0.05, 0.1, 0.2, 0.3]
+    lens_distortion_calibrated: [0.0, 0.05, 0.1, 0.2, 0.3]
 
-ogretme:
+teaching:
   # Öğretme modu (app/teach.py, PROJE.md §2 madde 8): operatör kumpasla
   # ölçtüğünü beyan eder, sistem delik KONUMLARINI ölçer.
 
@@ -286,7 +286,7 @@ ogretme:
   # Kare başına ~0.65 s (macOS, yazılım oluşturucu). Üç tarama pozu × 4 kare
   # = 12 kare, yaklaşık 8 saniye. "10 dakika" bütçesinin yanında ihmal
   # edilebilir; darboğaz operatörün kumpasla ölçmesidir, sistem değil.
-  poz_basina_kare: 4
+  frames_per_pose: 4
 
   # Önizlemenin bakacağı tarama pozu (config/cell.yaml -> tarama.pozlar).
   #
@@ -297,7 +297,7 @@ ogretme:
   # tarama_merkez seçildi çünkü yaw'ı 0 ve plakaya en dik bakan poz o
   # (cell.yaml: ölçek 0.542 mm/piksel, yan pozlarda 0.586). Operatörün
   # kadrajı ve ışığı değerlendireceği kare en az çarpık olan olmalı.
-  onizleme_pozu: tarama_merkez
+  preview_pose: scan_center
 
   # Ölçüm bu sürede bitmezse arayüz vazgeçer ve ölçüm sürecini sonlandırır.
   # Bir kalite eşiği DEĞİL, takılma sınırıdır: ölçülen süre 7.2 s (12 kare,
@@ -310,7 +310,7 @@ ogretme:
   # sıfırlanıyordu, yani sınır mesajlar arası boşluktu ve 12 ilerleme
   # mesajıyla gerçek tavan ~720 saniyeydi. Belge doğruydu, kod düzeltildi
   # (Faz 18 PR 6b, arayuz/isci._suresi_doldu).
-  azami_olcum_suresi_s: 60
+  max_measurement_time_s: 60
 
   # Önizleme bu sürede gelmezse arayüz vazgeçer.
   #
@@ -322,7 +322,7 @@ ogretme:
   # 20 s: ölçülen önizleme süresinin (~2-4 s, kurulum hariç) birkaç katı.
   # Bir kalite eşiği DEĞİL, takılma sınırı. Bu da TOPLAM süredir
   # (azami_olcum_suresi_s'in notu burada da geçerli).
-  azami_onizleme_suresi_s: 20
+  max_preview_time_s: 20
 
   # "Durdur"a basıldıktan sonra yumuşak durdurmanın cevap vermesi için
   # tanınan süre. Aşılırsa arayüz ölçüm sürecini ZORLA sonlandırır
@@ -343,7 +343,7 @@ ogretme:
   # azami_olcum_suresi_s'in (60 s, ölçülen 7.2 s) seçtiği oranın aynısı.
   # Bir kalite eşiği DEĞİL: bu süre dolarsa yumuşak durdurma tutmamış
   # demektir ve süreç zorla sonlandırılır.
-  azami_durdurma_suresi_s: 5.0
+  max_stop_duration_s: 5.0
 
   # Tip atanmayan deliklerin tipi. Arayüzün açılır listesinde de, komut
   # satırının --varsayilan-tip bayrağında da varsayılan budur ve TEK yerde
@@ -353,7 +353,7 @@ ogretme:
   # verilir (skills/targets.py). Varsayılan yanlışlıkla hedef=false bir
   # tip olsaydı öğretilen plakada kol HİÇBİR deliğe gitmezdi ve bu hiçbir
   # yerde hata olarak görünmezdi — senaryo sessizce "0 dokunuş" derdi.
-  varsayilan_delik_tipi: vida
+  default_hole_kind: screw
 
   # Yeni parçaya konacak delik tipi kataloğu. 2026-09-09'a kadar
   # app/teach.py içinde SABİT bir sözlüktü; arayüzün açılır listesi de aynı
@@ -366,10 +366,10 @@ ogretme:
   # Operatör bu listeden seçer, yeni tip yazamaz: tip adı tarife girer ve
   # oradan hedef seçimine (skills/targets.py) bağlanır. Serbest metin,
   # kolun hiç gitmediği bir delik tipini sessizce üretirdi.
-  delik_tipleri:
-    vida:  {hedef: true}
-    pim:   {hedef: false}
-    gecis: {hedef: false}
+  hole_kinds:
+    screw:  {target: true}
+    pin:   {target: false}
+    through: {target: false}
 
   # Bir küme, turların en az bu oranında görülmemişse ATILIR. Tek karede
   # beliren bir yansıma ya da gölge de küme kurar; gerçek delik her turda
@@ -377,7 +377,7 @@ ogretme:
   #
   # 0.8: 12 turun en az 10'unda görülmeli. Kenardaki bir delik bazı tarama
   # pozlarında kadraj dışında kalabildiği için 1.0 değil.
-  asgari_gorulme_orani: 0.8
+  min_sighting_ratio: 0.8
 
   # Kabul eşikleri. ÖLÇÜLDÜKTEN sonra yazıldı (Faz B, B3) — ölçüm günlüğü:
   #   3 tarama pozu × 4 kare = 12 tur, 6 delik, elenen küme 0
@@ -389,7 +389,7 @@ ogretme:
   #
   # Eşiklerin görevi "öğretme iyi mi" demek değil, BOZULMAYI yakalamaktır;
   # o yüzden ölçülenin birkaç katıdırlar. İyi olup olmadığı §3'te tartışılır.
-  esikler:
+  thresholds:
     # Turların ortalamadan RMS uzaklığı. Büyükse sebep titreşim, kötü
     # aydınlatma ya da kayan parçadır — ortalama almak onu gizler.
     #
@@ -397,7 +397,7 @@ ogretme:
     # (1.5 mm) ve bu keyfi değil: kümeleme tek geçişlidir, saçılma eşiğin
     # yarısını aşarsa tek bir delik ölçümlerin geliş sırasına göre birden
     # çok kümeye bölünebilir (vision/teaching.py, birlestir docstring'i).
-    azami_sacilma_mm: 0.5
+    max_spread_mm: 0.5
 
     # PLAKA BOYU ÇAPRAZ KONTROLÜ (Faz 18 PR 5). Beyan edilen boy ile karede
     # bulunan en büyük konturun ORANINA bakılır — farkına değil, çünkü 10 kat
@@ -410,7 +410,7 @@ ogretme:
     # şart: ölçülen kontur plakanın kendisi değil, perspektifte görünen ve
     # eşiklemeyle kenarları biraz şişmiş hâlidir. Dar bir aralık, ondalık
     # hatasını tam yakalaması gereken yerde kaçırırdı.
-    boyut_orani_toleransi: 0.25
+    size_ratio_tolerance: 0.25
 
     # Beyanın konturla "uyuştuğu" sayılan aralık: 0.85x - 1.15x. Bu dal
     # operatöre beyanın SORUN OLMADIĞINI söyler ve onu kadraja/ışığa yollar;
@@ -419,7 +419,7 @@ ogretme:
     # Çap kontrolünün (azami_cap_farki_mm) sistematik %11 şişmeye karşı
     # gevşek tutulmasıyla aynı sebep: plaka konturu da alan tabanlı bir
     # eşiklemeden çıkıyor ve birkaç piksel şişik.
-    boyut_uyum_toleransi: 0.15
+    size_match_tolerance: 0.15
 
     # Ölçülen çap ile operatörün kumpas değeri arasındaki fark. Çapraz
     # kontrol: uyuşmuyorsa ya masada yanlış parça var ya ölçek yanlış.
@@ -435,13 +435,13 @@ ogretme:
     #
     # Çapın tarife GİRMEDİĞİNİ hatırlamak önemli: oraya operatörün kumpas
     # değeri yazılır. Bu sayı yalnızca uyarı üretir.
-    azami_cap_farki_mm: 2.5
+    max_diameter_difference_mm: 2.5
 
     # Bu sayının altında delik bulunduysa öğretme reddedilir. Tek delikten
     # yönelim çözülemez; eşleştirici çalışamaz (common/part_model.py).
-    asgari_delik: 2
+    min_holes: 2
 
-kalite:
+quality:
   # Kalite hükmü (skills/quality.py): parçanın GEÇTİ / KALDI / TEKRAR BAK
   # kararı. Dedektör ölçer, eşleştirici kimlik verir, hüküm buradaki
   # toleranslardan çıkar. Hiçbiri piksel değildir; hepsi milimetredir.
@@ -459,29 +459,29 @@ kalite:
   # ALTINDA olmalıdır, yoksa kaymış delik hiç kayma değil "yok" görünür.
   # Bu bir ÜRÜN kararıdır (hangi kayma kabul edilir), ölçüm değil; gürültünün
   # (0.174 mm) yaklaşık 1.7 katı seçildi.
-  azami_kayma_m: 0.0003
+  max_shift_m: 0.0003
 
   # Dedektörün ölçtüğü çap, gerçek çaptan SİSTEMATİK büyük çıkıyor: leke
   # eşiği deliğin kenarındaki gölgeyi de içine alıyor (13.32 / 12 = 1.11).
   # Çap bu katsayıyla düzeltilip beyan edilenle karşılaştırılır; yoksa %11'lik
   # sabit sapma, toleransın büyük kısmını yer ve sağlam delik kusura yaklaşır.
-  cap_olcum_katsayisi: 1.11
+  diameter_measurement_factor: 1.11
 
   # Düzeltilmiş çapın beyan edilenden azami göreli sapması (0.05 = %5).
   # Sağlam parçada ölçülen yayılım -1.1% .. +2.3% idi.
-  azami_cap_sapmasi_orani: 0.05
+  max_diameter_error_ratio: 0.05
 
   # Aynı çaptaki deliklerin ortancası referans alınır; bulanıklık gibi her
   # deliği aynı oranda şişiren bozulma sağlam parçayı reddettirmesin. Grupta
   # en az bu kadar delik yoksa ortanca güvenilmez, mutlak çapa düşülür.
-  cap_es_asgari_sayisi: 3
+  min_diameter_peers: 3
 
   # Katsayılı mutlak çapa göre GEVŞEK sınır. İki işe yarar: bütün delikler
   # birden yanlış delinmişse komşu karşılaştırması bunu göremez, bu sınır
   # görür; grubunda komşusu olmayan tek delik için (ör. tek pimli delik) tek
   # sınırdır. Yukarıdaki 0.05 yalnız komşu ortancasına karşı geçerlidir.
   # Geniş tutuldu çünkü bulanıklık her deliği şişirir.
-  azami_mutlak_cap_sapmasi_orani: 0.25
+  max_absolute_diameter_error_ratio: 0.25
 
   # Plakanın bu orandan fazlası beyaza dayanmışsa hüküm TEKRAR BAK olur.
   # ÖLÇÜLDÜ (simülasyon, 8 kare/koşul): doygunluk sağlam görüntüde, gürültü,
@@ -489,40 +489,40 @@ kalite:
   # (parlama 60: 0, parlama 80: %1.3-5.4, parlama 120: %20-37). Parlama 80'de
   # boş pim deliği pimli göründü ve parçanın %20'sine yanlışlıkla GEÇTİ
   # denmişti. Eşik sıfırın hemen üstünde.
-  azami_doygunluk_orani: 0.005
+  max_saturation_ratio: 0.005
 
   # Delik kusurlarının (kayma / çap / yanlış içerik) bu oranı ya da fazlası
   # BİRDEN görülürse sebep parça değil ölçümdür: hüküm TEKRAR BAK olur.
   # 0.5 = altı delikten üçü. Bulanıklık 3 pikselde bütün boş delikler dolu
   # okundu; kalibrasyonsuz mercekte yarısı kaymış göründü (ölçüldü).
-  genel_sapma_orani: 0.5
+  global_error_ratio: 0.5
 
   # Tipe göre deliğin İÇİNİN beklenen durumu. bos: karanlık, içi boş.
   # dolu: parlak, içinde pim ya da vida başı var. Pim deliğinde pim
   # TAKILI olmalı; vida deliği vidalanmayı bekliyor, boş olmalı.
-  beklenen_durum:
-    vida: bos
-    pim: dolu
-    gecis: bos
+  expected_state:
+    screw: empty
+    pin: filled
+    through: empty
 
   # Kayıp bir model deliğinin yakınında eşleşmemiş bir leke varsa delik
   # "açılmamış" değil "kaymış" sayılır; bu, aramanın yarıçapıdır.
-  kayip_arama_yaricapi_m: 0.006
+  missing_search_radius_m: 0.006
 
   # `app/measure_quality.py --tarama` bu koşulları sırayla koşar: bozulmuş
   # görüntüde kalite hükmü hâlâ doğru mu? Her koşul tek satır özet verir.
   # Şiddetler dayaniklilik.bozunumlar ile aynı birimdedir.
-  bozunum_taramasi:
-    - {ad: gauss_gurultusu, siddet: 10}
-    - {ad: gauss_gurultusu, siddet: 20}
-    - {ad: gauss_gurultusu, siddet: 30}
-    - {ad: bulaniklik, siddet: 1.5}
-    - {ad: bulaniklik, siddet: 3.0}
-    - {ad: jpeg_sikistirma, siddet: 60}
-    - {ad: jpeg_sikistirma, siddet: 90}
-    - {ad: mercek_bukulmesi, siddet: 0.1}
-    - {ad: mercek_bukulmesi_kalibreli, siddet: 0.1}
-    - {ad: mercek_bukulmesi_kalibreli, siddet: 0.3}
-    - {ad: gama_aydinlatma, siddet: 0.8}
-    - {ad: parlaklik_gradyani, siddet: 0.4}
-    - {ad: parlama, siddet: 80}
+  degradation_sweep:
+    - {name: gaussian_noise, severity: 10}
+    - {name: gaussian_noise, severity: 20}
+    - {name: gaussian_noise, severity: 30}
+    - {name: blur, severity: 1.5}
+    - {name: blur, severity: 3.0}
+    - {name: jpeg_compression, severity: 60}
+    - {name: jpeg_compression, severity: 90}
+    - {name: lens_distortion, severity: 0.1}
+    - {name: lens_distortion_calibrated, severity: 0.1}
+    - {name: lens_distortion_calibrated, severity: 0.3}
+    - {name: gamma_brighten, severity: 0.8}
+    - {name: brightness_gradient, severity: 0.4}
+    - {name: glare, severity: 80}

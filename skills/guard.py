@@ -15,7 +15,7 @@ başlamamak, ölçülebilen tek garantidir.
 
 --- İKİ SINIF ÇİFT, ÇÜNKÜ TEMAS GÖREVİN KENDİSİ ---
 
-`inis_derinligi_m: 0.0` — uç plaka yüzeyine DOKUNUR (§2, vida sıkılmıyor).
+`descent_depth_m: 0.0` — uç plaka yüzeyine DOKUNUR (§2, vida sıkılmıyor).
 Yani tek bir "boşluk ≥ pay" kuralı yazılamaz:
 
   1. HİÇ DEĞMEMELİ — uzuv↔mobilya, uzuv↔uzuv, braket↔her şey, alet↔masa.
@@ -64,7 +64,7 @@ class AllowedHole:
         alet çapı  16 mm  -> yarıçap 8.0 mm
 
     Yani UÇ DELİĞE SIĞMIYOR ve sığmaması doğru: §2 vida sıkmıyor, uç delik
-    AĞZINDA duruyor (`inis_derinligi_m: 0.0`). Formül negatif yarıçap verip
+    AĞZINDA duruyor (`descent_depth_m: 0.0`). Formül negatif yarıçap verip
     muafiyeti tamamen kapatıyordu ve koruma her inişi reddediyordu.
 
     Doğru ölçüt ucun NEREDE değdiğidir: alet ekseni deliğin ağzının içinde
@@ -135,12 +135,12 @@ class Guard:
         robot_cfg: dict[str, Any],
         cell_cfg: dict[str, Any],
     ) -> Optional["Guard"]:
-        """Ayardan kurar; `carpisma.etkin` kapalıysa None döner.
+        """Ayardan kurar; `collision.enabled` kapalıysa None döner.
 
         None dönmesi "koruma yok" demektir ve çağıran bunu bilerek karşılar:
         korumanın sessizce devre dışı kalması, olmamasından kötüdür.
         """
-        collision_cfg = settings.if_present(robot_cfg, "carpisma")
+        collision_cfg = settings.if_present(robot_cfg, "collision")
         if collision_cfg is None:
             # AYAR BÖLÜMÜ HİÇ YOK. `varsa()` sessizce None döndüğü için bu,
             # bölüm silindiğinde de ADI YANLIŞ YAZILDIĞINDA da aynı sonucu
@@ -151,49 +151,49 @@ class Guard:
             log.warning(
                 _logger,
                 "koruma_kurulamadi",
-                reason="carpisma_bolumu_yok",
+                reason="no_collision_section",
                 effect="hareketler korumasiz kosacak",
             )
             return None
-        if not bool(settings.if_present(collision_cfg, "etkin", True)):
+        if not bool(settings.if_present(collision_cfg, "enabled", True)):
             # Bilinçli kapatma. Yine de loglanır: hangi ölçümün korumasız
             # alındığı sonradan sorulacak bir sorudur.
             log.warning(
                 _logger,
                 "koruma_kapali",
-                reason="carpisma.etkin=false",
+                reason="collision.enabled=false",
                 effect="hareketler korumasiz kosacak",
             )
             return None
 
-        tool_path = settings.if_present(cell_cfg, "alet.tanim_dosyasi")
+        tool_path = settings.if_present(cell_cfg, "tool.definition_file")
         model = collision.ArmModel.from_settings(
-            settings.load(str(settings.get(robot_cfg, "robot.tasarim_dosyasi"))),
+            settings.load(str(settings.get(robot_cfg, "robot.design_file"))),
             settings.load(str(tool_path)) if tool_path else None,
         )
 
-        base = _pose_from_settings(settings.get(cell_cfg, "hucre.robot_tabani_dunyada"))
+        base = _pose_from_settings(settings.get(cell_cfg, "cell.robot_base_in_world"))
         furniture = [
             collision.Box.from_pose(
-                str(settings.get(box, "ad")),
+                str(settings.get(box, "name")),
                 frames.express_in_frame(
-                    _pose_from_settings(settings.get(box, "poz_dunyada")), base
+                    _pose_from_settings(settings.get(box, "pose_in_world")), base
                 ),
-                settings.get(box, "boyut_m"),
+                settings.get(box, "size_m"),
             )
-            for box in settings.if_present(cell_cfg, "hucre.kutular", [])
+            for box in settings.if_present(cell_cfg, "cell.boxes", [])
         ]
 
         return cls(
             model=model,
             furniture=furniture,
-            margin_m=float(settings.get(collision_cfg, "koruma_payi_m")),
-            sampling_step_m=float(settings.get(collision_cfg, "model_ornekleme_adimi_m")),
-            joint_step_rad=float(settings.get(collision_cfg, "eklem_ara_nokta_araligi_rad")),
+            margin_m=float(settings.get(collision_cfg, "guard_margin_m")),
+            sampling_step_m=float(settings.get(collision_cfg, "model_sampling_step_m")),
+            joint_step_rad=float(settings.get(collision_cfg, "joint_waypoint_spacing_rad")),
             mount_box_name=settings.if_present(
-                cell_cfg, "hucre.robot_tabani_dunyada.monte_edildigi_kutu"
+                cell_cfg, "cell.robot_base_in_world.mounted_on_box"
             ),
-            start_angles=settings.get(robot_cfg, "robot.baslangic_eklem_acilari_rad"),
+            start_angles=settings.get(robot_cfg, "robot.start_joint_angles_rad"),
         )
 
     @property
@@ -220,7 +220,7 @@ class Guard:
         if part_pose_in_base is None or size_m is None:
             self._part = None
             return
-        self._part = collision.Box.from_pose("parca", part_pose_in_base, size_m)
+        self._part = collision.Box.from_pose("part", part_pose_in_base, size_m)
 
     def _obstacles(self) -> list[collision.Box]:
         return self._furniture + ([self._part] if self._part is not None else [])
@@ -235,7 +235,7 @@ class Guard:
         Sürücü bütün eklemleri aynı anda hedefe sürüyor (POSITION_CONTROL),
         yani izlenen yol eklem uzayında düze yakındır. Ara nokta sayısı en çok
         oynayan eklemden çıkar: hiçbir eklem iki ara nokta arasında
-        `eklem_ara_nokta_araligi_rad`'dan fazla dönmez.
+        `joint_waypoint_spacing_rad`'dan fazla dönmez.
         """
         if target_angles is None:
             raise DriverError("koruma cozumsuz bir hedefe yol kuramaz")
@@ -287,16 +287,16 @@ class Guard:
     ) -> bool:
         """Bu yaklaşma görevin kendisi mi — yani alet, İZİNLİ DELİĞİN içinde mi.
 
-        Yalnız `alet <-> parca` çifti için geçerlidir ve yalnız aletin ucu
+        Yalnız `tool <-> part` çifti için geçerlidir ve yalnız aletin ucu
         deliğin silindirinde kalıyorsa. Alet plakanın başka bir yerine
         yaklaşıyorsa (oturtma kaymış, hedef dolu yüzeye düşmüş) bu False
         döner ve hareket reddedilir — korumanın kör noktası tam burasıydı.
         """
         if allowed_hole is None:
             return False
-        if {"alet", "parca"} != {part.strip() for part in pair.split("<->")}:
+        if {"tool", "part"} != {part.strip() for part in pair.split("<->")}:
             return False
-        tool = bodies.get("alet")
+        tool = bodies.get("tool")
         if tool is None:
             return False
         # Ucun (segmentin plakaya bakan ucu) delik eksenine yatay uzaklığı.
@@ -366,7 +366,7 @@ def target_configuration(
 
 
 def _pose_from_settings(record: dict[str, Any]) -> Pose:
-    return Pose.from_rpy(settings.get(record, "konum_m"), settings.get(record, "rpy_rad"))
+    return Pose.from_rpy(settings.get(record, "position_m"), settings.get(record, "rpy_rad"))
 
 
 @dataclass(frozen=True)

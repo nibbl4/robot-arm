@@ -2,7 +2,7 @@
 
 Pencere artık "tek parça" değil: kabuk sabit durur, içine SAYFALAR takılır.
 Bugün iki sayfa var (Denetim, Olaylar); yeni sayfa eklemek kabuğa dokunmaz:
-`Sayfa`dan bir sınıf yazılır, `operator.hmi.sayfalar` listesine adı eklenir,
+`Sayfa`dan bir sınıf yazılır, `operator.hmi.pages` listesine adı eklenir,
 alt gezintide düğmesi kendiliğinden çıkar. Çalışmayan sayfa için düğme
 KONMAZ (sahte ekran yok).
 
@@ -36,11 +36,11 @@ from common import settings
 
 #: İkon dosyalarının yeri (depo kökünden `assets/ikon`). Qt'nin göreli yol
 #: tuzağına (ui/fonts.py) düşmemek için mutlak yola çevrilir.
-ICON_DIRECTORY = Path(__file__).resolve().parent.parent / "assets" / "ikon"
+ICON_DIRECTORY = Path(__file__).resolve().parent.parent / "assets" / "icons"
 
 
 def icon_pixmap(name: str, color: str, px: int) -> QPixmap:
-    """`assets/ikon/<ad>.svg` dosyasını verilen renkle çizer.
+    """`assets/icons/<ad>.svg` dosyasını verilen renkle çizer.
 
     Çizgi ikonlar `currentColor` ile yazılı; rengi YÜKLERKEN yazıyoruz, böylece
     ikon rengi de temadan gelir ve koyu/açık temada ayrı dosya gerekmez.
@@ -71,7 +71,7 @@ def set_tone(part: QWidget, tone: str) -> None:
     göre renklenen çocuk etiketler eski renkte kalıyordu (ölçüldü: "KALDI"
     kırmızı zeminde gri yazıyla çıktı).
     """
-    part.setProperty("ton", tone)
+    part.setProperty("tone", tone)
     for w in (part, *part.findChildren(QWidget)):
         st = w.style()
         st.unpolish(w)
@@ -96,22 +96,22 @@ class Indicator(QWidget):
         fill_color.fillRect(self.rect(), self._color)
 
 
-def panel_yap(
+def make_panel(
     hmi_cfg: Mapping[str, Any], title_text: str, camera: bool = False
 ) -> tuple[QFrame, QVBoxLayout, QLabel]:
     """Başlık satırlı bir bölme: (çerçeve, gövde yerleşimi, meta etiketi).
 
-    Üstte ince MAVİ çizgi (`olcu.panel_cizgi_px`), başlık normal harfle; gölge,
+    Üstte ince MAVİ çizgi (`dimensions.panel_line_px`), başlık normal harfle; gölge,
     gradyan ve büyük köşe yok. Gövdeye yerleşim üzerinden widget eklenir.
     """
     border = QFrame()
-    border.setObjectName("kameraPanel" if camera else "panel")
+    border.setObjectName("cameraPanel" if camera else "panel")
     vertical = QVBoxLayout(border)
     vertical.setContentsMargins(0, 0, 0, 0)
     vertical.setSpacing(0)
     box = QFrame()
-    box.setObjectName("kameraBaslik" if camera else "panelBaslik")
-    box.setFixedHeight(int(settings.get(hmi_cfg, "olcu.panel_baslik_px")))
+    box.setObjectName("cameraTitle" if camera else "panelTitle")
+    box.setFixedHeight(int(settings.get(hmi_cfg, "dimensions.panel_header_px")))
     h = QHBoxLayout(box)
     h.setContentsMargins(12, 0, 12, 0)
     h.addWidget(QLabel(title_text))
@@ -128,7 +128,7 @@ class Page(QWidget):
     """Kabuğa takılan bir sayfa.
 
     `anahtar`: ayardaki ad ve gezinti kimliği. `baslik`: gezinti etiketi.
-    `ikon`: `assets/ikon/<ikon>.svg`. `eylemler`: sayfa açıkken alt çubuğun
+    `ikon`: `assets/icons/<ikon>.svg`. `eylemler`: sayfa açıkken alt çubuğun
     sağındaki eylem bölgesinde görünen düğmeler (yoksa bölge boş kalır).
     """
 
@@ -155,8 +155,8 @@ class AlarmCounter(QPushButton):
 
     def __init__(self, icon_name: str, tone: str, label: str, parent: Optional[QWidget] = None):
         super().__init__(parent)
-        self.setObjectName("alarmSayac")
-        self.setProperty("ton", tone)
+        self.setObjectName("alarmCounter")
+        self.setProperty("tone", tone)
         self.setFlat(True)
         self.setCursor(Qt.PointingHandCursor)
         self.setFocusPolicy(Qt.NoFocus)
@@ -168,7 +168,7 @@ class AlarmCounter(QPushButton):
 
     def set_value(self, quantity: int) -> None:
         self.setText(str(quantity))
-        self.setProperty("bos", quantity == 0)
+        self.setProperty("empty", quantity == 0)
         st = self.style()
         st.unpolish(self)
         st.polish(self)
@@ -189,9 +189,9 @@ class TopBar(QFrame):
         parent: Optional[QWidget] = None,
     ) -> None:
         super().__init__(parent)
-        self.setObjectName("bant")
-        dimension = lambda name: int(settings.get(hmi_cfg, f"olcu.{name}"))  # noqa: E731
-        self.setFixedHeight(dimension("bant_px"))
+        self.setObjectName("bar")
+        dimension = lambda name: int(settings.get(hmi_cfg, f"dimensions.{name}"))  # noqa: E731
+        self.setFixedHeight(dimension("bar_px"))
         h = QHBoxLayout(self)
         h.setContentsMargins(0, 0, 16, 0)
         h.setSpacing(0)
@@ -205,15 +205,15 @@ class TopBar(QFrame):
 
         # Makine durumu: bandın en sol, en belirgin yeri.
         self.status_area = QFrame()
-        self.status_area.setObjectName("durumAlani")
-        self.status_area.setFixedWidth(dimension("durum_alani_px"))
+        self.status_area.setObjectName("statusArea")
+        self.status_area.setFixedWidth(dimension("status_area_px"))
         d = QVBoxLayout(self.status_area)
         d.setContentsMargins(18, 0, 12, 0)
         d.setSpacing(1)
         d.addStretch(1)
-        self.machine_word = label("", "durumKelime")
+        self.machine_word = label("", "statusWord")
         self.machine_word.setAccessibleName("Makine durumu")
-        self.machine_detail = label("", "durumAlt")
+        self.machine_detail = label("", "statusSub")
         d.addWidget(self.machine_word)
         d.addWidget(self.machine_detail)
         d.addStretch(1)
@@ -222,8 +222,8 @@ class TopBar(QFrame):
         identity = QVBoxLayout()
         identity.setSpacing(1)
         identity.addStretch(1)
-        identity.addWidget(label(cell_name, "bantBaslik"))
-        self.mode_label = label(mode_name, "bantIkincil")
+        identity.addWidget(label(cell_name, "barTitle"))
+        self.mode_label = label(mode_name, "barSecondary")
         identity.addWidget(self.mode_label)
         identity.addStretch(1)
         identity_box = QWidget()
@@ -235,43 +235,43 @@ class TopBar(QFrame):
         # Mesaj alanı: üst bandın ortasında, beyaz alan (referanstaki "görev"
         # kutusu gibi). Ayrı bir şerit değil, bandın parçası.
         self.message_box = QFrame()
-        self.message_box.setObjectName("mesaj")
-        self.message_box.setFixedHeight(dimension("bant_px") - 20)
+        self.message_box.setObjectName("message")
+        self.message_box.setFixedHeight(dimension("bar_px") - 20)
         mode_layout = QHBoxLayout(self.message_box)
         mode_layout.setContentsMargins(14, 0, 14, 0)
-        self.message_text = label("", "mesajMetin")
+        self.message_text = label("", "messageText")
         self.message_text.setAccessibleName("Durum mesajı")
         self.message_text.setWordWrap(True)
         mode_layout.addWidget(self.message_text, 1)
         h.addWidget(self.message_box, 1)
         h.addSpacing(18)
 
-        self.camera_lamp = Indicator(dimension("lamba_px"))
+        self.camera_lamp = Indicator(dimension("lamp_px"))
         h.addWidget(self.camera_lamp)
         h.addSpacing(8)
-        h.addWidget(label("Kamera", "bantDeger"))
+        h.addWidget(label("Kamera", "barValue"))
         h.addSpacing(16)
-        h.addWidget(self._separator(dimension("bant_px")))
+        h.addWidget(self._separator(dimension("bar_px")))
         h.addSpacing(10)
 
         # Alarm sayaçları: olay kaydındaki gerçek sayılar.
-        self.alarm_bad = AlarmCounter("hata", "kotu", "Kusur ve hata")
-        self.alarm_caution = AlarmCounter("uyari", "dikkat", "Tekrar bakılacak")
-        self.alarm_info = AlarmCounter("bilgi", "bilgi", "Bilgi")
+        self.alarm_bad = AlarmCounter("error", "bad", "Kusur ve hata")
+        self.alarm_caution = AlarmCounter("warning", "caution", "Tekrar bakılacak")
+        self.alarm_info = AlarmCounter("info", "info", "Bilgi")
         for s in (self.alarm_bad, self.alarm_caution, self.alarm_info):
             s.clicked.connect(self.alarm_requested)
             h.addWidget(s)
         h.addSpacing(10)
-        h.addWidget(self._separator(dimension("bant_px")))
+        h.addWidget(self._separator(dimension("bar_px")))
         h.addSpacing(16)
 
         # Saat iki satır: saat ve tarih (tek satır bandı şişiriyordu).
         time_value = QVBoxLayout()
         time_value.setSpacing(1)
         time_value.addStretch(1)
-        self.clock_label = label("", "bantDeger", mono=True)
+        self.clock_label = label("", "barValue", mono=True)
         self.clock_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        self.date_label = label("", "bantIkincil", mono=True)
+        self.date_label = label("", "barSecondary", mono=True)
         self.date_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         time_value.addWidget(self.clock_label)
         time_value.addWidget(self.date_label)
@@ -283,7 +283,7 @@ class TopBar(QFrame):
     @staticmethod
     def _separator(bar_px: int) -> QFrame:
         a = QFrame()
-        a.setObjectName("bantAyirici")
+        a.setObjectName("barSeparator")
         a.setFixedSize(1, bar_px - 28)
         return a
 
@@ -305,8 +305,8 @@ class BottomNav(QFrame):
 
     def __init__(self, hmi_cfg: Mapping[str, Any], parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
-        self.setObjectName("gezinti")
-        self.setFixedHeight(int(settings.get(hmi_cfg, "olcu.gezinti_px")))
+        self.setObjectName("nav")
+        self.setFixedHeight(int(settings.get(hmi_cfg, "dimensions.nav_px")))
         self._h = QHBoxLayout(self)
         self._h.setContentsMargins(8, 0, 12, 0)
         self._h.setSpacing(2)
@@ -317,7 +317,7 @@ class BottomNav(QFrame):
         self._h.addStretch(1)
 
         self.action_area = QFrame()
-        self.action_area.setObjectName("eylemBolgesi")
+        self.action_area.setObjectName("actionArea")
         eh = QHBoxLayout(self.action_area)
         eh.setContentsMargins(0, 0, 0, 0)
         eh.setSpacing(10)
@@ -325,16 +325,16 @@ class BottomNav(QFrame):
         self._h.addWidget(self.action_area)
         self._button_order = 0
 
-    def add_page(self, page: Page, normal_renk: str, selected_color: str, icon_px: int) -> None:
+    def add_page(self, page: Page, normal_color: str, selected_color: str, icon_px: int) -> None:
         button = QToolButton()
-        button.setObjectName("gezintiTus")
+        button.setObjectName("navKey")
         button.setText(page.title_text)
         button.setCheckable(True)
         button.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
         button.setFocusPolicy(Qt.NoFocus)
         button.setAccessibleName(f"{page.title_text} sayfası")
         icon = QIcon()
-        icon.addPixmap(icon_pixmap(page.icon, normal_renk, icon_px), QIcon.Normal, QIcon.Off)
+        icon.addPixmap(icon_pixmap(page.icon, normal_color, icon_px), QIcon.Normal, QIcon.Off)
         icon.addPixmap(icon_pixmap(page.icon, selected_color, icon_px), QIcon.Normal, QIcon.On)
         button.setIcon(icon)
         button.setIconSize(QSize(icon_px, icon_px))

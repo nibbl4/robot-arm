@@ -18,32 +18,32 @@ from driver.base import Pose
 
 # --- başarısızlık sebepleri ---------------------------------------------
 
-REASON_OK = "tamam"
-REASON_IK_UNSOLVABLE = "ik_cozumsuz"
-REASON_LIMIT_VIOLATION = "limit_ihlali"
-REASON_TIMEOUT = "zaman_asimi"
-REASON_DRIVER_ERROR = "surucu_hatasi"
-REASON_NOT_REACHED = "varilamadi"
-REASON_NO_DETECTION = "tespit_yok"
-REASON_INVALID_FIT = "oturtma_gecersiz"
-REASON_NO_TARGET = "hedef_yok"
-REASON_COULD_NOT_RETRACT = "kalkamadi"
+REASON_OK = "ok"
+REASON_IK_UNSOLVABLE = "ik_unsolvable"
+REASON_LIMIT_VIOLATION = "limit_violation"
+REASON_TIMEOUT = "timeout"
+REASON_DRIVER_ERROR = "driver_error"
+REASON_NOT_REACHED = "not_reached"
+REASON_NO_DETECTION = "no_detection"
+REASON_INVALID_FIT = "invalid_fit"
+REASON_NO_TARGET = "no_target"
+REASON_COULD_NOT_RETRACT = "could_not_retract"
 
 # Koruma (Faz 10 adım 3) hareketi BAŞLAMADAN reddetti: taranan yolun bir ara
 # noktasında bir çift, payın altına iniyordu. Kol hiç kıpırdamadı.
-REASON_COLLISION_RISK = "carpisma_riski"
+REASON_COLLISION_RISK = "collision_risk"
 
 # Operatör hareketin ORTASINDA durdurdu (Faz 11). Bir arıza değil bir
 # KARARDIR ve öyle raporlanır: kol durduruldu, alet güvenli yüksekliğe
 # çekildi, tur orada bitti. `atla_devam_et` bu sebepte uygulanmaz — operatör
 # durdurduktan sonra bir sonraki deliğe gitmek tuşun anlamını yok ederdi
 # (skills/tour.py).
-REASON_OPERATOR_STOPPED = "operator_durdurdu"
+REASON_OPERATOR_STOPPED = "stopped_by_operator"
 
 # Uç plakaya bütçeden fazla bastırdı. Koruma bunu ÖNCEDEN göremez (bastırma
 # hareket sırasında oluşur); iniş bittikten sonra ölçülen dikey sapma
 # bütçeyle karşılaştırılır. Bir sonraki deliğe geçmeden görünür olsun diye.
-REASON_PRESS_BUDGET = "bastirma_butcesi_asildi"
+REASON_PRESS_BUDGET = "press_budget_exceeded"
 
 
 @dataclass(frozen=True)
@@ -105,7 +105,7 @@ class TouchResult:
 class ScanResult:
     """Bir tarama turunun sonucu: hedef listesi ve nasıl elde edildiği.
 
-    kare / kamera_pozu_dunyada: kararın çıktığı GÖRÜNTÜ ve o anki kamera pozu.
+    kare / camera_pose_in_world: kararın çıktığı GÖRÜNTÜ ve o anki kamera pozu.
         Sunum verisi değil, kararın girdisidir — "sistem neye bakarak böyle
         dedi" sorusunun cevabı. Operatör ekranı tespitleri bu karenin üstüne
         çizer (app/screen.py) ve bir sapma büyüdüğünde bakılacak ilk yer

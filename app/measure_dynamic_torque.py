@@ -28,7 +28,7 @@ koşulabiliyor.
 
 --- NE ÖLÇER ---
 
-`limitler.kuvvet_pay_orani` süpürülür ve her değer için üç sayı raporlanır:
+`limits.force_margin_ratio` süpürülür ve her değer için üç sayı raporlanır:
 
     J2 doyum oranı     iniş boyunca uygulanan motor torkunun tavana dayandığı
                        örneklerin payı — MEKANİZMA
@@ -42,11 +42,11 @@ söylemez; aşma tek başına bedeli söyler ama sebebini değil.
 
 --- İKİ SÜPÜRME EKSENİ VAR VE FARKLARI FİZİKSELDİR (2026-09-07, Faz 12 adım 0c) ---
 
-`--margin`  `limitler.kuvvet_pay_orani`'nı değiştirir: torku HIZDAN BAĞIMSIZ
+`--margin`  `limits.force_margin_ratio`'nı değiştirir: torku HIZDAN BAĞIMSIZ
          artırır. Fiziksel karşılığı "daha büyük motor almak"tır ve bedeli
          para, kütle, akım ve ısıdır — hiçbiri bu araçta görünmez.
 
-`--ratio` `tahrik.reduksiyon`'u değiştirir: torku artırırken hızı AYNI ORANDA
+`--ratio` `drive.gear_ratio`'u değiştirir: torku artırırken hızı AYNI ORANDA
          düşürür. Fiziksel karşılığı "aynı motoru daha çok redüksiyonla
          sürmek"tir ve bedeli hızdır — bu araçta GÖRÜNÜR.
 
@@ -124,7 +124,7 @@ class TorqueReader(ProductionReader):
 
     TAVAN BURADA YENİDEN HESAPLANIR, sürücünün özel alanından okunmaz:
     URDF'in eklem başına `effort` değeri (getJointInfo[10]) çarpı ayardaki
-    `kuvvet_pay_orani`. Kural sim/pybullet_driver.py'deki ile aynı satırdır;
+    `force_margin_ratio`. Kural sim/pybullet_driver.py'deki ile aynı satırdır;
     ikinci kez yazılmasının sebebi, ölçüm aracının sürücünün içine uzanmaması
     (app/measure_collision.py'deki "gövde ADIYLA bulunur" ilkesi). Ayrışma
     ihtimali _kendini_sina() ile kapatılır.
@@ -236,7 +236,7 @@ class SaturationMeasurement:
         gösteriyordu.
 
         Birleştirme ölçütü bir ZAMAN SABİTİ DEĞİL, fiziksel bir uzunluktur:
-        varış konum toleransı (`hareket.konum_tolerans_m`). İki dalışın yatay
+        varış konum toleransı (`motion.position_tolerance_m`). İki dalışın yatay
         yeri o toleransın içindeyse kol AYNI komutlanan noktadadır, yani aynı
         iniştir. Ayrı deliklere ait dalışlar delik aralığı kadar uzaktır ve
         hiçbir zaman birleşmez.
@@ -308,18 +308,18 @@ def target_height_m(
     Türetilen sayı koşu sonunda gerçek hedeflere karşı SINANIR
     (`_hedefi_dogrula`); ayrışırsa ölçüm durur.
     """
-    surface_m = float(settings.get(cell_cfg, "hucre.calisma_yuzeyi_yuksekligi_m"))
-    thickness_m = float(settings.get(part_cfg, "parca.govde.boyut_m")[2])
+    surface_m = float(settings.get(cell_cfg, "cell.work_surface_height_m"))
+    thickness_m = float(settings.get(part_cfg, "part.body.size_m")[2])
     touch_cfg = _touch_setting(scenario_cfg)
-    descent_depth_m = float(settings.get(touch_cfg, "inis_derinligi_m"))
+    descent_depth_m = float(settings.get(touch_cfg, "descent_depth_m"))
     return surface_m + thickness_m - descent_depth_m
 
 
 def _touch_setting(scenario_cfg: dict[str, Any]) -> dict[str, Any]:
     """Tarifteki `dokun` adımının ayarı — app/measure_torque.py ile aynı arama."""
-    for step in settings.get(scenario_cfg, "senaryo.adimlar"):
-        at_each_target = settings.if_present(step, "her_hedefte")
-        if at_each_target and str(settings.get(at_each_target, "yetenek")) == "dokun":
+    for step in settings.get(scenario_cfg, "scenario.steps"):
+        at_each_target = settings.if_present(step, "at_each_target")
+        if at_each_target and str(settings.get(at_each_target, "skill")) == "touch":
             return at_each_target
     raise DriverError("tarifte 'dokun' adimi yok; asma olculemez")
 
@@ -348,8 +348,8 @@ def _parse_ratios(text: str) -> tuple[str, dict[str, float]]:
     okuyan kişi hangi oranın ölçüldüğünü tahmin etmemeli.
     """
     raw = text.strip()
-    if raw in ("", "ayardan"):
-        return ("ayardan", {})
+    if raw in ("", "from_settings"):
+        return ("from_settings", {})
     if "=" not in raw:
         ratio = float(raw)
         return (f"hepsi-{raw}", {name: ratio for name in ("j1", "j2", "j3", "j4", "j5", "j6")})
@@ -368,9 +368,9 @@ def _write_scaled_urdf(ratios: dict[str, float], label: str, folder: Path) -> st
     modeli taşımıyor. Aksi hâlde araç ile üretici ayrışabilir ve süpürme,
     inşa edilmeyecek bir kolu ölçerdi.
     """
-    cfg = settings.load("kol_tasarimi.yaml")
+    cfg = settings.load("arm_design.yaml")
     if ratios:
-        cfg["tasarim"]["tahrik"]["reduksiyon"].update(ratios)
+        cfg["design"]["drive"]["gear_ratio"].update(ratios)
     path = folder / f"kol_oran_{label}.urdf"
     path.write_text(generate_urdf.generate(cfg), encoding="utf-8")
     return str(path)
@@ -379,10 +379,10 @@ def _write_scaled_urdf(ratios: dict[str, float], label: str, folder: Path) -> st
 def run_one_margin(
     force_margin_ratio: float,
     options: argparse.Namespace,
-    ratio_label: str = "ayardan",
+    ratio_label: str = "from_settings",
     urdf_path: Optional[str] = None,
 ) -> dict[str, Any]:
-    """Tek bir `kuvvet_pay_orani` değeriyle koşar ve üç sayıyı döndürür.
+    """Tek bir `force_margin_ratio` değeriyle koşar ve üç sayıyı döndürür.
 
     SAHNE HER DEĞER İÇİN YENİDEN KURULUR. Zorunlu: eklem kuvvet tavanları
     bağlanma anında bir kez okunuyor (sim/pybullet_driver.py, `_limitleri_oku`),
@@ -398,16 +398,16 @@ def run_one_margin(
 
     # Ayar DOSYASI değil, yüklenmiş sözlük ezilir — koşu bittiğinde depoda
     # değişmiş bir dosya kalmaz (app/measure_collision.py'deki `--setting` ilkesi).
-    robot_cfg["limitler"]["kuvvet_pay_orani"] = float(force_margin_ratio)
+    robot_cfg["limits"]["force_margin_ratio"] = float(force_margin_ratio)
     if urdf_path is not None:
         # Mutlak yol: sim/pybullet_driver._urdf_yolunu_coz DEPO_KOKU ile
         # birleştiriyor ve mutlak yol birleştirmeyi kendiliğinden yutuyor.
-        robot_cfg["robot"]["urdf"]["yol"] = urdf_path
-    cell_cfg["simulasyon"]["gui"] = False
-    cell_cfg["simulasyon"]["gercek_zamanli"] = False
+        robot_cfg["robot"]["urdf"]["path"] = urdf_path
+    cell_cfg["simulation"]["gui"] = False
+    cell_cfg["simulation"]["real_time"] = False
 
     part_cfg = settings.load(
-        options.part or settings.get(scenario_cfg, "senaryo.parca")
+        options.part or settings.get(scenario_cfg, "scenario.part")
     )
     target_z_m = target_height_m(cell_cfg, part_cfg, scenario_cfg)
 
@@ -423,8 +423,8 @@ def run_one_margin(
 
     reader = TorqueReader(
         arm.client(),
-        str(settings.get(robot_cfg, "robot.ad")),
-        str(settings.get(robot_cfg, "robot.uc_link_adi")),
+        str(settings.get(robot_cfg, "robot.name")),
+        str(settings.get(robot_cfg, "robot.tip_link_name")),
         float(force_margin_ratio),
     )
     measurement = SaturationMeasurement(
@@ -433,7 +433,7 @@ def run_one_margin(
         options.saturation_threshold,
         # Aynı hedefteki ardışık dalışları birleştirme yarıçapı: kolun varış
         # konum toleransı. Ayrı deliklere ait dalışlar bundan çok daha uzaktır.
-        float(settings.get(robot_cfg, "hareket.konum_tolerans_m")),
+        float(settings.get(robot_cfg, "motion.position_tolerance_m")),
     )
 
     cell = Cell(
@@ -473,7 +473,7 @@ def _report(
     measurement: SaturationMeasurement,
     touches: Sequence[Any],
     watched_joint: str,
-    ratio_label: str = "ayardan",
+    ratio_label: str = "from_settings",
     rounds: Sequence[Any] = (),
 ) -> dict[str, Any]:
     """Bir payın üç sayısı — mekanizma, geçici bedel, oturmuş bedel.
@@ -502,41 +502,41 @@ def _report(
     # göstermek olurdu — §5'in 2026-09-07'de düzeltilen hatası tam buydu.
     completed_count = [t for t in rounds if t.completed]
     report = {
-        "reduksiyon": ratio_label,
-        "kuvvet_pay_orani": round(force_margin_ratio, 3),
+        "gear_ratio": ratio_label,
+        "force_margin_ratio": round(force_margin_ratio, 3),
         f"{watched_joint}_tavani_nm": round(reader.force_ceilings_nm[order], 4),
         f"{watched_joint}_hizi_rad_s": round(reader.speed_ceilings_rad_s[order], 4),
-        "tur": len(rounds),
-        "tamamlanan_tur": len(completed_count),
-        "basarisiz_tarama": sum(1 for t in rounds if t.failed_scan is not None),
-        "tur_suresi_s": (
+        "round": len(rounds),
+        "completed_rounds": len(completed_count),
+        "failed_scans": sum(1 for t in rounds if t.failed_scan is not None),
+        "round_time_s": (
             round(statistics.mean([t.round_duration_s for t in completed_count]), 2)
             if completed_count else None
         ),
         f"{watched_joint}_en_buyuk_tork_nm": round(measurement.peak_torque_nm[order], 4),
         f"{watched_joint}_doyum_ornegi": measurement.saturated_samples[order],
         f"{watched_joint}_doyum_orani": _round_one(measurement.saturation_ratio_value(order)),
-        "ornek": measurement.sample,
-        "inis": len(touches),
-        "basarili_inis": len(successful_ones),
-        "basarisiz_inis": len(touches) - len(successful_ones),
+        "sample": measurement.sample,
+        "descent": len(touches),
+        "successful_descents": len(successful_ones),
+        "failed_descents": len(touches) - len(successful_ones),
         # --- geçici aşma: düzlem altı gezilerin en derin noktaları ---
-        "gezi_sayisi": len(excursions_mm) if measurable else None,
-        "asma_ortalama_mm": _rounded(excursions_mm, statistics.mean) if measurable else None,
-        "asma_en_derin_mm": _rounded(excursions_mm, max) if measurable else None,
+        "tour_count": len(excursions_mm) if measurable else None,
+        "overshoot_mean_mm": _rounded(excursions_mm, statistics.mean) if measurable else None,
+        "overshoot_deepest_mm": _rounded(excursions_mm, max) if measurable else None,
         # --- oturmuş sapma: iniş bittiğinde okunan (işaretli) ---
-        "oturmus_ortalama_mm": _rounded(settled_mm, statistics.mean),
-        "oturmus_en_derin_mm": _rounded(settled_mm, min),
+        "settled_mean_mm": _rounded(settled_mm, statistics.mean),
+        "settled_deepest_mm": _rounded(settled_mm, min),
         # "yalnız J2 doyuyor" iddiası her koşuda yeniden yazılır, varsayılmaz.
-        "doyum_tum_eklemler": _dependent_joints(reader, measurement),
+        "saturation_all_joints": _dependent_joints(reader, measurement),
     }
     if not measurable:
-        report["olculemedi"] = "hicbir_inis_tamamlanmadi"
+        report["not_measured"] = "no_descent_completed"
     elif len(excursions_mm) != len(successful_ones):
         # Her başarılı iniş tam bir gezi üretmeli. Ayrışma, gruplamanın
         # ya da yörüngenin beklenmedik olduğunu söyler; sayı yine yazılır
         # ama işaretlenir — sessizce ortalamaya karışmaz.
-        report["gezi_inis_uyusmazligi"] = len(excursions_mm) - len(successful_ones)
+        report["tour_descent_mismatch"] = len(excursions_mm) - len(successful_ones)
     return report
 
 
@@ -594,12 +594,12 @@ def _series_report(reports: Sequence[dict[str, Any]], watched_joint: str) -> Non
     log.event(
         _logger, "supurme_bitti",
         measured_margin=len(reports),
-        first_unsaturated_margin=unsaturated[0]["kuvvet_pay_orani"] if unsaturated else None,
+        first_unsaturated_margin=unsaturated[0]["force_margin_ratio"] if unsaturated else None,
         first_unsaturated_ceiling_nm=(
             unsaturated[0][f"{watched_joint}_tavani_nm"] if unsaturated else None
         ),
         min_overshoot_mm=min(
-            (r["asma_en_derin_mm"] for r in reports if r["asma_en_derin_mm"] is not None),
+            (r["overshoot_deepest_mm"] for r in reports if r["overshoot_deepest_mm"] is not None),
             default=None,
         ),
     )
@@ -620,7 +620,7 @@ def _read_options(argv: Optional[list[str]]) -> argparse.Namespace:
     )
     parser.add_argument(
         "--margin", type=float, action="append",
-        help="taranacak kuvvet_pay_orani; birden cok kez verilebilir "
+        help="taranacak force_margin_ratio; birden cok kez verilebilir "
              f"(varsayilan: {' '.join(str(p) for p in _DEFAULT_MARGINS)})",
     )
     parser.add_argument(
@@ -634,7 +634,7 @@ def _read_options(argv: Optional[list[str]]) -> argparse.Namespace:
         "--rounds", type=int, default=5, help="her pay/oran icin kac tur kosulacak",
     )
     parser.add_argument(
-        "--scenario", default="senaryo/delik_dolasma.yaml", help="senaryo tarif dosyasi",
+        "--scenario", default="scenarios/hole_tour.yaml", help="senaryo tarif dosyasi",
     )
     parser.add_argument("--part", help="parca tarifini buradan al")
     parser.add_argument(
@@ -652,7 +652,7 @@ def _read_options(argv: Optional[list[str]]) -> argparse.Namespace:
     )
     options = parser.parse_args(argv)
     if not options.ratio:
-        options.ratio = ["ayardan"]
+        options.ratio = ["from_settings"]
     if not options.margin:
         options.margin = list(_DEFAULT_MARGINS)
     return options

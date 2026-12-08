@@ -56,12 +56,12 @@ def test_numbered_mark_has_no_label_and_stays_small(intrinsics, drawing_cfg) -> 
     written_text = _draw(
         intrinsics,
         drawing_cfg,
-        [drawing.Mark(position, "vida_1_1 kaymis", drawing.CLASS_QUALITY_DEFECT)],
+        [drawing.Mark(position, "screw_1_1 kaymis", drawing.CLASS_QUALITY_DEFECT)],
     )
     numbered = _draw(
         intrinsics,
         drawing_cfg,
-        [drawing.Mark(position, "vida_1_1 kaymis", drawing.CLASS_QUALITY_DEFECT, no=2)],
+        [drawing.Mark(position, "screw_1_1 kaymis", drawing.CLASS_QUALITY_DEFECT, no=2)],
     )
 
     ya, cb, cc, yd = _painted_box(written_text)
@@ -74,10 +74,10 @@ def test_numbered_mark_has_no_label_and_stays_small(intrinsics, drawing_cfg) -> 
 def test_without_number_old_text_label_remains(intrinsics, drawing_cfg) -> None:
     position = (0.55, 0.0, 0.3)
     previous = _draw(
-        intrinsics, drawing_cfg, [drawing.Mark(position, "vida_0", drawing.CLASS_TARGET)]
+        intrinsics, drawing_cfg, [drawing.Mark(position, "screw_0", drawing.CLASS_TARGET)]
     )
     same = _draw(
-        intrinsics, drawing_cfg, [drawing.Mark(position, "vida_0", drawing.CLASS_TARGET, no=None)]
+        intrinsics, drawing_cfg, [drawing.Mark(position, "screw_0", drawing.CLASS_TARGET, no=None)]
     )
     assert np.array_equal(previous, same)
 
@@ -88,7 +88,7 @@ def test_badge_diameter_smaller_than_hole_spacing(intrinsics, drawing_cfg) -> No
     (~96 px) gerçek ekran görüntüsünden ölçülen sayı; yazılı etiketin
     genişliği (~80 px) o aralığa yakın olduğu için biniyordu. Biri ayardaki
     yarıçapı büyütürse bu test o noktada durdurur."""
-    r = int(settings.get(drawing_cfg, "isaret.numara_yaricap_px"))
+    r = int(settings.get(drawing_cfg, "mark.number_radius_px"))
     measured_hole_spacing_px = 96
     assert 2 * r < measured_hole_spacing_px / 2, "rozet delik aralığının yarısını aşıyor"
 
@@ -96,21 +96,21 @@ def test_badge_diameter_smaller_than_hole_spacing(intrinsics, drawing_cfg) -> No
 @pytest.mark.parametrize(
     "category, expected_digit_color",
     [
-        (drawing.CLASS_QUALITY_UNCERTAIN, "numara_koyu"),   # sarı: beyaz rakam okunmaz
-        (drawing.CLASS_QUALITY_DEFECT, "numara_acik"),       # kırmızı
-        (drawing.CLASS_QUALITY_OK, "numara_koyu"),       # açık yeşil
+        (drawing.CLASS_QUALITY_UNCERTAIN, "number_dark"),   # sarı: beyaz rakam okunmaz
+        (drawing.CLASS_QUALITY_DEFECT, "number_light"),       # kırmızı
+        (drawing.CLASS_QUALITY_OK, "number_dark"),       # açık yeşil
     ],
 )
 def test_digit_color_follows_background_brightness(
     intrinsics, drawing_cfg, category, expected_digit_color
 ) -> None:
-    color = settings.get(drawing_cfg, f"renkler.{category}")
+    color = settings.get(drawing_cfg, f"colors.{category}")
     brightness = 0.114 * color[0] + 0.587 * color[1] + 0.299 * color[2]
-    setting_name = "numara_koyu" if brightness > 150 else "numara_acik"
+    setting_name = "number_dark" if brightness > 150 else "number_light"
     assert setting_name == expected_digit_color, (category, color, brightness)
 
     drawn = _draw(intrinsics, drawing_cfg, [drawing.Mark((0.55, 0.0, 0.3), "v", category, no=7)])
-    digit_bgr = tuple(int(v) for v in settings.get(drawing_cfg, f"renkler.{setting_name}"))
+    digit_bgr = tuple(int(v) for v in settings.get(drawing_cfg, f"colors.{setting_name}"))
     assert (drawn == np.array(digit_bgr, dtype=np.uint8)).all(axis=2).any(), (
         "rakam beklenen renkte cizilmedi"
     )

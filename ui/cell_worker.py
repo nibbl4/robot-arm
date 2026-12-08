@@ -21,7 +21,7 @@ yapmadığı için GIL'i tutmaz ve arayüz akıcı kalır.
 
    Boşluğu dolduran şey TAHMİN değil, iki GERÇEK sinyal: çocuk sürecin ölüp
    ölmediği (`is_alive`) ve yumuşak durdurmanın cevaplanıp cevaplanmadığı
-   (ölçülmüş bütçe, `operator.azami_durdurma_suresi_s`). İkisi de
+   (ölçülmüş bütçe, `operator.max_stop_duration_s`). İkisi de
    gözlenebilir; "ne kadar sürmeliydi" sorusuna cevap vermeye çalışmıyorlar.
 
    HAREKETSİZLİK BEKÇİSİ DE YOK ve sebebi aynı: bütçesi bir turun meşru en
@@ -36,7 +36,7 @@ yapmadığı için GIL'i tutmaz ve arayüz akıcı kalır.
    zaten ayrışıyor (yukarıdaki madde): üçüncü bir semantiği aynı pompaya
    sokmak, Faz 18 PR 6b'nin kapattığı hata sınıfını geri getirirdi.
 
-3. **PAYLAŞILAN POMPA SOYUTLAMASI ÇIKARILMIYOR.** `olcum_sureci.py:60-65`'in
+3. **PAYLAŞILAN POMPA SOYUTLAMASI ÇIKARILMIYOR.** `measurement_process.py:60-65`'in
    ev kuralı: bugün ikinci tüketicisi olmayan soyutlama üretilmez. İki pompa
    var olup tekrarı GÖRÜNÜR olunca, kabul ölçütü "sayılar birebir aynı" olan
    ayrı bir turda çıkarılır.
@@ -86,10 +86,10 @@ class CellWorker(QThread):
       `durdur()`   YUMUŞAK. Bir olay kurulur, çocuk onu `KanalKapisi` ile
                    hareket döngüsünün içinden görür ve kolu orada durdurur
                    (`skills/waiting.py`). **Bağlantı yaşar**, süreç yaşar,
-                   tur `operator_durdurdu` sebebiyle kapanır ve bir sonraki
+                   tur `stopped_by_operator` sebebiyle kapanır ve bir sonraki
                    istek kurulum bedelini YENİDEN ÖDEMEZ.
       `iptal_et()` ZORLAMA. Süreci `terminate()` eder; bağlantı da ölür.
-                   Yalnız yumuşak durdurma `operator.azami_durdurma_suresi_s`
+                   Yalnız yumuşak durdurma `operator.max_stop_duration_s`
                    içinde cevap vermezse devreye girer.
 
     OPERATÖRÜN GÖRDÜĞÜ DÜĞME BİRDİR. Kademeyi sistem seçer; iki düğme,
@@ -122,7 +122,7 @@ class CellWorker(QThread):
         self._scenario_cfg = scenario_cfg
         self._part_cfg = part_cfg
         self._max_stop_s = float(
-            settings.get(cell_cfg, "operator.azami_durdurma_suresi_s")
+            settings.get(cell_cfg, "operator.max_stop_duration_s")
         )
 
         self._process: Optional[Any] = None
@@ -189,7 +189,7 @@ class CellWorker(QThread):
 
         Olayı kurar ve döner; bloklamaz. Çocuk onu hareket yoklama
         döngüsünün içinde görür, kolu orada durdurur ve turu
-        `operator_durdurdu` sebebiyle bitirir — **bağlantı yaşar**.
+        `stopped_by_operator` sebebiyle bitirir — **bağlantı yaşar**.
         """
         log.event(_logger, "cevrim_durduruluyor")
         # SON TARİH MONOTONİK SAATTEN. Durdurma bütçesi düğmeye basıldığı
@@ -353,7 +353,7 @@ class CellWorker(QThread):
         if round_no == cell_process.MESSAGE_ERROR:
             self._clear_stop()
             log.error(
-                _logger, "cevrim_kesildi", reason="hucre_sureci", message=str(message[1])
+                _logger, "cevrim_kesildi", reason="cell_process", message=str(message[1])
             )
             self.failed.emit(str(message[1]))
             return False

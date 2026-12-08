@@ -38,8 +38,8 @@ from skills.results import (
 _logger = logging.getLogger(__name__)
 
 # Bir delik düşerse ne olacak.
-ON_ERROR_SKIP = "atla_devam_et"
-ON_ERROR_STOP = "durdur"
+ON_ERROR_SKIP = "skip_and_continue"
+ON_ERROR_STOP = "stop"
 
 
 def tour_targets(
@@ -117,11 +117,11 @@ def _try_one_target(
     ayrı karardır ve ikincisi sebebe değil, sınıfa ve operatörün cevabına
     bağlıdır.
 
-    Yeniden deneme sayısı tarifle sınırlıdır (`azami_yeniden_deneme`).
-    Sınırsız bırakılsaydı `otomatik_cevap: yeniden_dene` yazan bir tarif,
+    Yeniden deneme sayısı tarifle sınırlıdır (`max_retries`).
+    Sınırsız bırakılsaydı `auto_answer: retry` yazan bir tarif,
     operatörsüz koşuda çevrimi sonsuz döngüye sokardı.
 
-    KURTARILABİLİR sınıf da artık tekrar dener (`azami_otomatik_deneme`) ve
+    KURTARILABİLİR sınıf da artık tekrar dener (`max_auto_attempts`) ve
     bu 2026-09-09'a kadar EKSİKTİ: kod o sınıfta doğrudan atlıyordu, yani
     §4'ün "tekrar dene, atla" dediği yerde yalnız "atla" vardı. İki sayaç
     AYRI tutulur — operatörün "yeniden dene"si ile otomatik deneme aynı
