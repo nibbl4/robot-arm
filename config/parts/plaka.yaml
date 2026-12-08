@@ -11,7 +11,7 @@
 #   simulasyon.* YALNIZ SAHNE ÇİZİMİ VE TEST VERİSİ. Gerçek hücrede karşılığı
 #                yoktur — orada parçayı operatör masaya koyar, rengi neyse odur.
 #
-# Ayrım olmadan öğretme modu (app/ogretme.py) yazılamaz: operatörün kumpasla
+# Ayrım olmadan öğretme modu (app/teach.py) yazılamaz: operatörün kumpasla
 # ölçemeyeceği bir alanı öğretme modu dolduramaz. Bir alanın hangi bölüme ait
 # olduğu sorusunun sınavı şudur: GERÇEK HÜCREDE BU SAYIYI KİM SÖYLER?
 #
@@ -30,7 +30,7 @@ parca:
     cap_m: 0.012
     # Delik derinliği ve vida başı çıkıntısı FİZİKSEL ölçülerdir, sahne
     # süslemesi değil: dedektör ışını hangi düzlemle keseceğine bunlarla
-    # karar veriyor (vision/plaka_dedektoru.py _duzlem_yuksekligi_m).
+    # karar veriyor (vision/plate_detector.py _duzlem_yuksekligi_m).
     # Gerçek kör delikte görünen koyu leke deliğin DİBİDİR ve eğik bakışta
     # kayar; dolu delikte görünen ise vida başının ÜSTÜDÜR ve yüzeyin
     # üstünde durur. Her ikisi de kumpasla ölçülür.
@@ -98,7 +98,7 @@ parca:
 
 # --- BURADAN AŞAĞISI SİMÜLASYONA AİTTİR --------------------------------------
 #
-# Gerçek hücrede bu bölümün hiçbir karşılığı yoktur. sim/sahne.py okur;
+# Gerçek hücrede bu bölümün hiçbir karşılığı yoktur. sim/scene.py okur;
 # dedektör, eşleştirici ve görev katmanı BURAYA BAKMAZ. Bakarsa simülasyonda
 # çalışıp gerçekte çalışmayan bir sistem üretmiş oluruz.
 simulasyon:

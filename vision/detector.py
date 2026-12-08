@@ -18,26 +18,26 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any, Mapping, Sequence
 
-from driver.base import Poz
-from driver.camera import IcParametreler, Kare
+from driver.base import Pose
+from driver.camera import Frame, Intrinsics
 
 # Tespit tipleri. Yeni parça ailesi yeni tip getirebilir; mevcut olanlar
 # değişmez.
-TIP_PARCA = "parca"
-TIP_DELIK = "delik"
+KIND_PART = "parca"
+KIND_HOLE = "delik"
 
 # Delik durumları (PROJE.md §2, adım 3).
-DURUM_BOS = "bos"
-DURUM_DOLU = "dolu"
-DURUM_HATALI = "hatali"
+STATE_EMPTY = "bos"
+STATE_FILLED = "dolu"
+STATE_FAULTY = "hatali"
 
 
-class DedektorHatasi(Exception):
+class DetectorError(Exception):
     """Görüntü işlenemedi ya da tespit için gereken bilgi eksik."""
 
 
 @dataclass(frozen=True)
-class Tespit:
+class Detection:
     """Görüntüde bulunan tek bir nesne.
 
     poz_dunyada: nesnenin dünya çerçevesindeki pozu. Delikler için delik
@@ -49,18 +49,18 @@ class Tespit:
         yeni parça tipi yeni alan getirdiğinde arayüz değişmez.
     """
 
-    tip: str
-    poz_dunyada: Poz
-    guven: float
-    nitelikler: Mapping[str, Any] = field(default_factory=dict)
+    kind: str
+    pose_in_world: Pose
+    confidence: float
+    attributes: Mapping[str, Any] = field(default_factory=dict)
 
-    def durum(self) -> str:
+    def state(self) -> str:
         """Delik tespitinin durumu. Belirtilmemişse 'hatali' sayılır.
 
         Sınıflandıramadığı deliği 'boş' sayan bir dedektör, kolu dolu deliğe
         gönderir. Bilinmeyen durum güvenli tarafa yuvarlanır.
         """
-        return str(self.nitelikler.get("durum", DURUM_HATALI))
+        return str(self.attributes.get("durum", STATE_FAULTY))
 
 
 class Detector(ABC):
@@ -71,12 +71,12 @@ class Detector(ABC):
     """
 
     @abstractmethod
-    def bul(
+    def find(
         self,
-        kare: Kare,
-        ic_parametreler: IcParametreler,
-        kamera_pozu_dunyada: Poz,
-    ) -> Sequence[Tespit]:
+        frame: Frame,
+        intrinsics_of: Intrinsics,
+        camera_pose_in_world: Pose,
+    ) -> Sequence[Detection]:
         """Karedeki nesneleri bulur ve dünya koordinatlarıyla döndürür.
 
         kamera_pozu_dunyada, **bu kareyle aynı anda** alınmış poz olmalıdır;

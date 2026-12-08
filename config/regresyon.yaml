@@ -6,7 +6,7 @@
 # görünmeden geçebiliyordu.
 #
 # NEDEN AYRI DOSYA: 2026-09-21'e kadar bu eşikler test kodunda sabitti
-# (`tests/test_dedektor.py` `_ORTALAMA_ESIK_MM = 0.30` gibi). docs/CODING_RULES.md
+# (`tests/test_detector.py` `_ORTALAMA_ESIK_MM = 0.30` gibi). docs/CODING_RULES.md
 # "kodda sabit sayı olmaz" diyor ve kural test tarafında uygulanmamıştı.
 # Kalıp zaten vardı: çevrim süresi sınırı `senaryo/delik_dolasma.yaml`'da
 # duruyor.
@@ -27,7 +27,7 @@ dedektor:
   #   aynı yerleşim, 5 tekrar    fark 3.97e-11 m (4e-8 mm, float gürültüsü)
   #   ayrı SÜREÇ, aynı dizi      17 anlamlı basamağın tamamı AYNI
   #   iki ayrı koşu, 3 yerleşim  altı ondalık basamağa kadar aynı
-  # Yerleşim üreteci ayardan tohumlanıyor (`sim/sahne.py`, `random.Random`),
+  # Yerleşim üreteci ayardan tohumlanıyor (`sim/scene.py`, `random.Random`),
   # dolayısıyla dizi de tekrarlanabilir.
   #
   # ÖLÇÜLMEYEN TEK ŞEY: macOS (TinyRenderer) ile Linux CI arasındaki fark.
@@ -35,7 +35,7 @@ dedektor:
   # koşuda farkı söyleyecek ve fark çıkarsa §3'e YAZILACAK, gizlenmeyecek.
 
   sabit_yerlesim:
-    # `tests/test_dedektor.py` parça tarifinin gezinme zarfından üç
+    # `tests/test_detector.py` parça tarifinin gezinme zarfından üç
     # belirlenimci yerleşim türetiyor (merkez / yakın köşe / uzak köşe).
     # Ölçülenler (2026-09-21, küçük makine):
     #
@@ -68,7 +68,7 @@ dedektor:
   #
   # Sentetik karede sınanAMAZ ve denendi: elle çizilen plakada geçiş tek
   # piksellik olduğu için eski kod da aynı sapmayı veriyor. Bu yüzden test
-  # render'lı (`tests/test_dedektor.py`).
+  # render'lı (`tests/test_detector.py`).
   gradyan:
     siddet: 0.4
     azami_en_kotu_sapma_mm: 0.50

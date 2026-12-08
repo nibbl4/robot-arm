@@ -11,11 +11,11 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from driver.base import Poz
+from driver.base import Pose
 
 
 @dataclass(frozen=True)
-class IcParametreler:
+class Intrinsics:
     """Kameranın iç parametreleri (pinhole modeli).
 
     Odak uzaklıkları ve ana nokta piksel cinsindendir. Distorsiyon katsayıları
@@ -26,11 +26,11 @@ class IcParametreler:
     fy: float
     cx: float
     cy: float
-    genislik: int
-    yukseklik: int
-    distorsiyon: tuple[float, ...]
+    width: int
+    height: int
+    distortion: tuple[float, ...]
 
-    def matris(self) -> np.ndarray:
+    def matrix(self) -> np.ndarray:
         """OpenCV'nin beklediği 3x3 kamera matrisi K."""
         return np.array(
             [
@@ -41,13 +41,13 @@ class IcParametreler:
             dtype=np.float64,
         )
 
-    def distorsiyon_dizisi(self) -> np.ndarray:
+    def distortion_array(self) -> np.ndarray:
         """OpenCV'nin beklediği distorsiyon katsayı dizisi."""
-        return np.array(self.distorsiyon, dtype=np.float64)
+        return np.array(self.distortion, dtype=np.float64)
 
 
 @dataclass(frozen=True)
-class Kare:
+class Frame:
     """Bir kare görüntü.
 
     renk: (yukseklik, genislik, 3) uint8, **BGR** kanal sırası — OpenCV düzeni.
@@ -57,9 +57,9 @@ class Kare:
     zaman_damgasi_s: karenin alındığı an, kameranın kendi zaman tabanında saniye.
     """
 
-    renk: np.ndarray
-    derinlik_m: np.ndarray | None
-    zaman_damgasi_s: float
+    color: np.ndarray
+    depth_m: np.ndarray | None
+    timestamp_s: float
 
 
 class Camera(ABC):
@@ -73,29 +73,29 @@ class Camera(ABC):
     """
 
     @abstractmethod
-    def baglan(self) -> None:
+    def connect(self) -> None:
         """Kamerayı açar. Zaten açıksa hata değildir."""
 
     @abstractmethod
-    def kes(self) -> None:
+    def disconnect(self) -> None:
         """Kamerayı kapatır ve kaynakları bırakır."""
 
     def __enter__(self) -> "Camera":
-        self.baglan()
+        self.connect()
         return self
 
     def __exit__(self, *_) -> None:
-        self.kes()
+        self.disconnect()
 
     @abstractmethod
-    def kare_al(self) -> Kare:
+    def capture_frame(self) -> Frame:
         """Tek bir kare döndürür.
 
         Kamera bağlı değilse SurucuHatasi türevi bir hata yükseltir.
         """
 
     @abstractmethod
-    def ic_parametreler(self) -> IcParametreler:
+    def intrinsics_of(self) -> Intrinsics:
         """Kameranın iç parametrelerini döndürür.
 
         Değerler kalibrasyondan (gerçek kamera) ya da ayar dosyasındaki görüş
@@ -103,7 +103,7 @@ class Camera(ABC):
         """
 
     @abstractmethod
-    def poz_al_dunyada(self) -> Poz:
+    def get_pose_in_world(self) -> Pose:
         """Kameranın dış parametreleri: dünya çerçevesindeki pozu.
 
         Dedektör piksel değil dünya koordinatı döndürmek zorunda olduğu için

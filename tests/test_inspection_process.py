@@ -1,0 +1,68 @@
+"""Denetim sürecinin tarif değiştirme isteği — süreç ve fizik DOĞMADAN.
+
+`_istekleri_karsila` kuyruktan okuyup kuyruğa yazıyor; sıradan `queue.Queue`
+yeter. Gerçek bağlantıyla uçtan uca deneme elle ekran görüntüsüyle yapıldı.
+"""
+
+from __future__ import annotations
+
+import queue
+
+import pytest
+
+from common import settings
+from common.settings import SettingsError
+from ui import inspection_process
+
+
+@pytest.fixture(scope="module")
+def cfgs():
+    return settings.load("vision.yaml"), settings.load("cell.yaml")
+
+
+def test_build_inspector_reports_name_and_hole_count(cfgs):
+    vision_cfg, cell_cfg = cfgs
+    inspector, name, quantity = inspection_process._build_inspector(
+        None, "parts/plaka_kucuk.yaml", vision_cfg, cell_cfg
+    )
+    assert inspector is not None and name and quantity == 6
+
+
+def test_build_inspector_missing_recipe_raises_settings_error(cfgs):
+    vision_cfg, cell_cfg = cfgs
+    with pytest.raises(SettingsError):
+        inspection_process._build_inspector(None, "parts/yok.yaml", vision_cfg, cell_cfg)
+
+
+def _run(requests, cfgs, inspector="ESKI"):
+    vision_cfg, cell_cfg = cfgs
+    incoming, outgoing = queue.Queue(), queue.Queue()
+    for i in requests:
+        incoming.put(i)
+    incoming.put((inspection_process.REQUEST_SHUTDOWN,))
+    inspection_process._serve_requests(
+        incoming, outgoing, inspector, None, cell_cfg, None, vision_cfg
+    )
+    answers = []
+    while not outgoing.empty():
+        answers.append(outgoing.get())
+    return answers
+
+
+def test_recipe_request_returns_recipe_message(cfgs):
+    answers = _run([(inspection_process.REQUEST_RECIPE, "parts/plaka_kucuk.yaml")], cfgs)
+    assert answers[0][0] == inspection_process.MESSAGE_RECIPE and answers[0][2] == 6
+
+
+def test_broken_recipe_returns_error_and_process_lives(cfgs):
+    answers = _run(
+        [
+            (inspection_process.REQUEST_RECIPE, "parts/yok.yaml"),
+            (inspection_process.REQUEST_RECIPE, "parts/plaka_kucuk.yaml"),
+        ],
+        cfgs,
+    )
+    assert [c[0] for c in answers] == [
+        inspection_process.MESSAGE_ERROR,
+        inspection_process.MESSAGE_RECIPE,
+    ]

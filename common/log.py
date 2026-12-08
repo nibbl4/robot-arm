@@ -10,7 +10,7 @@ neden atlandı" sorusunun cevabı kaybolmaz; endüstriyel hücrede kalıcı
 denetim izi zorunludur.
 
 DÜZEN: GÜNLÜK TEK DOSYA — `logs/2026-09-25.log`. Gerekçesi süreç sayısıdır:
-öğretme penceresi ölçümü AYRI BİR SÜREÇTE koşturuyor (arayuz/olcum_sureci.py)
+öğretme penceresi ölçümü AYRI BİR SÜREÇTE koşturuyor (ui/measurement_process.py)
 ve iki süreç aynı anda log yazıyor.
 
   - Dosya adı TARİHTEN türer, rotasyondan DEĞİL. Döndürülen bir dosyada
@@ -38,21 +38,21 @@ import time
 from pathlib import Path
 from typing import Any
 
-from common import ayarlar
+from common import settings
 
 # Dosya dizininin çözüleceği kök. `ayarlar.CONFIG_KOKU` kalıbının ikizi ve
 # aynı sebeple modül sabiti: testler onu `monkeypatch.setattr` ile geçici
 # bir dizine çeviriyor (tests/conftest.py), yani test koşusu depoya log
 # yazmıyor.
-LOG_KOKU = ayarlar.DEPO_KOKU
+LOG_ROOT = settings.REPO_ROOT
 
 # Log dosyalarının uzantısı. Saklama temizliği YALNIZ bu uzantıya dokunur.
-_UZANTI = ".log"
+_EXTENSION = ".log"
 
-_kayitci = logging.getLogger("common.log")
+_logger = logging.getLogger("common.log")
 
 
-def kur(log_cfg: dict[str, Any]) -> None:
+def setup(log_cfg: dict[str, Any]) -> None:
     """Kök logger'ı ayar dosyasındaki seviye, biçim ve dosya düzeniyle kurar.
 
     İmza Faz 18 PR 6'da DEĞİŞMEDİ: on dört giriş noktası
@@ -69,82 +69,82 @@ def kur(log_cfg: dict[str, Any]) -> None:
 
     Yani kurulumsuz çocukta bütün INFO telemetrisi sessizce düşer.
     """
-    isleyiciler: list[logging.Handler] = [logging.StreamHandler()]
-    dosya_cfg = ayarlar.al(log_cfg, "dosya")
-    dizin = None
-    if bool(ayarlar.al(dosya_cfg, "acik")):
-        dizin = _dizin(dosya_cfg)
-        isleyiciler.append(
-            logging.FileHandler(_gunluk_dosya(dizin, dosya_cfg), encoding="utf-8")
+    handlers: list[logging.Handler] = [logging.StreamHandler()]
+    file_cfg = settings.get(log_cfg, "dosya")
+    directory = None
+    if bool(settings.get(file_cfg, "acik")):
+        directory = _directory(file_cfg)
+        handlers.append(
+            logging.FileHandler(_daily_file(directory, file_cfg), encoding="utf-8")
         )
 
     logging.basicConfig(
-        level=getattr(logging, str(ayarlar.al(log_cfg, "seviye")).upper()),
-        format=ayarlar.al(log_cfg, "bicim"),
-        datefmt=ayarlar.al(log_cfg, "zaman_bicimi"),
-        handlers=isleyiciler,
+        level=getattr(logging, str(settings.get(log_cfg, "seviye")).upper()),
+        format=settings.get(log_cfg, "bicim"),
+        datefmt=settings.get(log_cfg, "zaman_bicimi"),
+        handlers=handlers,
         force=True,
     )
 
     # SAKLAMA TEMİZLİĞİ KURULUMDAN SONRA: silme sırasında bir şey ters
     # giderse bunun kendisi de loglanabilsin.
-    if dizin is not None:
-        _eskileri_sil(dizin, int(ayarlar.al(dosya_cfg, "saklama_gun")))
+    if directory is not None:
+        _delete_old(directory, int(settings.get(file_cfg, "saklama_gun")))
 
 
-def olay(kayitci: logging.Logger, olay_tipi: str, /, **veri: Any) -> None:
+def event(logger: logging.Logger, event_kind: str, /, **veri: Any) -> None:
     """Bir olayı INFO seviyesinde alan=deger biçiminde yazar.
 
     Örnek çıktı::
 
         2026-08-07 15:12:03 INFO pid=31245 app.demo poz_basladi ad=masa_ustu
     """
-    _yaz(kayitci, logging.INFO, olay_tipi, veri)
+    _write(logger, logging.INFO, event_kind, veri)
 
 
-def uyari(kayitci: logging.Logger, olay_tipi: str, /, **veri: Any) -> None:
+def warning(logger: logging.Logger, event_kind: str, /, **veri: Any) -> None:
     """olay() ile aynı biçim, WARNING seviyesinde."""
-    _yaz(kayitci, logging.WARNING, olay_tipi, veri)
+    _write(logger, logging.WARNING, event_kind, veri)
 
 
-def hata(kayitci: logging.Logger, olay_tipi: str, /, **veri: Any) -> None:
+def error(logger: logging.Logger, event_kind: str, /, **veri: Any) -> None:
     """olay() ile aynı biçim, ERROR seviyesinde."""
-    _yaz(kayitci, logging.ERROR, olay_tipi, veri)
+    _write(logger, logging.ERROR, event_kind, veri)
 
 
-def _yaz(kayitci: logging.Logger, seviye: int, olay_tipi: str, veri: dict[str, Any]) -> None:
-    alanlar = " ".join(f"{ad}={_bicimle(deger)}" for ad, deger in veri.items())
-    kayitci.log(seviye, "%s %s", olay_tipi, alanlar)
+def _write(logger: logging.Logger, level: int, event_kind: str, veri: dict[str, Any]) -> None:
+    fields = " ".join(f"{name}={_format_fields(value)}" for name, value in veri.items())
+    logger.log(level, "%s %s", event_kind, fields)
 
 
-def _bicimle(deger: Any) -> str:
+def _format_fields(value: Any) -> str:
     """Sayıları okunur, dizileri tek parça hâlde yazar (alan ayracı bozulmasın)."""
-    if isinstance(deger, float):
-        return f"{deger:.6g}"
-    if isinstance(deger, (list, tuple)):
-        return "[" + ",".join(_bicimle(oge) for oge in deger) + "]"
-    metin = str(deger)
-    return metin.replace(" ", "_") if " " in metin else metin
+    if isinstance(value, float):
+        return f"{value:.6g}"
+    if isinstance(value, (list, tuple)):
+        return "[" + ",".join(_format_fields(item) for item in value) + "]"
+    text = str(value)
+    return text.replace(" ", "_") if " " in text else text
 
 
 # --- dosya ----------------------------------------------------------------
 
 
-def _dizin(dosya_cfg: dict[str, Any]) -> Path:
-    dizin = Path(str(ayarlar.al(dosya_cfg, "dizin")))
-    if not dizin.is_absolute():
-        dizin = LOG_KOKU / dizin
-    dizin.mkdir(parents=True, exist_ok=True)
-    return dizin
+def _directory(file_cfg: dict[str, Any]) -> Path:
+    directory = Path(str(settings.get(file_cfg, "dizin")))
+    if not directory.is_absolute():
+        directory = LOG_ROOT / directory
+    directory.mkdir(parents=True, exist_ok=True)
+    return directory
 
 
-def _gunluk_dosya(dizin: Path, dosya_cfg: dict[str, Any]) -> Path:
+def _daily_file(directory: Path, file_cfg: dict[str, Any]) -> Path:
     """Bugünün dosyası. Ad ayardaki biçimden gelir, kodda sabit yok."""
-    ad = time.strftime(str(ayarlar.al(dosya_cfg, "ad_bicimi")))
-    return dizin / f"{ad}{_UZANTI}"
+    name = time.strftime(str(settings.get(file_cfg, "ad_bicimi")))
+    return directory / f"{name}{_EXTENSION}"
 
 
-def _eskileri_sil(dizin: Path, saklama_gun: int) -> None:
+def _delete_old(directory: Path, retention_days: int) -> None:
     """Saklama süresini aşmış log dosyalarını siler.
 
     YAŞ DOSYA ADINDAN DEĞİL `mtime`'DAN okunur: ad biçimi ayardan geliyor ve
@@ -158,24 +158,24 @@ def _eskileri_sil(dizin: Path, saklama_gun: int) -> None:
     saha hücresinde dolu bir diskin ya da izin sorununun bedeli, ölçümün
     hiç koşmaması değil bir uyarı satırıdır.
     """
-    if saklama_gun <= 0:
+    if retention_days <= 0:
         return
-    sinir_s = time.time() - saklama_gun * 86400.0
+    limit_s = time.time() - retention_days * 86400.0
     try:
-        eskiler = [
-            dosya
-            for dosya in dizin.glob(f"*{_UZANTI}")
-            if dosya.is_file() and dosya.stat().st_mtime < sinir_s
+        old_files = [
+            file
+            for file in directory.glob(f"*{_EXTENSION}")
+            if file.is_file() and file.stat().st_mtime < limit_s
         ]
-    except OSError as sebep:
-        uyari(_kayitci, "log_temizligi_yapilamadi", dizin=str(dizin), sebep=str(sebep))
+    except OSError as reason:
+        warning(_logger, "log_temizligi_yapilamadi", directory=str(directory), reason=str(reason))
         return
 
-    for dosya in eskiler:
+    for file in old_files:
         try:
-            dosya.unlink()
-        except OSError as sebep:
-            uyari(_kayitci, "log_dosyasi_silinemedi", dosya=str(dosya), sebep=str(sebep))
+            file.unlink()
+        except OSError as reason:
+            warning(_logger, "log_dosyasi_silinemedi", file=str(file), reason=str(reason))
             continue
-        olay(_kayitci, "eski_log_silindi", dosya=dosya.name, saklama_gun=saklama_gun)
+        event(_logger, "eski_log_silindi", file=file.name, retention_days=retention_days)
 

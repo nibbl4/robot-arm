@@ -22,146 +22,149 @@ import cv2
 # aktarma yolunda olmaz; buradan eklenir. "python -m app.demo" da çalışır.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from common import ayarlar, fabrika  # noqa: E402
-from common import log as loglama  # noqa: E402
-from driver.base import DurumKodu, Poz, RobotDriver, SurucuHatasi  # noqa: E402
+from common import (  # noqa: E402
+    factory,
+    log,  # noqa: E402
+    settings,
+)
+from driver.base import DriverError, Pose, RobotDriver, StatusCode  # noqa: E402
 from driver.camera import Camera  # noqa: E402
 
-_kayitci = logging.getLogger("app.demo")
+_logger = logging.getLogger("app.demo")
 
 # Tuş adı -> OpenCV kodu. Ayar değeri değil, isim tablosudur.
-_OZEL_TUSLAR = {"esc": 27}
+_SPECIAL_KEYS = {"esc": 27}
 
-_TIP_EKLEM = "eklem"
-_TIP_POZ = "poz"
-_TIP_DOGRUSAL = "dogrusal"
+_KIND_JOINT = "eklem"
+_KIND_POSE = "poz"
+_KIND_LINEAR = "dogrusal"
 
 
 def main() -> int:
-    robot_cfg = ayarlar.yukle("robot.yaml")
-    hucre_cfg = ayarlar.yukle("cell.yaml")
-    loglama.kur(ayarlar.al(hucre_cfg, "log"))
+    robot_cfg = settings.load("robot.yaml")
+    cell_cfg = settings.load("cell.yaml")
+    log.setup(settings.get(cell_cfg, "log"))
 
-    kol = fabrika.robot_surucusu_yap(robot_cfg, hucre_cfg)
-    kol.baglan()
-    kamera = fabrika.kamera_yap(hucre_cfg, kol)
-    kamera.baglan()
+    arm = factory.make_robot_driver(robot_cfg, cell_cfg)
+    arm.connect()
+    camera = factory.make_camera(cell_cfg, arm)
+    camera.connect()
 
     # Simülasyonda parçayı sahneye biz koyarız; gerçek hücrede operatör koyar
     # ve fabrika None döner. Parça her koşuda ayar dosyasındaki aralıklardan
     # seçilen bir poza konur — fikstürsüz senaryonun ta kendisi.
-    parca_sahnesi = fabrika.parca_sahnesi_yap(hucre_cfg, kol)
-    if parca_sahnesi is not None:
-        parca_sahnesi.yerlestir()
+    part_scene = factory.make_part_scene(cell_cfg, arm)
+    if part_scene is not None:
+        part_scene.place()
 
-    pencere_adi = str(ayarlar.al(hucre_cfg, "demo.pencere_adi"))
-    cikis_kodlari = _cikis_kodlari(ayarlar.al(hucre_cfg, "demo.cikis_tuslari"))
-    bekleme_s = float(ayarlar.al(hucre_cfg, "demo.poz_bekleme_s"))
+    window_name = str(settings.get(cell_cfg, "demo.pencere_adi"))
+    exit_codes = _exit_codes(settings.get(cell_cfg, "demo.cikis_tuslari"))
+    wait_s = float(settings.get(cell_cfg, "demo.poz_bekleme_s"))
 
-    loglama.olay(
-        _kayitci,
+    log.event(
+        _logger,
         "demo_basladi",
-        poz_sayisi=len(ayarlar.al(hucre_cfg, "demo.pozlar")),
-        kamera_modu=ayarlar.al(hucre_cfg, "kamera.mod"),
+        pose_count=len(settings.get(cell_cfg, "demo.pozlar")),
+        camera_mode=settings.get(cell_cfg, "kamera.mod"),
     )
 
     try:
-        for sira, poz_cfg in enumerate(ayarlar.al(hucre_cfg, "demo.pozlar"), start=1):
-            if not _poza_git(kol, kamera, poz_cfg, sira, pencere_adi, cikis_kodlari):
+        for order, pose_cfg in enumerate(settings.get(cell_cfg, "demo.pozlar"), start=1):
+            if not _go_to_pose(arm, camera, pose_cfg, order, window_name, exit_codes):
                 break
-            if not _bekle(kol, kamera, bekleme_s, pencere_adi, cikis_kodlari):
+            if not _wait(arm, camera, wait_s, window_name, exit_codes):
                 break
-    except SurucuHatasi as hatasi:
-        loglama.hata(_kayitci, "demo_kesildi", sebep=type(hatasi).__name__, mesaj=str(hatasi))
+    except DriverError as error_of:
+        log.error(_logger, "demo_kesildi", reason=type(error_of).__name__, message=str(error_of))
         return 1
     finally:
-        kamera.kes()
-        kol.kes()
+        camera.disconnect()
+        arm.disconnect()
         cv2.destroyAllWindows()
 
-    loglama.olay(_kayitci, "demo_bitti")
+    log.event(_logger, "demo_bitti")
     return 0
 
 
-def _poza_git(
-    kol: RobotDriver,
-    kamera: Camera,
-    poz_cfg: dict[str, Any],
-    sira: int,
-    pencere_adi: str,
-    cikis_kodlari: set[int],
+def _go_to_pose(
+    arm: RobotDriver,
+    camera: Camera,
+    pose_cfg: dict[str, Any],
+    order: int,
+    window_name: str,
+    exit_codes: set[int],
 ) -> bool:
     """Bir hedefe gider ve varana kadar kamerayı göstermeye devam eder.
 
     Kullanıcı çıkış tuşuna bastıysa False döner.
     """
-    ad = str(ayarlar.al(poz_cfg, "ad"))
-    tip = str(ayarlar.al(poz_cfg, "tip"))
-    loglama.olay(_kayitci, "poz_basladi", sira=sira, ad=ad, tip=tip)
+    name = str(settings.get(pose_cfg, "ad"))
+    kind = str(settings.get(pose_cfg, "tip"))
+    log.event(_logger, "poz_basladi", order=order, name=name, kind=kind)
 
-    if tip == _TIP_EKLEM:
-        kol.eklem_git(ayarlar.al(poz_cfg, "eklem_acilari_rad"))
-    elif tip in (_TIP_POZ, _TIP_DOGRUSAL):
-        hedef_poz_robot_tabaninda = Poz.rpy_den(
-            ayarlar.al(poz_cfg, "konum_m"), ayarlar.al(poz_cfg, "rpy_rad")
+    if kind == _KIND_JOINT:
+        arm.move_joints(settings.get(pose_cfg, "eklem_acilari_rad"))
+    elif kind in (_KIND_POSE, _KIND_LINEAR):
+        target_pose_in_robot_base = Pose.from_rpy(
+            settings.get(pose_cfg, "konum_m"), settings.get(pose_cfg, "rpy_rad")
         )
-        if tip == _TIP_POZ:
-            kol.poz_git(hedef_poz_robot_tabaninda)
+        if kind == _KIND_POSE:
+            arm.move_to_pose(target_pose_in_robot_base)
         else:
-            kol.dogrusal_git(hedef_poz_robot_tabaninda)
+            arm.move_linear(target_pose_in_robot_base)
     else:
-        raise SurucuHatasi(f"bilinmeyen demo poz tipi: {tip}")
+        raise DriverError(f"bilinmeyen demo poz tipi: {kind}")
 
-    baslangic_s = kol.durum_al().zaman_damgasi_s
-    while not kol.bitti_mi():
-        if not _kareyi_goster(kamera, pencere_adi, cikis_kodlari):
-            kol.dur()
+    start_s = arm.get_state().timestamp_s
+    while not arm.is_done():
+        if not _show_frame(camera, window_name, exit_codes):
+            arm.stop()
             return False
 
-    durum = kol.durum_al()
-    olcum = {
-        "sira": sira,
-        "ad": ad,
-        "durum": durum.durum.value,
-        "sure_s": durum.zaman_damgasi_s - baslangic_s,
-        "uc_konumu_robot_tabaninda_m": durum.uc_pozu_robot_tabaninda.konum_m,
+    state = arm.get_state()
+    measurement = {
+        "sira": order,
+        "ad": name,
+        "durum": state.state.value,
+        "sure_s": state.timestamp_s - start_s,
+        "uc_konumu_robot_tabaninda_m": state.tip_pose_in_robot_base.position_m,
     }
-    if durum.durum is DurumKodu.HAZIR:
-        loglama.olay(_kayitci, "poz_bitti", **olcum)
+    if state.state is StatusCode.READY:
+        log.event(_logger, "poz_bitti", **measurement)
     else:
-        loglama.uyari(_kayitci, "poz_basarisiz", **olcum)
+        log.warning(_logger, "poz_basarisiz", **measurement)
     return True
 
 
-def _bekle(
-    kol: RobotDriver,
-    kamera: Camera,
-    sure_s: float,
-    pencere_adi: str,
-    cikis_kodlari: set[int],
+def _wait(
+    arm: RobotDriver,
+    camera: Camera,
+    duration_s: float,
+    window_name: str,
+    exit_codes: set[int],
 ) -> bool:
     """Pozlar arasında bekler; bu sırada simülasyon ve görüntü akmaya devam eder."""
-    baslangic_s = kol.durum_al().zaman_damgasi_s
-    while kol.durum_al().zaman_damgasi_s - baslangic_s < sure_s:
-        if not _kareyi_goster(kamera, pencere_adi, cikis_kodlari):
+    start_s = arm.get_state().timestamp_s
+    while arm.get_state().timestamp_s - start_s < duration_s:
+        if not _show_frame(camera, window_name, exit_codes):
             return False
     return True
 
 
-def _kareyi_goster(kamera: Camera, pencere_adi: str, cikis_kodlari: set[int]) -> bool:
+def _show_frame(camera: Camera, window_name: str, exit_codes: set[int]) -> bool:
     """Bir kare alıp gösterir. Çıkış tuşuna basıldıysa False döner."""
-    kare = kamera.kare_al()
-    cv2.imshow(pencere_adi, kare.renk)
+    frame = camera.capture_frame()
+    cv2.imshow(window_name, frame.color)
     # waitKey olmadan pencere çizilmez; 1 ms bekleme olay döngüsünü çevirir.
-    tus = cv2.waitKey(1) & 0xFF
-    if tus in cikis_kodlari:
-        loglama.olay(_kayitci, "kullanici_cikisi", tus=tus)
+    button = cv2.waitKey(1) & 0xFF
+    if button in exit_codes:
+        log.event(_logger, "kullanici_cikisi", button=button)
         return False
     return True
 
 
-def _cikis_kodlari(tus_adlari: list[str]) -> set[int]:
-    return {_OZEL_TUSLAR.get(str(ad).lower(), ord(str(ad)[:1])) for ad in tus_adlari}
+def _exit_codes(key_names: list[str]) -> set[int]:
+    return {_SPECIAL_KEYS.get(str(name).lower(), ord(str(name)[:1])) for name in key_names}
 
 
 if __name__ == "__main__":

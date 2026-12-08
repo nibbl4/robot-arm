@@ -20,63 +20,63 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Sequence
 
-from common import log as loglama
+from common import log
 
-_kayitci = logging.getLogger(__name__)
+_logger = logging.getLogger(__name__)
 
 
-class DurumKodu(Enum):
+class StatusCode(Enum):
     """Sürücü durum makinesi. Her geçiş loglanır."""
 
-    KAPALI = "kapali"
-    KALIBRASYON = "kalibrasyon"
-    HAZIR = "hazir"
-    CALISIYOR = "calisiyor"
-    HATA = "hata"
-    ACIL_STOP = "acil_stop"
+    OFF = "kapali"
+    CALIBRATION = "kalibrasyon"
+    READY = "hazir"
+    RUNNING = "calisiyor"
+    ERROR = "hata"
+    EMERGENCY_STOP = "acil_stop"
 
 
-class SurucuHatasi(Exception):
+class DriverError(Exception):
     """Sürücü katmanının ölümcül olmayan hatası."""
 
 
-class IKCozumsuz(SurucuHatasi):
+class IKUnsolvable(DriverError):
     """Ters kinematik istenen poz için çözüm üretemedi."""
 
 
-class LimitIhlali(SurucuHatasi):
+class LimitViolation(DriverError):
     """İstenen hedef eklem limitlerinin dışında."""
 
 
 @dataclass(frozen=True)
-class Poz:
+class Pose:
     """Konum ve yönelim. Hangi çerçevede olduğu değişken adında taşınır.
 
     konum_m: metre cinsinden (x, y, z)
     yonelim_quat: birim kuaterniyon (x, y, z, w) — PyBullet ile aynı sıra
     """
 
-    konum_m: tuple[float, float, float]
-    yonelim_quat: tuple[float, float, float, float]
+    position_m: tuple[float, float, float]
+    orientation_quat: tuple[float, float, float, float]
 
     @classmethod
-    def rpy_den(
+    def from_rpy(
         cls,
-        konum_m: Sequence[float],
+        position_m: Sequence[float],
         rpy_rad: Sequence[float],
-    ) -> "Poz":
+    ) -> "Pose":
         """Roll-pitch-yaw (radyan, ZYX sırasıyla uygulanan iç dönmeler) ile kurar.
 
         Ayar dosyalarında yönelim rpy olarak yazılır; kuaterniyon elle
         yazılacak bir şey değildir.
         """
-        yarim_roll, yarim_pitch, yarim_yaw = (a / 2.0 for a in rpy_rad)
-        sr, cr = math.sin(yarim_roll), math.cos(yarim_roll)
-        sp, cp = math.sin(yarim_pitch), math.cos(yarim_pitch)
-        sy, cy = math.sin(yarim_yaw), math.cos(yarim_yaw)
+        half_roll, half_pitch, half_yaw = (a / 2.0 for a in rpy_rad)
+        sr, cr = math.sin(half_roll), math.cos(half_roll)
+        sp, cp = math.sin(half_pitch), math.cos(half_pitch)
+        sy, cy = math.sin(half_yaw), math.cos(half_yaw)
         return cls(
-            konum_m=(float(konum_m[0]), float(konum_m[1]), float(konum_m[2])),
-            yonelim_quat=(
+            position_m=(float(position_m[0]), float(position_m[1]), float(position_m[2])),
+            orientation_quat=(
                 sr * cp * cy - cr * sp * sy,
                 cr * sp * cy + sr * cp * sy,
                 cr * cp * sy - sr * sp * cy,
@@ -84,11 +84,11 @@ class Poz:
             ),
         )
 
-    def konum_farki_m(self, oteki: "Poz") -> float:
+    def position_distance_m(self, other: "Pose") -> float:
         """İki poz arasındaki öteleme mesafesi, metre."""
-        return math.dist(self.konum_m, oteki.konum_m)
+        return math.dist(self.position_m, other.position_m)
 
-    def aci_farki_rad(self, oteki: "Poz") -> float:
+    def angle_distance_rad(self, other: "Pose") -> float:
         """İki yönelim arasındaki en kısa dönme açısı, radyan (0..pi).
 
         Bağıl kuaterniyonun açısı atan2 ile hesaplanır. Bunun yerine akla ilk
@@ -100,21 +100,23 @@ class Poz:
 
         Kuaterniyonun işareti önemsizdir: q ile -q aynı dönmedir.
         """
-        x1, y1, z1, w1 = self.yonelim_quat
-        x2, y2, z2, w2 = oteki.yonelim_quat
+        x1, y1, z1, w1 = self.orientation_quat
+        x2, y2, z2, w2 = other.orientation_quat
 
         # Bağıl dönme: q_bagil = q1* · q2
-        bagil_w = w1 * w2 + x1 * x2 + y1 * y2 + z1 * z2
-        bagil_x = w1 * x2 - x1 * w2 - y1 * z2 + z1 * y2
-        bagil_y = w1 * y2 + x1 * z2 - y1 * w2 - z1 * x2
-        bagil_z = w1 * z2 - x1 * y2 + y1 * x2 - z1 * w2
+        relative_w = w1 * w2 + x1 * x2 + y1 * y2 + z1 * z2
+        relative_x = w1 * x2 - x1 * w2 - y1 * z2 + z1 * y2
+        relative_y = w1 * y2 + x1 * z2 - y1 * w2 - z1 * x2
+        relative_z = w1 * z2 - x1 * y2 + y1 * x2 - z1 * w2
 
-        vektor_boyu = math.sqrt(bagil_x * bagil_x + bagil_y * bagil_y + bagil_z * bagil_z)
-        return 2.0 * math.atan2(vektor_boyu, abs(bagil_w))
+        vector_norm = math.sqrt(
+            relative_x * relative_x + relative_y * relative_y + relative_z * relative_z
+        )
+        return 2.0 * math.atan2(vector_norm, abs(relative_w))
 
 
 @dataclass(frozen=True)
-class RobotDurumu:
+class RobotState:
     """Bir andaki robot durumu — sürücünün yukarı bildirdiği tek veri paketi.
 
     zaman_damgasi_s: sürücünün kendi zaman tabanı, saniye. Simülasyonda sim
@@ -135,15 +137,15 @@ class RobotDurumu:
 
     İkisi AYNI ANIN fotoğrafıdır. Ayrı çağrılarla alınsalardı kol arada
     kıpırdayabilirdi; uçtaki kamerada bu, görüntü ile pozun uyuşmaması
-    demektir ve bütün tespitler kayar (yetenek/tarama.py).
+    demektir ve bütün tespitler kayar (skills/scan.py).
     """
 
-    eklem_acilari_rad: tuple[float, ...]
-    eklem_hizlari_rad_s: tuple[float, ...]
-    uc_pozu_robot_tabaninda: Poz
-    flans_pozu_robot_tabaninda: Poz
-    durum: DurumKodu
-    zaman_damgasi_s: float
+    joint_angles_rad: tuple[float, ...]
+    joint_velocities_rad_s: tuple[float, ...]
+    tip_pose_in_robot_base: Pose
+    flange_pose_in_robot_base: Pose
+    state: StatusCode
+    timestamp_s: float
 
 
 # --- kol bağlantısı sahipliği --------------------------------------------
@@ -164,20 +166,20 @@ class RobotDurumu:
 # bir mekanizmanın (bırak/tut el değiştirmesi) işi. İki mekanizma, çünkü iki
 # ayrı başarısızlık biçimi var.
 
-_acik_baglantilar: "dict[int, tuple[str, weakref.ref]]" = {}
+_open_connections: "dict[int, tuple[str, weakref.ref]]" = {}
 
 
-def _olu_kayitlari_temizle() -> None:
+def _purge_dead_records() -> None:
     """`kes()` çağrılmadan çöpe giden sürücüleri kayıttan düşürür.
 
     Olmazsa, yalnızca unutulmuş bir sürücü yüzünden sonraki her bağlantı
     "ikinci bağlantı" sanılırdı — yani kayıt, kendi yanlış alarmını üretirdi.
     """
-    for anahtar in [a for a, (_, zayif) in _acik_baglantilar.items() if zayif() is None]:
-        _acik_baglantilar.pop(anahtar, None)
+    for key in [a for a, (_, weak) in _open_connections.items() if weak() is None]:
+        _open_connections.pop(key, None)
 
 
-def baglanti_kaydet(surucu: object, ad: str, kati: bool = False) -> None:
+def register_connection(driver: object, name: str, strict: bool = False) -> None:
     """Açılan kol bağlantısını kaydeder; ikincisini bildirir.
 
     `kati=False` (varsayılan) UYARIR, `kati=True` YÜKSELTİR. Varsayılanın
@@ -186,37 +188,37 @@ def baglanti_kaydet(surucu: object, ad: str, kati: bool = False) -> None:
     kılınacak bir değişmezi erken dayatmak olurdu. Ayar
     `hucre.tek_kol_baglantisi` ile açılır.
     """
-    _olu_kayitlari_temizle()
-    oncekiler = [onceki_ad for onceki_ad, _ in _acik_baglantilar.values()]
-    if oncekiler:
-        if kati:
-            raise SurucuHatasi(
-                f"kol zaten bagli ({', '.join(oncekiler)}); ikinci baglanti: {ad}"
+    _purge_dead_records()
+    previous_ones = [previous_name for previous_name, _ in _open_connections.values()]
+    if previous_ones:
+        if strict:
+            raise DriverError(
+                f"kol zaten bagli ({', '.join(previous_ones)}); ikinci baglanti: {name}"
             )
-        loglama.uyari(
-            _kayitci,
+        log.warning(
+            _logger,
             "ikinci_kol_baglantisi",
-            yeni=ad,
-            mevcut=", ".join(oncekiler),
+            new=name,
+            existing=", ".join(previous_ones),
             pid=os.getpid(),
         )
-    _acik_baglantilar[id(surucu)] = (ad, weakref.ref(surucu))
+    _open_connections[id(driver)] = (name, weakref.ref(driver))
 
 
-def baglanti_birak(surucu: object) -> None:
+def release_connection(driver: object) -> None:
     """Kapanan bağlantıyı kayıttan düşürür. Kayıtlı değilse sessiz.
 
     Sessizliği `kes()`in sözleşmesinden geliyor: "zaten kapalıyken
     çağrılması hata değildir."
     """
-    _acik_baglantilar.pop(id(surucu), None)
-    _olu_kayitlari_temizle()
+    _open_connections.pop(id(driver), None)
+    _purge_dead_records()
 
 
-def acik_baglanti_adlari() -> tuple[str, ...]:
+def open_connection_names() -> tuple[str, ...]:
     """Bu SÜREÇTE açık görünen kol bağlantıları — teşhis ve test için."""
-    _olu_kayitlari_temizle()
-    return tuple(ad for ad, _ in _acik_baglantilar.values())
+    _purge_dead_records()
+    return tuple(name for name, _ in _open_connections.values())
 
 
 class RobotDriver(ABC):
@@ -239,30 +241,30 @@ class RobotDriver(ABC):
     # --- yaşam döngüsü ---------------------------------------------------
 
     @abstractmethod
-    def baglan(self) -> None:
+    def connect(self) -> None:
         """Donanımı/simülatörü açar ve robotu başlangıç durumuna getirir.
 
         Başarılıysa durum KAPALI'dan HAZIR'a geçer.
         """
 
     @abstractmethod
-    def kes(self) -> None:
+    def disconnect(self) -> None:
         """Bağlantıyı kapatır ve kaynakları bırakır. Durum KAPALI olur.
 
         Zaten kapalıyken çağrılması hata değildir.
         """
 
     def __enter__(self) -> "RobotDriver":
-        self.baglan()
+        self.connect()
         return self
 
     def __exit__(self, *_) -> None:
-        self.kes()
+        self.disconnect()
 
     # --- durum -----------------------------------------------------------
 
     @abstractmethod
-    def durum_al(self) -> RobotDurumu:
+    def get_state(self) -> RobotState:
         """Anlık durumu döndürür. Bloklamaz.
 
         Uç pozu, :meth:`uc_ofseti_ayarla` ile verilen ofset uygulanmış hâlde,
@@ -272,10 +274,10 @@ class RobotDriver(ABC):
     # --- hareket ---------------------------------------------------------
 
     @abstractmethod
-    def eklem_git(
+    def move_joints(
         self,
-        hedef_eklem_acilari_rad: Sequence[float],
-        hiz_olcegi: float | None = None,
+        target_joint_angles_rad: Sequence[float],
+        speed_scale: float | None = None,
     ) -> None:
         """Eklem uzayında hedefe hareketi başlatır ve hemen döner.
 
@@ -287,10 +289,10 @@ class RobotDriver(ABC):
         """
 
     @abstractmethod
-    def poz_git(
+    def move_to_pose(
         self,
-        hedef_poz_robot_tabaninda: Poz,
-        hiz_olcegi: float | None = None,
+        target_pose_in_robot_base: Pose,
+        speed_scale: float | None = None,
     ) -> None:
         """Ucu verilen poza götürür; izlenen yol serbesttir.
 
@@ -300,10 +302,10 @@ class RobotDriver(ABC):
         """
 
     @abstractmethod
-    def dogrusal_git(
+    def move_linear(
         self,
-        hedef_poz_robot_tabaninda: Poz,
-        hiz_olcegi: float | None = None,
+        target_pose_in_robot_base: Pose,
+        speed_scale: float | None = None,
     ) -> None:
         """Ucu mevcut pozdan hedefe **düz çizgi** üzerinde götürür.
 
@@ -313,7 +315,7 @@ class RobotDriver(ABC):
         """
 
     @abstractmethod
-    def dur(self) -> None:
+    def stop(self) -> None:
         """Aktif hareketi kontrollü biçimde durdurur ve komutu iptal eder.
 
         Sonrasında bitti_mi() derhâl True döner, durum HAZIR olur.
@@ -321,7 +323,7 @@ class RobotDriver(ABC):
         """
 
     @abstractmethod
-    def bitti_mi(self) -> bool:
+    def is_done(self) -> bool:
         """Son verilen hareket komutunun **artık yürümediğini** bildirir.
 
         DİKKAT: Bu metot "hedefe varıldı" demez, "hareket bitti" der.
@@ -350,7 +352,7 @@ class RobotDriver(ABC):
     # --- uç elemanı ------------------------------------------------------
 
     @abstractmethod
-    def uc_ofseti_ayarla(self, ofset_poz_flans_cercevesinde: Poz) -> None:
+    def set_tip_offset(self, offset_pose_in_flange_frame: Pose) -> None:
         """Uç nokta (TCP) ofsetini flanş çerçevesine göre tanımlar.
 
         Tornavida ucu, vakum pedi gibi elemanlar takıldığında çağrılır.
@@ -373,7 +375,7 @@ class RobotDriver(ABC):
     # uzanırsa o test donanıma taşınmaz.
 
     @abstractmethod
-    def ileri_kinematik(self, eklem_acilari_rad: Sequence[float]) -> Poz:
+    def forward_kinematics(self, joint_angles_rad: Sequence[float]) -> Pose:
         """Verilen eklem duruşunda TCP'nin nerede olacağını hesaplar.
 
         Dönen poz **robot tabanı çerçevesindedir** ve uç ofseti uygulanmıştır
@@ -388,10 +390,10 @@ class RobotDriver(ABC):
         """
 
     @abstractmethod
-    def ters_kinematik(
+    def inverse_kinematics(
         self,
-        hedef_poz_robot_tabaninda: Poz,
-        tohum_acilar_rad: Sequence[float] | None = None,
+        target_pose_in_robot_base: Pose,
+        seed_angles_rad: Sequence[float] | None = None,
     ) -> tuple[float, ...]:
         """Hedef TCP pozu için eklem açılarını çözer. Kol hareket etmez.
 
@@ -409,7 +411,7 @@ class RobotDriver(ABC):
         """
 
     @abstractmethod
-    def eklem_limitleri_rad(self) -> tuple[tuple[float, float], ...]:
+    def joint_limits_rad(self) -> tuple[tuple[float, float], ...]:
         """Eklem başına (alt, ust) konum limiti, eklem sırasında.
 
         Güvenlik payı uygulanmış **etkin** limitlerdir: sürücünün gerçekten

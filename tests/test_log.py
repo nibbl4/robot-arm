@@ -14,112 +14,112 @@ from pathlib import Path
 
 import pytest
 
-from common import log as loglama
+from common import log
 
 
-def _log_cfg(dizin: Path, acik: bool = True, saklama_gun: int = 30) -> dict:
+def _log_cfg(directory: Path, light: bool = True, retention_days: int = 30) -> dict:
     return {
         "seviye": "INFO",
         "bicim": "%(asctime)s %(levelname)s pid=%(process)d %(name)s %(message)s",
         "zaman_bicimi": "%Y-%m-%d %H:%M:%S",
         "dosya": {
-            "acik": acik,
-            "dizin": str(dizin),
+            "acik": light,
+            "dizin": str(directory),
             "ad_bicimi": "%Y-%m-%d",
-            "saklama_gun": saklama_gun,
+            "saklama_gun": retention_days,
         },
     }
 
 
 @pytest.fixture(autouse=True)
-def _log_durumunu_geri_al():
+def _restore_log_state():
     """Her test kök logger'ı bulduğu gibi bırakır.
 
     `kur()` `force=True` ile kök logger'ı eziyor; temizlenmeseydi bu
     dosyanın açtığı dosya handler'ı sonraki testlerin loglarını da
     toplardı (ve dosya tanımlayıcısı açık kalırdı).
     """
-    kok = logging.getLogger()
-    eski_isleyiciler, eski_seviye = kok.handlers[:], kok.level
+    root = logging.getLogger()
+    old_handlers, old_level = root.handlers[:], root.level
     yield
-    for isleyici in kok.handlers[:]:
-        isleyici.close()
-    kok.handlers[:] = eski_isleyiciler
-    kok.level = eski_seviye
+    for handler in root.handlers[:]:
+        handler.close()
+    root.handlers[:] = old_handlers
+    root.level = old_level
 
 
-def test_gunluk_dosya_acilir_ve_satir_dosyaya_dusuyor(tmp_path):
-    loglama.kur(_log_cfg(tmp_path))
-    loglama.olay(logging.getLogger("test.kaynak"), "delik_elemesi", kontur=37)
+def test_daily_file_opened_and_line_written(tmp_path):
+    log.setup(_log_cfg(tmp_path))
+    log.event(logging.getLogger("test.kaynak"), "delik_elemesi", contour=37)
 
-    dosyalar = sorted(tmp_path.glob("*.log"))
-    assert len(dosyalar) == 1, "gunluk TEK dosya bekleniyordu"
-    assert dosyalar[0].name == time.strftime("%Y-%m-%d") + ".log"
-    assert "delik_elemesi kontur=37" in dosyalar[0].read_text(encoding="utf-8")
+    files = sorted(tmp_path.glob("*.log"))
+    assert len(files) == 1, "gunluk TEK dosya bekleniyordu"
+    assert files[0].name == time.strftime("%Y-%m-%d") + ".log"
+    assert "delik_elemesi contour=37" in files[0].read_text(encoding="utf-8")
 
 
-def test_satirda_pid_duruyor(tmp_path):
+def test_line_carries_pid(tmp_path):
     """İki süreç aynı dosyaya yazıyor; hangi satır kimin, ancak pid söyler."""
-    loglama.kur(_log_cfg(tmp_path))
-    loglama.olay(logging.getLogger("test.kaynak"), "olay")
+    log.setup(_log_cfg(tmp_path))
+    log.event(logging.getLogger("test.kaynak"), "olay")
 
-    icerik = next(iter(tmp_path.glob("*.log"))).read_text(encoding="utf-8")
-    assert f"pid={os.getpid()}" in icerik
+    content = next(iter(tmp_path.glob("*.log"))).read_text(encoding="utf-8")
+    assert f"pid={os.getpid()}" in content
 
 
-def test_dizin_depo_kokune_gore_cozulur(tmp_path, monkeypatch):
+def test_directory_resolved_from_repo_root(tmp_path, monkeypatch):
     """Göreli `dizin` LOG_KOKU altında açılır — çalışma dizinine göre DEĞİL."""
-    monkeypatch.setattr(loglama, "LOG_KOKU", tmp_path)
-    loglama.kur(_log_cfg(Path("kayitlar")))
+    monkeypatch.setattr(log, "LOG_ROOT", tmp_path)
+    log.setup(_log_cfg(Path("kayitlar")))
 
     assert (tmp_path / "kayitlar").is_dir()
     assert list((tmp_path / "kayitlar").glob("*.log"))
 
 
-def test_kapaliyken_hicbir_dosya_yazilmaz(tmp_path):
+def test_disabled_writes_no_file(tmp_path):
     """`acik: false` ölçüm koşularının kapısı: log altyapısı devre dışı."""
-    loglama.kur(_log_cfg(tmp_path, acik=False))
-    loglama.olay(logging.getLogger("test.kaynak"), "olay")
+    log.setup(_log_cfg(tmp_path, light=False))
+    log.event(logging.getLogger("test.kaynak"), "olay")
 
     assert list(tmp_path.glob("*.log")) == []
 
 
-def test_saklama_suresini_asan_dosya_siliniyor(tmp_path):
-    eski = tmp_path / "2020-01-01.log"
-    eski.write_text("eski kayit\n", encoding="utf-8")
-    os.utime(eski, (time.time() - 31 * 86400, time.time() - 31 * 86400))
-    taze = tmp_path / "2020-01-02.log"
-    taze.write_text("taze kayit\n", encoding="utf-8")
+def test_expired_file_deleted(tmp_path):
+    old = tmp_path / "2020-01-01.log"
+    old.write_text("eski kayit\n", encoding="utf-8")
+    os.utime(old, (time.time() - 31 * 86400, time.time() - 31 * 86400))
+    fresh = tmp_path / "2020-01-02.log"
+    fresh.write_text("taze kayit\n", encoding="utf-8")
 
-    loglama.kur(_log_cfg(tmp_path, saklama_gun=30))
+    log.setup(_log_cfg(tmp_path, retention_days=30))
 
-    assert not eski.exists()
-    assert taze.exists(), "saklama suresi icindeki dosya durmali"
+    assert not old.exists()
+    assert fresh.exists(), "saklama suresi icindeki dosya durmali"
 
 
-def test_saklama_yalniz_log_uzantisina_dokunuyor(tmp_path):
+def test_retention_touches_only_log_files(tmp_path):
     """Dizin yanlışlıkla dolu bir klasöre çevrilirse temizlik onu götürmemeli."""
-    yabanci = tmp_path / "tarif.yaml"
-    yabanci.write_text("govde: {}\n", encoding="utf-8")
-    os.utime(yabanci, (time.time() - 400 * 86400, time.time() - 400 * 86400))
+    foreign = tmp_path / "tarif.yaml"
+    foreign.write_text("govde: {}\n", encoding="utf-8")
+    os.utime(foreign, (time.time() - 400 * 86400, time.time() - 400 * 86400))
 
-    loglama.kur(_log_cfg(tmp_path, saklama_gun=1))
+    log.setup(_log_cfg(tmp_path, retention_days=1))
 
-    assert yabanci.exists()
+    assert foreign.exists()
 
 
-def test_saklama_sifir_gunde_hicbir_sey_silmez(tmp_path):
+def test_zero_retention_deletes_nothing(tmp_path):
     """0 "sınırsız sakla" demektir; bugünün dosyasını silmeye kalkmamalı."""
-    eski = tmp_path / "2020-01-01.log"
-    eski.write_text("eski kayit\n", encoding="utf-8")
-    os.utime(eski, (time.time() - 999 * 86400, time.time() - 999 * 86400))
+    old = tmp_path / "2020-01-01.log"
+    old.write_text("eski kayit\n", encoding="utf-8")
+    os.utime(old, (time.time() - 999 * 86400, time.time() - 999 * 86400))
 
-    loglama.kur(_log_cfg(tmp_path, saklama_gun=0))
+    log.setup(_log_cfg(tmp_path, retention_days=0))
 
-    assert eski.exists()
+    assert old.exists()
 
 
-def test_silinemeyen_dosya_kurulumu_dusurmez(tmp_path, monkeypatch, capsys):
+def test_undeletable_file_does_not_break_setup(tmp_path, monkeypatch, capsys):
     """Log altyapısı, işi DURDURAN şey olamaz.
 
     Saha hücresinde dolu bir diskin ya da izin sorununun bedeli ölçümün hiç
@@ -130,37 +130,37 @@ def test_silinemeyen_dosya_kurulumu_dusurmez(tmp_path, monkeypatch, capsys):
     handler'ları söküyor — pytest'in caplog handler'ı dahil. Yani `kur()`
     sırasında yazılan hiçbir satır caplog'a düşmez; stderr'e düşer.
     """
-    eski = tmp_path / "2020-01-01.log"
-    eski.write_text("eski kayit\n", encoding="utf-8")
-    os.utime(eski, (time.time() - 99 * 86400, time.time() - 99 * 86400))
+    old = tmp_path / "2020-01-01.log"
+    old.write_text("eski kayit\n", encoding="utf-8")
+    os.utime(old, (time.time() - 99 * 86400, time.time() - 99 * 86400))
 
-    def _patlayan_unlink(self, *args, **kwargs):
+    def _failing_unlink(self, *args, **kwargs):
         raise OSError("izin yok")
 
-    monkeypatch.setattr(Path, "unlink", _patlayan_unlink)
+    monkeypatch.setattr(Path, "unlink", _failing_unlink)
 
-    loglama.kur(_log_cfg(tmp_path, saklama_gun=30))
+    log.setup(_log_cfg(tmp_path, retention_days=30))
 
     assert "log_dosyasi_silinemedi" in capsys.readouterr().err
-    assert eski.exists()
+    assert old.exists()
 
 
-def test_ayni_dosyaya_iki_kez_kurulum_satirlari_eklemeye_devam_eder(tmp_path):
+def test_second_setup_keeps_appending_to_same_file(tmp_path):
     """İki süreç aynı dosyayı açıyor: ikinci açılış birinciyi EZMEMELİ."""
-    kayitci = logging.getLogger("test.kaynak")
-    loglama.kur(_log_cfg(tmp_path))
-    loglama.olay(kayitci, "birinci_surec")
-    loglama.kur(_log_cfg(tmp_path))
-    loglama.olay(kayitci, "ikinci_surec")
+    logger = logging.getLogger("test.kaynak")
+    log.setup(_log_cfg(tmp_path))
+    log.event(logger, "birinci_surec")
+    log.setup(_log_cfg(tmp_path))
+    log.event(logger, "ikinci_surec")
 
-    icerik = next(iter(tmp_path.glob("*.log"))).read_text(encoding="utf-8")
-    assert "birinci_surec" in icerik and "ikinci_surec" in icerik
+    content = next(iter(tmp_path.glob("*.log"))).read_text(encoding="utf-8")
+    assert "birinci_surec" in content and "ikinci_surec" in content
 
 
-def test_olcum_sureci_kendi_logunu_kuruyor(tmp_path):
+def test_measurement_process_sets_up_own_log(tmp_path):
     """ÇOCUK SÜREÇ LOG KURAR — 6f'in asıl bulgusu.
 
-    `arayuz/olcum_sureci.kos` `spawn` ile doğan ayrı bir süreçte koşuyor ve
+    `ui/measurement_process.kos` `spawn` ile doğan ayrı bir süreçte koşuyor ve
     o süreç ana sürecin logging durumunu MİRAS ALMAZ. Kurulum satırı
     silinirse bu test, öğretme penceresinden koşan ölçümün bütün INFO
     telemetrisinin sessizce düştüğü günlere geri dönüldüğünü söyler.
@@ -168,22 +168,22 @@ def test_olcum_sureci_kendi_logunu_kuruyor(tmp_path):
     Bağlantı bilerek kurulamıyor (boş `robot_cfg`): `kos` istisnayı
     kuyruğa koyup çıkıyor, ama log kurulumu ondan ÖNCE yapılıyor.
     """
-    from arayuz import olcum_sureci
+    from ui import measurement_process
 
-    class _Kuyruk:
+    class _Queue:
         def __init__(self) -> None:
-            self.mesajlar = []
+            self.messages = []
 
-        def put(self, mesaj) -> None:
-            self.mesajlar.append(mesaj)
+        def put(self, message) -> None:
+            self.messages.append(message)
 
-    class _Olay:
+    class _Signal:
         def is_set(self) -> bool:
             return False
 
-    cevap = _Kuyruk()
-    hucre_cfg = {"log": _log_cfg(tmp_path)}
-    olcum_sureci.kos(_Kuyruk(), cevap, _Olay(), {}, hucre_cfg, {})
+    answer = _Queue()
+    cell_cfg = {"log": _log_cfg(tmp_path)}
+    measurement_process.run(_Queue(), answer, _Signal(), {}, cell_cfg, {})
 
     assert list(tmp_path.glob("*.log")), "cocuk surec log dosyasi acmadi"
-    assert cevap.mesajlar and cevap.mesajlar[0][0] == olcum_sureci.MESAJ_HATA
+    assert answer.messages and answer.messages[0][0] == measurement_process.MESSAGE_ERROR

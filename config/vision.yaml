@@ -6,7 +6,7 @@
 #
 # TEMEL KURAL: piksel cinsinden hiçbir eşik yazılmaz. Dedektör beklenen
 # büyüklükleri fiziksel ölçüden ve projeksiyon ölçeğinden türetir
-# (vision/projeksiyon.py: piksel_basina_metre). Kamera yükseldiğinde ya da
+# (vision/projection.py: piksel_basina_metre). Kamera yükseldiğinde ya da
 # delik çapı değiştiğinde burada tek bir sayı elle güncellenmez.
 
 dedektor:
@@ -44,7 +44,7 @@ dedektor:
     #
     # Planlarken deliğin gömülü olduğu, dolayısıyla görünen koyu lekenin
     # deliğin DİBİ olduğu ve eğik bakışta kayacağı varsayılmıştı. Sahne
-    # (sim/sahne.py) aslında üst yüzü plaka yüzeyiyle hizalı bir koyu disk
+    # (sim/scene.py) aslında üst yüzü plaka yüzeyiyle hizalı bir koyu disk
     # çiziyor; ortada kayacak bir derinlik yok, o yüzden düzeltme uygulamak
     # hatayı azaltmıyor, artırıyor.
     #
@@ -135,7 +135,7 @@ dedektor:
     doygunluk_esigi: 250
 
 eslestirici:
-  # Tespit takımını parça modeline oturtan katman (vision/eslestirici.py).
+  # Tespit takımını parça modeline oturtan katman (vision/matcher.py).
   # Deliklere kimlik veren yer burasıdır: dedektör isimsiz leke döndürür,
   # eşleştirici "bu leke pim_0_0" der.
 
@@ -194,7 +194,7 @@ olcum:
 
 dayaniklilik:
   # Dedektörün NEREDE KOPTUĞUNU ölçen aracın ayarları
-  # (app/dayaniklilik_olcum.py). Üretim yolunda okunmaz.
+  # (app/measure_robustness.py). Üretim yolunda okunmaz.
   #
   # NEDEN: bugünkü bütün eşikler PyBullet'ın gürültüsüz, gölgesiz, tek
   # parçalı sahnesine göre ayarlı. Gerçek kamera geldiğinde (Faz 15) hangi
@@ -271,12 +271,12 @@ dayaniklilik:
     # Fıçı bükülmesi, -k1. Telefon kameralarında tipik 0.05-0.3.
     # İKİ AYRI SORU: `mercek_bukulmesi` dedektör bükülmeyi BİLMİYOR (kalibrasyon
     # yok); `mercek_bukulmesi_kalibreli` biliyor. İkisi arasındaki fark,
-    # iç kalibrasyonun (app/kalibrasyon_ic.py) neye değdiğidir.
+    # iç kalibrasyonun (app/calibrate_intrinsics.py) neye değdiğidir.
     mercek_bukulmesi: [0.0, 0.05, 0.1, 0.2, 0.3]
     mercek_bukulmesi_kalibreli: [0.0, 0.05, 0.1, 0.2, 0.3]
 
 ogretme:
-  # Öğretme modu (app/ogretme.py, PROJE.md §2 madde 8): operatör kumpasla
+  # Öğretme modu (app/teach.py, PROJE.md §2 madde 8): operatör kumpasla
   # ölçtüğünü beyan eder, sistem delik KONUMLARINI ölçer.
 
   # Her tarama pozunda kaç kare alınacak. Tek kareden delik konumu okumak
@@ -326,10 +326,10 @@ ogretme:
 
   # "Durdur"a basıldıktan sonra yumuşak durdurmanın cevap vermesi için
   # tanınan süre. Aşılırsa arayüz ölçüm sürecini ZORLA sonlandırır
-  # (arayuz/isci.py, kademenin ikinci basamağı).
+  # (ui/worker.py, kademenin ikinci basamağı).
   #
   # Yumuşak durdurma kolu hareket YOKLAMA DÖNGÜSÜNÜN İÇİNDE durduruyor
-  # (yetenek/bekleme.py) ve kare döngüsünde de yokluyor
+  # (skills/waiting.py) ve kare döngüsünde de yokluyor
   # (yetenek/ogretme.turlari_topla). Üst sınırı belirleyen şey hareket değil
   # KAMERA: `getCameraImage` çağrısının ORTASINDA kapı yoklanamıyor ve
   # 640x480 bir kare 565 ms sürüyor (PROJE.md §8).
@@ -350,21 +350,21 @@ ogretme:
   # durur: ayrışsalardı aynı parça iki yoldan farklı öğretilirdi.
   #
   # 'vida' olması hedef seçimini belirler: yalnız hedef=true tipler kola
-  # verilir (yetenek/hedefler.py). Varsayılan yanlışlıkla hedef=false bir
+  # verilir (skills/targets.py). Varsayılan yanlışlıkla hedef=false bir
   # tip olsaydı öğretilen plakada kol HİÇBİR deliğe gitmezdi ve bu hiçbir
   # yerde hata olarak görünmezdi — senaryo sessizce "0 dokunuş" derdi.
   varsayilan_delik_tipi: vida
 
   # Yeni parçaya konacak delik tipi kataloğu. 2026-09-09'a kadar
-  # app/ogretme.py içinde SABİT bir sözlüktü; arayüzün açılır listesi de aynı
+  # app/teach.py içinde SABİT bir sözlüktü; arayüzün açılır listesi de aynı
   # katalogu göstereceği için ayara taşındı (üçüncü kopya çıkmasın).
   #
   # 'hedef' KOLUN o deliğe gidip gitmeyeceğini söyler ve bir TARİF kararıdır,
   # dedektörün değil: pim deliği ile vida deliği optik olarak AYNIDIR
-  # (sim/sahne.py ikisini bilerek aynı çiziyor). Ayrımı görüntü yapamaz.
+  # (sim/scene.py ikisini bilerek aynı çiziyor). Ayrımı görüntü yapamaz.
   #
   # Operatör bu listeden seçer, yeni tip yazamaz: tip adı tarife girer ve
-  # oradan hedef seçimine (yetenek/hedefler.py) bağlanır. Serbest metin,
+  # oradan hedef seçimine (skills/targets.py) bağlanır. Serbest metin,
   # kolun hiç gitmediği bir delik tipini sessizce üretirdi.
   delik_tipleri:
     vida:  {hedef: true}
@@ -396,7 +396,7 @@ ogretme:
     # Ölçülenin ~6 katı. ÜST SINIRI eslestirici.azami_artik_m'nin YARISIDIR
     # (1.5 mm) ve bu keyfi değil: kümeleme tek geçişlidir, saçılma eşiğin
     # yarısını aşarsa tek bir delik ölçümlerin geliş sırasına göre birden
-    # çok kümeye bölünebilir (vision/ogretme.py, birlestir docstring'i).
+    # çok kümeye bölünebilir (vision/teaching.py, birlestir docstring'i).
     azami_sacilma_mm: 0.5
 
     # PLAKA BOYU ÇAPRAZ KONTROLÜ (Faz 18 PR 5). Beyan edilen boy ile karede
@@ -438,15 +438,15 @@ ogretme:
     azami_cap_farki_mm: 2.5
 
     # Bu sayının altında delik bulunduysa öğretme reddedilir. Tek delikten
-    # yönelim çözülemez; eşleştirici çalışamaz (common/parca_modeli.py).
+    # yönelim çözülemez; eşleştirici çalışamaz (common/part_model.py).
     asgari_delik: 2
 
 kalite:
-  # Kalite hükmü (yetenek/kalite.py): parçanın GEÇTİ / KALDI / TEKRAR BAK
+  # Kalite hükmü (skills/quality.py): parçanın GEÇTİ / KALDI / TEKRAR BAK
   # kararı. Dedektör ölçer, eşleştirici kimlik verir, hüküm buradaki
   # toleranslardan çıkar. Hiçbiri piksel değildir; hepsi milimetredir.
   #
-  # ÖLÇÜLDÜ (simülasyon, app/kalite_olcum.py, 2026-11-19, sağlam parça,
+  # ÖLÇÜLDÜ (simülasyon, app/measure_quality.py, 2026-11-19, sağlam parça,
   # 20 tur x 6 delik): konum kayması (deliği dışarıda bırakan ölçüm)
   # ort 0.054 / en kötü 0.174 mm; ölçülen
   # çap 13.17-13.63 mm (ort 13.32). Eşikler bu gürültünün üstünde seçildi.
@@ -509,7 +509,7 @@ kalite:
   # "açılmamış" değil "kaymış" sayılır; bu, aramanın yarıçapıdır.
   kayip_arama_yaricapi_m: 0.006
 
-  # `app/kalite_olcum.py --tarama` bu koşulları sırayla koşar: bozulmuş
+  # `app/measure_quality.py --tarama` bu koşulları sırayla koşar: bozulmuş
   # görüntüde kalite hükmü hâlâ doğru mu? Her koşul tek satır özet verir.
   # Şiddetler dayaniklilik.bozunumlar ile aynı birimdedir.
   bozunum_taramasi:

@@ -10,18 +10,18 @@ robot:
     #
     # 2026-09-05: geçici KUKA iiwa'dan KENDİ KOLUMUZA geçildi (Faz 8).
     # urdf/kol.urdf ELLE YAZILMADI, config/kol_tasarimi.yaml'dan üretilir
-    # (kinematics/urdf_uret.py); tests/test_urdf.py sürüklenmediğini doğrular.
+    # (kinematics/generate_urdf.py); tests/test_urdf.py sürüklenmediğini doğrular.
     kaynak: depo
     yol: urdf/kol.urdf
     taban_sabit: true
 
   # Uç link'i ada göre bulunur; indeks sabiti koda yazılmaz.
   # tool0 = FLANŞ YÜZÜ. Alet geometrisi URDF'te YOKTUR; TCP ofseti
-  # config/tools/*.yaml'dan gelir ve common/fabrika.py bildirir.
+  # config/tools/*.yaml'dan gelir ve common/factory.py bildirir.
   uc_link_adi: tool0
 
   # Kapalı form ters kinematiğin geometrisi. BU SATIR VARSA analitik çözücü
-  # kullanılır (kinematics/analitik.py), yoksa PyBullet'in sayısal çözücüsüne
+  # kullanılır (kinematics/analytic.py), yoksa PyBullet'in sayısal çözücüsüne
   # düşülür. Açıkça bildiriliyor çünkü sessiz bir varsayılan, başka bir URDF
   # yüklendiğinde yanlış geometriyle cevap üretir ve bu hiçbir yerde görünmez.
   # Karşılaştırma koşusu için (ör. eski KUKA iiwa) bu satır silinir.
@@ -206,7 +206,7 @@ carpisma:
   koruma_payi_m: 0.002
 
   # Kapsül-kutu mesafesinde doğru parçasının örnekleme aralığı. Yarısı
-  # sonuçtan PAY olarak düşülür (kinematics/carpisma.py: mesafe fonksiyonu
+  # sonuçtan PAY olarak düşülür (kinematics/collision.py: mesafe fonksiyonu
   # 1-Lipschitz olduğu için bu, kanıtlanmış bir alt sınır verir).
   model_ornekleme_adimi_m: 0.002
 
@@ -226,7 +226,7 @@ carpisma:
   # NEDEN AYRI BİR KURAL: bastırma hareket SIRASINDA oluşur (kolun komutunu
   # aşmasıdır) ve yol taramasıyla önceden görülemez. Koruma bunu göremez;
   # iniş bittikten sonra ölçülen dikey sapma bu bütçeyle karşılaştırılır
-  # (yetenek/hareket.py). Ek yoklama maliyeti yoktur — dikey sapma zaten
+  # (skills/motion.py). Ek yoklama maliyeti yoktur — dikey sapma zaten
   # ölçülüyordu.
   #
   # ÖLÇÜLEN (100 tur / 300 iniş, 2026-09-06, kamera braketi takılı ve cıvatalı
@@ -239,11 +239,11 @@ carpisma:
   # bugünkü hâli onaylamak için değil, bozulmayı görmek için var.
   #
   # 3.0 mm'lik §3 bütçesiyle KARIŞTIRILMAMALI: o RADYAL (yatay) bütçedir,
-  # buradaki DİKEYDİR. İkisi ayrı arızalardır (yetenek/sonuclar.py).
+  # buradaki DİKEYDİR. İkisi ayrı arızalardır (skills/results.py).
   bastirma_butcesi_m: 0.002
 
   # Yukarıdaki bütçenin dayandığı ÖLÇÜM. Ayarda durmasının sebebi
-  # tests/test_koruma.py'nin kısıtı bağlayabilmesi:
+  # tests/test_guard.py'nin kısıtı bağlayabilmesi:
   #     inis_derinligi_m + olculen_en_derin_bastirma_m <= bastirma_butcesi_m
   # İniş derinliği negatife çekilir ya da bastırma yeniden ölçülmeden bütçe
   # daraltılırsa test düşer. Yeniden ölçüldüğünde bu satır da güncellenir.
@@ -262,7 +262,7 @@ ik:
   kabul_acisi_rad: 0.02
 
   # PROJE.md §8 adım 2'nin kabul testi: erişilebilir olduğu BİLİNEN pozlarda
-  # çözücünün geri hesaplama hatası. Aracı: app/kinematik_olcum.py
+  # çözücünün geri hesaplama hatası. Aracı: app/measure_kinematics.py
   dogrulama:
     tur_sayisi: 1000
     # Sabit tohum — aynı komut aynı sayıyı üretir. Değiştirilirse ölçülen

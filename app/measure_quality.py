@@ -1,0 +1,211 @@
+"""Kalite kontrol ölçümü — kusurlu parçaları yakalıyor mu, sağlamı atıyor mu?
+
+ÜRETİM KODU DEĞİŞMEZ. Simülasyon sahnesine bilerek kusur çizdirir
+(`ParcaSahnesi.kusur_ayarla`), dedektör + eşleştirici + kalite hükmü hattından
+geçirir ve sayar.
+
+Okunacak sayılar:
+  KALDI sütunu kusurlu senaryoda büyük olmalı (yakalama).
+  GECTI sütunu kusurlu senaryoda SIFIR olmalı: kusurlu parçayı salmak en
+  pahalı hatadır.
+  "saglam" satırında KALDI sıfır olmalı (yanlış alarm).
+  TEKRAR sütunu ikisine de sayılmaz; "emin değilim" demektir.
+  dogru_bulgu: kusurlu delikte hükmün doğru ADI koyduğu tur sayısı.
+
+    .venv/bin/python app/measure_quality.py
+    .venv/bin/python app/measure_quality.py --rounds 10
+"""
+
+from __future__ import annotations
+
+import argparse
+import dataclasses
+import logging
+import statistics
+import sys
+from pathlib import Path
+from typing import Optional
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from app.measure_robustness import _go_to_scan_pose  # noqa: E402
+from common import (  # noqa: E402
+    factory,
+    log,  # noqa: E402
+    part_model,  # noqa: E402
+    settings,
+)
+from driver.base import DriverError  # noqa: E402
+from sim import defect_scenarios  # noqa: E402
+from skills import quality  # noqa: E402
+from vision import degradation as degradation_module  # noqa: E402
+from vision import matcher  # noqa: E402
+from vision.detector import KIND_HOLE  # noqa: E402
+
+_logger = logging.getLogger("app.measure_quality")
+
+SCENARIOS = defect_scenarios.SCENARIOS
+
+
+@dataclasses.dataclass
+class Result:
+    """Bir senaryonun bir koşuldaki sayıları."""
+
+    name: str
+    expected: Optional[str]
+    round_no: int = 0
+    passed: int = 0
+    failed_parts: int = 0
+    recheck: int = 0
+    correct: int = 0
+    innocent: int = 0
+
+
+def _grab_frame(camera, condition):
+    """Kareyi alır; koşul varsa bozar. Dedektöre verilecek iç parametreleri de döndürür."""
+    frame = camera.capture_frame()
+    intrinsics = camera.intrinsics_of()
+    if condition is None:
+        return frame, intrinsics
+    name, severity = condition
+    distorted = degradation_module.apply(frame.color, name, severity, intrinsics)
+    frame = dataclasses.replace(frame, color=distorted)
+    if name == degradation_module.LENS_DISTORTION_CALIBRATED:
+        intrinsics = dataclasses.replace(intrinsics, distortion=(-severity, 0.0, 0.0, 0.0, 0.0))
+    return frame, intrinsics
+
+
+def _run_scenarios(
+    camera, detector, scene, model, vision_cfg, round_no: int, condition
+) -> tuple[list[Result], list[float], list[float]]:
+    results: list[Result] = []
+    healthy_residual: list[float] = []
+    healthy_diameter: list[float] = []
+    for name, filled, defects, expected in SCENARIOS:
+        scene.set_defects([tuple(d) for d in filled], defects)
+        result = Result(name, expected)
+        # Kusur deliği: pim senaryosunda pim, ötekilerde vida.
+        defective_name = "pim_0_0" if name == "pim_eksik" else "vida_1_1"
+        for _ in range(round_no):
+            scene.place()
+            frame, intrinsics = _grab_frame(camera, condition)
+            detections, diagnostics = detector.find_with_diagnostics(
+                frame, intrinsics, camera.get_pose_in_world()
+            )
+            holes = [t for t in detections if t.kind == KIND_HOLE]
+            pose_fit = matcher.fit_pose(holes, model, vision_cfg)
+            verdict = quality.evaluate(
+                pose_fit, model, vision_cfg, saturation_ratio=diagnostics.saturation_ratio
+            )
+            result.round_no += 1
+            if verdict.verdict == quality.VERDICT_PASS:
+                result.passed += 1
+            elif verdict.verdict == quality.VERDICT_FAIL:
+                result.failed_parts += 1
+            else:
+                result.recheck += 1
+            # Kusursuz bir deliğe kusur yazıldıysa o "masum işaret"tir;
+            # hüküm doğru olsa bile operatörü yanlış deliğe yöneltir.
+            result.innocent += sum(
+                1 for b in verdict.defects()
+                if b.name != defective_name and not (name == "vida_dolu" and b.name == "pim_0_0")
+            )
+            if expected is not None and any(
+                b.finding == expected and b.name == defective_name for b in verdict.findings
+            ):
+                result.correct += 1
+            if name == "saglam":
+                for b in verdict.findings:
+                    if b.error_mm is not None:
+                        healthy_residual.append(b.error_mm)
+                    if b.diameter_mm is not None:
+                        healthy_diameter.append(b.diameter_mm)
+        results.append(result)
+    return results, healthy_residual, healthy_diameter
+
+
+def _write_detailed(results, healthy_residual, healthy_diameter) -> None:
+    print(f"{'senaryo':<16}{'tur':>4} {'GECTI':>6} {'KALDI':>6} {'TEKRAR':>7} "
+          f"{'dogru_bulgu':>12} {'masum_isaret':>13}")
+    for s in results:
+        print(f"{s.name:<16}{s.round_no:>4} {s.passed:>6} {s.failed_parts:>6} {s.recheck:>7} "
+              f"{(str(s.correct) if s.expected else '-'):>12} {s.innocent:>13}")
+    if healthy_residual and healthy_diameter:
+        print(f"\nsaglam parca gurultusu: kayma ort {statistics.mean(healthy_residual):.3f} mm, "
+              f"en kotu {max(healthy_residual):.3f} mm; "
+              f"cap ort {statistics.mean(healthy_diameter):.3f} mm "
+              f"(min {min(healthy_diameter):.3f}, max {max(healthy_diameter):.3f})")
+
+
+def _summary_line(condition_name: str, results) -> str:
+    """Koşul başına tek satır: sağlam parça ne oldu, kusurlular ne oldu."""
+    healthy = next(s for s in results if s.expected is None)
+    defective_ones = [s for s in results if s.expected is not None]
+    total = sum(s.round_no for s in defective_ones)
+    caught = sum(s.failed_parts for s in defective_ones)
+    missed = sum(s.passed for s in defective_ones)
+    recheck = sum(s.recheck for s in defective_ones)
+    correct = sum(s.correct for s in defective_ones)
+    return (
+        f"{condition_name:<34} saglam G/K/T {healthy.passed:>3}/{healthy.failed_parts:>3}/{healthy.recheck:>3}"
+        f"   kusurlu {total}: yakalanan {caught:>3} KACIRILAN {missed:>3} "
+        f"tekrar {recheck:>3} dogru_ad {correct:>3}"
+    )
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--rounds", type=int, default=10, help="senaryo basina tur")
+    parser.add_argument(
+        "--scan", action="store_true",
+        help="vision.yaml'daki kalite.bozunum_taramasi kosullarini sirayla kosar "
+        "ve kosul basina tek satir ozet yazar",
+    )
+    options = parser.parse_args(argv)
+
+    robot_cfg = settings.load("robot.yaml")
+    cell_cfg = settings.load("cell.yaml")
+    vision_cfg = settings.load("vision.yaml")
+    log.setup(settings.get(cell_cfg, "log"))
+    cell_cfg["simulasyon"]["gui"] = False
+    cell_cfg["simulasyon"]["gercek_zamanli"] = False
+
+    arm = factory.make_robot_driver(robot_cfg, cell_cfg)
+    arm.connect()
+    camera = factory.make_camera(cell_cfg, arm)
+    camera.connect()
+    scene = factory.make_part_scene(cell_cfg, arm)
+    if scene is None:
+        log.error(_logger, "olcum_yapilamaz", reason="sahne_yok")
+        return 1
+    part_cfg = settings.load(settings.get(cell_cfg, "hucre.parca.tanim_dosyasi"))
+    detector = factory.make_detector(vision_cfg, part_cfg, cell_cfg)
+    model = part_model.load(part_cfg)
+
+    try:
+        if not _go_to_scan_pose(arm, robot_cfg, cell_cfg):
+            log.error(_logger, "tarama_pozuna_gidilemedi")
+            return 1
+        if not options.scan:
+            results, residual, diameter = _run_scenarios(
+                camera, detector, scene, model, vision_cfg, options.rounds, None
+            )
+            _write_detailed(results, residual, diameter)
+            return 0
+        for condition in settings.get(vision_cfg, "kalite.bozunum_taramasi"):
+            name, severity = str(condition["ad"]), float(condition["siddet"])
+            results, _, _ = _run_scenarios(
+                camera, detector, scene, model, vision_cfg, options.rounds, (name, severity)
+            )
+            print(_summary_line(f"{name} {severity:g}", results), flush=True)
+    except DriverError as error_of:
+        log.error(_logger, "kalite_olcum_kesildi", message=str(error_of))
+        return 1
+    finally:
+        camera.disconnect()
+        arm.disconnect()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

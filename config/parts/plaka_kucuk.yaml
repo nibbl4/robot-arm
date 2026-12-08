@@ -4,7 +4,7 @@
 # ölçümlerin karşılaştırılabilir kalmasını sağlıyor; birini silmek Faz 8'in
 # "kol değişti mi parça mı" sorusunu cevapsız bırakırdı.
 #
-# ÖLÇEK 0.50 SEÇİLMEDİ, TÜRETİLDİ (app/tasarim_turet.py):
+# ÖLÇEK 0.50 SEÇİLMEDİ, TÜRETİLDİ (app/derive_design.py):
 #   ölçek  delik aralığı  kamera mesafesi  gereken erişim
 #    1.00      80/70 mm       0.489 m         0.546 m
 #    0.60      48/42 mm       0.293 m         0.375 m

@@ -8,7 +8,7 @@ config/calib/*.yaml
 .DS_Store
 
 # Öğretme, var olan bir tarifin üstüne yazmadan önce yedek alır
-# (yetenek/ogretme.yedek_yolu). Yedek operatörün geri dönüş yolu, depoya
+# (skills/teaching.backup_path). Yedek operatörün geri dönüş yolu, depoya
 # girecek bir ürün değil.
 config/parts/*.yedek
 

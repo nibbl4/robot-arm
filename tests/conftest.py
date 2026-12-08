@@ -11,17 +11,16 @@ import copy
 
 import pytest
 
-from common import ayarlar
-from common import log as loglama
+from common import log, settings
 
 
 @pytest.fixture(scope="module")
 def robot_cfg() -> dict:
-    return ayarlar.yukle("robot.yaml")
+    return settings.load("robot.yaml")
 
 
 @pytest.fixture(scope="module")
-def hucre_ayari():
+def cell_setting():
     """Çağrıldıkça TAZE bir hücre ayarı üreten fabrika.
 
     Varyant isteyen dosyalar (`test_dedektor.py` uçta kamera,
@@ -35,29 +34,29 @@ def hucre_ayari():
     ayarını sessizce kirletirdi.
     """
 
-    def uret() -> dict:
-        cfg = copy.deepcopy(ayarlar.yukle("cell.yaml"))
+    def generate() -> dict:
+        cfg = copy.deepcopy(settings.load("cell.yaml"))
         # Pencere açılmaz, gerçek zaman beklenmez: yüz turu duvar saatine
         # yaslanarak beklemenin testte anlamı yok.
         cfg["simulasyon"]["gui"] = False
         cfg["simulasyon"]["gercek_zamanli"] = False
         return cfg
 
-    return uret
+    return generate
 
 
 @pytest.fixture(scope="module")
-def hucre_cfg(hucre_ayari) -> dict:
+def cell_cfg(cell_setting) -> dict:
     """Penceresiz, gerçek zamansız hücre ayarı — dokuz dosyanın ortak hâli."""
-    return hucre_ayari()
+    return cell_setting()
 
 
 @pytest.fixture(scope="session", autouse=True)
-def log_izolasyonu(tmp_path_factory):
+def log_isolation(tmp_path_factory):
     """Test koşusu DEPOYA log yazmaz.
 
     `common/log.kur` artık dosyaya da yazıyor (Faz 18 PR 6f) ve üç test
-    gerçek giriş noktalarını çağırıyor (`tests/test_olcum.py`,
+    gerçek giriş noktalarını çağırıyor (`tests/test_measurement.py`,
     `test_ekran.py`, `test_senaryo.py` -> `main()`). Bu fixture olmasaydı
     her test koşusu depo kökünde `logs/` üretirdi.
 
@@ -65,7 +64,7 @@ def log_izolasyonu(tmp_path_factory):
     olanlardan ÖNCE kurulur, yani fonksiyon kapsamlı bir yama geç kalabilir.
     Oturum kapsamı her şeyden önce yerine oturur.
     """
-    eski_kok = loglama.LOG_KOKU
-    loglama.LOG_KOKU = tmp_path_factory.mktemp("log")
+    old_root = log.LOG_ROOT
+    log.LOG_ROOT = tmp_path_factory.mktemp("log")
     yield
-    loglama.LOG_KOKU = eski_kok
+    log.LOG_ROOT = old_root

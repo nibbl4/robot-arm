@@ -61,7 +61,7 @@ senaryo:
   # `carpisma_riski` bir işte "atla, sonra bakarız", başka işte "kimse
   # kola dokunmasın, gel bak" demektir.
   #
-  # Burada adı geçmeyen sebep KURTARILABİLİR sayılır (yetenek/hatalar.py).
+  # Burada adı geçmeyen sebep KURTARILABİLİR sayılır (skills/errors.py).
   hata_siniflari:
     # Atla, say, devam et. Sanayide olağan olaylar.
     kurtarilabilir:
@@ -86,7 +86,7 @@ senaryo:
     olumcul:
       - surucu_hatasi
 
-  # Kapısız koşuda (app/senaryo.py, CI, testler) müdahale sınıfı bir hatada
+  # Kapısız koşuda (app/scenario.py, CI, testler) müdahale sınıfı bir hatada
   # ne yapılacağı. `atla` bugünkü davranıştır ve varsayılan öyle kalmalı:
   # kapı eklenirken §3'ün ölçüm sayıları kıpırdamamalı.
   otomatik_cevap: atla
@@ -133,7 +133,7 @@ senaryo:
   # sınır bunu rahatça yakalar.
   #
   # SÜRE DUVAR SAATİ DEĞİL: sürücünün kendi zaman damgasından geliyor
-  # (yetenek/dolasma.py), yani simülasyonda adım sayısı x dt. Makineden ve
+  # (skills/tour.py), yani simülasyonda adım sayısı x dt. Makineden ve
   # CI yükünden bağımsız, tekrarlanabilir — iki ayrı koşu birebir aynı
   # sayıyı verdi. Duvar saati olsaydı test CI'da kararsız olurdu.
   azami_delik_basina_sure_s: 7.5

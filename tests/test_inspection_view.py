@@ -1,0 +1,116 @@
+"""Denetim ekranının cümleleri ve sayaçları — Qt'siz."""
+
+from __future__ import annotations
+
+import pytest
+
+from skills import quality
+from skills.inspection import FindingRow, InspectionPacket
+from ui import inspection_view as g
+
+
+def _packet(verdict, findings=(), reason="tamam") -> InspectionPacket:
+    return InspectionPacket(None, verdict, reason, "", tuple(findings), 0.0, 0.1)
+
+
+def _b(name, finding, kind="vida", deviation=None, diameter=None):
+    return FindingRow(name, kind, finding, deviation, diameter, "")
+
+
+def test_pass_green_fail_red_recheck_yellow():
+    assert g.verdict_view(_packet(quality.VERDICT_PASS)).color == g.COLOR_PASS
+    assert (
+        g.verdict_view(_packet(quality.VERDICT_FAIL, [_b("v", quality.FINDING_NOT_DRILLED)])).color
+        == g.COLOR_FAIL
+    )
+    assert (
+        g.verdict_view(_packet(quality.VERDICT_RECHECK, reason=quality.REASON_SATURATION)).color
+        == g.COLOR_RECHECK
+    )
+
+
+@pytest.mark.parametrize(
+    "reason",
+    [quality.REASON_SATURATION, quality.REASON_GLOBAL_ERROR, quality.REASON_INVALID_FIT,
+     quality.REASON_AMBIGUOUS_IDENTITY, quality.FINDING_UNCERTAIN],
+)
+def test_every_recheck_reason_tells_operator_what_to_do(reason):
+    view = g.verdict_view(_packet(quality.VERDICT_RECHECK, reason=reason))
+    assert view.description_text != "Görüntü karar vermeye yetmiyor. Tekrar bakın."
+    # Kod adı ekrana sızmamalı.
+    assert reason not in view.description_text
+
+
+def test_unknown_recheck_reason_still_gives_sentence():
+    assert g.verdict_view(_packet(quality.VERDICT_RECHECK, reason="yeni_sebep")).description_text
+
+
+def test_defect_sentences_name_hole_with_number():
+    assert "açılmamış" in g.defect_sentence(_b("vida_1_1", quality.FINDING_NOT_DRILLED))
+    assert "0,80 mm" in g.defect_sentence(_b("vida_1_1", quality.FINDING_SHIFTED, deviation=0.8))
+    assert "14,9 mm" in g.defect_sentence(
+        _b("vida_0_1", quality.FINDING_BAD_DIAMETER, diameter=14.9)
+    )
+    assert "pim takılı görünmüyor" in g.defect_sentence(
+        _b("pim_0_0", quality.FINDING_WRONG_CONTENT, kind="pim")
+    )
+    assert "içi boş olmalıydı" in g.defect_sentence(_b("vida_1_2", quality.FINDING_WRONG_CONTENT))
+    assert g.defect_sentence(_b("vida_0_2", quality.FINDING_OK)) is None
+
+
+def test_counter_counts_and_finds_most_common_defect():
+    s = g.InspectionCounter()
+    s.add(_packet(quality.VERDICT_PASS))
+    s.add(_packet(quality.VERDICT_FAIL, [_b("a", quality.FINDING_SHIFTED)]))
+    s.add(
+        _packet(
+            quality.VERDICT_FAIL,
+            [_b("b", quality.FINDING_SHIFTED), _b("c", quality.FINDING_NOT_DRILLED)],
+        )
+    )
+    s.add(_packet(quality.VERDICT_RECHECK, reason=quality.REASON_SATURATION))
+    assert (s.total, s.passed, s.failed_parts, s.recheck) == (4, 1, 2, 1)
+    assert s.most_common_defect() == "kaymış delik"
+    assert s.lines()[0] == "Bakılan parça: 4"
+    s.reset()
+    assert s.total == 0 and s.most_common_defect() is None
+    assert s.lines()[-1].endswith("—")
+
+
+def test_hole_rows_and_defect_rows_use_same_number():
+    """Kadrajdaki rozet, tablodaki No ve kusur satırının numarası AYNI sayı:
+    hepsi `paket.bulgular` sırasından 1'den başlıyor."""
+    packet = _packet(
+        quality.VERDICT_FAIL,
+        [_b("pim_0", quality.FINDING_OK), _b("vida_1", quality.FINDING_SHIFTED, deviation=2.0),
+         _b("vida_2", quality.FINDING_OK), _b("vida_3", quality.FINDING_NOT_DRILLED)],
+    )
+    assert [s.no for s in g.hole_rows(packet)] == [1, 2, 3, 4]
+    assert [no for no, _ in g.defect_rows(packet)] == [2, 4]
+
+
+def test_banner_does_not_repeat_duration():
+    packet = _packet(quality.VERDICT_FAIL, [_b("v", quality.FINDING_NOT_DRILLED)])
+    assert "s" not in g.machine_status("sonuc", packet).lower.split()  # süre kalite panelinde
+
+
+def test_metrics_follow_packet_and_dash_without_packet() -> None:
+    assert g.dimensions(None) == [("En büyük sapma", "—", "mm"), ("Kusurlu delik", "—", "adet")]
+    shifted = FindingRow("v1", "vida", quality.FINDING_SHIFTED, -1.97, 13.2, "")
+    good = FindingRow("v2", "vida", quality.FINDING_OK, 0.03, 13.3, "")
+    p = InspectionPacket(None, quality.VERDICT_FAIL, "tamam", "", (good, shifted), 0.0, 0.5)
+    # Sapmanın İŞARETİ değil büyüklüğü: -1,97 > 0,03.
+    assert g.dimensions(p) == [("En büyük sapma", "1,97", "mm"), ("Kusurlu delik", "1", "adet")]
+
+
+def test_event_rows_and_counters() -> None:
+    passed = InspectionPacket(None, quality.VERDICT_PASS, "tamam", "", (), 0.0, 0.5)
+    s = g.event_row(passed)
+    assert (s.round_no, s.tone) == ("Hüküm", "iyi") and "GEÇTİ" in s.text
+    recheck = InspectionPacket(
+        None, quality.VERDICT_RECHECK, quality.REASON_SATURATION, "", (), 0.0, 0.5
+    )
+    assert g.event_row(recheck).tone == "dikkat"
+    lines = [s, g.event_row(recheck), g.error_event("x"), g.connection_event(1.2)]
+    assert g.event_counts(lines) == (1, 1, 2)
+    assert "1,2 s" in g.connection_event(1.2).text

@@ -7,8 +7,8 @@
 #
 # İki bölüm var ve ayrım bilinçlidir:
 #   tasarim.*  GİRDİ — görev zarfı ve tasarım kuralları. Elle yazılır.
-#   kol.*      ÇIKTI — app/tasarim_turet.py'nin türettiği sayılar.
-#              ELLE DEĞİŞTİRİLMEZ; tests/test_tasarim.py aracın bugün de aynı
+#   kol.*      ÇIKTI — app/derive_design.py'nin türettiği sayılar.
+#              ELLE DEĞİŞTİRİLMEZ; tests/test_design.py aracın bugün de aynı
 #              sayıları ürettiğini doğrular. Sürüklenirse test düşer.
 #
 # Birimler: metre ve radyan.
@@ -95,7 +95,7 @@ tasarim:
     # ve 70 mm hâlâ aynı gerekçelerle doğru. Kayda geçiyor çünkü dosya bu
     # sayıları ölçülmüş gerçek diye sunuyor ve Faz 10'un taşınabilir modeli
     # geometrik gerçeği hesaplayacak — fark bilinmezse model "PyBullet'e
-    # uymuyor" sanılırdı. Ölçüm aracı: app/carpisma_olcum.py.
+    # uymuyor" sanılırdı. Ölçüm aracı: app/measure_collision.py.
     #
     # ENGELİN KİMLİĞİ ÖNEMLİ VE ESKİSİNDEN FARKLI. iiwa'da engel geniş bilek
     # gövdesiydi (link_6); bizim bileğimiz 28 mm yarıçapında ince bir tüp,
@@ -126,7 +126,7 @@ tasarim:
     # yalnizca olcum ikizinde, kutlesiz bir kutu olarak vardi. Yani §5'in yuk
     # tablosu kolun fiilen tasidigi bir kutleyi hesaba katmiyordu ve iyimserdi.
     # Kutle flanstan 70 mm RADYAL uzakta oldugu icin J2'ye katkisi durusa
-    # baglidir (kol bilek acisiyla doner); app/tork_olcum.py bunu tarar.
+    # baglidir (kol bilek acisiyla doner); app/measure_torque.py bunu tarar.
     #
     # KARAR TEK TAHMINE ASILI DEGIL: J2 torku 0.04 / 0.08 / 0.12 kg icin
     # olculur ve ucu de PROJE.md §5'e yazilir.
@@ -160,7 +160,7 @@ tasarim:
     # torku, 4:1'in hızı") ve hiçbir şey itiraz etmezdi.
     #
     # BEDELİ ÖLÇÜLMEMİŞ BİR TAKAS GİZLİYORDU. §5'in tork süpürmesi
-    # (app/tork_dinamik_olcum.py) yalnız `kuvvet_pay_orani`'nı tarıyor, yani
+    # (app/measure_dynamic_torque.py) yalnız `kuvvet_pay_orani`'nı tarıyor, yani
     # "torku artırdım, aşma ne oldu" diye soruyor. Ama tork ya daha büyük
     # motorla (hız sabit, bedel PARA) ya da daha çok redüksiyonla (bedel HIZ)
     # alınır; tablo sessizce birincisini varsayıyordu. İkincisinin bedeli hiç
@@ -224,7 +224,7 @@ tasarim:
     azami_hiz_siniri_rad_s: 6.0
 
     # --- ÇIKTI ------------------------------------------------------------
-    # Eklem başına hız ve kuvvet, kinematics/urdf_uret.py tarafından yukarıdaki
+    # Eklem başına hız ve kuvvet, kinematics/generate_urdf.py tarafından yukarıdaki
     # girdilerden HESAPLANIR ve doğrudan URDF'e yazılır:
     #
     #     kuvvet(j) = yuvarla(motor_tork_nm * reduksiyon[j])
@@ -272,7 +272,7 @@ tasarim:
     # BUGÜNKÜ DEĞER KİMLİKTİR VE BU BİLİNÇLİDİR. Mekanizma önce ÖLÇÜM
     # DEĞİŞTİRMEDEN eklendi: kimlik yerleşimi eski URDF'i birebir üretir
     # (tests/test_urdf.py), yani §3'ün bütün sayıları karşılaştırılabilir
-    # kalır. Yerleşim seçimi app/tork_olcum.py --motor-yerlesimi ile
+    # kalır. Yerleşim seçimi app/measure_torque.py --motor-yerlesimi ile
     # ÖLÇÜLDÜKTEN sonra değiştirilecek; bugün değiştirmek ölçümü değil
     # varsayımı değiştirmek olurdu (§14, 2026-09-06 ile aynı gerekçe).
     #
@@ -280,7 +280,7 @@ tasarim:
     # çerçevesinden sürmek iki ekseni EŞLER (paralelkenar etkisi — J2 dönünce
     # J3 de döner). Ya avara kasnakla mekanik olarak sıfırlanır ya da eklem
     # eşlemesinde doğrusal bir terimle karşılanır. Terim doğrusal olduğu için
-    # kapalı form IK bundan etkilenmez (kinematics/analitik.py).
+    # kapalı form IK bundan etkilenmez (kinematics/analytic.py).
     motor_yerlesimi:
       j1: j1
       j2: j2
@@ -297,7 +297,7 @@ tasarim:
     # bugünkü küme J5'ten 130.2 derece istiyor (cell.yaml'dan hesaplandı).
     j5_asgari_rad: 2.618        # 150 derece
 
-# --- BURADAN AŞAĞISI TÜRETİLMİŞTİR (app/tasarim_turet.py) --------------------
+# --- BURADAN AŞAĞISI TÜRETİLMİŞTİR (app/derive_design.py) --------------------
 kol:
   ad: kucuk_kol_v1
 
@@ -310,7 +310,7 @@ kol:
   # yeniden koşulur — ama alet dosyaları ve kodun tek satırı değişmez.
   bilek: pr
 
-  # ÖLÇÜLDÜ/TÜRETİLDİ, seçilmedi (app/tasarim_turet.py, 2026-09-05).
+  # ÖLÇÜLDÜ/TÜRETİLDİ, seçilmedi (app/derive_design.py, 2026-09-05).
   # Türetme zinciri: delik örüntüsü + yerleşim toleransı -> zarf -> kamera
   # bakış mesafesi (0.244 m) -> TCP nokta bulutu -> taban yerleşimi taraması
   # -> iki uzuv boyu -> uzuvlara bölme.
@@ -347,7 +347,7 @@ kol:
   #  yalnizca j2 ve j4 birkac derece genisledi — tasarim degisikligie karsi kararli.)
   #
   # j5'in ölçülen aralığı SIFIRDIR ve bu doğrudur: iniş hedeflerinde alet
-  # yaw'ı kolun uzanma yönüyle hizalanır (yetenek/hareket.py) ve flanştaki
+  # yaw'ı kolun uzanma yönüyle hizalanır (skills/motion.py) ve flanştaki
   # sabit Rz(pi) sayesinde bu tam olarak j5=0'a düşer. Aralığı belirleyen
   # tarama pozlarının yaw çeşitliliğidir; bugünkü küme j5'ten 130.2 derece
   # istiyor, tasarim.eklem_payi.j5_asgari_rad 150 derece veriyor.
@@ -366,7 +366,7 @@ kol:
   # rpr limitleri ÖLÇÜLMEMİŞTİR ve öyle işaretlidir: 6 eksenli bilek bugün
   # inşa edilmiyor, ölçüm de koşulmuyor. Üreticinin o dalı ürettiği test
   # ediliyor, sayıların doğruluğu değil. Gerçekten kurulacağı gün
-  # app/tasarim_turet.py rpr için yeniden koşulur.
+  # app/derive_design.py rpr için yeniden koşulur.
   bilek_eklemleri:
     pr:
       - {ad: j4, eksen: [0, 1, 0], alt_limit_rad: -0.5175, ust_limit_rad:  1.8796}

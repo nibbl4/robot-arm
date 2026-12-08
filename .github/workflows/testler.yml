@@ -97,13 +97,13 @@ jobs:
           # Qt ekransız koşar. Bu değişken olmadan PySide6 xcb eklentisini
           # arar ve runner'da ekran olmadığı için pencere kuran testler
           # düşer. Arayüz testlerinin GEREKTİĞİ gibi koştuğunu ayrıca
-          # sınıyoruz: tests/test_ogretme_arayuz.py Qt yoksa atlar, ama
+          # sınıyoruz: tests/test_teaching_ui.py Qt yoksa atlar, ama
           # CI'da atlamamalı.
           QT_QPA_PLATFORM: offscreen
         run: timeout -s ABRT 480 pytest tests/ -v --durations=20
 
       # §3 ÖLÇÜMÜ — kayıt için, kapı için değil. Kapı zaten yukarıda:
-      # tests/test_olcum.py aynı aracı koşturup çıkış kodunu sınıyor.
+      # tests/test_measurement.py aynı aracı koşturup çıkış kodunu sınıyor.
       #
       # Bu adımın tek işi SAYIYI LOGA DÜŞÜRMEK. pytest çıktıyı yutuyor,
       # dolayısıyla test yeşil olduğunda ölçülen sapmanın ne olduğu hiçbir
@@ -119,4 +119,4 @@ jobs:
       # değil. Maliyeti birkaç saniye.
       - name: §3 olcumu (kayit)
         timeout-minutes: 5
-        run: python app/olcum.py --tur 10
+        run: python app/measure_detection.py --rounds 10

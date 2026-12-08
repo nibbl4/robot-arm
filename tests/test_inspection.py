@@ -1,0 +1,90 @@
+"""Denetci entegrasyon testi — gerçek simülasyon sahnesi, kamera ve dedektörle.
+
+AĞIR: PyBullet kare render'ı yapar. Çocuk süreç ve Qt BU TESTTE YOK; onlar
+`tests/test_inspection_window.py` (sahte işçi) ve elle ekran görüntüsüyle
+sınandı. Burada sınanan, çekirdeğin sağlam parçaya GEÇTİ, kusurluya KALDI
+demesi ve paketin turşulanabilir olması.
+"""
+
+from __future__ import annotations
+
+import pickle
+
+import pytest
+
+from common import factory, part_model, settings
+from driver.base import StatusCode
+from sim import defect_scenarios
+from skills import quality
+from skills.inspection import Inspector
+from ui import inspection_process
+
+pytestmark = pytest.mark.heavy
+
+
+@pytest.fixture(scope="module")
+def environment(robot_cfg, cell_cfg):
+    vision_cfg = settings.load("vision.yaml")
+    arm = factory.make_robot_driver(robot_cfg, cell_cfg)
+    arm.connect()
+    camera = factory.make_camera(cell_cfg, arm)
+    camera.connect()
+    scene = factory.make_part_scene(cell_cfg, arm)
+    arm.move_joints(settings.get(robot_cfg, "robot.baslangic_eklem_acilari_rad"))
+    while not arm.is_done():
+        pass
+    from driver.base import Pose
+
+    scan = settings.get(cell_cfg, "tarama.pozlar")[0]
+    arm.move_to_pose(Pose.from_rpy(settings.get(scan, "konum_m"), settings.get(scan, "rpy_rad")))
+    while not arm.is_done():
+        pass
+    assert arm.get_state().state is StatusCode.READY
+    part_cfg = settings.load(settings.get(cell_cfg, "hucre.parca.tanim_dosyasi"))
+    inspector = Inspector(
+        camera,
+        factory.make_detector(vision_cfg, part_cfg, cell_cfg),
+        part_model.load(part_cfg),
+        vision_cfg,
+        cell_cfg,
+    )
+    yield inspector, scene
+    camera.disconnect()
+    arm.disconnect()
+
+
+def _inspect_button(environment, scenario, cell_cfg):
+    inspector, scene = environment
+    _, filled, defects, _ = defect_scenarios.find(scenario)
+    scene.set_defects([tuple(d) for d in filled], defects)
+    scene.place()
+    return inspection_process.drawn_packet(inspector.inspect(), cell_cfg)
+
+
+def test_healthy_part_passes(environment, cell_cfg):
+    packet = _inspect_button(environment, "saglam", cell_cfg)
+    assert packet.verdict == quality.VERDICT_PASS
+    assert packet.annotated_frame_bgr.ndim == 3 and packet.annotated_frame_bgr.shape[2] == 3
+
+
+@pytest.mark.parametrize(
+    "scenario,expected",
+    [
+        ("acilmamis_vida", quality.FINDING_NOT_DRILLED),
+        ("kayma_2mm", quality.FINDING_SHIFTED),
+        ("cap_x1.25", quality.FINDING_BAD_DIAMETER),
+        ("pim_eksik", quality.FINDING_WRONG_CONTENT),
+    ],
+)
+def test_defective_part_fails_and_names_defect(environment, cell_cfg, scenario, expected):
+    packet = _inspect_button(environment, scenario, cell_cfg)
+    assert packet.verdict == quality.VERDICT_FAIL
+    assert [b.finding for b in packet.findings if b.finding != quality.FINDING_OK] == [expected]
+
+
+def test_packet_is_picklable(environment, cell_cfg):
+    """Çocuk süreçten kuyrukla geçer; turşulanamazsa süreç sessizce ölür."""
+    packet = _inspect_button(environment, "acilmamis_vida", cell_cfg)
+    back_pose = pickle.loads(pickle.dumps(packet))
+    assert back_pose.verdict == packet.verdict
+    assert (back_pose.annotated_frame_bgr == packet.annotated_frame_bgr).all()

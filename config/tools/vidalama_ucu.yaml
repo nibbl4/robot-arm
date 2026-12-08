@@ -5,7 +5,7 @@
 # Robotun tarifi değişmeyecek, bu dosya değişecek. Hangi aletin takılı olduğu
 # HÜCRENİN bilgisidir ve config/cell.yaml'daki `alet.tanim_dosyasi` söyler.
 #
-# Sürücü bu dosyayı OKUMAZ. common/fabrika.py okur ve sürücüye yalnız ofseti
+# Sürücü bu dosyayı OKUMAZ. common/factory.py okur ve sürücüye yalnız ofseti
 # bildirir (driver/base.py, uc_ofseti_ayarla). Sürücü hangi aletin takılı
 # olduğunu bilmez — PROJE.md §4'ün "arayüz altındakinin kelime dağarcığını
 # yukarı sızdırmaz" kuralı.

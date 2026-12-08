@@ -7,7 +7,7 @@ surucu:
   tip: sim
 kamera_surucusu:
   # sim    -> sanal kamera (varsayilan; testler ve simulasyon bunu kullanir)
-  # telefon -> USB ile baglanan Android telefon, IP Webcam akisi (driver/telefon_kamera.py)
+  # telefon -> USB ile baglanan Android telefon, IP Webcam akisi (driver/phone_camera.py)
   tip: sim
 
   # Yalniz tip: telefon iken okunur. Akis USB kablosundan gecer:
@@ -39,7 +39,7 @@ kamera_surucusu:
 
 # Flanşa takılı olan alet. HÜCRENİN bilgisidir, robotun değil: aynı kola
 # yarın vantuz ya da tutkal memesi takılacak ve robot.yaml değişmeyecek.
-# common/fabrika.py okur ve sürücüye yalnız TCP ofsetini bildirir.
+# common/factory.py okur ve sürücüye yalnız TCP ofsetini bildirir.
 # Bu satır silinirse TCP flanşla çakışır (çıplak flanş).
 alet:
   tanim_dosyasi: tools/vidalama_ucu.yaml
@@ -86,11 +86,11 @@ hucre:
   # yüzden config/parts/*.yaml içinde DEĞİL burada durur.
   #
   # İki yerden okunur ve ikisi de aynı sayıyı görmek zorundadır:
-  #   sim/sahne.py            parçayı bu yüksekliğe koyar
+  #   sim/scene.py            parçayı bu yüksekliğe koyar
   #   vision/plaka_dedektoru  ışını bu düzlemle keser (piksel -> dünya)
   #
   # Aşağıdaki 'masa' kutusunun üst yüzeyiyle aynı olmalıdır (konum_m[2] +
-  # boyut_m[2]/2). Aynı sayı iki yerde durduğu için tests/test_dedektor.py
+  # boyut_m[2]/2). Aynı sayı iki yerde durduğu için tests/test_detector.py
   # bunu doğrular: masa yükseltilip burası unutulursa dedektörün ışını yanlış
   # düzlemle keser ve BÜTÜN delik konumları sessizce kayar.
   calisma_yuzeyi_yuksekligi_m: 0.30
@@ -104,7 +104,7 @@ hucre:
   # duruyorken 0.988 m erişim istiyor, çalışma yüzeyine monte edilince
   # 0.614 m (tam boy plaka) / 0.376 m (küçük plaka). Yani eski 0.93-0.99 m
   # rakamının 1.6 katı görevden değil, kolun masaya uzanmasından geliyordu.
-  # Türetme: app/tasarim_turet.py.
+  # Türetme: app/derive_design.py.
   robot_tabani_dunyada:
     konum_m: [0.0, 0.0, 0.30]
     rpy_rad: [0.0, 0.0, 0.0]
@@ -145,7 +145,7 @@ hucre:
         rpy_rad: [0.0, 0.0, 0.0]
       renk_rgba: [0.55, 0.45, 0.35, 1.0]
 
-  # İşlenecek parça. Sürücü bu bölümü okumaz — parçayı sim/sahne.py koyar
+  # İşlenecek parça. Sürücü bu bölümü okumaz — parçayı sim/scene.py koyar
   # (PROJE.md §4: robot kodu hangi ürünü işlediğini bilmez). Gerçek hücrede
   # parçayı operatör masaya koyar, bu bölümün karşılığı yoktur.
   parca:
@@ -153,9 +153,9 @@ hucre:
 
     # ÖĞRETİLEN TARİFLER İÇİN SAHNE VARSAYILANLARI.
     #
-    # app/ogretme.py'nin ürettiği tarifte 'simulasyon:' bölümü YOKTUR ve
+    # app/teach.py'nin ürettiği tarifte 'simulasyon:' bölümü YOKTUR ve
     # olmaması doğrudur: öğretme gerçek bir parçayı ölçer, sahne süslemesi
-    # üretmez — operatör kumpasla renk ya da kütle ölçemez. Ama sim/sahne.py
+    # üretmez — operatör kumpasla renk ya da kütle ölçemez. Ama sim/scene.py
     # bu alanları zorunlu okuduğu sürece öğretilen tarif sahnenin parçası
     # YAPILAMIYORDU (altı alanın altısı da AyarHatasi veriyordu) ve
     # operatörün YAML'ı elle düzenlemesi gerekiyordu. §2 madde 8'in
@@ -340,8 +340,8 @@ kamera:
   derinlik_ver: true
 
 # Kalibrasyon (PROJE.md §9). Gerçek hücrede operatör basılı bir satranç
-# tahtasını masaya koyar; simülasyonda sim/sahne.py prosedürel üretir.
-# app/kalibrasyon_ic.py iki ortamda da AYNI kodu koşar.
+# tahtasını masaya koyar; simülasyonda sim/scene.py prosedürel üretir.
+# app/calibrate_intrinsics.py iki ortamda da AYNI kodu koşar.
 kalibrasyon:
   ic:
     # cv2.findChessboardCorners'ın beklediği İÇ KÖŞE sayısı (sutun, satir).
@@ -379,10 +379,10 @@ kalibrasyon:
     # KENDİ KOLUMUZDA 24 POZUN 24'Ü DE ERİŞİLEMEZ ÇIKTI ve kalibrasyon
     # sıfır kare topladı. Sebep 5 eksenin yapısal sınırıdır: alet ekseni
     # ve flanş, J1'in belirlediği düşey düzlemin İÇİNDE olmak zorunda
-    # (kinematics/analitik.py). Kamera flanşın 70 mm yanında olduğu için
+    # (kinematics/analytic.py). Kamera flanşın 70 mm yanında olduğu için
     # "tahtaya bak" ile "flanş düzlemde kalsın" tek bir denklemdir; bilek
     # dönüşü q5 o denklemden ÇÖZÜLÜR, seçilmez
-    # (app/kalibrasyon_ic.py, bilek_donusu_rad).
+    # (app/calibrate_intrinsics.py, bilek_donusu_rad).
     #
     # Üç serbest parametre artık kolun kendi parametreleridir.
     pozlar:
@@ -416,7 +416,7 @@ kalibrasyon:
       # Yani erişilebilir bölge DİKDÖRTGEN DEĞİL, köşegen bir bant.
       # Sabit bir eğim aralığıyla taranınca 24 pozun 13'ü çözümsüz çıkıyordu.
       # İki uç veriliyor, aradaki değerler mesafeye göre doğrusal biçiliyor
-      # (app/kalibrasyon_ic.py, kamera_pozlari).
+      # (app/calibrate_intrinsics.py, kamera_pozlari).
       #
       # ÜST SINIR +20d DEĞİL +10d ve bu da ölçüldü: +20d ile 6 poz sayısı x
       # 3 tohum = 480 pozun 1'i çözümsüz çıkıyor (n=40'ta yakın mesafe/yüksek
@@ -473,7 +473,7 @@ kalibrasyon:
       azami_artik_piksel: 0.6
       asgari_kare: 10
 
-  # Seans başı kalibrasyon kontrolü — PROJE.md §9 (app/kalibrasyon_kontrol.py).
+  # Seans başı kalibrasyon kontrolü — PROJE.md §9 (app/calibration_check.py).
   #
   #   "Her seans başında 60 saniyelik kalibrasyon kontrol rutini çalıştırılır:
   #    sabit işaretlere git, sapmayı ekrana yaz. Sapma büyümüşse mekanik
@@ -533,7 +533,7 @@ kalibrasyon:
     # saçılması ölçüldüğünde yeniden türetilecek (§9, Faz 16).
     esik_kati: 3.0
 
-  # El-göz: kameranın uç çerçevesindeki pozu (app/kalibrasyon_elgoz.py).
+  # El-göz: kameranın uç çerçevesindeki pozu (app/calibrate_hand_eye.py).
   # Aynı tarama ve aynı tahta kullanılır; ayrı poz listesi yoktur.
   el_goz:
     # Kabul eşikleri. ÖLÇÜLDÜKTEN sonra yazıldı.
@@ -588,7 +588,7 @@ demo:
 
     # Uç, kolun uzanma yönüyle hizalanır: yaw = atan2(-0.05, 0.182).
     # Keyfi değil — yaw hizalanmazsa J5 gereksiz yere aralığının ucuna gider
-    # (kinematics/analitik.py, flanştaki sabit Rz(pi) notu).
+    # (kinematics/analytic.py, flanştaki sabit Rz(pi) notu).
     - ad: delik_ustu
       tip: poz
       konum_m: [0.182, -0.05, 0.10]
@@ -614,23 +614,23 @@ demo:
       eklem_acilari_rad: [0.0, 0.6981, 1.3963, 1.0472, 0.0]
 
 # Operatör ekranı (PROJE.md §2 madde 7). Akış app/panel.py'de, çizim
-# app/ekran.py'de (Faz 11'de ayrıldılar).
+# app/screen.py'de (Faz 11'de ayrıldılar).
 #
 # Ekran YALNIZ gerçek hücrede de elde edilebilen sayıları gösterir. Toplam
 # sapma (ucun gerçek delik merkezinden uzaklığı) burada YOKTUR: o sayı
-# sim/sahne.py'den gelir ve gerçek hücrede karşılığı yoktur. Ekrandaki sapma
+# sim/scene.py'den gelir ve gerçek hücrede karşılığı yoktur. Ekrandaki sapma
 # komutlanan hedef ile ucun fiilen vardığı yer arasındaki farktır — kol
 # bileşeni — ve gerçek kolda eklem geri beslemesiyle de ölçülebilir.
 operator:
   pencere_adi: operator ekrani
 
-  # Kalite denetimi penceresi (Faz 20, arayuz/denetim_penceresi.py).
+  # Kalite denetimi penceresi (Faz 20, ui/inspection_window.py).
   denetim:
     pencere_adi: Operatör ekranı
     # Bantta pencere adının üstünde duran hücre adı.
     hucre_adi: Vidalama hücresi 1
     # Bantta "Mod" alanının değeri. Bu pencerede kol HAREKET ETMEZ
-    # (yetenek/denetim.py); operatör bunu ekranda görmeli.
+    # (skills/inspection.py); operatör bunu ekranda görmeli.
     mod_adi: Denetim · kol sabit
     # Parça tanıt sekmesi açıkken aynı alanda yazan metin: orada kol ölçüm için hareket eder.
     ogretme_mod_adi: Tanıtma · kol hareketli
@@ -646,7 +646,7 @@ operator:
     olay_azami_adet: 500
 
   # ENDÜSTRİYEL PANEL TASARIM SİSTEMİ (Faz 20, 2026-11-23). Denetim penceresi
-  # bunu kullanır (`arayuz/bicim.py: hmi_qss`). Öğretme penceresi eski
+  # bunu kullanır (`ui/formatting.py: hmi_qss`). Öğretme penceresi eski
   # `qt.renkler` paletinde kalıyor; taşınması Q8'in işi.
   #
   # İLKE: renk DURUM anlatır, süs değildir. Normal çalışma nötr tonlarla
@@ -655,7 +655,7 @@ operator:
   # ayrılır. Tema seçimi `qt.tema`dan gelir (aynı çözücü, `bicim.tema_sec`).
   hmi:
     # Alt gezintide görünen sayfalar, bu sırayla. Yeni sayfa = bir sınıf
-    # (arayuz/hmi_kabuk.py: Sayfa) + `arayuz/denetim_penceresi.py: _SAYFALAR`a
+    # (ui/hmi_shell.py: Sayfa) + `ui/inspection_window.py: _SAYFALAR`a
     # bir satır + buraya bir ad. Çalışmayan sayfa için düğme KONMAZ.
     sayfalar: [denetim, ogretme, olaylar]
     yazi:
@@ -673,7 +673,7 @@ operator:
       ana: IBM Plex Sans
       teknik: IBM Plex Mono
       # Ekranda kullanılan ağırlıklar. Açılışta HER BİRİ gerçek bir yüze
-      # eşleşmek zorunda, yoksa pencere açılmaz (`arayuz/yazi.py`).
+      # eşleşmek zorunda, yoksa pencere açılmaz (`ui/fonts.py`).
       # Mono'nun 600'ü YOK: istenseydi Qt sessizce 500'e düşerdi (ölçüldü).
       agirliklar:
         ana: [400, 500, 600]
@@ -713,7 +713,7 @@ operator:
       lamba_px: 10
       durum_alani_px: 232
     # İki palet AYNI anahtarları taşır ve her metin/zemin çifti WCAG AA'yı
-    # (4.5:1) geçmek zorundadır (`tests/test_bicim.py`).
+    # (4.5:1) geçmek zorundadır (`tests/test_formatting.py`).
     renkler:
       acik:
         zemin: "#dfe3e7"          # pencere zemini, panellerin arası
@@ -835,7 +835,7 @@ operator:
   yoklama_araligi_s: 0.05
 
   # YUMUŞAK DURDURMA CEVAPSIZ KALIRSA SÜREÇ ZORLA SONLANDIRILIR — bu onun
-  # bütçesi (Faz 19 Q1b, `arayuz/hucre_iscisi.py`). Çevrim ayrı süreçte
+  # bütçesi (Faz 19 Q1b, `ui/cell_worker.py`). Çevrim ayrı süreçte
   # koşarken operatörün "Durdur"u bir olay kuruyor; çocuk onu hareket yoklama
   # döngüsünün içinde görüp kolu orada durduruyor ve BAĞLANTI YAŞIYOR. Bu süre
   # dolarsa yumuşak durdurma tutmamış demektir ve `terminate()` devreye girer.
@@ -851,7 +851,7 @@ operator:
   # birini ayarlarken diğerini görmeden oynatmak olurdu.
   #
   # Çevrim yolunun kendi gecikmesi ÖLÇÜLÜYOR:
-  # `tests/test_hucre_iscisi.py::test_durdurma_gecikmesi_OLCULDU`.
+  # `tests/test_cell_worker.py::test_durdurma_gecikmesi_OLCULDU`.
   azami_durdurma_suresi_s: 5.0
 
   # Sayı panelinin genişliği. Görüntü solda, panel sağda birleştirilir.
@@ -908,7 +908,7 @@ operator:
     kalite_belirsiz: [60, 200, 255]
     kalite_yok: [60, 60, 235]
     # Numara rozetinin çerçevesi ve rakam renkleri (koyu/açık rakam, zemin
-    # parlaklığına göre seçilir: vision/cizim.py `_numara_ciz`).
+    # parlaklığına göre seçilir: vision/drawing.py `_numara_ciz`).
     numara_cerceve: [20, 20, 22]
     numara_koyu: [20, 20, 22]
     numara_acik: [255, 255, 255]
@@ -946,7 +946,7 @@ operator:
   # bir kez reddetti (yukarıdaki yorum).
   #
   # `cevap_yoklama_s` DA EKLENMEDİ: operatörün cevabını bekleyen döngü
-  # `operator.yoklama_araligi_s`i kullanıyor (yetenek/kapi.py:270-286) ve
+  # `operator.yoklama_araligi_s`i kullanıyor (skills/gate.py:270-286) ve
   # ikinci bir yoklama anahtarının bugün TÜKETİCİSİ YOK. Okunmayan ayar,
   # davranış hakkında yanlış beyandır.
   qt:
@@ -958,7 +958,7 @@ operator:
     dokunma_hedefi_px: 48
 
     # Aşağıdaki üçü ÖĞRETME PENCERESİNDEN ÇIKARILDI, seçilmedi: bugün
-    # `arayuz/ogretme_penceresi.py`'nin gömülü stylesheet'inde bu değerler
+    # `ui/teaching_window.py`'nin gömülü stylesheet'inde bu değerler
     # koşuyor (yazı 14px, düğme dolgusu 11px 26px, giriş dolgusu 7px).
     # Buraya taşınmaları bir tercih değil, aynı sayının ayara çıkması.
     yazi_boyutu_px: 14
@@ -975,7 +975,7 @@ operator:
     canli_kare: false
 
     # `sistem`, `koyu` ya da `acik`. `sistem` işletim sisteminin tercihini
-    # sorar; sorulamadığında `koyu`ya düşer ve gerekçesi `arayuz/bicim.py`'de
+    # sorar; sorulamadığında `koyu`ya düşer ve gerekçesi `ui/formatting.py`'de
     # yazılı (hücre aydınlatması kontrollü, parlak ekran kamerayı etkiler).
     tema: sistem
 
@@ -1003,7 +1003,7 @@ operator:
 
       # AÇIK PALET TÜRETİLDİ ve ölçütü SAYIYLA sabitlendi: her metin/zemin
       # çifti için WCAG 2.1 kontrast oranı hesaplanıyor ve AA sınırının
-      # (4.5:1) üstünde olmak zorunda — `tests/test_bicim.py`. "Göze hoş
+      # (4.5:1) üstünde olmak zorunda — `tests/test_formatting.py`. "Göze hoş
       # geldi" bir ölçüt değil; hücrede ekrana tepeden ışık düşüyor.
       #
       # Hücre aydınlatması kontrollü olduğu için VARSAYILAN KOYU kalıyor;
@@ -1019,7 +1019,7 @@ operator:
         # olduğunu söyleyen tek şey çerçeve. WCAG 2.1 (1.4.11) bileşen
         # sınırı için 3:1 istiyor; bu renk zemine 3.27:1, beyaza 3.51:1
         # veriyor. İlk denenen "#c2cad4" 1.54:1'de kalıyordu ve test onu
-        # reddetti (tests/test_bicim.py).
+        # reddetti (tests/test_formatting.py).
         cerceve: "#7d8a9c"
         yazi: "#16191d"
         yazi_ikincil: "#4a5563"
