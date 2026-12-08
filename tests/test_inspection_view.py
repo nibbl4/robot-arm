@@ -1,4 +1,4 @@
-"""Denetim ekranının cümleleri ve sayaçları — Qt'siz."""
+"""Sentences and counters of the inspection screen, without Qt."""
 
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ def test_pass_green_fail_red_recheck_yellow():
 def test_every_recheck_reason_tells_operator_what_to_do(reason):
     view = g.verdict_view(_packet(quality.VERDICT_RECHECK, reason=reason))
     assert view.description_text != "The image is not good enough to decide. Inspect again."
-    # Kod adı ekrana sızmamalı.
+    # The code name must not leak onto the screen.
     assert reason not in view.description_text
 
 
@@ -78,20 +78,21 @@ def test_counter_counts_and_finds_most_common_defect():
 
 
 def test_hole_rows_and_defect_rows_use_same_number():
-    """Kadrajdaki rozet, tablodaki No ve kusur satırının numarası AYNI sayı:
-    hepsi `paket.bulgular` sırasından 1'den başlıyor."""
+    """The badge in the frame, the No in the table and the number on the defect line are
+    the same number: all start from 1 in the order of `packet.findings`.
+    """
     packet = _packet(
         quality.VERDICT_FAIL,
         [_b("pin_0", quality.FINDING_OK), _b("screw_1", quality.FINDING_SHIFTED, deviation=2.0),
          _b("screw_2", quality.FINDING_OK), _b("screw_3", quality.FINDING_NOT_DRILLED)],
     )
-    assert [s.no for s in g.hole_rows(packet)] == [1, 2, 3, 4]
-    assert [no for no, _ in g.defect_rows(packet)] == [2, 4]
+    assert [s.number for s in g.hole_rows(packet)] == [1, 2, 3, 4]
+    assert [number for number, _ in g.defect_rows(packet)] == [2, 4]
 
 
 def test_banner_does_not_repeat_duration():
     packet = _packet(quality.VERDICT_FAIL, [_b("v", quality.FINDING_NOT_DRILLED)])
-    assert "s" not in g.machine_status("result", packet).lower.split()  # süre kalite panelinde
+    assert "s" not in g.machine_status("result", packet).lower.split()  # duration: quality panel
 
 
 def test_metrics_follow_packet_and_dash_without_packet() -> None:
@@ -99,7 +100,7 @@ def test_metrics_follow_packet_and_dash_without_packet() -> None:
     shifted = FindingRow("v1", "screw", quality.FINDING_SHIFTED, -1.97, 13.2, "")
     good = FindingRow("v2", "screw", quality.FINDING_OK, 0.03, 13.3, "")
     p = InspectionPacket(None, quality.VERDICT_FAIL, "ok", "", (good, shifted), 0.0, 0.5)
-    # Sapmanın İŞARETİ değil büyüklüğü: -1,97 > 0,03.
+    # The size of the error, not its sign: -1.97 > 0.03.
     assert g.dimensions(p) == [("Largest error", "1.97", "mm"), ("Defective holes", "1", "pcs")]
 
 

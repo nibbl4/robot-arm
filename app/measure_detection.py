@@ -200,15 +200,15 @@ def main(argv: Optional[list[str]] = None) -> int:
         # teleporting the part. The reverse order (moving the arm back every round)
         # makes the same measurement tens of times slower and gains nothing.
         for pose_number, scan in enumerate(scan_poses):
-            round_margin = _round_margin(round_count, len(scan_poses), pose_number)
-            if round_margin == 0:
+            round_share = _round_share(round_count, len(scan_poses), pose_number)
+            if round_share == 0:
                 continue
 
             if not _go_to_scan_pose(arm, robot_cfg, scan, wait_s):
-                result.missed += round_margin * len(part_scene.holes())
+                result.missed += round_share * len(part_scene.holes())
                 continue
 
-            for _ in range(round_margin):
+            for _ in range(round_share):
                 part_scene.place()
                 _measure_round(
                     detector, camera, part_scene, result, match_factor, model, vision_cfg
@@ -227,7 +227,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     return _evaluate_target(report, vision_cfg)
 
 
-def _round_margin(round_count: int, pose_count: int, pose_number: int) -> int:
+def _round_share(round_count: int, pose_count: int, pose_number: int) -> int:
     """Splits the rounds evenly over scan poses; leftovers go to the first poses."""
     return round_count // pose_count + (1 if pose_number < round_count % pose_count else 0)
 

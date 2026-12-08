@@ -1,7 +1,8 @@
-"""Denetim sürecinin tarif değiştirme isteği — süreç ve fizik DOĞMADAN.
+"""The recipe change request of the inspection process, without spawning a process or physics.
 
-`_istekleri_karsila` kuyruktan okuyup kuyruğa yazıyor; sıradan `queue.Queue`
-yeter. Gerçek bağlantıyla uçtan uca deneme elle ekran görüntüsüyle yapıldı.
+`_serve_requests` reads from a queue and writes to a queue; an ordinary
+`queue.Queue` is enough. The end to end trial with a real connection was done with
+screenshots by hand.
 """
 
 from __future__ import annotations

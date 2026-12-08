@@ -1,7 +1,7 @@
-"""Plaka çiziminin metre ↔ piksel dönüşümü — Qt AÇMADAN.
+"""Metre ↔ pixel conversion of the plate drawing, without opening Qt.
 
-`ui/form.py`'nin testleriyle aynı kalıp: sınanan şey pencerenin çizimi
-değil KARARIDIR. Bu dosya PySide6 kurulu olmasa da koşar.
+The same pattern as the tests of `ui/form.py`: what is tested is not the drawing of
+the window but its decision. This file runs even without PySide6 installed.
 """
 
 from __future__ import annotations
@@ -29,8 +29,10 @@ def _setup(width=400.0, height=300.0, margin=24.0):
 
 
 def test_aspect_ratio_preserved() -> None:
-    """Eksenleri ayrı ölçeklemek plakayı widget'a tam oturturdu ama delik
-    örüntüsünü GERERDİ — operatörün bu çizimden okuduğu tek şey o biçim."""
+    """Scaling the axes separately would fit the plate exactly into the widget but would
+    stretch the hole pattern, and that shape is the only thing the operator reads from
+    this drawing.
+    """
     setup_state = _setup()
     assert setup_state.width_px / setup_state.height_px == pytest.approx(
         _SIZE_M[0] / _SIZE_M[1]
@@ -57,9 +59,10 @@ def test_center_lands_in_plate_middle() -> None:
 
 
 def test_plus_y_goes_up_on_screen() -> None:
-    """Görüntü koordinatı aşağı büyür. Çevrilmeseydi çizim gerçek örüntünün
-    AYNA görüntüsü olur, operatör "delikler ters" der ve sebebi ölçümde
-    sanırdı."""
+    """Image coordinates grow downwards. Without the flip the drawing would be the mirror
+    image of the real pattern, the operator would say "the holes are backwards" and
+    think the cause was in the measurement.
+    """
     setup_state = _setup()
     _, center_y = placement.point_to_screen(setup_state, 0.0, 0.0)
     _, up_y = placement.point_to_screen(setup_state, 0.0, 0.030)
@@ -74,8 +77,9 @@ def test_plus_x_goes_right_on_screen() -> None:
 
 
 def test_screen_and_part_transforms_are_inverses() -> None:
-    """Çizim ile tıklama isabet testi aynı ölçeği kullanıyor; ayrışırlarsa
-    ekranda "delik orada değil" diye görünür ve sebebi belli olmaz."""
+    """Drawing and click hit testing use the same scale; if they diverge it shows on
+    screen as "the hole is not there" and the cause is not obvious.
+    """
     setup_state = _setup()
     for point_m in ((0.0, 0.0), (0.035, -0.020), (-0.050, 0.030)):
         restored = placement.point_to_part(
@@ -85,18 +89,18 @@ def test_screen_and_part_transforms_are_inverses() -> None:
 
 
 def test_invalid_size_gives_no_placement() -> None:
-    """Beyan henüz girilmemiş ya da geçersiz: çizecek bir şey yok."""
+    """The declaration is not entered yet or is invalid: there is nothing to draw."""
     assert placement.build_placement(400.0, 300.0, (0.0, 0.080), 24.0) is None
     assert placement.build_placement(400.0, 300.0, (0.120, -0.5), 24.0) is None
 
 
 def test_widget_smaller_than_margin_does_not_crash() -> None:
-    """Pencere küçültülürken bir an için paydan dar kalabiliyor."""
+    """While the window is being shrunk it can for a moment be narrower than the margin."""
     assert placement.build_placement(20.0, 300.0, _SIZE_M, 24.0) is None
     assert placement.build_placement(400.0, 10.0, _SIZE_M, 24.0) is None
 
 
-# --- tıklama isabet testi ------------------------------------------------
+# --- click hit testing ---------------------------------------------------
 
 _HOLES = (
     _Hole("hole_0", (-0.035, -0.020)),
@@ -113,9 +117,9 @@ def test_click_on_hole_selects_it() -> None:
 
 
 def test_click_outside_radius_selects_nothing() -> None:
-    """Sınırsız olsaydı plakanın boş bir köşesine tıklamak metrelerce
-    uzaktaki bir deliği seçerdi ve operatör hangi deliğin tipini
-    değiştirdiğini göremezdi."""
+    """Without a limit, clicking an empty corner of the plate would select a hole metres
+    away, and the operator could not see which hole's type they changed.
+    """
     setup_state = _setup()
     corner_x, corner_y = placement.point_to_screen(setup_state, 0.055, 0.035)
     assert placement.nearest_hole(setup_state, _HOLES, corner_x, corner_y, 5.0) is None
@@ -123,7 +127,7 @@ def test_click_outside_radius_selects_nothing() -> None:
 
 def test_click_between_two_holes_selects_nearest() -> None:
     setup_state = _setup()
-    # delik_0 ile delik_1'in arası; delik_1'e biraz daha yakın bir nokta.
+    # Between hole_0 and hole_1; a point slightly closer to hole_1.
     x_px, y_px = placement.point_to_screen(setup_state, -0.010, -0.020)
     assert placement.nearest_hole(setup_state, _HOLES, x_px, y_px, 200.0) == "hole_1"
 

@@ -151,7 +151,7 @@ def make_preview(
     rows of three, all found", which unobstructed marks say, while the count is in the
     panel.
 
-    The reason once given for keeping labels ASCII, that cv2 cannot print Turkish
+    The reason once given for keeping labels ASCII, that cv2 cannot print non ASCII
     letters, was wrong (measured 2026-10-22): `opencv-python==5.0.0.93` renders them
     correctly with `cv2.FONT_HERSHEY_SIMPLEX`. In old OpenCV the Hershey tables were
     ASCII only, and the reason dated from then.

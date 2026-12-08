@@ -1,8 +1,9 @@
-"""Hedef seçimi testleri — "kol nereye gider" kararının sınavı.
+"""Target selection tests: the test of the decision "where does the arm go".
 
-Buradaki her test bir üretim hatası senaryosudur: pim deliğine vida sıkmak,
-dolu deliğe ikinci vida sıkmak, kimliği karışmış bir plakada körlemesine
-devam etmek. Hepsi sessizce olur ve hiçbiri simülasyonda gözle görülmez.
+Every test here is a production error scenario: driving a screw into a pin hole,
+driving a second screw into a filled hole, carrying on blindly on a plate whose
+identity is mixed up. All happen silently and none is visible to the eye in
+simulation.
 """
 
 from __future__ import annotations
@@ -74,10 +75,11 @@ def _fit(model, states, confidences=None, missing=(), valid=True, ambiguous=Fals
 
 
 def test_pin_hole_is_not_a_target(vision_cfg: dict) -> None:
-    """Projenin bu adımdaki asıl kazancı: her delik vida deliği değil.
+    """The real gain of the project at this step: not every hole is a screw hole.
 
-    Pim deliği boş görünür, doğru sınıflanır, ama kol oraya GİTMEZ. Bu ayrımı
-    dedektör yapamaz — pim ile vida deliği optik olarak aynıdır.
+    A pin hole looks empty and is classified correctly, but the arm does not go there.
+    The detector cannot make this distinction: a pin hole and a screw hole are optically
+    the same.
     """
     model = _model([
         _hole("screw_a", "screw", True, -0.07),
@@ -111,7 +113,7 @@ def test_faulty_hole_skipped(vision_cfg: dict) -> None:
 
 
 def test_low_confidence_detection_skipped(vision_cfg: dict) -> None:
-    """Eşiğin altındaki tespit bildirilir ama hedef listesine girmez."""
+    """A detection below the threshold is reported but does not enter the target list."""
     model = _model([_hole("screw_a", "screw", True, 0.0)])
     items_list = targets.select(_fit(model, {}, confidences={"screw_a": 0.1}), model, vision_cfg)
 
@@ -120,7 +122,7 @@ def test_low_confidence_detection_skipped(vision_cfg: dict) -> None:
 
 
 def test_missing_target_hole_reported(vision_cfg: dict) -> None:
-    """Delik açılmamış ya da tıkanmış — modelsiz bir hatta hiç fark edilmez."""
+    """A hole not drilled or blocked: never noticed in a chain without a model."""
     model = _model([_hole("screw_a", "screw", True, -0.07), _hole("screw_b", "screw", True, 0.07)])
 
     items_list = targets.select(_fit(model, {}, missing=("screw_b",)), model, vision_cfg)
@@ -130,7 +132,7 @@ def test_missing_target_hole_reported(vision_cfg: dict) -> None:
 
 
 def test_missing_pin_hole_not_counted_as_skipped(vision_cfg: dict) -> None:
-    """Zaten gidilmeyecek bir delik bulunamadıysa bu bir eksiklik değildir."""
+    """If a hole that would not be visited anyway is not found, that is not a shortfall."""
     model = _model([_hole("screw_a", "screw", True, -0.07), _hole("pin_a", "pin", False, 0.07)])
 
     items_list = targets.select(_fit(model, {}, missing=("pin_a",)), model, vision_cfg)
@@ -140,7 +142,7 @@ def test_missing_pin_hole_not_counted_as_skipped(vision_cfg: dict) -> None:
 
 
 def test_ambiguous_fit_produces_no_targets(vision_cfg: dict) -> None:
-    """Kimlikler karışmış olabilir; "muhtemelen doğrudur" diye kol gönderilmez."""
+    """Identities may be mixed up; the arm is not sent on "it is probably right"."""
     model = _model([_hole("screw_a", "screw", True, 0.0)])
     items_list = targets.select(_fit(model, {}, ambiguous=True), model, vision_cfg)
 
@@ -150,7 +152,7 @@ def test_ambiguous_fit_produces_no_targets(vision_cfg: dict) -> None:
 
 
 def test_invalid_fit_produces_no_targets(vision_cfg: dict) -> None:
-    """Yanlış parça geldiyse hat durur, kol hareket etmez."""
+    """If the wrong part arrived the line stops and the arm does not move."""
     model = _model([_hole("screw_a", "screw", True, 0.0)])
     items_list = targets.select(_fit(model, {}, valid=False), model, vision_cfg)
 
@@ -159,14 +161,14 @@ def test_invalid_fit_produces_no_targets(vision_cfg: dict) -> None:
 
 
 def test_target_position_derived_from_fit(vision_cfg: dict) -> None:
-    """Ham tespit değil, oturtulmuş model kullanılır.
+    """The fitted model is used, not the raw detection.
 
-    Ölçüldü: ham tespit 0.078 mm ort / 0.297 mm en kötü, oturtulmuş
-    0.033 / 0.101 mm. Kazanç sqrt(n)'den gelir.
+    Measured: raw detection 0.078 mm mean / 0.297 mm worst, fitted 0.033 / 0.101 mm.
+    The gain comes from sqrt(n).
     """
     model = _model([_hole("screw_a", "screw", True, 0.05)])
     pose_fit = _fit(model, {})
-    # Ham tespiti bilerek kaydır: hedef konumu ondan etkilenmemeli.
+    # Shift the raw detection on purpose: the target position must not be affected by it.
     shifted_hole = MatchedHole(
         model=pose_fit.matches[0].model,
         detection=Detection(
@@ -190,7 +192,7 @@ def test_target_position_derived_from_fit(vision_cfg: dict) -> None:
     target = items_list.targets[0]
     assert target.pose_in_world.position_m[0] == pytest.approx(0.60, abs=1e-9)
     assert target.pose_in_world.position_m[1] == pytest.approx(0.0, abs=1e-9)
-    # Delik ağzı üst yüzeydedir: parça merkezi + yarım kalınlık.
+    # The hole mouth is on the top surface: part centre + half the thickness.
     assert target.pose_in_world.position_m[2] == pytest.approx(0.303 + THICKNESS_M / 2.0, abs=1e-9)
 
 

@@ -1,43 +1,44 @@
-"""§3'ün ölçüm aracı gerçekten koşuyor mu — `app/measure_detection.py`.
+"""Does the measuring tool of §3 really run: `app/measure_detection.py`.
 
-NEDEN BU DOSYA VAR: 2026-09-21'e kadar bu araç **hiçbir testten geçmiyordu**
-ve §3'ün birincil tablosundaki sayıları üreten araç budur. Yani "ham tespit
-sapması 0.047 mm" cümlesinin dayanağı yalnız docs/PROJE.md'deki bir kayıttı;
-aracın hâlâ koştuğunu, hâlâ o mertebede sayı ürettiğini hiçbir şey
-doğrulamıyordu. Araç sessizce bozulsaydı bunu ancak elle koşan biri görürdü.
+Why this file exists: until 2026-09-21 this tool passed through no test, and it is
+the tool that produces the numbers of the primary table of §3. So the only support
+for the sentence "raw detection error 0.047 mm" was a record in docs/PROJE.md;
+nothing verified that the tool still ran and still produced numbers of that order.
+Had the tool silently broken, only someone running it by hand would have seen.
 
-KISA KOŞU YETİYOR ve sebebi ÖLÇÜLDÜ (2026-09-21): tespit belirlenimcidir.
-Aynı yerleşimde beş tekrarın farkı 4e-8 mm (float gürültüsü), ayrı SÜREÇTE
-koşulduğunda 17 anlamlı basamağın tamamı aynı çıkıyor; yerleşim üreteci de
-ayardan tohumlanıyor (`sim/scene.py`, `random.Random`). Dolayısıyla 100 tur
-ile 3 tur aynı şeyi söyler — 100 tur yalnız KUYRUĞU daha iyi örnekler.
-Maliyet: 3 tur ~2.2 s, 100 tur ~30 s.
+A short run is enough, and the reason was measured (2026-09-21): detection is
+deterministic. Five repeats on the same placement differ by 4e-8 mm (float noise),
+and run in a separate process all 17 significant digits come out the same; the
+placement generator is seeded from settings too (`sim/scene.py`, `random.Random`).
+So 100 rounds and 3 rounds say the same thing; 100 rounds only samples the tail
+better. Cost: 3 rounds ~2.2 s, 100 rounds ~30 s.
 
-BU KISA KOŞU §3 RAKAMI ÜRETMEZ. Ölçüm günlüğüne yazılacak sayı her zaman tam
-koşudan gelir; buradaki işi bozulmayı yakalamaktır. Kalıp `tests/test_scenario.py`
-çevrim süresi testinin aynısıdır.
+This short run does not produce a §3 figure. The number to be written into the
+measurement log always comes from the full run; the job here is to catch
+degradation. The pattern is the same as the cycle time test of
+`tests/test_scenario.py`.
 """
 
 from __future__ import annotations
 
 from common import settings
 
-# Kısa koşunun tur sayısı. Üç tarama pozu var ve `_tur_payi` turları pozlara
-# böldüğü için 3'ten küçük bir sayı bazı pozları hiç denemez.
+# Round count of the short run. There are three scan poses, and since
+# `_round_share` divides the rounds between poses, a number below 3 never tries some
+# of them.
 _SHORT_ROUNDS = 3
 
 
 def test_measurement_tool_runs_and_meets_target() -> None:
-    """Araç uçtan uca koşar ve §3 hedeflerini tutar; çıkış kodu kapıdır.
+    """The tool runs end to end and meets the targets of §3; the exit code is the gate.
 
-    `main()` çıkış kodu `_hedefi_degerlendir`'den gelir ve yalnız sapma
-    eşiklerine bakmaz: kaçırılan delik, yanlış sınıflandırma, geçersiz ya da
-    belirsiz oturtma, %100 olmayan kimlik doğruluğu ve hatalı hedef listesi
-    de sıfır olmak zorunda. Yani bu tek assert, görüntü hattının tamamını
-    kapsayan bir kapıdır.
+    The exit code of `main()` comes from `_evaluate_target` and looks at more than the
+    error thresholds: missed holes, misclassifications, invalid or ambiguous fits,
+    identity accuracy below 100% and a wrong target list all have to be zero. So this
+    single assert is a gate covering the whole image chain.
 
-    Kırmızıya döndüğünde sorulacak soru "eşiği gevşetelim mi" değildir:
-    hangi ölçüt düştü ve neden. Cevap `olcum_bitti` log satırındadır.
+    When it turns red the question is not "shall we loosen the threshold" but which
+    criterion failed and why. The answer is in the `measurement_done` log line.
     """
     from app import measure_detection as measurement_tool
 
@@ -45,7 +46,8 @@ def test_measurement_tool_runs_and_meets_target() -> None:
 
 
 def test_measurement_targets_live_in_config() -> None:
-    """Hedefler kodda değil `vision.yaml`'da; araç onları okuyor (docs/CODING_RULES.md)."""
+    """The targets are not in code but in `vision.yaml`; the tool reads them (docs/CODING_RULES.md).
+    """
     vision_cfg = settings.load("vision.yaml")
     mean_value = float(settings.get(vision_cfg, "measurement.target_mean_error_mm"))
     worst = float(settings.get(vision_cfg, "measurement.target_worst_error_mm"))
@@ -54,10 +56,10 @@ def test_measurement_targets_live_in_config() -> None:
 
 
 def test_without_round_flag_config_value_used() -> None:
-    """`--rounds` verilmezse tur sayısı AYARDAN gelir — bayrak bir varsayılan değil.
+    """Without `--rounds` the round count comes from settings: the flag is not a default.
 
-    Bayrağın varsayılanı olsaydı §3'ün tam koşusu sessizce kısalırdı ve
-    tablodaki sayı artık 100 turu temsil etmezdi.
+    If the flag had a default, the full §3 run would silently get shorter and the
+    number in the table would no longer stand for 100 rounds.
     """
     from app import measure_detection as measurement_tool
 

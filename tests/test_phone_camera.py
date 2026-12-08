@@ -1,8 +1,8 @@
-"""Telefon kamerası sürücüsü — sahte MJPEG akışıyla, telefon gerekmeden.
+"""Phone camera driver: with a fake MJPEG stream, no phone needed.
 
-Sahte sunucu IP Webcam'in yaptığını yapar: `multipart/x-mixed-replace`
-içinde JPEG kareleri. Her karenin rengi sayaçla değişir, böylece testler
-"en son kare mi, eski mi" sorusunu görüntünün kendisinden okur.
+The fake server does what IP Webcam does: JPEG frames inside
+`multipart/x-mixed-replace`. The colour of every frame changes with a counter, so
+the tests read "is it the latest frame or an old one" from the image itself.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ _WIDTH, _HEIGHT = 320, 240
 
 
 class _FakePhone:
-    """Kare üreten yerel HTTP sunucusu; akışı durdurabilir, kesebilir."""
+    """Local HTTP server producing frames; it can pause and cut the stream."""
 
     def __init__(self, fps: float = 30.0) -> None:
         self.fps = fps
@@ -36,7 +36,7 @@ class _FakePhone:
         owner = self
 
         class RequestHandler(http.server.BaseHTTPRequestHandler):
-            def log_message(self, *_):  # test çıktısını kirletme
+            def log_message(self, *_):  # do not pollute the test output
                 pass
 
             def do_GET(self):  # noqa: N802
@@ -54,7 +54,7 @@ class _FakePhone:
                             image = np.full(
                                 (_HEIGHT, _WIDTH, 3), counter % 250, np.uint8
                             )
-                            # Sol üst köşeye işaret: dönme testi için.
+                            # A mark in the top left corner: for the rotation test.
                             image[:20, :40] = (0, 0, 255)
                             _, jpeg = cv2.imencode(".jpg", image)
                             veri = jpeg.tobytes()
@@ -101,7 +101,7 @@ def _cfg(url: str, tmp_path, **phone_setting) -> dict:
 
 @pytest.fixture
 def calib_directory(tmp_path, monkeypatch):
-    """Gerçek config/calib'e dokunmadan kalibrasyon dosyası koymak için."""
+    """For putting a calibration file without touching the real config/calib."""
     monkeypatch.setattr(calibration, "calib_root", lambda: tmp_path)
     return tmp_path
 
@@ -120,10 +120,10 @@ def test_frame_captured_bgr_without_depth(phone, tmp_path):
 
 
 def test_capture_frame_gives_latest_not_stale(phone, tmp_path):
-    """OpenCV tamponunun eski kare vermesine karşı asıl test.
+    """The real test against the OpenCV buffer handing out old frames.
 
-    Okuyucu akışı sürekli boşalttığı için, 1 s sonra alınan kare sayaçta
-    ~30 kare ilerlemiş olmalı; tamponlu doğrudan okuma birkaç kare ilerlerdi.
+    Since the reader drains the stream continuously, a frame taken 1 s later must have
+    advanced ~30 frames on the counter; a direct buffered read would advance a few.
     """
     with PhoneCamera(_cfg(phone.url, tmp_path)) as camera:
         first = int(camera.capture_frame().color[100, 200, 0])
@@ -142,7 +142,7 @@ def test_stalled_stream_makes_capture_fail(phone, tmp_path):
             camera.capture_frame()
         phone.streaming.set()
         time.sleep(0.5)
-        camera.capture_frame()  # akış dönünce kendiliğinden toparlar
+        camera.capture_frame()  # recovers by itself when the stream returns
 
 
 def test_dropped_connection_reconnects(tmp_path):
@@ -150,9 +150,9 @@ def test_dropped_connection_reconnects(tmp_path):
     try:
         with PhoneCamera(_cfg(fake.url, tmp_path)) as camera:
             camera.capture_frame()
-            fake._disconnect.set()  # bu akış biter, sunucu ayakta
+            fake._disconnect.set()  # this stream ends, the server stays up
             time.sleep(0.5)
-            fake._disconnect.clear()  # yeni bağlantılar tekrar akar
+            fake._disconnect.clear()  # new connections flow again
             deadline = time.monotonic() + 5.0
             while time.monotonic() < deadline and fake.connection_count < 2:
                 time.sleep(0.05)
@@ -184,7 +184,7 @@ def test_rotation(phone, tmp_path, degrees_value, expected_shape):
     with PhoneCamera(_cfg(phone.url, tmp_path, rotation_deg=degrees_value)) as k:
         image = k.capture_frame().color
     assert image.shape[:2] == expected_shape
-    # Kırmızı işaret sol üstteydi; döndürmeyle köşe değişir.
+    # The red mark was top left; rotation changes the corner.
     red_pixels = (image[:, :, 2] > 200) & (image[:, :, 0] < 60)
     row, col = np.nonzero(red_pixels)
     height, width = image.shape[:2]

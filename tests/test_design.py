@@ -1,18 +1,18 @@
-"""config/arm_design.yaml'ın `kol:` bloğu bugün de türetilebiliyor mu.
+"""Whether the `arm:` block of config/arm_design.yaml can still be derived today.
 
-BU DOSYA DA SÖZ VERİLMİŞTİ AMA YAZILMAMIŞTI (2026-09-05'te bulundu):
-`app/derive_design.py` ve `config/arm_design.yaml` "tests/test_design.py
-aracın bugün de aynı sayıları ürettiğini doğrular" diyordu.
+This file too had been promised and not written (found on 2026-09-05):
+`app/derive_design.py` and `config/arm_design.yaml` said "tests/test_design.py
+verifies that the tool still produces the same numbers".
 
-NEYİ KORUDUĞU — dosyanın kendi kuralı: `tasarim.*` GİRDİDİR (elle yazılır),
-`kol.*` ÇIKTIDIR (elle DEĞİŞTİRİLMEZ). Bu ayrımı ayakta tutan tek şey buydu
-ve yoktu. Çıktı bloğu elle "bir tık" düzeltilirse — ya da girdi değişip araç
-yeniden koşulmazsa — erişim, uzuv boyları ve eklem limitleri artık hiçbir
-görev zarfının cevabı olmaz. Sayı yine makul görünür; sürüklendiği hiçbir
-yerde yazmaz.
+What it protects is the file's own rule: `design.*` is input (written by hand),
+`arm.*` is output (not changed by hand). The only thing keeping that separation
+standing was this, and it did not exist. If the output block is "nudged" by hand,
+or the input changes and the tool is not rerun, then reach, link lengths and joint
+limits are no longer the answer to any task envelope. The number still looks
+reasonable; nowhere does it say that it has drifted.
 
-Erişimin bir GİRDİ değil ÇIKTI olduğu iddiası (PROJE.md §3, §5) tam olarak
-bu testle ölçülebilir hâle geliyor.
+The claim that reach is not an input but an output (PROJE.md §3, §5) becomes
+measurable with exactly this test.
 """
 
 from __future__ import annotations
@@ -24,11 +24,11 @@ import pytest
 from app.derive_design import JOINT_NAMES, derive
 from common import settings
 
-# Türetme kayan noktalıdır ve ayar dosyasına yuvarlanarak yazılır.
-# tasarim.uzuvlar.yuvarlama_m 1 mm; kıyas ondan bir mertebe sıkı yapılır ki
-# yuvarlamanın kendisi kaymayı gizlemesin.
+# The derivation is floating point and is written rounded into the settings file.
+# design.links.rounding_m is 1 mm; the comparison is one order tighter so that the
+# rounding itself does not hide a drift.
 _LINK_TOLERANCE_M = 1e-4
-# Limitler radyan yazılır, dört basamağa yuvarlanmış.
+# Limits are written in radians, rounded to four digits.
 _LIMIT_TOLERANCE_RAD = 1e-4
 
 
@@ -39,10 +39,10 @@ def design_cfg() -> dict:
 
 @pytest.fixture(scope="module")
 def derived(design_cfg: dict) -> dict:
-    """Aracı üretimdeki AYNI girdilerle koşar.
+    """Runs the tool with the same inputs as in production.
 
-    Girdiler elle sayılmaz; hangi dosyaların okunduğu aracın kendi
-    varsayılanlarıdır (app/derive_design.py, main).
+    The inputs are not listed by hand; which files are read is the tool's own default
+    (app/derive_design.py, main).
     """
     return derive(
         design_cfg,
@@ -53,7 +53,7 @@ def derived(design_cfg: dict) -> dict:
 
 
 def test_link_lengths_have_not_drifted(design_cfg: dict, derived: dict) -> None:
-    """Yazılı uzuv boyları bugün türetilenlerle aynı olmalı."""
+    """The written link lengths must equal those derived today."""
     written_text = settings.get(design_cfg, "arm.links")
     geom = derived["geometry"]
 
@@ -73,11 +73,11 @@ def test_link_lengths_have_not_drifted(design_cfg: dict, derived: dict) -> None:
 
 
 def test_reach_is_an_output(design_cfg: dict, derived: dict) -> None:
-    """ERİŞİM BİR GİRDİ DEĞİL, TÜRETMENİN ÇIKTISIDIR (PROJE.md §5).
+    """Reach is not an input but the output of the derivation (PROJE.md §5).
 
-    Yazılı uzuvlardan hesaplanan erişim, görev zarfından türetilenle aynı
-    olmalı. Ayrışırsa "0.376 m küçük makine kararı" artık hiçbir görevin
-    cevabı değildir — yalnızca dosyada duran bir sayıdır.
+    The reach computed from the written links must equal the one derived from the
+    task envelope. If they drift apart, "the 0.376 m small machine decision" is no
+    longer the answer to any task, only a number sitting in a file.
     """
     written_text = settings.get(design_cfg, "arm.links")
     written_reach = sum(
@@ -87,8 +87,8 @@ def test_reach_is_an_output(design_cfg: dict, derived: dict) -> None:
         derived["geometry"].reach_m, abs=_LINK_TOLERANCE_M
     )
 
-    # Erişim, tasarımın erişim bandı kuralını da sağlamalı: hiçbir hedef
-    # omuzdan iki uzuv boyunun ust_oran'ından uzakta olamaz.
+    # Reach must also satisfy the design's reach band rule: no target may be farther
+    # from the shoulder than upper_ratio of the two link lengths.
     band = settings.get(design_cfg, "design.reach_band")
     placement = derived["placement"]
     usage = placement["farthest_m"] / placement["two_links_m"]
@@ -99,13 +99,13 @@ def test_reach_is_an_output(design_cfg: dict, derived: dict) -> None:
 
 
 def test_joint_limits_have_not_drifted(design_cfg: dict, derived: dict) -> None:
-    """Yazılı limitler, ölçülen aralık + pay ile aynı olmalı.
+    """The written limits must equal the measured range + margin.
 
-    Limitler türetmenin en kırılgan çıktısı: `scan_side` pozu j4'ten
-    105.1 derece istiyor ve pay hesaba katılmadan yazılan bir limit
-    sürücünün position_margin_ratio'yla (0.98) daralıp pozu çözümsüz bırakıyordu
-    (config/arm_design.yaml'daki not). O arıza bir kez yaşandı; bu test
-    ikinci kez sessizce yaşanmasını engelliyor.
+    Limits are the most fragile output of the derivation: the `scan_side` pose asks
+    105.1 degrees of j4, and a limit written without accounting for the margin was
+    narrowed by the driver's position_margin_ratio (0.98) and left the pose
+    unsolvable (the note in config/arm_design.yaml). That failure happened once; this
+    test keeps it from happening silently a second time.
     """
     arm = settings.get(design_cfg, "arm")
     wrist_kind = str(settings.get(arm, "wrist"))
@@ -126,10 +126,10 @@ def test_joint_limits_have_not_drifted(design_cfg: dict, derived: dict) -> None:
 
 
 def test_derivation_is_deterministic(design_cfg: dict, derived: dict) -> None:
-    """Aynı girdi aynı sayıyı üretmezse regresyon ölçülemez.
+    """If the same input does not produce the same number, regression cannot be measured.
 
-    Türetme bir tarama içeriyor; sıralama ya da kayan nokta kararsızlığı
-    girerse iki koşu farklı kol üretir ve yukarıdaki testler rastgele düşer.
+    The derivation includes a sweep; if instability of ordering or floating point
+    creeps in, two runs produce different arms and the tests above fail at random.
     """
     recheck = derive(
         design_cfg,
@@ -143,19 +143,19 @@ def test_derivation_is_deterministic(design_cfg: dict, derived: dict) -> None:
 
 
 def test_scale_consistent_with_scan_poses(derived: dict) -> None:
-    """Türetmenin varsaydığı bakış mesafesi, hücrenin tarama pozlarıyla uyuşmalı.
+    """The viewing distance the derivation assumes must agree with the cell's scan poses.
 
-    Türetme "kamera zarfı şu mesafeden görecek" diyerek kolu boyutlandırıyor;
-    cell.yaml'daki tarama pozları da kamerayı bir mesafeye koyuyor. İkisi
-    ayrışırsa kol, fiilen kullanılmayan bir görüş geometrisine göre
-    boyutlandırılmış olur — ve bu hiçbir yerde hata vermez.
+    The derivation sizes the arm saying "the camera will see the envelope from this
+    distance"; the scan poses in cell.yaml put the camera at a distance too. If the
+    two drift apart, the arm has been sized for a viewing geometry that is not
+    actually used, and this raises no error anywhere.
 
-    Sınır gevşek tutuldu (%20): tarama pozları braket boşluğu ve piksel payı
-    gibi ek ölçütlerle seçiliyor (cell.yaml), bire bir eşitlik beklenmez.
-    Aranan şey aynı mertebede olmaları.
+    The bound is kept loose (20%): scan poses are chosen with further criteria such
+    as bracket clearance and pixel margin (cell.yaml), so exact equality is not
+    expected. What is looked for is the same order of magnitude.
     """
     cell_cfg = settings.load("cell.yaml")
-    surface_z = 0.0  # tarama pozları taban çerçevesinde; taban çalışma yüzeyinde
+    surface_z = 0.0  # scan poses are in the base frame; the base is on the work surface
     tool_z = float(
         settings.get(
             settings.load(settings.get(cell_cfg, "tool.definition_file")),
@@ -176,11 +176,11 @@ def test_scale_consistent_with_scan_poses(derived: dict) -> None:
 
 
 def test_j5_range_covers_scan_yaws(design_cfg: dict) -> None:
-    """J5 limiti, tarama pozlarının istediği yaw çeşitliliğini karşılamalı.
+    """The J5 limit must cover the yaw variety the scan poses ask for.
 
-    Tarama pozlarının yaw'ı braket boşluğuna göre seçiliyor (cell.yaml) ve
-    o seçim J5'ten belli bir aralık istiyor. Limit daralırsa tarama pozu
-    sessizce çözümsüz kalır.
+    The yaw of the scan poses is chosen by bracket clearance (cell.yaml), and that
+    choice asks a certain range of J5. If the limit narrows, a scan pose silently
+    becomes unsolvable.
     """
     cell_cfg = settings.load("cell.yaml")
     yaws = [

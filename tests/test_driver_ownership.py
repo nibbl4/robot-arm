@@ -1,19 +1,19 @@
-"""Kol bağlantısı sahipliğinin testleri (Faz 19, 6c).
+"""Tests of arm connection ownership (phase 19, 6c).
 
-GERÇEK HÜCREDE TEK KOL VAR ve simülasyon bunu gizliyor:
-`sim/pybullet_driver.py:109` her `baglan()`da kendi `BulletClient`ini
-açıyor, yani iki sürücü iki AYRI EVRENE bağlanıyor ve ikisi de çalışıyor.
-Gerçek sürücüde (Faz 15) aynı seri port ya çakışır ya ikincisini reddeder.
+A real cell has one arm, and the simulation hides it: sim/pybullet_driver.py opens
+its own `BulletClient` on every `connect()`, so two drivers connect to two separate
+universes and both work. With a real driver (phase 15) the same serial port either
+clashes or refuses the second one.
 
-Bugün paneli öğretmeye bağlayan yolda bu fiilen oluyor: `app/panel.py:272`
-kendi kolunu bağlıyor, `:337` onu BIRAKMADAN öğretme penceresini açıyor ve
-ölçüm süreci `skills/teaching.py:349` ile kendi kolunu kuruyor.
+Today this actually happens on the path from the panel to teaching: app/panel.py
+connects its own arm, opens the teaching window without releasing it, and the
+measurement process builds its own arm through skills/teaching.py.
 
-**Bu testler PyBullet AÇMAZ.** Depoda `RobotDriver` türeten bir sahte
-sürücü hiç yoktu — `tests/test_skills.py:41` `SahteKol`'un `baglan`/`kes`i
-bile yok, çünkü bugüne kadar sınanan şey hep hareketti, yaşam döngüsü
-değildi. `SahteSurucu` o boşluğu kapatıyor ve soyut arayüzün tamamını
-uyguluyor; bir metot eklenirse bu dosya derlenmez ve haber verir.
+These tests do not open PyBullet. The repository had no fake driver deriving from
+`RobotDriver` at all: the `FakeArm` of tests/test_skills.py does not even have
+`connect`/`disconnect`, because what had been tested until now was always motion,
+not the life cycle. `FakeDriver` closes that gap and implements the whole abstract
+interface; if a method is added, this file stops working and says so.
 """
 
 from __future__ import annotations
@@ -33,14 +33,14 @@ from driver.base import (
 
 
 class FakeDriver(RobotDriver):
-    """`RobotDriver`ın TAMAMINI uygulayan, hiçbir şeye bağlanmayan sürücü."""
+    """A driver implementing all of `RobotDriver` that connects to nothing."""
 
     def __init__(self, name: str = "fake") -> None:
         self._name = name
         self._is_open = False
         self._state = StatusCode.OFF
 
-    # --- yaşam döngüsü: sınanan yer burası ---
+    # --- life cycle: this is what is tested ---
     def connect(self) -> None:
         if self._is_open:
             return
@@ -55,7 +55,7 @@ class FakeDriver(RobotDriver):
 
     strict = False
 
-    # --- sözleşmenin geri kalanı: sınanmıyor, VAR OLMAK zorunda ---
+    # --- the rest of the contract: not tested, has to exist ---
     def get_state(self) -> RobotState:
         return RobotState(
             state=self._state,
@@ -94,10 +94,10 @@ class FakeDriver(RobotDriver):
 
 @pytest.fixture(autouse=True)
 def clean_record():
-    """Her test TEMİZ kayıtla başlar ve ardında iz bırakmaz.
+    """Every test starts with a clean registry and leaves no trace behind.
 
-    Kayıt bir modül genelidir; sızan bir giriş sonraki testi "ikinci
-    bağlantı" sanılır hâle getirir ve testler ÇALIŞMA SIRASINA bağımlı olur.
+    The registry is module global; a leaked entry makes the next test look like a
+    "second connection" and the tests become dependent on run order.
     """
     driver_base._open_connections.clear()
     yield
@@ -105,7 +105,7 @@ def clean_record():
 
 
 def test_single_connection_is_silent(caplog) -> None:
-    """Tek kol bağlantısı olağandır; uyarı üretmemeli."""
+    """A single arm connection is normal; it must not warn."""
     arm = FakeDriver()
     with caplog.at_level("WARNING"):
         arm.connect()
@@ -114,23 +114,23 @@ def test_single_connection_is_silent(caplog) -> None:
 
 
 def test_second_connection_warns(caplog) -> None:
-    """İkinci bağlantı varsayılan kipte açılır ama SESSİZ kalmaz.
+    """A second connection opens in the default mode but does not stay silent.
 
-    Sessiz kalsaydı gerçek hücrede görülecek hatanın sebebi hiçbir yerde
-    yazmazdı.
+    If it stayed silent, the cause of the error seen in a real cell would be written
+    nowhere.
     """
     first_one, second = FakeDriver("panel"), FakeDriver("teaching")
     first_one.connect()
     with caplog.at_level("WARNING"):
         second.connect()
     assert "second_arm_connection" in caplog.text
-    # Uyarı İKİ SAHİBİ de söylemeli: hangisinin kaldığı tek başına yetmez.
+    # The warning must name both owners: saying which one stayed is not enough alone.
     assert "panel" in caplog.text and "teaching" in caplog.text
     assert set(driver_base.open_connection_names()) == {"panel", "teaching"}
 
 
 def test_strict_mode_rejects_second_connection() -> None:
-    """`cell.single_arm_connection: true` ile ikinci bağlantı yükseltiyor."""
+    """With `cell.single_arm_connection: true` a second connection raises."""
     first_one = FakeDriver("panel")
     first_one.connect()
 
@@ -141,25 +141,25 @@ def test_strict_mode_rejects_second_connection() -> None:
 
 
 def test_disconnect_releases_and_next_is_clean(caplog) -> None:
-    """Bırakılan kol yeniden bağlanmayı engellememeli — el değiştirme yolu."""
+    """A released arm must not block reconnecting: the handover path."""
     first_one = FakeDriver("panel")
     first_one.connect()
     first_one.disconnect()
     assert driver_base.open_connection_names() == ()
 
     second = FakeDriver("teaching")
-    second.strict = True  # katı kipte bile geçmeli: ortada açık bağlantı yok
+    second.strict = True  # must pass even in strict mode: there is no open connection
     with caplog.at_level("WARNING"):
         second.connect()
     assert "second_arm_connection" not in caplog.text
 
 
 def test_context_manager_releases_on_exception() -> None:
-    """`__exit__` → `kes()` yolu kaydı düşürmeli.
+    """The `__exit__` → `disconnect()` path must drop the registration.
 
-    `driver/base.py`nin `with` desteği 2026-09-21'de bir sızıntı yüzünden
-    öne çıkmıştı: bağlanmış ve enerjili bırakılmış bir kol. Kayıt o yolda
-    da temizlenmezse sonraki her bağlantı yanlış alarm üretirdi.
+    The `with` support of `driver/base.py` came up on 2026-09-21 because of a leak: an
+    arm left connected and powered. If the registry were not cleared on that path too,
+    every later connection would raise a false alarm.
     """
     with pytest.raises(ValueError):
         with FakeDriver("panel"):
@@ -168,7 +168,7 @@ def test_context_manager_releases_on_exception() -> None:
 
 
 def test_double_disconnect_is_not_an_error() -> None:
-    """`kes()` sözleşmesi: "zaten kapalıyken çağrılması hata değildir"."""
+    """Contract of `disconnect()`: calling it when already closed is not an error."""
     arm = FakeDriver()
     arm.connect()
     arm.disconnect()
@@ -177,11 +177,11 @@ def test_double_disconnect_is_not_an_error() -> None:
 
 
 def test_forgotten_driver_raises_no_false_alarm(caplog) -> None:
-    """`kes()` çağrılmadan çöpe giden sürücü kayıtta kalmamalı.
+    """A driver garbage collected without `disconnect()` must not stay registered.
 
-    Kalsaydı kayıt kendi yanlış alarmını üretirdi: tek bir unutulmuş sürücü
-    yüzünden sonraki her bağlantı "ikinci bağlantı" sanılırdı. Zayıf
-    referansla çözülüyor.
+    If it stayed, the registry would raise its own false alarm: one forgotten driver
+    would make every later connection look like a "second connection". Solved with a
+    weak reference.
     """
     import gc
 
@@ -196,10 +196,10 @@ def test_forgotten_driver_raises_no_false_alarm(caplog) -> None:
 
 
 def test_fake_driver_implements_whole_interface() -> None:
-    """Soyut arayüze metot eklenirse bu dosya haber vermeli.
+    """If a method is added to the abstract interface, this file must say so.
 
-    `SahteSurucu()` kurulabiliyorsa `RobotDriver`ın bütün soyut metotları
-    uygulanmış demektir — Python aksi hâlde kurdurmaz.
+    If `FakeDriver()` can be built, all abstract methods of `RobotDriver` are
+    implemented; Python will not build it otherwise.
     """
     assert isinstance(FakeDriver(), RobotDriver)
     assert not getattr(RobotDriver, "__abstractmethods__", set()) - set(
@@ -207,19 +207,19 @@ def test_fake_driver_implements_whole_interface() -> None:
     )
 
 
-# --- --gui sızıntısı -----------------------------------------------------
+# --- the --gui leak ------------------------------------------------------
 
 
 def test_measurement_child_opens_no_window() -> None:
-    """`panel.py --gui` öğretme ölçümüne de GUI açtırıyordu; çocuk onu kapatır.
+    """`panel.py --gui` also opened a GUI for the teaching measurement; the child turns it off.
 
-    Ölçülen yol: `app/panel.py:270-271` `--gui`yi `_hucre_cfg`ye yazıyor ve
-    aynı sözlüğü öğretme penceresine geçiriyor (`:354`); zincirin hiçbir
-    halkası geri çevirmiyordu. Sonuç, operatörün beklemediği ikinci bir
-    PyBullet penceresi — üstelik kolu göremediği bir süreçte.
+    The measured path: app/panel.py writes `--gui` into `_cell_cfg` and passes the same
+    dictionary to the teaching window; no link in the chain turned it back. The result
+    was a second PyBullet window the operator did not expect, and in a process where
+    they could not see the arm.
 
-    Çocuğun gövdesi çağrılmadan sınanıyor: `kos()` gerçekten bağlanmaya
-    çalışır, biz yalnız ayarın ÇOCUKTA ne hâle geldiğine bakıyoruz.
+    Tested without calling the body of the child: `run()` really tries to connect, and
+    we only look at what became of the setting in the child.
     """
     import multiprocessing
 
@@ -235,8 +235,8 @@ def test_measurement_child_opens_no_window() -> None:
         request.put((measurement_process.REQUEST_SHUTDOWN,))
         measurement_process.run(request, answer, multiprocessing.Event(), {}, cell_cfg, {})
     except BaseException:
-        # Kurulum bu sahte ayarla düşebilir; sınanan şey ONDAN ÖNCE
-        # koşan satır.
+        # Setup may fail with this fake setting; what is tested is the line that runs
+        # before that.
         pass
     finally:
         request.close()

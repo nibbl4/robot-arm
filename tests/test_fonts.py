@@ -1,13 +1,14 @@
-"""Panel yazılarının yüklenmesi ve doğrulanması — `ui/fonts.py`.
+"""Loading and verification of the panel fonts: `ui/fonts.py`.
 
-Qt istenen yazıyı bulamazsa HATA VERMEZ, sessizce başka yazıya düşer. İki
-biçimi bu dosyada ölçüm olarak kayıtlı (2026-11-23):
+If Qt cannot find the requested font it raises no error but silently falls back to
+another. Two forms of this are on record in this file as measurements
+(2026-11-23):
 
-- Göreli yolla `addApplicationFont` -1 döndü ve hiçbir şey söylemedi.
-- IBM Plex Mono 600 yok; 600 istenince Qt 500 verdi (`exactMatch() == False`).
+- `addApplicationFont` with a relative path returned -1 and said nothing.
+- IBM Plex Mono has no 600; asked for 600, Qt gave 500 (`exactMatch() == False`).
 
-`yazi.yukle` ikisini de ÖNLEMELİ: yanlış yazıyla açılan bir panel,
-açılmayan bir panelden kötüdür.
+`fonts.load` must prevent both: a panel opened with the wrong font is worse than a
+panel that does not open.
 """
 
 from __future__ import annotations
@@ -58,7 +59,7 @@ def test_font_files_in_repo_with_license():
 
 @requires_qt
 def test_missing_weight_not_accepted_silently(qapp, hmi_cfg):
-    """IBM Plex Mono 600 yok: ayarda istenirse pencere açılmamalı."""
+    """IBM Plex Mono has no 600: if settings ask for it the window must not open."""
     from ui import fonts
 
     hmi_cfg["font"]["weights"]["mono"] = [400, 500, 600]
@@ -77,7 +78,7 @@ def test_missing_file_blocks_window(qapp, hmi_cfg):
 
 @requires_qt
 def test_missing_family_detected_as_fallback(qapp, hmi_cfg):
-    """Ailenin adı yanlış yazılırsa Qt sistem yazısına düşer; bu yakalanmalı."""
+    """If the family name is misspelled Qt falls back to the system font; that must be caught."""
     from ui import fonts
 
     hmi_cfg["font"]["sans"] = "IBM Plex Sansss"
@@ -86,8 +87,9 @@ def test_missing_family_detected_as_fallback(qapp, hmi_cfg):
 
 @requires_qt
 def test_path_resolved_absolute_from_repo_root(qapp, hmi_cfg, tmp_path, monkeypatch):
-    """Çalışma dizini nereye değişirse değişsin yazılar bulunmalı: göreli yol
-    Qt'de sessizce -1 vermişti."""
+    """The fonts must be found wherever the working directory changes to: a relative
+    path had silently returned -1 in Qt.
+    """
     from ui import fonts
 
     monkeypatch.chdir(tmp_path)

@@ -1,17 +1,15 @@
-"""Dedektörün karar yolları — SENTETİK kare, render yok, simülatör yok.
+"""Decision paths of the detector: synthetic frame, no render, no simulator.
 
-tests/test_detector.py pahalıdır: PyBullet kurar ve kare başına ~0.65 s
-render eder, o yüzden az sayıda yerleşim dener. Burada sınanan şey görüntü
-kalitesi değil KARAR YOLLARI olduğu için kare elle çizilir; bütün dosya
-saniyenin altında koşar ve her testte plakanın nerede durduğu tam olarak
-bilinir.
+tests/test_detector.py is expensive: it builds PyBullet and renders at ~0.65 s per
+frame, so it tries few placements. What is tested here is not image quality but the
+decision paths, so the frame is drawn by hand; the whole file runs in under a
+second and in every test it is known exactly where the plate is.
 
-Kare elle çizildiği için "gerçekten böyle mi görünüyor" sorusunu bu dosya
-CEVAPLAMAZ; o soru render eden diğer dosyanın işidir. Buradaki testlerin
-kapsadığı şey, render ile üretilmesi ya pahalı ya imkânsız olan durumlardır:
-kadraj dışına taşan plaka, plakanın hiç bulunamaması ve sıfırdan farklı
-mercek distorsiyonu (simülasyon ideal pinhole olduğu için orada katsayılar
-her zaman sıfırdır).
+Because the frame is drawn by hand, this file does not answer "does it really look
+like that"; that is the job of the other file, which renders. What the tests here
+cover are cases that are expensive or impossible to produce by rendering: a plate
+overflowing the frame, a plate not found at all and non zero lens distortion (the
+simulation is an ideal pinhole, so there the coefficients are always zero).
 """
 
 from __future__ import annotations
@@ -30,15 +28,16 @@ from vision import projection
 from vision.detector import KIND_HOLE, KIND_PART
 from vision.diagnostics import DiagnosticsProvider
 
-# Ölçülen gri değerler (config/vision.yaml, leke_esik_orani açıklaması):
-# plaka yüzeyi 174, boş delik 17. Masa plakadan koyu.
+# Measured grey values (config/vision.yaml, comment of blob_threshold_ratio):
+# plate surface 174, empty hole 17. The table is darker than the plate.
 _PLATE_GRAY = 174
 _HOLE_GRAY = 17
 _TABLE_GRAY = 60
 
-# Gerçek kurulumun sayıları: 640x480, 55 derece dikey görüş açısı ve
-# tarama_merkez'in 0.250 m bakış mesafesi (config/cell.yaml). Ölçek böylece
-# gerçekteki 0.542 mm/piksel çıkar — eşiklerin anlamlı kalması için şart.
+# Numbers of the real setup: 640x480, 55 degree vertical field of view and the
+# 0.250 m viewing distance of scan_center (config/cell.yaml). The scale then comes
+# out as the real 0.542 mm/pixel, which is required for the thresholds to stay
+# meaningful.
 _WIDTH = 640
 _HEIGHT = 480
 _FOV_DEG = 55.0
@@ -62,7 +61,7 @@ def vision_cfg() -> dict:
 
 @pytest.fixture(scope="module")
 def plane_z(cell_cfg: dict, part_cfg: dict) -> float:
-    """Plakanın üst yüzeyi — dedektörün ışını kestiği düzlem."""
+    """Top surface of the plate: the plane the detector intersects the ray with."""
     return float(settings.get(cell_cfg, "cell.work_surface_height_m")) + float(
         settings.get(part_cfg, "part.body.size_m")[2]
     )
@@ -82,12 +81,12 @@ def _intrinsics(distortion: tuple[float, ...] = (0.0,) * 5) -> Intrinsics:
 
 
 def _camera_pose(plane_z: float) -> Pose:
-    """Düzleme tam tepeden bakan kamera; +Z bakış yönü aşağı."""
+    """Camera looking straight down at the plane; +Z viewing direction downwards."""
     return Pose.from_rpy([0.0, 0.0, plane_z + _VIEW_DISTANCE_M], [math.pi, 0.0, 0.0])
 
 
 def _hole_centers_m(part_cfg: dict, center_m, yaw_rad: float) -> list[tuple]:
-    """Izgaradaki deliklerin dünya konumları — tarif dosyasından türetilir."""
+    """World positions of the holes in the grid, derived from the recipe file."""
     grid = settings.get(part_cfg, "part.holes.grid")
     row = int(settings.get(grid, "row"))
     col = int(settings.get(grid, "col"))
@@ -117,11 +116,11 @@ def _draw_test_frame(
     yaw_rad: float = 0.0,
     draw_plate: bool = True,
 ) -> tuple[Frame, list[tuple]]:
-    """Plakayı ve deliklerini çizer; (kare, delik merkezleri dünyada) döner.
+    """Draws the plate and its holes; returns (frame, hole centres in the world).
 
-    Dünya noktaları piksele projeksiyon.piksele_dusur ile düşürülür, yani
-    dedektörün kullandığı modelin TA KENDİSİ ile. Böylece testin beklediği
-    konum ile karenin gösterdiği konum arasında yorum farkı kalmaz.
+    World points are dropped to pixels with projection.project_to_pixel, that is, with
+    the very model the detector uses. That leaves no difference of interpretation
+    between the position the test expects and the position the frame shows.
     """
     image = np.full((_HEIGHT, _WIDTH, 3), _TABLE_GRAY, dtype=np.uint8)
     size_m = settings.get(part_cfg, "part.body.size_m")
@@ -181,13 +180,13 @@ def _nearest_error_mm(detections, center_m) -> float:
     return min((_error_mm(t, center_m) for t in holes), default=float("inf"))
 
 
-# --- referans: sentetik kare gerçekten çalışıyor mu -----------------------
+# --- reference: does the synthetic frame really work ----------------------
 
 
 def test_synthetic_frame_all_holes_found(
     vision_cfg, part_cfg, cell_cfg, plane_z
 ) -> None:
-    """Dosyanın geri kalanı buna dayanır: kare doğru çizilmiş ve tespit ediliyor."""
+    """The rest of the file rests on this: the frame is drawn right and gets detected."""
     intrinsics = _intrinsics()
     pose = _camera_pose(plane_z)
     frame, centers = _draw_test_frame(intrinsics, pose, plane_z, part_cfg, (0.0, 0.0))
@@ -201,29 +200,29 @@ def test_synthetic_frame_all_holes_found(
         assert _nearest_error_mm(detections, center) < 0.5
 
 
-# --- kırpılmış leke ------------------------------------------------------
+# --- clipped blob --------------------------------------------------------
 
 
 def test_hole_outside_frame_not_reported(
     vision_cfg, part_cfg, cell_cfg, plane_z
 ) -> None:
-    """Görüntü kenarında kesilen delik tespit olarak DÖNMEMELİ.
+    """A hole cut by the image edge must not be returned as a detection.
 
-    Kırpılmış leke mevcut süzgeçlerin ikisini de geçiyordu: alan süzgeci
-    (min_area_ratio 0.30) lekenin %63'ü kesilene kadar eleme yapmıyor,
-    solidity ise hiç yapamıyor — daireyi düz bir kenarla kesince kalan parça
-    yine dışbükeydir (ölçüldü: solidity %63 kırpmada bile 0.959).
+    A clipped blob passed both existing filters: the area filter (min_area_ratio
+    0.30) does not reject until 63% of the blob is cut off, and solidity cannot at
+    all: cutting a circle with a straight edge leaves a piece that is still convex
+    (measured: solidity 0.959 even at 63% clipping).
 
-    Bildirilseydi merkezi milimetrelerce kaymış olurdu; sinsi olan da bu:
-    kayma eşleştiricinin max_residual_m sınırının (3 mm) altında kaldığı
-    sürece tespit GEÇERLİ inlier sayılır, oturtmayı içeriden bozar ve sapma
-    istatistiğinde hiç görünmez.
+    Had it been reported, its centre would be off by millimetres, and that is the
+    insidious part: as long as the shift stays under the matcher's max_residual_m
+    limit (3 mm) the detection counts as a valid inlier, corrupts the fit from the
+    inside and never shows in the error statistics.
     """
     intrinsics = _intrinsics()
     pose = _camera_pose(plane_z)
 
-    # Plakayı sola kaydır: sol sütundaki iki delik kadrajın dışına taşsın.
-    # Kayma piksel değil METRE olarak verilir ve ölçekten türetilir.
+    # Shift the plate left so that the two holes of the left column overflow the frame.
+    # The shift is given in metres, not pixels, and derived from the scale.
     scale_m = projection.metres_per_pixel(intrinsics, pose, plane_z)
     half_width_m = (_WIDTH / 2.0) * scale_m
     col_spacing = float(
@@ -249,15 +248,15 @@ def test_hole_outside_frame_not_reported(
         )
 
 
-# --- plaka bulunamazsa ---------------------------------------------------
+# --- when the plate is not found -----------------------------------------
 
 
 def _frame_without_plate(intrinsics, pose, plane_z, part_cfg):
-    """Plaka konturunun bulunamadığı kare: yüzey tüm kadrajı dolduruyor.
+    """A frame in which the plate contour cannot be found: the surface fills the frame.
 
-    Konturun alanı beklenenin max_area_ratio katını (2.5) çok aşar, o
-    yüzden plaka süzgeçten geçemez — gerçek hücrede plakanın kadrajı
-    doldurması ya da kenardan taşmasıyla aynı durum.
+    The contour area far exceeds max_area_ratio (2.5) times the expected, so the
+    plate does not pass the filter: the same situation as the plate filling the frame
+    or overflowing its edge in a real cell.
     """
     return _draw_test_frame(intrinsics, pose, plane_z, part_cfg, (0.0, 0.0), draw_plate=False)
 
@@ -265,7 +264,7 @@ def _frame_without_plate(intrinsics, pose, plane_z, part_cfg):
 def test_missing_plate_searches_whole_image(
     vision_cfg, part_cfg, cell_cfg, plane_z
 ) -> None:
-    """search_whole_image_if_missing: true iken delikler yine bulunmalı."""
+    """With search_whole_image_if_missing: true the holes must still be found."""
     intrinsics = _intrinsics()
     pose = _camera_pose(plane_z)
     frame, centers = _frame_without_plate(intrinsics, pose, plane_z, part_cfg)
@@ -282,11 +281,12 @@ def test_missing_plate_searches_whole_image(
 def test_missing_plate_no_detection_when_disabled(
     vision_cfg, part_cfg, cell_cfg, plane_z
 ) -> None:
-    """Ayar false iken dedektör erken döner — dalın diğer yarısı.
+    """With the setting false the detector returns early: the other half of the branch.
 
-    Bu dal 2026-09-08'e kadar hiç koşulmamıştı. Satranç tahtasının 10 sahte
-    leke ürettiği olay (PROJE.md §14) tam buradan gelmişti: plaka
-    bulunamayınca tüm görüntü aranıyor ve masadaki her koyu şey aday oluyor.
+    This branch had never run until 2026-09-08. The incident in which the chessboard
+    produced 10 false blobs (PROJE.md §14) came from exactly here: when the plate is
+    not found the whole image is searched and every dark thing on the table becomes a
+    candidate.
     """
     closed = copy.deepcopy(vision_cfg)
     closed["detector"]["plate"]["search_whole_image_if_missing"] = False
@@ -299,27 +299,26 @@ def test_missing_plate_no_detection_when_disabled(
     assert detector.find(frame, intrinsics, pose) == []
 
 
-# --- mercek distorsiyonu -------------------------------------------------
+# --- lens distortion -----------------------------------------------------
 #
-# SİMÜLASYONDA BU YOL HİÇ KOŞULMUYOR: sim/pybullet_camera.py iç parametreleri
-# render görüş açısından türetiyor ve distorsiyonu (0,0,0,0,0) veriyor. Yani
-# vision/projection.py'nin undistortPoints çağrısı bugüne kadar yalnız
-# katsayıların sıfır olduğu durumda sınandı. Gerçek kameraya geçişte
-# (PROJE.md Faz 15) ilk kırılacak yer burasıdır; aşağıdaki iki test o yolu
-# şimdiden koşturuyor.
+# This path never runs in simulation: sim/pybullet_camera.py derives the intrinsics
+# from the render field of view and gives distortion (0,0,0,0,0). So the
+# undistortPoints call of vision/projection.py had only been tested with zero
+# coefficients. At the move to a real camera (PROJE.md phase 15) this is the first
+# place to break; the two tests below run that path in advance.
 
-_K1 = -0.10  # sıradan bir USB merceğin büyüklük mertebesi (projeksiyon.py)
+_K1 = -0.10  # order of magnitude of an ordinary USB lens (projection.py)
 
 
 def _frame_corner_m(intrinsics_of, camera_pose, plane_z, part_cfg):
-    """Plakayı kadrajda tutan EN UÇ merkez konumu.
+    """The most extreme centre position that keeps the plate in the frame.
 
-    Distorsiyon görüntü merkezinde neredeyse yoktur; yarıçapın karesiyle
-    büyür. Plaka kadrajın ortasındayken k1 = -0.10 bile deliği yalnız 0.30 mm
-    kaydırıyor (ölçüldü) — yani ortada yapılan bir sınama düzeltmenin çalışıp
-    çalışmadığını AYIRT EDEMEZ. Bu yüzden plaka, tümüyle kadrajda kalacak
-    şekilde köşeye kadar itilir. Sınır ölçekten türetilir, elle yazılmaz:
-    kadrajın yarısı eksi plakanın yarısı eksi bir delik çapı pay.
+    Distortion is almost nil at the image centre and grows with the square of the
+    radius. With the plate in the middle of the frame even k1 = -0.10 shifts a hole by
+    only 0.30 mm (measured), so a test done in the middle cannot tell whether the
+    correction works. So the plate is pushed to the corner while staying entirely in
+    the frame. The bound is derived from the scale, not written by hand: half the
+    frame minus half the plate minus one hole diameter of margin.
     """
     scale_m = projection.metres_per_pixel(
         intrinsics_of, camera_pose, plane_z
@@ -335,7 +334,7 @@ def _frame_corner_m(intrinsics_of, camera_pose, plane_z, part_cfg):
 def test_distorted_camera_positions_correct(
     vision_cfg, part_cfg, cell_cfg, plane_z
 ) -> None:
-    """Katsayılar sıfır olmadığında da delik konumu doğru çıkmalı."""
+    """The hole position must come out right with non zero coefficients too."""
     intrinsics = _intrinsics((_K1, 0.0, 0.0, 0.0, 0.0))
     pose = _camera_pose(plane_z)
     center = _frame_corner_m(intrinsics, pose, plane_z, part_cfg)
@@ -352,12 +351,12 @@ def test_distorted_camera_positions_correct(
 def test_ignoring_distortion_exceeds_error_budget(
     vision_cfg, part_cfg, cell_cfg, plane_z
 ) -> None:
-    """Kontrol testi: düzeltme uygulanmazsa sapma gerçekten büyümeli.
+    """Control test: without the correction the error must really grow.
 
-    Bu olmadan yukarıdaki test bir şey KANITLAMAZ — düzeltme sessizce
-    kaldırılsa bile geçmeye devam edebilirdi. Burada aynı bozuk kare, ideal
-    (distorsiyonsuz) iç parametrelerle çözülüyor ve sapmanın §3'ün 3.0 mm'lik
-    hata bütçesini aştığı gösteriliyor.
+    Without this the test above proves nothing: it could keep passing even if the
+    correction were silently removed. Here the same distorted frame is solved with
+    ideal (distortion free) intrinsics, and the error is shown to exceed the 3.0 mm
+    error budget of §3.
     """
     distorted_intrinsics = _intrinsics((_K1, 0.0, 0.0, 0.0, 0.0))
     ideal_intrinsics = _intrinsics()
@@ -375,22 +374,23 @@ def test_ignoring_distortion_exceeds_error_budget(
     )
 
 
-# --- yüzey parlaklığı UZAMSAL bir alan (2026-09-22) ----------------------
+# --- surface brightness is a spatial field (2026-09-22) -------------------
 #
-# `_yuzey_parlakligi` maskenin tamamından TEK 75. persentil döndürüyordu ve
-# hem eşiklemeyi hem boş/dolu sınıflandırmasını besliyordu. Gradyan altında
-# — plakanın bir ucu diğerinden koyuyken — delik SAYISI doğru kalıyor ama
-# konumlar kayıyordu; §3'te ölçülen 2.48 mm, hata bütçesinin %83'ü. Sinsi
-# olan buydu: sayıya bakan operatör hiçbir şeyin bozulmadığını sanıyordu.
+# `_surface_brightness` returned a single 75th percentile over the whole mask and
+# fed both thresholding and the empty/filled classification. Under a gradient, one
+# end of the plate darker than the other, the number of holes stayed right but the
+# positions shifted: 2.48 mm measured in §3, 83% of the error budget. That was the
+# insidious part: an operator looking at the count thought nothing had gone wrong.
 #
-# Burada render yok: gradyan kareye elle uygulanıyor, testler saniyenin
-# altında koşuyor.
+# There is no render here: the gradient is applied to the frame by hand and the
+# tests run in under a second.
 
 
 def _apply_gradient(frame: Frame, severity: float) -> Frame:
-    """Soldan sağa doğrusal kararma — `vision/degradation.brightness_gradient`
-    ile aynı biçim, ama o modül ÜRETİM YOLUNDA KOŞMUYOR (AST testiyle
-    zorlanıyor) ve testten de import edilemez; o yüzden burada kuruluyor.
+    """Linear darkening from left to right, the same form as
+    `vision/degradation.brightness_gradient`; but that module does not run on the
+    production path (enforced by an AST test) and cannot be imported from a test
+    either, so it is built here.
     """
     image = frame.color.astype(np.float32)
     width = image.shape[1]
@@ -406,15 +406,15 @@ def _apply_gradient(frame: Frame, severity: float) -> Frame:
 def test_brightness_field_equals_global_in_flat_light(
     cell_cfg, part_cfg, vision_cfg, plane_z
 ) -> None:
-    """DÜZ aydınlatmada yerel kestirim, global persentille aynı olmalı.
+    """Under flat lighting the local estimate must equal the global percentile.
 
-    Düzeltmenin doğru olduğunun asıl kanıtı budur: bozulmamış sahnede
-    hiçbir şey değişmemeli. Bu tutmazsa yapılan şey düzeltme değil,
-    eşiklerin sessizce kaydırılmasıdır.
+    This is the real proof that the fix is right: nothing may change in an
+    undegraded scene. If this does not hold, what was done is not a fix but a silent
+    shift of the thresholds.
     """
     intrinsics = _intrinsics()
     camera_pose = _camera_pose(plane_z)
-    # Kamera (0,0)'a tepeden bakıyor (`_kamera_pozu`); plaka oraya konur.
+    # The camera looks straight down at (0,0) (`_camera_pose`); the plate goes there.
     frame, _ = _draw_test_frame(intrinsics, camera_pose, plane_z, part_cfg, (0.0, 0.0))
 
     gray = cv2.cvtColor(frame.color, cv2.COLOR_BGR2GRAY)
@@ -435,7 +435,7 @@ def test_brightness_field_equals_global_in_flat_light(
 def test_brightness_field_follows_gradient(
     cell_cfg, part_cfg, vision_cfg, plane_z
 ) -> None:
-    """Gradyan altında alan UZAMSAL olarak değişmeli — tek sayı olamaz."""
+    """Under a gradient the field must vary spatially: it cannot be a single number."""
     intrinsics = _intrinsics()
     camera_pose = _camera_pose(plane_z)
     frame, _ = _draw_test_frame(intrinsics, camera_pose, plane_z, part_cfg, (0.0, 0.0))
@@ -456,36 +456,37 @@ def test_brightness_field_follows_gradient(
     )
 
 
-# NOT — GRADYAN ALTINDA KONUM TESTİ BURADA DEĞİL, `tests/test_detector.py`'de.
+# Note: the position test under a gradient is not here but in
+# `tests/test_detector.py`.
 #
-# Önce burada denendi ve ÇALIŞMADI: elle çizilen karede eski kod da yeni kod
-# da aynı sapmayı veriyor (0.2548 mm, gradyan 0.0 ile 0.8 arasında
-# değişmiyor). Sebep, sentetik karenin kusuru değil doğası: plaka 174, delik
-# 17 olarak DÜZ boyanıyor, yani aradaki geçiş bir pikselle bitiyor. Eşiğin
-# nereye düştüğü o rampada bir şeyi kıpırdatmıyor. Render'lı karede geçiş
-# gölgeyle birlikte birkaç piksele yayılıyor ve 2.48 mm'lik kayma tam orada
-# doğuyor.
+# It was tried here first and did not work: on a hand drawn frame the old code and
+# the new code give the same error (0.2548 mm, unchanged between gradient 0.0 and
+# 0.8). The cause is not a flaw of the synthetic frame but its nature: the plate is
+# painted a flat 174 and the hole a flat 17, so the transition between them is over
+# in one pixel. Where the threshold falls moves nothing on that ramp. In a rendered
+# frame the transition, with shadow, spreads over a few pixels, and the 2.48 mm shift
+# is born exactly there.
 #
-# Kareyi düşecek şekilde çizmek mümkündü ve yapılmadı: o, testin hatayı
-# yakalaması değil, hatayı taklit eden bir kare uydurulması olurdu.
+# It would have been possible to draw a frame that fails, and it was not done: that
+# would not be the test catching the bug but a frame made up to imitate it.
 
 
 
-# --- tanı: ölçülür ve bildirilir, karara girmez --------------------------
+# --- diagnostics: measured and reported, enters no decision --------------
 #
-# Faz 18 PR 4. Bu bölümdeki hiçbir sayı bir eşiği beslemiyor; testler de
-# bunu ayrıca kanıtlıyor (aşağıdaki ilk test).
+# Phase 18 PR 4. No number in this section feeds a threshold; the tests prove that
+# separately too (the first test below).
 
 
 def test_find_with_diagnostics_gives_same_detections(
     vision_cfg, part_cfg, cell_cfg, plane_z
 ) -> None:
-    """`bul()` ile `bul_ve_tani()[0]` TAM FLOAT EŞİTLİKTE aynı olmalı.
+    """`find()` and `find_with_diagnostics()[0]` must be equal to the last float bit.
 
-    Refactor'ün bekçisi: `bul()` artık `bul_ve_tani`'nin ince bir
-    sarmalayıcısı ve yüzey parlaklığı `_delikleri_bul`dan yukarı taşındı.
-    Yaklaşık karşılaştırma bu testi işe yaramaz kılardı — yakalaması
-    gereken kayma zaten son basamaklarda doğar.
+    The guard of the refactor: `find()` is now a thin wrapper of
+    `find_with_diagnostics`, and surface brightness moved up out of `_find_holes`. An
+    approximate comparison would make this test useless: the shift it has to catch is
+    born in the last digits anyway.
     """
     intrinsics = _intrinsics()
     pose = _camera_pose(plane_z)
@@ -504,10 +505,10 @@ def test_find_with_diagnostics_gives_same_detections(
 
 
 def test_diagnostics_provider_contract(vision_cfg, part_cfg, cell_cfg) -> None:
-    """Dedektör isteğe bağlı tanı yeteneğini gerçekten ilan etmeli.
+    """The detector must really declare the optional diagnostics capability.
 
-    Çağıran taraf `isinstance(..., TaniVerebilen)` ile soruyor; protokol
-    ile uygulama ayrışırsa tanı sessizce hiç üretilmez.
+    The caller asks with `isinstance(..., DiagnosticsProvider)`; if protocol and
+    implementation drift apart, diagnostics are silently never produced.
     """
     detector = factory.make_detector(vision_cfg, part_cfg, cell_cfg)
     assert isinstance(detector, DiagnosticsProvider)
@@ -516,7 +517,7 @@ def test_diagnostics_provider_contract(vision_cfg, part_cfg, cell_cfg) -> None:
 def test_saturation_ratio_measured(
     vision_cfg, part_cfg, cell_cfg, plane_z
 ) -> None:
-    """Plakanın bilinen bir kesri doygunluğa itilir; oran onu bulmalı."""
+    """A known fraction of the plate is pushed to saturation; the ratio must find it."""
     intrinsics = _intrinsics()
     pose = _camera_pose(plane_z)
     frame, _ = _draw_test_frame(intrinsics, pose, plane_z, part_cfg, (0.0, 0.0))
@@ -525,8 +526,8 @@ def test_saturation_ratio_measured(
     _, clean = detector.find_with_diagnostics(frame, intrinsics, pose)
     assert clean.saturation_ratio == pytest.approx(0.0, abs=1e-6)
 
-    # Plakanın sol yarısını doyur. Plaka merkezi kadrajın ortasında, yani
-    # sol yarı plakanın da sol yarısını kesiyor.
+    # Saturate the left half of the plate. The plate centre is in the middle of the
+    # frame, so the left half cuts the left half of the plate too.
     bright = frame.color.copy()
     bright[:, : _WIDTH // 2] = np.where(
         bright[:, : _WIDTH // 2] == _PLATE_GRAY, 255, bright[:, : _WIDTH // 2]
@@ -544,19 +545,19 @@ def test_saturation_ratio_measured(
 def test_saturation_measured_from_plate_not_search_region(
     vision_cfg, part_cfg, cell_cfg, plane_z
 ) -> None:
-    """Oran GENİŞLETİLMEMİŞ plaka maskesinden ölçülmeli, arama bölgesinden değil.
+    """The ratio must be measured on the undilated plate mask, not on the search region.
 
-    Arama maskesi kenardaki deliği kırpmamak için plakanın dışına bilerek
-    taşıyor (`mask_margin_hole_diameters`). Oradaki pikseller PLAKADAKİ
-    ışığın kırpılıp kırpılmadığı hakkında hiçbir şey söylemez. Aynı ayrım
-    PR 2'de yüzey parlaklığı alanında ölçülmüştü ve gözden kaçtığında
-    10 turda 13 yanlış tespit üretmişti.
+    The search mask deliberately spills outside the plate so as not to clip a hole at
+    the edge (`mask_margin_hole_diameters`). The pixels there say nothing about
+    whether the light on the plate is clipped. The same distinction had been measured
+    for the surface brightness field in PR 2, and overlooking it produced 13 false
+    detections in 10 rounds.
 
-    Sınama iki maskeyi DOĞRUDAN karşılaştırıyor (dosyadaki parlaklık alanı
-    testiyle aynı kalıp): taşma bölgesi doyurulur, iki maskenin verdiği
-    oran ayrışmalıdır. Kareyi baştan öyle çizmek mümkün değildi — plakanın
-    çevresine 255'lik bir bant koymak Otsu'nun ayırdığı kümeyi değiştirir
-    ve plakanın konturunu da büyütürdü.
+    The test compares the two masks directly (the same pattern as the brightness field
+    test in this file): the spill region is saturated and the ratios from the two
+    masks must differ. Drawing the frame that way from the start was not possible:
+    putting a band of 255 around the plate changes the cluster Otsu separates and
+    would also enlarge the plate contour.
     """
     intrinsics = _intrinsics()
     pose = _camera_pose(plane_z)
@@ -590,7 +591,7 @@ def test_saturation_measured_from_plate_not_search_region(
 def test_scale_mm_per_pixel_reported(
     vision_cfg, part_cfg, cell_cfg, plane_z
 ) -> None:
-    """Bildirilen ölçek, projeksiyonun bağımsız hesabıyla aynı olmalı."""
+    """The reported scale must equal the independent computation of the projection."""
     intrinsics = _intrinsics()
     pose = _camera_pose(plane_z)
     frame, _ = _draw_test_frame(intrinsics, pose, plane_z, part_cfg, (0.0, 0.0))
@@ -605,10 +606,10 @@ def test_scale_mm_per_pixel_reported(
 def test_plate_corners_reported_in_world(
     vision_cfg, part_cfg, cell_cfg, plane_z
 ) -> None:
-    """Dört köşe DÜNYA koordinatında gelmeli — piksel sızmamalı.
+    """The four corners must come in world coordinates; no pixels may leak.
 
-    Kanıt z'dedir: piksel olsaydı üçüncü bileşen olmazdı. Her köşenin z'si
-    ışının kestiği düzlemdir, yani plakanın üst yüzeyi.
+    The proof is in z: in pixels there would be no third component. The z of every
+    corner is the plane the ray intersects, that is, the top surface of the plate.
     """
     intrinsics = _intrinsics()
     pose = _camera_pose(plane_z)
@@ -635,15 +636,15 @@ def test_plate_corners_reported_in_world(
 def test_diagnostics_produced_without_plate(
     vision_cfg, part_cfg, cell_cfg, plane_z
 ) -> None:
-    """Plaka bulunamadığında tanı SUSMAMALI.
+    """Diagnostics must not go quiet when the plate is not found.
 
-    Operatörün sayılara en çok ihtiyaç duyduğu an tam olarak budur: ekranda
-    "plaka yok"tan başka bir şey yoksa kadraj mı, ışık mı, beyan mı yanlış
-    söylenmemiş olur.
+    This is exactly when the operator needs numbers most: if the screen shows nothing
+    but "no plate", it is not said whether the framing, the light or the declaration
+    is wrong.
     """
     intrinsics = _intrinsics()
     pose = _camera_pose(plane_z)
-    # Plaka hiç çizilmiyor: tüm kare düz plaka grisi, kontur yok.
+    # No plate is drawn: the whole frame is flat plate grey, no contour.
     frame, _ = _draw_test_frame(intrinsics, pose, plane_z, part_cfg, (0.0, 0.0), draw_plate=False)
 
     detector = factory.make_detector(vision_cfg, part_cfg, cell_cfg)
@@ -658,12 +659,13 @@ def test_diagnostics_produced_without_plate(
 def test_rejected_candidate_edges_reported(
     vision_cfg, part_cfg, cell_cfg, plane_z
 ) -> None:
-    """Beyan 10 kat büyükse plaka elenir — ve ELENEN ADAY bildirilmeli.
+    """With a declaration 10x too large the plate is rejected, and the rejected
+    candidate must be reported.
 
-    `ui/form.py:17-19`'un işaret ettiği boşluk budur: plaka boyu için
-    çapraz kontrol yok, 0.12 yerine 12 yazılırsa dedektör alan süzgecini
-    geçemez ve "sebebi operatöre hiç anlatılmaz". Elenen adayın dünya
-    ölçüsü o cümleyi kurabilen tek sayıdır.
+    This is the gap ui/form.py points at: there is no cross check for the plate size;
+    if 12 is typed instead of 0.12 the detector cannot pass the area filter and "the
+    reason is never told to the operator". The world size of the rejected candidate is
+    the only number that can build that sentence.
     """
     intrinsics = _intrinsics()
     pose = _camera_pose(plane_z)
@@ -691,19 +693,20 @@ def test_rejected_candidate_edges_reported(
     assert short_m == pytest.approx(float(true_size_m[1]), abs=0.004)
 
 
-# --- eleme sayaçları (Faz 18 PR 6a) --------------------------------------
+# --- rejection counters (phase 18 PR 6a) ---------------------------------
 #
-# Sayaçlar TEŞHİSTİR: hiçbiri bir eşiğe geri beslenmez. Testlerin sınadığı
-# şey de bu -- sayı doğru mu, ve tespitler sayaç eklendikten sonra AYNI mı.
+# The counters are diagnostics: none is fed back into a threshold. That is what the
+# tests check too: is the number right, and are the detections the same after the
+# counter was added.
 
 
 def test_filtering_counters_add_up_on_clean_scene(
     vision_cfg, part_cfg, cell_cfg, plane_z
 ) -> None:
-    """Dört kapı + kabul edilenler, ham kontur sayısına EŞİT olmalı.
+    """The four gates + accepted must equal the raw contour count.
 
-    Toplam tutmazsa bir eleme yolu sayılmıyor demektir ve 6a'nın çözdüğü
-    sorun (sessizce düşen aday) geri gelmiş demektir.
+    If the total does not add up, a rejection path is not being counted and the
+    problem 6a solved (a silently dropped candidate) is back.
     """
     intrinsics = _intrinsics()
     pose = _camera_pose(plane_z)
@@ -728,10 +731,10 @@ def test_filtering_counters_add_up_on_clean_scene(
 def test_no_plate_leaves_filtering_none(
     vision_cfg, part_cfg, cell_cfg, plane_z
 ) -> None:
-    """"Hiç aranmadı" ile "arandı, hepsi elendi" ayrı şeyler.
+    """"Never searched" and "searched, all rejected" are different things.
 
-    Sıfır göstermek ikincisini söylerdi ve operatör deliklerin arandığını
-    ama bulunamadığını sanırdı; oysa plaka yoksa delik hiç aranmıyor.
+    Showing zero would say the second, and the operator would think the holes were
+    looked for and not found; with no plate the holes are not looked for at all.
     """
     cfg = copy.deepcopy(vision_cfg)
     cfg["detector"]["plate"]["search_whole_image_if_missing"] = False
@@ -749,12 +752,11 @@ def test_no_plate_leaves_filtering_none(
 def test_wrong_declared_diameter_shows_area_gate(
     vision_cfg, part_cfg, cell_cfg, plane_z
 ) -> None:
-    """Sayaçların işe yaradığı asıl an: operatör çapı yanlış beyan etti.
+    """The moment the counters earn their keep: the operator declared the diameter wrong.
 
-    Gerçek hücrede görünen şey "delik bulunamadı" olurdu ve sebebi
-    söylenemezdi. Çap dört katına çıkarıldığında beklenen alan 16 kat
-    büyür, gerçek delikler alan süzgecine takılır ve sayaç bunu ADIYLA
-    söyler.
+    In a real cell what shows would be "no holes found", with no way to say why. With
+    the diameter quadrupled the expected area grows 16x, the real holes are caught by
+    the area filter and the counter says so by name.
     """
     intrinsics = _intrinsics()
     pose = _camera_pose(plane_z)
@@ -776,10 +778,10 @@ def test_wrong_declared_diameter_shows_area_gate(
 def test_filtering_summary_logged_once_per_frame(
     vision_cfg, part_cfg, cell_cfg, plane_z, caplog
 ) -> None:
-    """Aday başına satır günlüğü kullanılamaz hâle getirirdi.
+    """One line per candidate would make the log unusable.
 
-    Bozulmamış sahnede bile kare başına onlarca leke eleniyor; sınanan şey
-    özetin TEK satır olduğu.
+    Even in an undegraded scene dozens of blobs are rejected per frame; what is tested
+    is that the summary is a single line.
     """
     intrinsics = _intrinsics()
     pose = _camera_pose(plane_z)

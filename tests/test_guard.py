@@ -1,21 +1,23 @@
-"""Koruma gerçekten koruyor mu — KASTEN BOZULMUŞ iki senaryo (Faz 10, adım 3).
+"""Does the guard really guard: two deliberately broken scenarios (phase 10, step 3).
 
-NEDEN BU BİÇİMDE. Geçen bir test, koruduğunu iddia ettiği şeyi koruduğunu
-KANITLAMAZ. Adım 1'de aynı ders çıkmıştı: hücre yerleşimi testi yazıldıktan
-sonra yedi ayrı mutasyonla sınandı ve yedisi de yakalandı; ancak ondan sonra
-"bağlıyor" denebildi.
+Why in this form. A passing test does not prove that it protects what it claims to.
+The same lesson came up in step 1: after the cell layout test was written it was
+probed with seven separate mutations and all seven were caught; only then could one
+say "it binds".
 
-Burada aynı yöntem korumaya uygulanıyor. İki senaryo bilinçli seçildi, çünkü
-ikisi de korumanın VAR OLMA sebebidir:
+Here the same method is applied to the guard. The two scenarios were chosen on
+purpose, because both are the reason the guard exists:
 
-  1. Hedef, delik örüntüsünün DIŞINA kaydırılır. Alet plakanın dolu yüzeyine
-     inecektir — öğretilen poz yanlışsa, hedef listesi kaymışsa ya da oturtma
-     başka bir deliğe oturmuşsa gerçek hücrede olan tam budur.
-  2. Masaya YAPAY BİR ENGEL konur. Yol taraması onu görmelidir; görmezse
-     koruma yalnız kendi bildiği dünyayı korur ve o dünya eksiktir.
+  1. The target is shifted outside the hole pattern. The tool is about to descend
+     onto the solid surface of the plate; if a taught pose is wrong, the target
+     list has shifted or the fit settled on another hole, this is exactly what
+     happens in a real cell.
+  2. An artificial obstacle is put on the table. The path sweep must see it; if it
+     does not, the guard only protects the world it knows, and that world is
+     incomplete.
 
-Üçüncü bir kontrol de burada: korumanın görev yolunu REDDETMEDİĞİ. Her şeyi
-reddeden bir koruma da "güvenlidir" ve işe yaramaz.
+A third check is here too: that the guard does not refuse the task path. A guard
+that refuses everything is also "safe", and useless.
 """
 
 from __future__ import annotations
@@ -33,8 +35,8 @@ from skills.cell import Cell
 from skills.motion import touch
 from skills.results import REASON_COLLISION_RISK
 
-# BU DOSYA AĞIR: PyBullet bağlantısı kuruyor ve/veya kare render ediyor
-# (Faz 18 PR 6g). `pytest -m "not agir"` ile dışarıda bırakılabilir.
+# This file is heavy: it opens a PyBullet connection and/or renders frames
+# (phase 18 PR 6g). It can be left out with `pytest -m "not heavy"`.
 pytestmark = pytest.mark.heavy
 
 
@@ -42,8 +44,8 @@ pytestmark = pytest.mark.heavy
 
 @pytest.fixture(scope="module")
 def cell(robot_cfg, cell_cfg):
-    # Ayarlar tests/conftest.py'den (Faz 18 PR 6g); burada da kopyalanmadan
-    # değiştiriliyordu.
+    # Settings come from tests/conftest.py (phase 18 PR 6g); here too they used to be
+    # modified without copying.
     vision_cfg = settings.load("vision.yaml")
     part_cfg = settings.load(str(settings.get(cell_cfg, "cell.part.definition_file")))
 
@@ -61,8 +63,8 @@ def cell(robot_cfg, cell_cfg):
         cell_cfg=cell_cfg,
         vision_cfg=vision_cfg,
     )
-    # Gerçek çevrimde bunu tarama yapar (skills/cycle.py); burada parçanın
-    # yeri doğrudan bildiriliyor çünkü sınanan şey görüntü değil koruma.
+    # In the real cycle the scan does this (skills/cycle.py); here the place of the
+    # part is told directly, because what is tested is the guard, not the vision.
     unit.report_part(part_pose)
     try:
         yield unit
@@ -80,7 +82,7 @@ def _touch_setting(cell: Cell) -> dict:
 
 
 def _target_hole(cell: Cell):
-    """Erişilebilir bir hedef delik ve DÜNYA pozu."""
+    """A reachable target hole and its world pose."""
     part_pose = cell.part_pose_in_world
     assert part_pose is not None
     for hole in cell.model.target_holes():
@@ -109,11 +111,11 @@ def _target_hole(cell: Cell):
 
 
 def test_task_target_touch_not_rejected(cell: Cell) -> None:
-    """Koruma görev yolunu ENGELLEMEMELİ — her şeyi reddeden koruma işe yaramaz.
+    """The guard must not block the task path: a guard that refuses everything is useless.
 
-    Ölçülen dayanak: 20 turluk koşuda 200 hareketin 0'ı reddedildi ve
-    görev yolunda gözlenen en dar boşluk 5.0 mm (alet ↔ masa; plakanın
-    kalınlığı eksi örnekleme payı). Pay bunun berisine kondu.
+    Measured basis: in a 20 round run 0 of 200 motions were refused, and the narrowest
+    clearance observed on the task path was 5.0 mm (tool ↔ table; the thickness of the
+    plate minus the sampling margin). The margin was put on this side of it.
     """
     _, target = _target_hole(cell)
     result = touch(cell, cell.model.target_holes()[0].name, target, _touch_setting(cell))
@@ -121,12 +123,12 @@ def test_task_target_touch_not_rejected(cell: Cell) -> None:
 
 
 def test_descent_onto_filled_surface_rejected(cell: Cell) -> None:
-    """Hedef delik örüntüsünün DIŞINA kaydırılırsa koruma durdurmalı.
+    """If the target is shifted outside the hole pattern, the guard must stop it.
 
-    Kaydırma, deliklerin arasına denk gelecek kadar (delik aralığı 35-40 mm,
-    kaydırma yarısı) ve plakanın üstünde kalacak kadar seçildi: alet dolu
-    yüzeye inecek. Muafiyet silindiri OTURTULMUŞ deliğin üstünde durduğu için
-    hedefle birlikte kaymaz — kontrolün çalışmasının sebebi budur.
+    The shift was chosen to fall between holes (hole pitch 35-40 mm, shift half that)
+    and to stay above the plate: the tool will descend onto the solid surface. The
+    exemption cylinder stands over the fitted hole and does not move with the target,
+    which is why the check works.
     """
     hole, target = _target_hole(cell)
     offset_value = Pose(
@@ -140,11 +142,11 @@ def test_descent_onto_filled_surface_rejected(cell: Cell) -> None:
 
 
 def test_artificial_obstacle_on_table_seen(cell: Cell) -> None:
-    """Yol taramasına konan bir engel, hareketi reddettirmeli.
+    """An obstacle placed on the swept path must make the motion be refused.
 
-    Engel doğrudan koruma modeline eklenir (sahneye değil): sınanan şey
-    fiziğin engeli durdurup durdurmadığı değil, TARAMANIN onu görüp
-    görmediğidir. Görmezse koruma yalnız kendi bildiği dünyayı korur.
+    The obstacle is added directly to the guard model (not to the scene): what is
+    tested is not whether physics stops the obstacle but whether the sweep sees it. If
+    it does not, the guard only protects the world it knows.
     """
     hole, target = _target_hole(cell)
     target_in_base = cell.world_to_base(target)
@@ -153,8 +155,9 @@ def test_artificial_obstacle_on_table_seen(cell: Cell) -> None:
     assert target_angles is not None
 
     guard = cell.guard
-    # Muafiyet `dokun`daki gibi verilir: yol deliğin ağzında bitiyor ve o
-    # temas görevin kendisi. Verilmezse yol engelsiz hâlde bile riskli çıkar.
+    # The exemption is given as in `touch`: the path ends at the mouth of the hole and
+    # that contact is the task itself. Without it the path comes out risky even with no
+    # obstacle.
     allowed = guard.allowed_hole(
         hole.name,
         float(settings.if_present(cell.robot_cfg, "collision.fit_margin_m", 0.0)),
@@ -162,7 +165,7 @@ def test_artificial_obstacle_on_table_seen(cell: Cell) -> None:
     path = guard.joint_path(start, target_angles)
     assert guard.inspect(path, allowed).safe, "the path was already risky with no obstacle"
 
-    # Engeli, yolun ORTASINDAKİ duruşta flanşın bulunduğu yere koy.
+    # Put the obstacle where the flange is in the posture halfway along the path.
     middle = path[len(path) // 2]
     flange = guard._model.bodies(middle)[-1].end_a_m
     obstacle = collision.Box.from_pose(
@@ -180,18 +183,19 @@ def test_artificial_obstacle_on_table_seen(cell: Cell) -> None:
 
 
 def test_press_budget_consistent_with_measurement() -> None:
-    """Bütçe, komutlanan derinlik + ÖLÇÜLEN aşma toplamını karşılamalı.
+    """The budget must cover the commanded depth plus the measured overshoot.
 
-    Üç sayı üç ayrı yerde duruyor ve hiçbiri diğerini kontrol etmiyordu:
+    Three numbers live in three places and none checked another:
 
         config/scenarios/hole_tour.yaml   descent_depth_m
-        config/robot.yaml                   measured_deepest_press_m
-        config/robot.yaml                   press_budget_m
+        config/robot.yaml                 measured_deepest_press_m
+        config/robot.yaml                 press_budget_m
 
-    Kırılma yolu somut: iniş derinliği negatife çekilir (gerçek tornavida ucu
-    takıldığında olacak) ya da bütçe yeniden ölçüm yapılmadan daraltılır; o
-    an her iniş bütçeyi aşar ve çevrim baştan sona `press_budget_exceeded`
-    verir. Test bunu ayar düzeyinde, koşmadan yakalar.
+    The way it breaks is concrete: the descent depth is set negative (as it will be
+    when a real screwdriver tip is fitted) or the budget is narrowed without measuring
+    again; from then on every descent exceeds the budget and the cycle reports
+    `press_budget_exceeded` from start to finish. The test catches this at the settings
+    level, without running.
     """
     robot_cfg = settings.load("robot.yaml")
     scenario_cfg = settings.load("scenarios/hole_tour.yaml")
@@ -210,24 +214,24 @@ def test_press_budget_consistent_with_measurement() -> None:
         f"commanded depth {descent_m * 1000:.2f} mm + measured overshoot {measured_m * 1000:.2f} "
         f"mm exceeds the budget {budget_m * 1000:.2f} mm"
     )
-    # Bütçe ölçülenin en az iki katı olmalı: bir kat, bugünkü koşunun
-    # kendisini onaylamaktır ve hiçbir bozulmaya pay bırakmaz.
+    # The budget must be at least twice the measured value: once would be endorsing
+    # today's run itself, leaving no room for any degradation.
     assert budget_m >= 2.0 * (descent_m + measured_m), (
         "the budget is less than twice the measured value; no margin for degradation"
     )
 
 
-# --- koruma kapandığında SESSİZ kalmamalı (2026-09-21) -------------------
+# --- the guard must not be silent when it is off (2026-09-21) ------------
 #
-# `Koruma.ayardan` `carpisma` bölümünü `ayarlar.varsa` ile okuyor ve bölüm
-# yoksa `None` dönüyordu — TEK SATIR LOG BİLE DÜŞMEDEN. Bölümün silinmesi de
-# adının YANLIŞ YAZILMASI da aynı sonucu veriyordu: her hareket korumasız
-# koşar, hiçbir yerde görünmez. Fonksiyonun kendi docstring'i bunun tersini
-# söylüyordu: "korumanın sessizce devre dışı kalması, olmamasından kötüdür".
+# `Guard.from_settings` read the `collision` section with `settings.if_present` and
+# returned `None` if there was none, without a single log line. Deleting the section
+# and misspelling its name had the same result: every motion runs unguarded and it
+# shows nowhere. The function's own docstring said the opposite: a guard silently
+# disabled is worse than none.
 
 
 def test_missing_collision_section_warns_without_guard(caplog) -> None:
-    """Bölüm hiç yoksa (ya da adı yanlış yazılmışsa) uyarı düşmeli."""
+    """If the section is missing (or misspelled) a warning must be logged."""
     cell_cfg = settings.load("cell.yaml")
 
     with caplog.at_level("WARNING"):
@@ -240,7 +244,7 @@ def test_missing_collision_section_warns_without_guard(caplog) -> None:
 
 
 def test_disabled_collision_warns_without_guard(caplog) -> None:
-    """Bilinçli kapatma da loglanır: hangi ölçümün korumasız alındığı sorulur."""
+    """Deliberate disabling is logged too: one asks which measurement was taken unguarded."""
     robot_cfg = settings.load("robot.yaml")
     cell_cfg = settings.load("cell.yaml")
     robot_cfg["collision"]["enabled"] = False
@@ -253,7 +257,7 @@ def test_disabled_collision_warns_without_guard(caplog) -> None:
 
 
 def test_configured_guard_installed_without_warning(caplog) -> None:
-    """Olağan yolda uyarı ÇIKMAMALI — çıksaydı uyarı anlamsızlaşırdı."""
+    """On the ordinary path no warning may appear; if it did, the warning would lose its meaning."""
     robot_cfg = settings.load("robot.yaml")
     cell_cfg = settings.load("cell.yaml")
 

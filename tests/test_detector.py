@@ -1,23 +1,26 @@
-"""Plaka dedektörünün testleri.
+"""Tests of the plate detector.
 
-Testler render ettiği için pahalıdır (tek kare ~0.65 s, yazılım oluşturucu),
-bu yüzden az sayıda yerleşimle çalışırlar. Yüz turluk asıl ölçüm
-app/measure_detection.py'nin işidir.
+The tests render and are therefore expensive (one frame ~0.65 s, software
+renderer), so they work with few placements. The actual hundred round measurement
+is the job of app/measure_detection.py.
 
-Sapma eşikleri tahminle değil ÖLÇÜLEREK konuldu. ÖLÇÜM 2026-09-05'te KÜÇÜK
-PLAKA VE YENİ KOLLA TEKRARLANDI (app/measure_detection.py, 100 tur / 600 tespit):
+The error thresholds were set by measuring, not by guessing. The measurement was
+repeated on 2026-09-05 with the small plate and the new arm
+(app/measure_detection.py, 100 rounds / 600 detections):
 
-    ham tespit    ortalama 0.047 mm · medyan 0.042 · en kötü 0.210
-    oturtulmuş    ortalama 0.020 mm · en kötü 0.054
-    kaçırılan 0 · yanlış tespit 0 · yanlış sınıflandırma 0 · kimlik %100
+    raw detection   mean 0.047 mm · median 0.042 · worst 0.210
+    fitted          mean 0.020 mm · worst 0.054
+    missed 0 · false detections 0 · misclassifications 0 · identity 100%
 
-Eski sayı 0.082 / 0.393 mm idi (tam boy plaka, eski kol). Ölçek 0.78'den
-0.54 mm/piksele iyileşti (1.4 kat) ve sapma 1.7-1.9 kat düştü — config/cell.yaml
-tarama bölümünün "benzer oranda düşmesi BEKLENİR" öngörüsü ÖLÇÜLEREK
-doğrulandı, yani değişen tek şey gerçekten ölçekti.
+The old numbers were 0.082 / 0.393 mm (full size plate, old arm). The scale
+improved from 0.78 to 0.54 mm/pixel (1.4x) and the error fell 1.7-1.9x: the
+prediction in the scan section of config/cell.yaml that it should fall by a similar
+ratio was confirmed by measurement, so the only thing that changed really was the
+scale.
 
-Buradaki eşikler ölçülenin birkaç katı; gerçek bir bozulma (ör. asal nokta
-kayması geri gelirse ortalama 0.78 mm'ye çıkıyor) eşiği rahatça aşar.
+The thresholds here are a few times the measured values; a real degradation (for
+instance, if the principal point shift came back the mean rises to 0.78 mm) clears
+the threshold easily.
 """
 
 from __future__ import annotations
@@ -42,19 +45,21 @@ from vision.detector import (
     DetectorError,
 )
 
-# BU DOSYA AĞIR: PyBullet bağlantısı kuruyor ve/veya kare render ediyor
-# (Faz 18 PR 6g). `pytest -m "not agir"` ile dışarıda bırakılabilir.
+# This file is heavy: it opens a PyBullet connection and/or renders frames
+# (phase 18 PR 6g). It can be left out with `pytest -m "not heavy"`.
 pytestmark = pytest.mark.heavy
 
 
-# Regresyon sınırları AYARDAN gelir, burada sabit durmaz (docs/CODING_RULES.md "kodda
-# sabit sayı olmaz"). Ölçüm günlüğü ve her sınırın payı config/regression.yaml
-# içinde; oraya bakılmadan bu sayılar değiştirilmemeli.
+# The regression limits come from settings, not from constants here
+# (docs/CODING_RULES.md, no numeric constants in code). The measurement log and the
+# margin of every limit are in config/regression.yaml; do not change these numbers
+# without looking there.
 #
-# 2026-09-21'e kadar bu iki sayı burada 0.30 / 1.00 olarak duruyordu ve
-# ölçülenin 5-6 katıydı: dedektörün doğruluğu o kadar bozulabilir, CI yine
-# yeşil kalırdı. Daraltmanın ön koşulu belirlenimciliğin ÖLÇÜLMESİYDİ ve
-# ölçüldü (aynı yerleşim 5 tekrar: fark 4e-8 mm; ayrı süreç: birebir aynı).
+# Until 2026-09-21 these two numbers stood here as 0.30 / 1.00, 5-6 times the
+# measured values: detector accuracy could degrade that far and CI would stay
+# green. The precondition for tightening was measuring determinism, and it was
+# measured (same placement 5 repeats: difference 4e-8 mm; separate process:
+# identical).
 _REGRESSION_CFG = settings.load("regression.yaml")
 _MEAN_THRESHOLD_MM = float(
     settings.get(_REGRESSION_CFG, "detector.fixed_placement.max_mean_error_mm")
@@ -65,15 +70,15 @@ _WORST_THRESHOLD_MM = float(
 _RESIDUAL_RMS_THRESHOLD_MM = float(
     settings.get(_REGRESSION_CFG, "detector.fixed_placement.max_residual_rms_mm")
 )
-# Rastgele yerleşim zarfın her yerini deniyor ve kuyruk oradan geliyor;
-# sabit yerleşimden ayrı ve daha gevşek bir sınır bu yüzden.
+# Random placement tries everywhere in the envelope and the tail comes from there;
+# hence a limit separate from and looser than the one for fixed placements.
 _RANDOM_WORST_THRESHOLD_MM = float(
     settings.get(_REGRESSION_CFG, "detector.random_placement.max_worst_error_mm")
 )
 
 
-# `robot_cfg` tests/conftest.py'den; `hucre_cfg` burada EZİLİYOR çünkü bu
-# dosya uçtaki kamerayı sınıyor (Faz 18 PR 6g).
+# `robot_cfg` comes from tests/conftest.py; `cell_cfg` is overridden here because
+# this file tests the camera on the arm (phase 18 PR 6g).
 @pytest.fixture(scope="module")
 def cell_cfg(cell_setting) -> dict:
     cfg = cell_setting()
@@ -83,13 +88,13 @@ def cell_cfg(cell_setting) -> dict:
 
 @pytest.fixture(scope="module")
 def part_cfg(cell_cfg: dict) -> dict:
-    """Dedektöre HÜCREDEKİ parçanın tarifi verilir, sabit bir dosya adı değil.
+    """The detector is given the recipe of the part in the cell, not a fixed file name.
 
-    Sahneyi kuran da (sim/scene.py) dedektöre ne aradığını söyleyen de aynı
-    dosyayı okumak zorunda. Ayrı yazıldıklarında hiçbir şey patlamaz: dedektör
-    yanlış ölçüde bir plaka arar, kontur alan süzgecini geçemez ve bütün
-    tespit sessizce boşa düşer. Faz 8'de tam bu oldu — hücre plaka_kucuk'e
-    geçti, test dosyası plate.yaml'da kaldı.
+    Both whatever builds the scene (sim/scene.py) and whatever tells the detector
+    what to look for must read the same file. Written separately, nothing blows up:
+    the detector looks for a plate of the wrong size, the contour does not pass the
+    area filter and all detection silently comes to nothing. In phase 8 exactly that
+    happened: the cell moved to plate_small, the test file stayed on plate.yaml.
     """
     return settings.load(settings.get(cell_cfg, "cell.part.definition_file"))
 
@@ -101,10 +106,10 @@ def vision_cfg() -> dict:
 
 @pytest.fixture(scope="module")
 def cell(robot_cfg: dict, cell_cfg: dict, part_cfg: dict, vision_cfg: dict):
-    """Tarama pozuna gitmiş kol, kamera, sahne ve dedektör.
+    """Arm moved to the scan pose, camera, scene and detector.
 
-    Modül kapsamlı: kolu her test için yeniden hareket ettirmek gereksiz,
-    testler yalnız parçayı taşıyor.
+    Module scoped: moving the arm again for every test is unnecessary, the tests only
+    move the part.
     """
     arm: RobotDriver = factory.make_robot_driver(robot_cfg, cell_cfg)
     arm.connect()
@@ -129,7 +134,7 @@ def cell(robot_cfg: dict, cell_cfg: dict, part_cfg: dict, vision_cfg: dict):
 
 
 def _find(cell, pose_in_world: Pose | None = None):
-    """Parçayı yerleştirir, bir kare alır ve tespitleri döndürür."""
+    """Places the part, grabs a frame and returns the detections."""
     part_scene, camera, detector = cell
     part_scene.place(pose_in_world)
     camera_pose_in_world = camera.get_pose_in_world()
@@ -148,11 +153,11 @@ def _horizontal_error_mm(detection: Detection, hole) -> float:
 
 
 def _placement(cell_cfg: dict, part_cfg: dict, corner: str) -> tuple[list[float], float]:
-    """Parçanın gezinme zarfından üç belirlenimci yerleşim türetir.
+    """Derives three deterministic placements from the part's roaming envelope.
 
-    Zarf parça tarifinde durur (simulation.placement.random); yükseklik
-    hücrenin çalışma yüzeyi artı plaka kalınlığının yarısıdır — sim/scene.py
-    parçayı tam oraya koyar. Hiçbiri burada elle yazılmaz.
+    The envelope is in the part recipe (simulation.placement.random); the height is
+    the cell's work surface plus half the plate thickness: sim/scene.py puts the part
+    exactly there. None of it is written by hand here.
     """
     interval = settings.get(part_cfg, "simulation.placement.random")
     x_low, x_high = (float(value) for value in settings.get(interval, "x_range_m"))
@@ -173,7 +178,7 @@ def _placement(cell_cfg: dict, part_cfg: dict, corner: str) -> tuple[list[float]
 
 
 def _match(detections, true_hole_list):
-    """Her gerçek deliği en yakın tespitle eşler; (delik, tespit, sapma_mm)."""
+    """Matches every true hole to the nearest detection; (hole, detection, error_mm)."""
     hole_detections = [t for t in detections if t.kind == KIND_HOLE]
     match_list = []
     for hole in true_hole_list:
@@ -184,35 +189,35 @@ def _match(detections, true_hole_list):
     return match_list
 
 
-# --- arayüz uyumu --------------------------------------------------------
+# --- interface conformance -----------------------------------------------
 
 
 def test_detector_implements_abstract_interface(
     vision_cfg: dict, part_cfg: dict, cell_cfg: dict
 ) -> None:
-    """Fabrika soyut tipte nesne verir; üst katman somut sınıfı görmez."""
+    """The factory gives an object of the abstract type; the upper layer sees no concrete class."""
     detector = factory.make_detector(vision_cfg, part_cfg, cell_cfg)
     assert isinstance(detector, Detector)
     assert callable(detector.find)
 
 
 def test_detections_carry_no_pixel_data(cell) -> None:
-    """Dedektör piksel değil dünya koordinatı döndürür (PROJE.md §4).
+    """The detector returns world coordinates, not pixels (PROJE.md §4).
 
-    Piksel alanı sızarsa üst katman ona bakmaya başlar ve gerçek kameraya
-    geçişte her şey kırılır.
+    If a pixel field leaks, the upper layer starts looking at it and everything
+    breaks at the move to a real camera.
     """
     _, detections = _find(cell)
     assert detections
     for detection in detections:
         fields = set(detection.attributes)
         assert not any("pixel" in name for name in fields), fields
-        # Konum metre cinsinden dünya koordinatıdır; piksel olsaydı yüzlerce
-        # büyüklüğünde olurdu.
+        # The position is a world coordinate in metres; in pixels it would be in the
+        # hundreds.
         assert all(abs(component) < 10.0 for component in detection.pose_in_world.position_m)
 
 
-# --- tespit doğruluğu ----------------------------------------------------
+# --- detection accuracy --------------------------------------------------
 
 
 def test_all_holes_found(cell) -> None:
@@ -228,12 +233,12 @@ def test_plate_also_found(cell) -> None:
 
 @pytest.mark.parametrize("corner", ["centre", "near_corner", "far_corner"])
 def test_known_layout_error_within_threshold(cell, cell_cfg, part_cfg, corner) -> None:
-    """Sapma milimetre olarak ölçülür ve eşikle karşılaştırılır.
+    """The error is measured in millimetres and compared with the threshold.
 
-    Yerleşimler elle DEĞİL, parça tarifindeki gezinme zarfının köşelerinden
-    türetilir; üçü birlikte görüş alanının merkezini ve kenarlarını dener.
-    Elle yazılmış dünya koordinatları hücre yerleşimi değiştiğinde (Faz 8'de
-    değişti) sessizce zarfın dışına düşüyordu.
+    The placements are not written by hand but derived from the corners of the
+    roaming envelope in the part recipe; the three together try the centre and the
+    edges of the field of view. Hand written world coordinates silently fell outside
+    the envelope when the cell layout changed (it did in phase 8).
     """
     position_m, yaw_rad = _placement(cell_cfg, part_cfg, corner)
     part_scene, detections = _find(cell, Pose.from_rpy(position_m, [0.0, 0.0, yaw_rad]))
@@ -250,17 +255,17 @@ def test_known_layout_error_within_threshold(cell, cell_cfg, part_cfg, corner) -
 def test_fit_residual_within_limit(
     cell, cell_cfg, part_cfg: dict, vision_cfg: dict, corner
 ) -> None:
-    """Oturtma artığının MUTLAK sınırı — göreli testin yakalayamadığı şey.
+    """Absolute limit of the fit residual: what the relative test cannot catch.
 
-    `test_oturtulmus_konum_ham_tespitten_iyi` yalnız "oturtulmuş < ham" diyor
-    ve bu, KİMLİK KAYBINI görmez: yaw önceli kaldırıldığında ham tespit bit
-    düzeyinde aynı kalmıştı, oturtulmuş sapma 0.0196 mm'den 37.58 mm'ye
-    çıkmıştı. Ham iyiyken oturtma çökebilir ve göreli karşılaştırma yine
-    geçerdi.
+    `test_fitted_position_better_than_raw_detection` only says "fitted < raw", and
+    that does not see a loss of identity: when the yaw prior was removed the raw
+    detection stayed bit identical while the fitted error went from 0.0196 mm to
+    37.58 mm. The fit can collapse while the raw detection is good, and the relative
+    comparison would still pass.
 
-    Yerleşim BELİRLENİMCİ olanlardan seçiliyor (rastgele değil): sınırın sıkı
-    tutulabilmesi buna bağlı. Ölçülen artık RMS — merkez 0.0330 mm,
-    yakın köşe 0.0674 mm, uzak köşe 0.0779 mm.
+    The placements are chosen among the deterministic ones (not random): being able
+    to keep the limit tight depends on it. Measured residual RMS: centre 0.0330 mm,
+    near corner 0.0674 mm, far corner 0.0779 mm.
     """
     from common import part_model
     from vision import matcher
@@ -278,15 +283,15 @@ def test_fit_residual_within_limit(
     )
 
 
-# --- parlaklık gradyanı: SESSİZ kayma (2026-09-22) -----------------------
+# --- brightness gradient: a silent shift (2026-09-22) --------------------
 
 
 def _apply_gradient(frame, severity: float):
-    """Soldan sağa doğrusal kararma — tek yönlü aydınlatmanın karşılığı.
+    """Linear darkening from left to right: the counterpart of one sided lighting.
 
-    `vision/degradation.py` burada import EDİLEMEZ: bir AST testi onu yalnız
-    `app/measure_robustness.py` ve kendi testine açık tutuyor, çünkü modül
-    üretim yolunda koşmamalı. Biçim aynı, dört satır.
+    `vision/degradation.py` cannot be imported here: an AST test keeps it open only
+    to `app/measure_robustness.py` and its own test, because the module must not run
+    on the production path. Same form, four lines.
     """
     from driver.camera import Frame
 
@@ -303,21 +308,21 @@ def _apply_gradient(frame, severity: float):
 def test_positions_stable_under_gradient(
     cell, cell_cfg, part_cfg: dict, corner
 ) -> None:
-    """ASIL REGRESYON TESTİ — §3'ün dayanıklılık tablosundaki SESSİZ satır.
+    """The real regression test: the silent row of the robustness table of §3.
 
-    Gradyan 0.4'te (plakanın bir kenarı %40 karanlık) delik SAYISI doğru
-    kalıyordu; kayan şey KONUMDU: 2.48 mm, hata bütçesinin %83'ü. Sayıya
-    bakan operatör hiçbir şeyin bozulmadığını sanardı — tablodaki "sinsi"
-    kelimesi bunu anlatıyor.
+    At gradient 0.4 (one edge of the plate 40% dark) the number of holes stayed
+    right; what shifted was the position: 2.48 mm, 83% of the error budget. An
+    operator looking at the count would think nothing had gone wrong, which is what
+    the word "insidious" in the table refers to.
 
-    Sebep dedektörde tek satırdı: yüzey parlaklığı maskenin TAMAMINDAN tek
-    bir 75. persentil olarak alınıyordu. Karanlık uçta eşik fazla yüksek
-    kalıp leke şişer, aydınlık uçta fazla düşük kalıp incelir; ağırlık
-    merkezi iki uçta iki yöne kayar.
+    The cause was one line in the detector: surface brightness was taken as a single
+    75th percentile over the whole mask. At the dark end the threshold stays too high
+    and the blob swells, at the bright end it stays too low and thins; the centroid
+    shifts in two directions at the two ends.
 
-    Bu test sentetik karede YAZILAMADI (gerekçesi
-    tests/test_detector_synthetic.py sonunda): elle çizilen plakada geçiş tek
-    piksellik olduğu için eski kod da aynı sapmayı veriyor.
+    This test could not be written on a synthetic frame (the reason is at the end of
+    tests/test_detector_synthetic.py): on a hand drawn plate the transition is one
+    pixel wide, so the old code gives the same error too.
     """
     gradient_cfg = settings.get(_REGRESSION_CFG, "detector.gradient")
     severity = float(settings.get(gradient_cfg, "severity"))
@@ -343,7 +348,7 @@ def test_positions_stable_under_gradient(
 
 
 def test_filled_holes_not_taken_for_empty(cell) -> None:
-    """Dolu deliği boş sanmak kolu vidanın üstüne gönderir; en pahalı hata."""
+    """Taking a filled hole for empty sends the arm onto the screw; the most expensive error."""
     part_scene, detections = _find(cell)
     for hole, detection, _ in _match(detections, part_scene.holes()):
         assert detection.state() == hole.state, f"{hole.name}: {detection.state()} != {hole.state}"
@@ -362,7 +367,7 @@ def test_plate_angle_matches_truth(cell, cell_cfg, part_cfg) -> None:
 
 
 def test_stable_across_layouts(cell) -> None:
-    """Ardışık rastgele yerleşimlerde tespit sayısı ve sapma bozulmuyor."""
+    """Detection count and error do not degrade over successive random placements."""
     for _ in range(4):
         part_scene, detections = _find(cell)
         match_list = _match(detections, part_scene.holes())
@@ -373,7 +378,7 @@ def test_stable_across_layouts(cell) -> None:
 
 
 def test_empty_table_reports_no_holes(cell) -> None:
-    """Parça yoksa boş liste döner — bu hata değil, olağan bir sonuçtur."""
+    """Without a part an empty list is returned: not an error but an ordinary result."""
     part_scene, camera, detector = cell
     part_scene.place()
     part_scene.remove_part()
@@ -385,15 +390,15 @@ def test_empty_table_reports_no_holes(cell) -> None:
     assert not [t for t in detections if t.kind == KIND_HOLE]
 
 
-# --- eşleştirme entegrasyonu ---------------------------------------------
+# --- matching integration ------------------------------------------------
 #
-# Buradaki testler hattın tamamını koşar: render -> dedektör -> eşleştirici
-# -> hedef listesi. Birim testleri (test_eslestirici.py) sentetik veriyle
-# matematiği sınar; bunlar gerçek görüntüde kimliğin tutup tutmadığını sınar.
+# The tests here run the whole chain: render -> detector -> matcher -> target list.
+# The unit tests (test_matcher.py) test the mathematics with synthetic data; these
+# test whether identity holds on a real image.
 
 
 def test_identities_correct_on_real_image(cell, part_cfg: dict, vision_cfg: dict) -> None:
-    """Her tespit DOĞRU deliğe bağlanıyor mu — bu adımın asıl kazancı."""
+    """Is every detection tied to the right hole: the real gain of this step."""
     from common import part_model
     from vision import matcher
 
@@ -412,18 +417,18 @@ def test_identities_correct_on_real_image(cell, part_cfg: dict, vision_cfg: dict
             actual.center_pose_in_world.position_m[:2],
             matched.detection.pose_in_world.position_m[:2],
         )
-        # Doğru deliğe bağlandıysa sapma delik yarıçapından çok küçük olmalı;
-        # komşuya bağlanmış olsaydı en az bir delik aralığı (70 mm) çıkardı.
+        # If it was tied to the right hole the error is far below the hole radius; tied to
+        # a neighbour it would come out at least one hole pitch (70 mm).
         assert error_m < actual.diameter_m / 2.0, (
             f"{matched.model.name} was bound to the wrong blob: {error_m * 1000:.2f} mm"
         )
 
 
 def test_fitted_position_better_than_raw_detection(cell, part_cfg: dict, vision_cfg: dict) -> None:
-    """sqrt(n) kazancı gerçek görüntüde de görünüyor mu.
+    """Does the sqrt(n) gain show on a real image too.
 
-    Ölçülen: ham 0.078 mm ort / 0.297 mm en kötü, oturtulmuş 0.033 / 0.101 mm.
-    Tek bir deliğin gürültüsü yerine bütün deliklerin ortalaması kullanılıyor.
+    Measured: raw 0.078 mm mean / 0.297 mm worst, fitted 0.033 / 0.101 mm. The
+    average of all holes is used instead of the noise of a single one.
     """
     from common import part_model
     from kinematics import frames
@@ -460,7 +465,7 @@ def test_fitted_position_better_than_raw_detection(cell, part_cfg: dict, vision_
 
 
 def test_pin_hole_not_in_target_list(cell, part_cfg: dict, vision_cfg: dict) -> None:
-    """Uçtan uca: gerçek görüntüde pim deliği boş bulunuyor ama hedef olmuyor."""
+    """End to end: on a real image the pin hole is found empty but does not become a target."""
     from common import part_model
     from skills import targets
     from vision import matcher
@@ -475,13 +480,14 @@ def test_pin_hole_not_in_target_list(cell, part_cfg: dict, vision_cfg: dict) -> 
     assert pin_names, "the recipe has no non-target hole; the test is meaningless"
     assert not (pin_names & {target.model_name for target in items_list.targets})
 
-    # Pim deliği görüntüde BULUNMUŞ olmalı — atlanmasının sebebi tipi, kaçırılmış
-    # olması değil. İkisi karışırsa dedektör bozulduğunda test yine yeşil kalır.
+    # The pin hole must have been found in the image: it is skipped because of its
+    # type, not because it was missed. If the two are confused, the test stays green
+    # when the detector breaks.
     skipped_items = {skipped.model_name: skipped.reason for skipped in items_list.skipped_items}
     for name in pin_names:
         assert skipped_items.get(name) == targets.REASON_KIND_NOT_TARGET
 
-    # Dolu delikler de hedef değildir.
+    # Filled holes are not targets either.
     filled_names = {
         hole.name for hole in part_scene.holes() if hole.state == STATE_FILLED
     }
@@ -489,24 +495,25 @@ def test_pin_hole_not_in_target_list(cell, part_cfg: dict, vision_cfg: dict) -> 
     assert items_list.targets, "no target left; the test is meaningless"
 
 
-# --- ayar şeması: parca.* / simulasyon.* ayrımı (Faz B, B0) ---------------
+# --- settings schema: the part.* / simulation.* split (phase B, B0) ------
 #
-# Bu testler render etmez, saniyenin altında koşarlar. Koruduğu şey bir sayı
-# değil bir SINIR: parça tarifi ikiye ayrıldı ve ayrımın kod tarafında da
-# tutulması gerekiyor.
+# These tests do not render and run in under a second. What they protect is not a
+# number but a boundary: the part recipe was split in two, and the split has to be
+# kept on the code side as well.
 
 
 def test_work_surface_matches_table_top(cell_cfg: dict) -> None:
-    """Çalışma yüzeyi yüksekliği masa kutusunun üst yüzeyiyle aynı olmalı.
+    """The work surface height must equal the top of the table box.
 
-    Bu sayı iki yerde duruyor: bir kez açık değer olarak, bir kez de masa
-    kutusunun geometrisinden türeyerek. Kaçınılmaz, çünkü masa sahnenin
-    mobilyası, yüzey yüksekliği ise dedektörün ışını kestiği düzlem.
+    This number lives in two places: once as an explicit value and once derived from
+    the geometry of the table box. It cannot be avoided, because the table is scene
+    furniture while the surface height is the plane the detector intersects the ray
+    with.
 
-    Ayrışırlarsa hiçbir şey PATLAMAZ: dedektör yanlış düzlemle keser ve bütün
-    delik konumları sessizce kayar. Eğik bakışta kayma yüzey hatasıyla doğru
-    orantılıdır — 1 cm'lik masa yüksekliği hatası, 40 derece geliş açısında
-    ~8 mm konum hatası demektir, yani 3.0 mm'lik bütçenin iki katı.
+    If they drift apart nothing blows up: the detector intersects the wrong plane and
+    all hole positions silently shift. In an oblique view the shift is proportional
+    to the surface error: a 1 cm error in table height means ~8 mm of position error
+    at a 40 degree incidence angle, twice the 3.0 mm budget.
     """
     tables = [
         box
@@ -528,10 +535,10 @@ def test_work_surface_matches_table_top(cell_cfg: dict) -> None:
 
 
 def _read_setting_keys(file_path: pathlib.Path) -> set[str]:
-    """Bir modülün ayarlar.al / ayarlar.varsa ile okuduğu anahtarları toplar.
+    """Collects the keys a module reads with settings.get / settings.if_present.
 
-    Kaynak metinde düz arama yapmak yetmez: yorumlar ve docstring'ler de
-    anahtar adı geçirir. Sözdizimi ağacında yalnız gerçek çağrılara bakılır.
+    A plain search in the source text is not enough: comments and docstrings mention
+    key names too. Only real calls in the syntax tree are looked at.
     """
     tree = ast.parse(file_path.read_text(encoding="utf-8"))
     keys_list: set[str] = set()
@@ -550,16 +557,16 @@ def _read_setting_keys(file_path: pathlib.Path) -> set[str]:
 
 
 def test_vision_layer_ignores_simulation_settings(part_cfg: dict) -> None:
-    """Dedektör parça tarifinin simulasyon.* bölümünü OKUMAMALI.
+    """The detector must not read the simulation.* section of the part recipe.
 
-    PROJE.md §3'ün mimari ölçütü: aynı uygulama kodu simülasyonda ve gerçek
-    kolda çalışır. Görüntü katmanı renk, kütle, yerleşim tohumu ya da hangi
-    deliğin dolu olduğu gibi bir sim verisine dayanırsa o ölçüt çöker —
-    gerçek hücrede o anahtarların karşılığı YOKTUR.
+    The architectural criterion of PROJE.md §3: the same application code runs in
+    simulation and on the real arm. If the vision layer leans on sim data such as
+    colour, mass, placement seed or which hole is filled, that criterion collapses:
+    in a real cell those keys have no counterpart.
 
-    Kaçak bir okuma çalışma anında hata VERMEZ: simülasyonda anahtar
-    mevcuttur, test yeşil kalır, gerçek hücrede ilk koşuda AyarHatasi ile
-    düşer. O yüzden kontrol koşuya değil kaynağa bakar.
+    A leaked read raises no error at run time: in simulation the key exists and the
+    test stays green, and in a real cell it fails on the first run with
+    SettingsError. So the check looks at the source, not at a run.
     """
     vision_root = pathlib.Path(__file__).resolve().parent.parent / "vision"
     for source in sorted(vision_root.glob("*.py")):
@@ -576,11 +583,11 @@ def test_vision_layer_ignores_simulation_settings(part_cfg: dict) -> None:
 
 
 def test_sim_fields_split_from_physical_section(part_cfg: dict) -> None:
-    """Sim'e ait anahtarlar simulasyon.* altında, parca.* altında değil.
+    """Keys that belong to sim are under simulation.*, not under part.*.
 
-    Ayrımın diğer yarısı. Biri parca.* altına geri sızarsa öğretme modu
-    (app/teach.py) onu dolduramaz: operatör kumpasla renk ölçemez, hangi
-    deliğin dolu olduğunu da önceden bilemez — o bilgi görüntüden gelir.
+    The other half of the split. If one leaks back under part.*, teaching mode
+    (app/teach.py) cannot fill it: the operator cannot measure colour with a caliper,
+    nor know in advance which hole is filled; that comes from the image.
     """
     for key in (
         "body.color_rgba",
@@ -597,9 +604,9 @@ def test_sim_fields_split_from_physical_section(part_cfg: dict) -> None:
             f"part.{key} is still in the physical section; it must move under simulation.*"
         )
 
-    # Ters yön: fiziksel ölçüler parca.* altında KALMALI. Dedektör bunları
-    # okuyor (delik capi, derinligi, vida basi cikintisi) ve gerçek hücrede
-    # hepsinin kumpasla ölçülen bir karşılığı var.
+    # The other direction: physical dimensions must stay under part.*. The detector
+    # reads them (hole diameter, depth, screw head protrusion) and in a real cell each
+    # has a counterpart measured with a caliper.
     for key in (
         "body.size_m",
         "holes.diameter_m",
@@ -610,14 +617,14 @@ def test_sim_fields_split_from_physical_section(part_cfg: dict) -> None:
             f"part.{key} is gone; the physical dimension must stay in the recipe"
         )
 
-    # Çalışma yüzeyi parçanın değil hücrenin bilgisidir; tarifte durmamalı.
+    # The work surface is knowledge of the cell, not of the part; it must not be in the recipe.
     assert settings.if_present(part_cfg, "part.placement.surface_height_m") is None, (
         "surface height is in the part recipe; it belongs in the cell settings"
     )
 
 
 def _code_directories() -> list[pathlib.Path]:
-    """Ayar okuyan bütün üretim paketleri. tests/ ve .venv hariç."""
+    """All production packages that read settings. Excluding tests/ and .venv."""
     root = pathlib.Path(__file__).resolve().parent.parent
     return [
         root / name
@@ -635,7 +642,7 @@ def _code_directories() -> list[pathlib.Path]:
 
 
 def _leaf_keys(node, prefix: str = ""):
-    """Bir ayar sözlüğündeki bütün yaprakları noktalı yol olarak verir."""
+    """Gives every leaf of a settings dictionary as a dotted path."""
     if isinstance(node, dict) and node:
         for name, lower in node.items():
             yield from _leaf_keys(lower, f"{prefix}.{name}" if prefix else str(name))
@@ -644,7 +651,7 @@ def _leaf_keys(node, prefix: str = ""):
 
 
 def _is_path_segment(read_values: tuple[str, ...], key: tuple[str, ...]) -> bool:
-    """Okunan yol, anahtar yolunun kesintisiz bir dilimi mi."""
+    """Whether the read path is a contiguous slice of the key path."""
     if not read_values or len(read_values) > len(key):
         return False
     return any(
@@ -654,29 +661,30 @@ def _is_path_segment(read_values: tuple[str, ...], key: tuple[str, ...]) -> bool
 
 
 def test_every_vision_setting_is_read_by_code() -> None:
-    """config/vision.yaml'daki HER anahtarın kodda bir okuyucusu olmalı.
+    """Every key in config/vision.yaml must have a reader in the code.
 
-    Şema denetiminin ters yönü. Diğer testler "kod olmayan ayarı okumasın"
-    diyor; bu "ayar okunmayan davranışı ANLATMASIN" diyor.
+    The reverse of the schema check. The other tests say "code must not read a
+    setting that does not exist"; this one says "settings must not describe behaviour
+    nobody reads".
 
-    İhlal sessizdir ve yalan söyler: 2026-09-08'e kadar iki ölü ayar vardı —
-    `detector.plate.thresholding` ve `dedektor.delik.dairesellik_bildir`. İkisi de
-    gerekçeli yorumlarıyla dosyada duruyordu, ikisini de kod hiç okumuyordu.
-    Değerini değiştiren biri davranışın değişmesini bekler, hiçbir şey olmaz.
-    docs/CODING_RULES.md'nin "kodda sabit sayı olmaz" kuralının tersten ihlalidir:
-    sayı ayarda, davranış kodda sabit.
+    A violation is silent and it lies: until 2026-09-08 there were two dead settings,
+    `detector.plate.thresholding` and `detector.hole.report_circularity`. Both stood
+    in the file with reasoned comments, and the code read neither. Someone changing
+    the value expects the behaviour to change and nothing happens. It is the "no
+    numeric constants in code" rule of docs/CODING_RULES.md broken the other way
+    round: the number is in settings, the behaviour is fixed in code.
 
-    EŞLEŞME PARÇA YOLA BAKAR, tam yola değil: okunan yol, anahtarın
-    parçalarının kesintisiz bir dilimiyse anahtar okunmuş sayılır. İki meşru
-    kalıp bunu gerektiriyor ve ikisi de gerçekten var:
+    Matching looks at path parts, not at the full path: if the read path is a
+    contiguous slice of the key's parts, the key counts as read. Two legitimate
+    patterns require this and both really exist:
 
-      - alt sözlük okuma: eşleştirici kendi bölümünü alıp içinden
-        "max_residual_m" diyor — okunan yol anahtarın SONU.
-      - alt ağaç okuma: `teaching.hole_kinds` bütün katalog olarak tek
-        seferde okunuyor, altındaki her tip ve alanı onunla birlikte
-        tüketiliyor — okunan yol anahtarın BAŞI.
+      - reading a sub dictionary: the matcher takes its own section and says
+        "max_residual_m" inside it: the read path is the end of the key.
+      - reading a subtree: `teaching.hole_kinds` is read once as the whole
+        catalogue, and every type and field under it is consumed with it: the read
+        path is the start of the key.
 
-    Tam yol aransaydı ikisi de yanlış alarm üretirdi.
+    Requiring the full path would raise a false alarm for both.
     """
     vision_path = (
         pathlib.Path(__file__).resolve().parent.parent / "config" / "vision.yaml"
@@ -708,11 +716,11 @@ def test_every_vision_setting_is_read_by_code() -> None:
 def test_unknown_thresholding_method_rejected(
     vision_cfg: dict, part_cfg: dict, cell_cfg: dict
 ) -> None:
-    """esikleme ayarı gerçekten okunuyor: bilinmeyen değer hata verir.
+    """The thresholding setting is really read: an unknown value raises an error.
 
-    Ayarın ölü olmadığının kanıtı budur. Sessizce Otsu'ya düşseydi ayar
-    yeniden yalan söylemeye başlardı ve yukarıdaki şema testi bunu
-    yakalayamazdı — orada 'okunuyor mu' sorulur, 'sonucu var mı' değil.
+    This is the proof that the setting is not dead. If it silently fell back to Otsu,
+    the setting would start lying again and the schema test above could not catch it:
+    that one asks "is it read", not "does it have an effect".
     """
     distorted = copy.deepcopy(vision_cfg)
     distorted["detector"]["plate"]["thresholding"] = "adaptive"

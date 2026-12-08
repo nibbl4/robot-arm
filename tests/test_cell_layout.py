@@ -1,31 +1,31 @@
-"""Hücre yerleşimi kendi tasarım kuralını hâlâ sağlıyor mu (Faz 10).
+"""Whether the cell layout still satisfies its own design rule (phase 10).
 
-BU DOSYANIN KORUDUĞU KISIT ÖLÇÜLEREK BULUNDU ve bulunduğunda payı
-**0.168 mm** idi — istenen payın %0.8'i:
+The constraint this file protects was found by measuring, and when it was found its
+margin was 0.168 mm, 0.8% of the requested clearance:
 
-    plaka yerleşim zarfının garantili en kötü boşluğu   20.168 mm
-    tasarımın istediği pay (body_plate_clearance_m)      20.000 mm
+    guaranteed worst clearance of the plate placement envelope   20.168 mm
+    clearance the design asks for (body_plate_clearance_m)       20.000 mm
 
-Yani yerleşim kuralını sağlıyor ama tam sınırında. Kısıtı belirleyen dört
-sayı ÜÇ AYRI DOSYADA duruyor ve bugüne kadar hiçbiri diğerini kontrol
-etmiyordu:
+So the layout satisfies the rule, but right at its edge. The four numbers deciding
+the constraint live in three separate files and until now none checked another:
 
-    config/parts/*.yaml   simulation.placement.random.x/y_araligi_m
-    config/parts/*.yaml   part.body.size_m
-    config/parts/*.yaml   part.orientation_prior.yaw_range_rad
-    config/arm_design.yaml  design.body.pedestal_radius_m
-                              design.placement.body_plate_clearance_m
+    config/parts/*.yaml     simulation.placement.random.x/y_range_m
+    config/parts/*.yaml     part.body.size_m
+    config/parts/*.yaml     part.orientation_prior.yaw_range_rad
+    config/arm_design.yaml  design.placement.body_radius_m
+                            design.placement.body_plate_clearance_m
 
-Bunlardan herhangi biri kıpırdadığında — plaka büyüse, besleme yönü aralığı
-açılsa, zarf tabana yaklaştırılsa, kaide kalınlaşsa — plaka kaide sütununa
-girer. HİÇBİR ŞEY PATLAMAZ: sim'de plaka sütunun içinden geçer (çarpışma
-kontrolü yoktur), gerçek hücrede operatör plakayı oraya fiziksel olarak
-koyamaz ve sistem sebebini söyleyemez.
+When any of these moves (a bigger plate, a wider feed direction range, an envelope
+closer to the base, a thicker pedestal) the plate goes into the pedestal column.
+Nothing blows up: in sim the plate passes through the column (there is no collision
+check), in a real cell the operator physically cannot put the plate there and the
+system cannot say why.
 
-NEDEN 100 TURLUK ÖLÇÜM YETMEZ ve bu test ayrıca gerekli: app/measure_collision.py
-100 turda en dar boşluğu +22.124 mm ölçtü. O sayı bir TESADÜFTÜR — o turlarda
-çekilen rastgele sayıların en kötüsü. Zarfın garantisi ayrı bir sorudur ve
-buradaki gibi analitik olarak, çekilişten bağımsız cevaplanır.
+Why the 100 round measurement is not enough and this test is also needed:
+app/measure_collision.py measured the narrowest clearance over 100 rounds as
++22.124 mm. That number is chance: the worst of the random numbers drawn in those
+rounds. The guarantee of the envelope is a separate question and is answered
+analytically as here, independent of the draw.
 """
 
 from __future__ import annotations
@@ -37,16 +37,16 @@ import pytest
 
 from common import settings
 
-# Zarf taraması sürekli bir uzayda yapılıyor; ızgara adım sayısı, aranan
-# en küçüğün ızgaraya takılmaması için bol seçildi. Ölçüldü: 61x91x51 ile
-# 121x181x101 arasındaki fark 0.001 mm'nin altında, yani sonuç ızgara
-# sıklığına duyarlı değil.
+# The envelope is swept in a continuous space; the grid step count was chosen
+# generous so that the minimum sought does not slip through the grid. Measured: the
+# difference between 61x91x51 and 121x181x101 is under 0.001 mm, so the result is
+# not sensitive to grid density.
 _GRID_X = 61
 _GRID_Y = 91
 _GRID_YAW = 51
 
-# Yüksekliklerin aynı sayı olması gerekiyor; tolerans yalnız YAML'daki
-# ondalık yazımın kayan nokta gürültüsüne pay bırakır.
+# The heights have to be the same number; the tolerance only leaves room for the
+# floating point noise of the decimal notation in YAML.
 _HEIGHT_TOLERANCE_M = 1e-9
 
 
@@ -62,10 +62,10 @@ def design_cfg() -> dict:
 
 @pytest.fixture(scope="module")
 def part_cfg(cell_cfg: dict) -> dict:
-    """Sahneye FİİLEN konan parça.
+    """The part actually put in the scene.
 
-    Ad elle yazılmaz: hangi parçanın konduğunu hücre söyler (Faz 8'de
-    öğrenilen ders — tarif çelişkisi 17 testi düşürmüştü).
+    The name is not written by hand: the cell says which part is placed (the lesson
+    of phase 8, where contradicting recipes brought down 17 tests).
     """
     return settings.load(str(settings.get(cell_cfg, "cell.part.definition_file")))
 
@@ -75,10 +75,10 @@ def _distance_to_box_m(
     yaw_rad: float,
     half_size_m: np.ndarray,
 ) -> float:
-    """Kaide ekseninin (orijin), verilen dikdörtgene yatay uzaklığı.
+    """Horizontal distance of the pedestal axis (origin) to the given rectangle.
 
-    Nokta kutunun kendi çerçevesine alınır, kutuya kırpılır, aradaki mesafe
-    ölçülür — dönmüş dikdörtgene uzaklığın kapalı formu.
+    The point is taken into the box's own frame, clipped to the box and the distance
+    measured: the closed form of the distance to a rotated rectangle.
     """
     cosine, sinus = math.cos(yaw_rad), math.sin(yaw_rad)
     rotation_matrix = np.array([[cosine, -sinus], [sinus, cosine]])
@@ -87,7 +87,7 @@ def _distance_to_box_m(
 
 
 def _envelope_tightest_clearance_m(part_cfg: dict, design_cfg: dict) -> tuple[float, dict]:
-    """Plakanın konabileceği HER yerleşimde kaide sütununa en dar boşluk."""
+    """Narrowest clearance to the pedestal column over every placement the plate can take."""
     x_range = settings.get(part_cfg, "simulation.placement.random.x_range_m")
     y_range = settings.get(part_cfg, "simulation.placement.random.y_range_m")
     yaw_range = settings.get(part_cfg, "part.orientation_prior.yaw_range_rad")
@@ -110,10 +110,10 @@ def _envelope_tightest_clearance_m(part_cfg: dict, design_cfg: dict) -> tuple[fl
 
 
 def test_plate_envelope_stays_off_pedestal_column(part_cfg: dict, design_cfg: dict) -> None:
-    """Plakanın konabileceği hiçbir yerleşim kaide sütununu kesmemeli.
+    """No placement of the plate may cut the pedestal column.
 
-    Bu, payın sağlanıp sağlanmadığından ÖNCE gelen kaba kısıt: boşluk
-    negatifse plaka fiziksel olarak oraya konamaz.
+    This is the coarse constraint that comes before whether the margin is met: with
+    negative clearance the plate physically cannot be put there.
     """
     tightest_m, worst = _envelope_tightest_clearance_m(part_cfg, design_cfg)
     assert tightest_m > 0.0, (
@@ -125,12 +125,13 @@ def test_plate_envelope_stays_off_pedestal_column(part_cfg: dict, design_cfg: di
 def test_plate_envelope_keeps_design_margin(
     part_cfg: dict, design_cfg: dict
 ) -> None:
-    """Zarfın her noktasında boşluk >= body_plate_clearance_m olmalı.
+    """At every point of the envelope clearance >= body_plate_clearance_m.
 
-    ÖLÇÜLEN (2026-09-05): 20.168 mm, istenen 20.000 mm, **pay 0.168 mm**.
-    Eşik burada ölçüme uydurulmadı — tasarım dosyasındaki kuralın kendisi
-    okunuyor. Kural değişirse test onunla birlikte değişir; zarf değişirse
-    test düşer. İkisinin ayrışması tam olarak engellenmek istenen şey.
+    Measured (2026-09-05): 20.168 mm, requested 20.000 mm, margin 0.168 mm. The
+    threshold is not fitted to the measurement here: the rule itself is read from the
+    design file. If the rule changes the test changes with it; if the envelope
+    changes the test fails. The two drifting apart is exactly what is to be
+    prevented.
     """
     required_margin_m = float(
         settings.get(design_cfg, "design.placement.body_plate_clearance_m")
@@ -144,16 +145,16 @@ def test_plate_envelope_keeps_design_margin(
 
 
 def test_envelope_stays_on_table(part_cfg: dict, cell_cfg: dict) -> None:
-    """Plaka hiçbir yerleşimde masadan taşmamalı.
+    """The plate may not overhang the table in any placement.
 
-    Taşarsa gerçek hücrede yere düşer; simülasyonda ise havada durur ve
-    kimse fark etmez (masa yalnız görsel bir kutu olarak da iş görür).
+    If it overhangs it falls to the floor in a real cell; in simulation it hangs in
+    the air and nobody notices (the table also works as a purely visual box).
     """
     x_range = settings.get(part_cfg, "simulation.placement.random.x_range_m")
     y_range = settings.get(part_cfg, "simulation.placement.random.y_range_m")
     size = settings.get(part_cfg, "part.body.size_m")
-    # Yaw serbest olduğu için en geniş yayılım yarı köşegendir; bu, yaw'dan
-    # bağımsız ve daima güvenli taraftaki sınırdır.
+    # Since yaw is free the widest spread is the half diagonal; it is independent of
+    # yaw and a bound that is always on the safe side.
     half_diagonal_m = math.hypot(float(size[0]), float(size[1])) / 2.0
 
     table_surface = _table_box(cell_cfg)
@@ -173,20 +174,20 @@ def test_envelope_stays_on_table(part_cfg: dict, cell_cfg: dict) -> None:
 
 
 def test_robot_base_at_work_surface_height(cell_cfg: dict) -> None:
-    """Robot tabanı z'si, çalışma yüzeyi ve masanın üst yüzeyi AYNI sayı olmalı.
+    """Robot base z, work surface and table top must be the same number.
 
-    Aynı yükseklik üç ayrı yerde duruyor:
-        cell.work_surface_height_m       açık değer
-        masa kutusu position_m[2] + size_m[2]/2   geometriden türeyen
-        cell.robot_base_in_world.position_m[2]   robotun cıvatalandığı yer
+    The same height lives in three places:
+        cell.work_surface_height_m               the explicit value
+        table box position_m[2] + size_m[2]/2    derived from geometry
+        cell.robot_base_in_world.position_m[2]   where the robot is bolted
 
-    tests/test_detector.py ilk ikisini bağlıyordu; ÜÇÜNCÜSÜ SERBESTTİ.
-    Ayrışırsa hiçbir şey patlamaz ve arıza sessizdir: robot masanın içine
-    ya da havaya monte edilmiş olur, kol bütün hedeflere o kadar yakın ya
-    da uzak durur, ve §3'ün bütün sapma ölçümleri kayar.
+    tests/test_detector.py tied the first two; the third was free. If they drift
+    apart nothing blows up and the fault is silent: the robot is mounted inside the
+    table or in the air, the arm stands that much closer to or farther from all
+    targets, and all the error measurements of §3 shift.
 
-    Robotun çalışma yüzeyine monte olması Faz 8'in ölçülmüş kararıdır
-    (cell.yaml: zeminde 0.988 m erişim isterken yüzeyde 0.376 m).
+    Mounting the robot on the work surface is a measured decision of phase 8
+    (cell.yaml: reaching 0.988 m from the floor versus 0.376 m from the surface).
     """
     surface_m = float(settings.get(cell_cfg, "cell.work_surface_height_m"))
     base_m = float(
@@ -215,30 +216,30 @@ def _table_box(cell_cfg: dict) -> dict:
     return tables[0]
 
 
-# --- kamera braketi: aynı sayı üç dosyada (Faz 10, adım 1c) ---------------
+# --- camera bracket: the same number in three files (phase 10, step 1c) ---
 
 
 def test_bracket_radius_matches_urdf_and_camera_offset(
     cell_cfg: dict, design_cfg: dict
 ) -> None:
-    """Kameranın yanal ofseti ile braketin tasarım yarıçapı AYNI sayı olmalı.
+    """The camera's lateral offset and the design radius of the bracket must be the same number.
 
-    İki dosyada duruyorlar ve 2026-09-06'ya kadar hiçbiri diğerini kontrol
-    etmiyordu:
+    They live in two files, and until 2026-09-06 neither checked the other:
 
-        config/cell.yaml          camera.on_tip.offset_in_flange_frame.position_m
+        config/cell.yaml        camera.on_tip.offset_in_flange_frame.position_m
         config/arm_design.yaml  design.camera_bracket.lateral_radius_m
 
-    Braket artık URDF'in bir uzvu (kinematics/generate_urdf.py) ve konumunu
-    İKİNCİSİNDEN alıyor; kamera pozunu hesaplayan kod (sim/pybullet_camera.py)
-    ise BİRİNCİSİNDEN. Ayrışırlarsa kamera modelde bir yerde, çarpışma
-    gövdesi başka yerde olur ve HİÇBİR ŞEY PATLAMAZ: el-göz kalibrasyonu
-    kendi içinde tutarlı ama gerçek montajla ilgisiz bir sayıyı doğrular,
-    braket boşluk ölçümleri var olmayan bir geometriyi ölçer.
+    The bracket is now a link of the URDF (kinematics/generate_urdf.py) and takes its
+    position from the second; the code computing the camera pose
+    (sim/pybullet_camera.py) takes it from the first. If they drift apart the camera
+    is in one place in the model and the collision body in another, and nothing blows
+    up: the hand-eye calibration verifies a number that is consistent in itself and
+    unrelated to the real mounting, and the bracket clearance measurements measure a
+    geometry that does not exist.
 
-    y ve z bileşenleri de bağlanıyor: braket alet ekseninin YANINDADIR
-    (yalnız +x) ve flanş YÜZÜNDEDİR (z=0). Üretici bu düzeni varsayarak
-    eklem başlangıcını [yaricap, 0, 0] yazıyor.
+    The y and z components are tied too: the bracket is beside the tool axis (+x
+    only) and on the flange face (z=0). The generator assumes this arrangement when
+    writing the joint origin as [radius, 0, 0].
     """
     offset = settings.get(cell_cfg, "camera.on_tip.offset_in_flange_frame")
     position = [float(v) for v in settings.get(offset, "position_m")]
@@ -258,14 +259,14 @@ def test_bracket_radius_matches_urdf_and_camera_offset(
 def test_camera_setback_consistent_with_tool_length(
     cell_cfg: dict, design_cfg: dict
 ) -> None:
-    """`axial_setback_m`, aletin TCP ofseti kadar olmalı.
+    """`axial_setback_m` must equal the TCP offset of the tool.
 
-    Kamera flanş yüzündedir (yukarıdaki test), alet ise flanştan
-    `tip_offset.position_m[2]` kadar ileri uzanır — yani kamera TCP'nin tam o
-    kadar gerisindedir. Tasarım türetmesi (app/derive_design.py, tcp_bulutu)
-    tarama noktalarını bu sayıyla yerleştiriyor: ayrışırsa kol tarama pozunda
-    plakaya yanlış mesafeden bakar ve ÖLÇEK kayar — §3'ün bütün mm/piksel
-    sayıları sessizce yanlış olur.
+    The camera is on the flange face (the test above) and the tool extends
+    `tip_offset.position_m[2]` forward of the flange, so the camera is exactly that
+    far behind the TCP. The design derivation (app/derive_design.py, tcp_cloud)
+    places the scan points with this number: if they drift apart the arm looks at the
+    plate from the wrong distance at the scan pose and the scale shifts, so all the
+    mm/pixel numbers of §3 are silently wrong.
     """
     tool_cfg = settings.load(str(settings.get(cell_cfg, "tool.definition_file")))
     tool_length = float(settings.get(tool_cfg, "tool.tip_offset.position_m")[2])

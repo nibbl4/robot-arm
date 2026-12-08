@@ -1,12 +1,12 @@
-"""Piksel ile dünya koordinatı arasındaki çevrimin testleri.
+"""Tests of the conversion between pixel and world coordinates.
 
-Buradaki asıl soru şu: sanal kameranın **ürettiği görüntü** ile bizim
-**projeksiyon modelimiz** aynı kamerayı mı anlatıyor? İkisi ayrışırsa dedektör
-deliği doğru bulur ama yanlış yere gönderir; hata görüntü kodunda aranır ve
-haftalar kaybedilir.
+The real question here is: do the image the virtual camera produces and our
+projection model describe the same camera? If they diverge, the detector finds the
+hole correctly but sends the arm to the wrong place; the fault is searched for in
+the vision code and weeks are lost.
 
-Ölçüt milimetredir: sapmalar sayı olarak üretilir, "tuttu galiba" denmez
-(PROJE.md §3).
+The criterion is millimetres: errors are produced as numbers, nobody says "it
+seems to fit" (PROJE.md §3).
 """
 
 from __future__ import annotations
@@ -23,20 +23,21 @@ from driver.base import Pose, RobotDriver
 from vision import projection
 from vision.projection import ProjectionError
 
-# BU DOSYA AĞIR: PyBullet bağlantısı kuruyor ve/veya kare render ediyor
-# (Faz 18 PR 6g). `pytest -m "not agir"` ile dışarıda bırakılabilir.
+# This file is heavy: it opens a PyBullet connection and/or renders frames
+# (phase 18 PR 6g). It can be left out with `pytest -m "not heavy"`.
 pytestmark = pytest.mark.heavy
 
 
 
-# Projeksiyon zincirinin kendi içindeki tutarlılığı için eşik. Gerçek ölçüm
-# hedefi (§3) milimetre mertebesinde; buradaki çevrim onun yanında ihmal
-# edilebilir kalmalıdır.
+# Threshold for the internal consistency of the projection chain. The real
+# measurement target (§3) is of millimetre order; the round trip here must stay
+# negligible beside it.
 _ROUND_TRIP_THRESHOLD_M = 1e-9
 
-# Render ile modelin uyuşma eşiği. Ölçülen: du = 0.00, dv = +0.01 piksel,
-# örnek başına dağılım 0.07 piksel (120 örnek, üç tarama pozu). Eşik bunun
-# yedi katı; gerçek bir model hatası tek pikselin katları mertebesinde olur.
+# Agreement threshold between render and model. Measured: du = 0.00, dv = +0.01
+# pixels, spread per sample 0.07 pixels (120 samples, three scan poses). The
+# threshold is seven times that; a real model error would be of the order of whole
+# pixels.
 _RENDER_THRESHOLD_PX = 0.5
 
 
@@ -47,10 +48,10 @@ def robot_cfg() -> dict:
 
 @pytest.fixture(scope="module")
 def cell_cfg(cell_setting) -> dict:
-    """Sabit kamera modunda, penceresiz hücre ayarı.
+    """Windowless cell setting in fixed camera mode.
 
-    Sabit kamera seçilir çünkü projeksiyon modelinin doğruluğu kolun nerede
-    durduğundan bağımsız olmalıdır; uçtaki kamera aynı matematiği kullanır.
+    The fixed camera is chosen because the accuracy of the projection model must be
+    independent of where the arm is; the camera on the arm uses the same mathematics.
     """
     cfg = cell_setting()
     cfg["camera"]["mode"] = "fixed"
@@ -59,7 +60,7 @@ def cell_cfg(cell_setting) -> dict:
 
 @pytest.fixture
 def scene_and_camera(robot_cfg: dict, cell_cfg: dict):
-    """Parçası yerleştirilmiş bir sahne ve ona bakan kamera."""
+    """A scene with its part placed and a camera looking at it."""
     arm: RobotDriver = factory.make_robot_driver(robot_cfg, cell_cfg)
     arm.connect()
     part_scene = factory.make_part_scene(cell_cfg, arm)
@@ -75,12 +76,12 @@ def scene_and_camera(robot_cfg: dict, cell_cfg: dict):
 
 @pytest.fixture
 def scan_scene(robot_cfg: dict, cell_cfg: dict):
-    """Uçtaki kamera, ayardaki ilk tarama pozunda; parça yerleştirilmiş.
+    """Camera on the arm, at the first scan pose in settings; part placed.
 
-    Dedektörün gerçekten çalıştığı koşul budur: kol tarama pozuna gider,
-    kamera oradan bakar. Sabit kamera bu ölçüm için kullanılamıyor çünkü park
-    duruşundaki kol onun görüş hattında duruyor ve gölgesi deliklerin üstüne
-    düşerek koyu lekeyi büyütüyor.
+    This is the condition the detector really works in: the arm goes to the scan pose
+    and the camera looks from there. The fixed camera cannot be used for this
+    measurement because the arm in its park posture stands in its line of sight and
+    its shadow falls on the holes, enlarging the dark blob.
     """
     cfg = copy.deepcopy(cell_cfg)
     cfg["camera"]["mode"] = "on_tip"
@@ -91,8 +92,8 @@ def scan_scene(robot_cfg: dict, cell_cfg: dict):
     camera.connect()
     part_scene = factory.make_part_scene(cfg, arm)
 
-    # Tarama pozuna başlangıç duruşundan gidilir: ters kinematik yerel bir
-    # çözücüdür ve mevcut eklem durumundan tohumlanır (cell.yaml'daki not).
+    # The scan pose is approached from the start posture: inverse kinematics is a
+    # local solver and is seeded from the current joint state (the note in cell.yaml).
     arm.move_joints(settings.get(robot_cfg, "robot.start_joint_angles_rad"))
     while not arm.is_done():
         pass
@@ -108,14 +109,14 @@ def scan_scene(robot_cfg: dict, cell_cfg: dict):
     arm.disconnect()
 
 
-# --- modelin kendi tutarlılığı -------------------------------------------
+# --- self consistency of the model ---------------------------------------
 
 
 def test_round_trip_gives_same_point(scene_and_camera) -> None:
-    """Dünya -> piksel -> dünya çevrimi başladığı noktaya döner.
+    """The world -> pixel -> world round trip returns to where it started.
 
-    Deliklerin gerçek konumları kullanılır; yani test, ölçümde kullanılacak
-    noktaların tam olarak o noktalar olduğunu da doğrular.
+    The true positions of the holes are used; so the test also verifies that the points
+    to be used in measurement are exactly those points.
     """
     part_scene, camera = scene_and_camera
     intrinsics = camera.intrinsics_of()
@@ -133,7 +134,7 @@ def test_round_trip_gives_same_point(scene_and_camera) -> None:
 
 
 def test_center_pixel_on_optical_axis(scene_and_camera) -> None:
-    """Görüntü merkezinden çıkan ışın, kameranın bakış ekseniyle aynıdır."""
+    """The ray leaving the image centre is the viewing axis of the camera."""
     _, camera = scene_and_camera
     intrinsics = camera.intrinsics_of()
     direction = projection.pixel_ray(intrinsics, (intrinsics.cx, intrinsics.cy))
@@ -141,7 +142,7 @@ def test_center_pixel_on_optical_axis(scene_and_camera) -> None:
 
 
 def test_down_looking_camera_center_lands_below(scene_and_camera) -> None:
-    """Dik bakan kamerada görüntü merkezi, kameranın tam altındaki noktadır."""
+    """With a camera looking straight down, the image centre is the point right below it."""
     part_scene, camera = scene_and_camera
     intrinsics = camera.intrinsics_of()
     camera_pose_in_world = camera.get_pose_in_world()
@@ -150,14 +151,15 @@ def test_down_looking_camera_center_lands_below(scene_and_camera) -> None:
     point = projection.project_to_plane(
         intrinsics, camera_pose_in_world, (intrinsics.cx, intrinsics.cy), plane_z
     )
-    # Eşik mikron mertebesinde: kameranın rpy=pi yönelimi çift duyarlıkta tam
-    # olarak birim kuaterniyona oturmaz, geriye nanometrelik artık kalır.
+    # The threshold is of micron order: the rpy=pi orientation of the camera does not
+    # settle exactly onto a unit quaternion in double precision, leaving a nanometre
+    # residual.
     assert np.allclose(point[:2], camera_pose_in_world.position_m[:2], atol=1e-6)
     assert math.isclose(point[2], plane_z, abs_tol=1e-12)
 
 
 def test_plane_behind_camera_raises(scene_and_camera) -> None:
-    """Sessizce uçuk bir koordinat dönmez; hata yükseltilir."""
+    """No wild coordinate is returned silently; an error is raised."""
     _, camera = scene_and_camera
     intrinsics = camera.intrinsics_of()
     camera_pose_in_world = camera.get_pose_in_world()
@@ -183,20 +185,20 @@ def test_point_behind_camera_cannot_be_projected(scene_and_camera) -> None:
         projection.project_to_pixel(intrinsics, camera_pose_in_world, behind)
 
 
-# --- model ile render'ın uyuşması ----------------------------------------
+# --- agreement of model and render ---------------------------------------
 
 
 def test_intrinsics_match_render_matrix(cell_cfg: dict, scene_and_camera) -> None:
-    """İç parametrelerimiz, render'ın gerçekten kullandığı izdüşüm matrisini anlatıyor mu?
+    """Do our intrinsics describe the projection matrix the render really uses?
 
-    Bu, projeksiyon zincirinin en kritik halkasıdır. fx'i görüş açısından biz
-    hesaplıyoruz, görüntüyü ise Bullet kendi matrisiyle üretiyor; ikisi
-    ayrışırsa dedektör deliği doğru bulur ama yanlış yere gönderir ve hata
-    görüntü kodunda aranır.
+    This is the most critical link of the projection chain. We compute fx from the
+    field of view, while Bullet produces the image with its own matrix; if the two
+    diverge, the detector finds the hole correctly but sends the arm to the wrong
+    place, and the fault is searched for in the vision code.
 
-    Karşılaştırma render'a değil doğrudan matrise bakar: aydınlatma, gölge ve
-    delik geometrisi işin içine girmediği için sonuç kesindir.
-    OpenGL izdüşüm matrisinde P[0][0] = 2*fx/genislik, P[1][1] = 2*fy/yukseklik.
+    The comparison looks not at the render but directly at the matrix: with lighting,
+    shadow and hole geometry out of the picture, the result is exact. In the OpenGL
+    projection matrix P[0][0] = 2*fx/width and P[1][1] = 2*fy/height.
     """
     _, camera = scene_and_camera
     intrinsics = camera.intrinsics_of()
@@ -212,9 +214,9 @@ def test_intrinsics_match_render_matrix(cell_cfg: dict, scene_and_camera) -> Non
 
     assert math.isclose(intrinsics.fx, (intrinsics.width / 2.0) * matrix[0, 0], abs_tol=1e-3)
     assert math.isclose(intrinsics.fy, (intrinsics.height / 2.0) * matrix[1, 1], abs_tol=1e-3)
-    # Asal nokta: görüntü merkezi artı ayardaki ölçülmüş kayma. Bullet ideal
-    # pinhole üretir (eğrilik yok) ama döndürdüğü görüntünün satır düzeni
-    # dikeyde bir piksel kayıktır; kayma cell.yaml'da ölçülmüş olarak durur.
+    # Principal point: image centre plus the measured shift in settings. Bullet
+    # produces an ideal pinhole (no distortion), but the row layout of the image it
+    # returns is off by one pixel vertically; the shift stands measured in cell.yaml.
     offset_u, offset_v = settings.get(cell_cfg, "camera.principal_point_offset_px")
     assert math.isclose(intrinsics.cx, intrinsics.width / 2.0 + offset_u)
     assert math.isclose(intrinsics.cy, intrinsics.height / 2.0 + offset_v)
@@ -222,17 +224,17 @@ def test_intrinsics_match_render_matrix(cell_cfg: dict, scene_and_camera) -> Non
 
 
 def test_holes_appear_where_model_says(scan_scene) -> None:
-    """Model, deliği görüntüde gerçekten deliğin olduğu yere koyuyor mu?
+    """Does the model put the hole where the hole really is in the image?
 
-    Bir öncekinin aksine bu test render'a bakar; zincirin tamamını sınar.
-    Bu testin gevşek olmaya hakkı yok: ölçülen uyuşma 0.01 piksel.
+    Unlike the previous one this test looks at the render; it tests the whole chain.
+    This test has no right to be loose: the measured agreement is 0.01 pixels.
 
-    Bu eşik bir kez ihlal edildi ve gerçek bir hata çıktı. Render, modele göre
-    dikeyde tam bir piksel kayıktı (du = 0.00, dv = -0.99); sebep OpenGL'in
-    alttan-yukarı satır düzenini çevirirken oluşan birden-kaymaydı. Ölçülen
-    kayma cell.yaml'a asal nokta düzeltmesi olarak yazıldı. Bu test o
-    düzeltmenin bekçisidir: kamera uygulaması ya da oluşturucu değişip kayma
-    geri gelirse burada yakalanır.
+    This threshold was violated once and a real bug came out. The render was exactly
+    one pixel off vertically from the model (du = 0.00, dv = -0.99); the cause was an
+    off by one while flipping OpenGL's bottom up row layout. The measured shift was
+    written into cell.yaml as a principal point correction. This test is the guard of
+    that correction: if the camera implementation or the renderer changes and the
+    shift comes back, it is caught here.
     """
     part_scene, camera = scan_scene
     intrinsics = camera.intrinsics_of()
@@ -257,11 +259,12 @@ def test_holes_appear_where_model_says(scan_scene) -> None:
 
 
 def test_hole_diameter_in_image_as_expected(scene_and_camera) -> None:
-    """Ölçek doğru mu: 12 mm'lik delik görüntüde kaç piksel?
+    """Is the scale right: how many pixels is a 12 mm hole in the image?
 
-    Delik ağzının iki kenarı dünya koordinatında piksele düşürülür ve aradaki
-    uzaklık, ölçekten beklenen çapla karşılaştırılır. fx ile fy birbirinden
-    ayrışsaydı (görüş açısı/en-boy oranı hatası) bu test tutmazdı.
+    The two edges of the hole mouth are dropped from world coordinates to pixels and
+    the distance between them is compared with the diameter expected from the scale. If
+    fx and fy had drifted apart (an error in field of view or aspect ratio), this test
+    would fail.
     """
     part_scene, camera = scene_and_camera
     intrinsics = camera.intrinsics_of()
@@ -283,13 +286,13 @@ def test_hole_diameter_in_image_as_expected(scene_and_camera) -> None:
 
     measured_px = math.dist(left_side, right_side)
     expected_px = hole.diameter_m / scale_m
-    # Delik görüntü merkezinde değil; perspektif yüzünden birkaç yüzde sapma
-    # olağandır. Ölçek hatası bunun kat kat üstünde olurdu.
+    # The hole is not at the image centre; because of perspective a few percent of
+    # deviation is normal. A scale error would be many times that.
     assert math.isclose(measured_px, expected_px, rel_tol=0.05)
 
 
 def test_true_part_pose_visible_in_image(scene_and_camera) -> None:
-    """Parça kameranın görüş alanında; yoksa dedektör testleri anlamsız olur."""
+    """The part is in the camera's field of view; otherwise the detector tests are meaningless."""
     part_scene, camera = scene_and_camera
     intrinsics = camera.intrinsics_of()
     camera_pose_in_world = camera.get_pose_in_world()
@@ -307,15 +310,15 @@ def _dark_blob_center(
     center_pixel: tuple[float, float],
     radius_pixels: float,
 ) -> tuple[float, float]:
-    """Verilen pencerede koyu lekenin ağırlık merkezini bulur.
+    """Finds the centroid of the dark blob in the given window.
 
-    Önce eşikleme yapılır, sonra eşiği geçen piksellerin merkezi alınır.
-    Doğrudan koyuluk ağırlığı kullanılmaz: plaka yüzeyindeki aydınlatma
-    gradyanı ağırlık merkezini karanlık tarafa çeker ve pencere büyüdükçe
-    sapma büyür — ölçerek görüldü.
+    First threshold, then take the centre of the pixels past the threshold. Darkness
+    weighting is not used directly: the lighting gradient on the plate surface pulls
+    the centroid towards the dark side, and the error grows as the window grows; seen
+    by measuring.
 
-    Pencere delik yarıçapı kadardır; komşu delikler (en yakını 43 piksel öte)
-    içeri girmez.
+    The window is as large as the hole radius; neighbouring holes (the nearest 43
+    pixels away) do not get in.
     """
     radius = max(2, int(math.ceil(radius_pixels)))
     u_mid, v_mid = int(round(center_pixel[0])), int(round(center_pixel[1]))
@@ -335,25 +338,26 @@ def _dark_blob_center(
     )
 
 
-# --- mercek distorsiyonu -------------------------------------------------
+# --- lens distortion -----------------------------------------------------
 #
-# Simülasyonun kamerası ideal, katsayıları sıfır. Gerçek mercekte sıfır
-# olmayacak ve düzeltme yapılmazsa hata bütçeyi tek başına yer (PROJE.md §3).
-# Buradaki testler modelin gerçek kameraya HAZIR olduğunu sınar; simülasyon
-# sayılarının değişmediğini ise sıfır katsayı testi güvenceye alır.
+# The simulation's camera is ideal with zero coefficients. On a real lens they will
+# not be zero, and without correction the error eats the budget on its own
+# (PROJE.md §3). The tests here check that the model is ready for a real camera,
+# while the zero coefficient test guarantees that the simulation numbers did not
+# change.
 
-# Sıradan bir USB kameranın mertebesi. Uydurma değil: k1 = -0.10'da kare
-# köşesindeki kayma analitik olarak 30.1 piksel çıkıyor, ölçülen 29.8.
+# The order of an ordinary USB camera. Not made up: with k1 = -0.10 the shift at
+# the frame corner comes out analytically as 30.1 pixels, measured 29.8.
 _TYPICAL_DISTORTION = (-0.10, 0.02, 0.001, -0.001, 0.0)
 
-# Ölçülen en kötü gidiş-dönüş hatası _TIPIK_DISTORSIYON ile 0.00065 piksel
-# (görüntü boyunca 16x12 ızgara). Eşik bunun ~15 katı: ters çevrim
-# cv2.undistortPoints ile iteratiftir, kapalı form değildir.
+# Worst measured round trip error with _TYPICAL_DISTORTION: 0.00065 pixels (a
+# 16x12 grid over the image). The threshold is ~15 times that: the inverse in
+# cv2.undistortPoints is iterative, not closed form.
 _DISTORTED_ROUND_TRIP_THRESHOLD_PX = 0.01
 
 
 def _intrinsics(distortion) -> "object":
-    """Sahneden bağımsız, elle kurulmuş kamera — katsayı serbestçe değişsin."""
+    """Hand built camera independent of the scene, so the coefficient can vary freely."""
     from driver.camera import Intrinsics
 
     return Intrinsics(
@@ -363,11 +367,11 @@ def _intrinsics(distortion) -> "object":
 
 
 def test_zero_distortion_is_ideal_pinhole() -> None:
-    """Katsayılar sıfırken ışın, ideal pinhole formülünün ta kendisidir.
+    """With zero coefficients the ray is exactly the ideal pinhole formula.
 
-    Simülasyonun bütün ölçümleri buna dayanıyor: distorsiyon düzeltmesi
-    eklendiğinde sim sayıları kaymamalıydı ve kaymadı. Bu test o güvenceyi
-    kalıcı kılar.
+    All simulation measurements rest on this: when distortion correction was added the
+    sim numbers should not have moved, and they did not. This test makes that
+    guarantee permanent.
     """
     intrinsics = _intrinsics((0.0,) * 5)
     for u, v in ((320.0, 240.0), (0.0, 0.0), (639.0, 479.0), (123.4, 456.7)):
@@ -379,24 +383,24 @@ def test_zero_distortion_is_ideal_pinhole() -> None:
 
 
 def test_distortion_really_shifts_ray() -> None:
-    """Düzeltme sessizce atlanmıyor — büyüklüğü sabitlenir.
+    """The correction is not silently skipped: its size is pinned.
 
-    Bu test gidiş-dönüş testinin kör noktasını kapatır: iki fonksiyon da
-    distorsiyonu yok sayarsa gidiş-dönüş yine kusursuz çıkar ve hata
-    fark edilmez. Burada ölçülen şey mutlak kaymadır.
+    This test closes the blind spot of the round trip test: if both functions ignore
+    distortion, the round trip still comes out perfect and the error goes unnoticed.
+    What is measured here is the absolute shift.
     """
     ideal = _intrinsics((0.0,) * 5)
     distorted = _intrinsics((-0.10, 0.0, 0.0, 0.0, 0.0))
 
-    # Optik merkezde radyal distorsiyon tanımı gereği sıfırdır.
+    # At the optical centre radial distortion is zero by definition.
     center_difference = projection.angle_distance_rad(
         projection.pixel_ray(ideal, (ideal.cx, ideal.cy)),
         projection.pixel_ray(distorted, (distorted.cx, distorted.cy)),
     )
     assert center_difference < 1e-12
 
-    # Köşede ölçülen: 47.1 mrad. Mertebesi sabitlenir; tam değer cv2'nin
-    # ters çevrim toleransına bağlıdır.
+    # Measured at the corner: 47.1 mrad. The order of magnitude is pinned; the exact
+    # value depends on the tolerance of cv2's inverse.
     corner_difference = projection.angle_distance_rad(
         projection.pixel_ray(ideal, (639.0, 479.0)),
         projection.pixel_ray(distorted, (639.0, 479.0)),
@@ -405,10 +409,10 @@ def test_distortion_really_shifts_ray() -> None:
 
 
 def test_distorted_round_trip_gives_same_point() -> None:
-    """Sıfır olmayan katsayılarla ileri ve ters model aynı kamerayı anlatıyor.
+    """With non zero coefficients the forward and inverse models describe the same camera.
 
-    Bugüne kadarki gidiş-dönüş testi distorsiyona kördü: katsayı verilse de
-    geçmeye devam ederdi, çünkü model onları hiç kullanmıyordu.
+    The earlier round trip test was blind to distortion: it would keep passing even
+    with coefficients given, because the model did not use them at all.
     """
     intrinsics = _intrinsics(_TYPICAL_DISTORTION)
     camera_pose_in_world = Pose.from_rpy([0.0, 0.0, 0.40], [math.pi, 0.0, 0.0])

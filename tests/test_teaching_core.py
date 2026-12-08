@@ -1,13 +1,14 @@
-"""Öğretme çekirdeğinin testleri — skills/teaching.py.
+"""Tests of the teaching core: skills/teaching.py.
 
-Buradaki testler RENDER ETMEZ ve SİMÜLATÖR KURMAZ: sınanan şey ölçüm değil,
-KARAR yollarıdır — hangi sonuç kabul edilir, hangisi reddedilir, ret kim
-tarafından loglanır, ölçüm dosya yazar mı. `tests/test_panel.py`'nin kalıbı
-budur ve aynı sebeple: çekirdek sunumdan bağımsız olduğu için sahte bir
-bağlam yazmak kolaydır, ve bunun kolay olması bağımsızlığın kanıtıdır.
+The tests here do not render and build no simulator: what is tested is not
+measurement but the decision paths: which result is accepted, which rejected, who
+logs the rejection, whether measuring writes a file. This is the pattern of
+`tests/test_panel.py` and for the same reason: since the core is independent of
+presentation, writing a fake context is easy, and that it is easy is the evidence of
+the independence.
 
-Ölçümün kendisinin doğruluğu (delik konumları gerçeğe ne kadar yakın)
-tests/test_teaching.py'nin işidir ve orada gerçek sahneyle koşulur.
+The accuracy of the measurement itself (how close the hole positions are to the
+truth) is the job of tests/test_teaching.py, where it runs with the real scene.
 """
 
 from __future__ import annotations
@@ -27,12 +28,12 @@ from vision import teaching as teaching_logic
 
 
 def _always_ok(cell, scan_pose) -> str:
-    """Kol her poza gidebiliyor. `tarama_pozuna_git` SEBEP döner, bool değil."""
+    """The arm can go to every pose. `go_to_scan_pose` returns a reason, not a bool."""
     return REASON_OK
 
 
 def _always_fail(cell, scan_pose) -> str:
-    """Kol hiçbir poza gidemiyor — ARIZA (operatör durdurması değil)."""
+    """The arm cannot go to any pose: a fault (not an operator stop)."""
     return REASON_DRIVER_ERROR
 
 
@@ -85,11 +86,10 @@ def _raw(holes, max_spread_m: float = 0.0) -> teaching_logic.TeachingResult:
 
 
 class FakeCell:
-    """`olc`'un ihtiyaç duyduğu tek şey ayar sözlükleridir.
+    """All `measure` needs are the settings dictionaries.
 
-    Kol/kamera/dedektör yalnız `turlari_topla` içinde kullanılır ve o
-    fonksiyon testlerde yerine konuyor — böylece karar yolları render
-    olmadan sınanabiliyor.
+    Arm, camera and detector are used only inside `collect_rounds`, and that function
+    is replaced in the tests, so the decision paths can be tested without rendering.
     """
 
     def __init__(self, vision_cfg: dict, gate=None) -> None:
@@ -98,20 +98,20 @@ class FakeCell:
         self.arm = None
         self.camera = None
         self.detector = None
-        # Gerçek `Hucre` kapı verilmezse `OtomatikKapi` takıyor
-        # (skills/cell.py); sahtesi de takmalı, yoksa test gerçek
-        # hücrenin varsayılanını sınamamış olur.
+        # The real `Cell` fits an `AutoGate` when no gate is given
+        # (skills/cell.py); the fake must too, otherwise the test has not
+        # tested the default of the real cell.
         self.gate = gate if gate is not None else AutoGate()
 
 
-# --- beyan ---------------------------------------------------------------
+# --- declaration ---------------------------------------------------------
 
 
 def test_declaration_from_dict_matches_command_line(declaration) -> None:
-    """Komut satırının sözlüğü ile tipli Beyan aynı şeyi anlatmalı.
+    """The command line dictionary and the typed Declaration must say the same thing.
 
-    İki biçimin ayrışması sessiz bir arıza olurdu: arayüz bir şey, komut
-    satırı başka bir şey öğretirdi.
+    The two forms drifting apart would be a silent fault: the interface would teach one
+    thing and the command line another.
     """
     mapping = {
         "size_m": [0.12, 0.08, 0.006],
@@ -127,10 +127,10 @@ def test_declaration_from_dict_matches_command_line(declaration) -> None:
 
 
 def test_unknown_feed_direction_leaves_yaw_none() -> None:
-    """`--no-yaw-range` None üretir; boş listeye dönüşmemeli.
+    """`--no-yaw-range` produces None; it must not turn into an empty list.
 
-    None ile [] farklıdır: None "bilinmiyor", [] "hiçbir yönelim kabul
-    edilmiyor" demektir ve ikincisi her plakayı reddederdi.
+    None and [] differ: None means "unknown", [] means "no orientation is accepted",
+    and the second would reject every plate.
     """
     mapping = {
         "size_m": [0.1, 0.1, 0.006],
@@ -144,16 +144,16 @@ def test_unknown_feed_direction_leaves_yaw_none() -> None:
 
 
 def test_temporary_recipe_has_empty_hole_list(declaration) -> None:
-    """Öğretme sıfır delikle başlar — bulacağı şey odur."""
+    """Teaching starts with zero holes: that is what it is going to find."""
     recipe = core.temporary_recipe(declaration)
     assert recipe["part"]["holes"]["extra_holes"] == []
     assert recipe["part"]["holes"]["grid"] is None
-    # Dedektörün okuduğu dört alan beyandan gelmeli.
+    # The four fields the detector reads must come from the declaration.
     assert recipe["part"]["body"]["size_m"] == [0.12, 0.08, 0.006]
     assert recipe["part"]["holes"]["diameter_m"] == 0.012
 
 
-# --- kabul kararı --------------------------------------------------------
+# --- acceptance decision -------------------------------------------------
 
 
 def test_missing_plate_rejects_measurement(monkeypatch, vision_cfg, declaration) -> None:
@@ -166,12 +166,12 @@ def test_missing_plate_rejects_measurement(monkeypatch, vision_cfg, declaration)
 
     assert not result.accepted
     assert result.reason == teaching_logic.REASON_NO_PLATE
-    # Eşiğe hiç gelmedi: reddi çağıran loglamalı, çekirdek değil.
+    # It never reached the threshold: the caller must log the rejection, not the core.
     assert not result.rejected_by_threshold
 
 
 def test_spread_over_threshold_blocks_recipe(monkeypatch, vision_cfg, declaration) -> None:
-    """Kötü bir öğretmeyi dosyaya yazmak hatayı sonraki koşulara bulaştırır."""
+    """Writing a bad teaching to a file spreads the error into later runs."""
     limit_mm = float(settings.get(vision_cfg, "teaching.thresholds.max_spread_mm"))
     excess_m = (limit_mm + 1.0) / 1000.0
 
@@ -192,7 +192,7 @@ def test_spread_over_threshold_blocks_recipe(monkeypatch, vision_cfg, declaratio
     result = core.measure(FakeCell(vision_cfg), declaration)
     assert not result.accepted
     assert result.reason == teaching_logic.REASON_SPREAD_TOO_LARGE
-    # Eşik reddini çekirdek logladı; çağıran ikinci kez loglamamalı.
+    # The core logged the threshold rejection; the caller must not log it a second time.
     assert result.rejected_by_threshold
 
 
@@ -230,10 +230,10 @@ def test_plate_outside_yaw_range_rejects(monkeypatch, vision_cfg, declaration) -
 
 
 def test_diameter_warning_does_not_block_acceptance(monkeypatch, vision_cfg, declaration) -> None:
-    """Çap ölçümü alan tabanlıdır ve gölge onu şişirir — uyarır, reddetmez.
+    """The diameter measurement is area based and shadow inflates it: it warns, it does not reject.
 
-    Tarife yine operatörün kumpas değeri girer; ölçülen çap yalnız çapraz
-    kontroldür (config/vision.yaml'da ölçülmüş sistematik %11 şişme).
+    The operator's caliper value goes into the recipe anyway; the measured diameter is
+    only a cross check (the systematic 11% inflation measured in config/vision.yaml).
     """
     limit_mm = float(settings.get(vision_cfg, "teaching.thresholds.max_diameter_difference_mm"))
     outlier_diameter_m = declaration.diameter_m + (limit_mm + 1.0) / 1000.0
@@ -258,14 +258,14 @@ def test_diameter_warning_does_not_block_acceptance(monkeypatch, vision_cfg, dec
     assert result.max_diameter_difference_mm(declaration) > limit_mm
 
 
-# --- ölçüm yazmaz --------------------------------------------------------
+# --- measuring does not write ---------------------------------------------
 
 
 def test_measurement_writes_no_file(monkeypatch, vision_cfg, declaration, tmp_path) -> None:
-    """`olc` ile `yaz` ayrı çağrılar: araya operatörün ONAYI girecek (Faz 17).
+    """`measure` and `write` are separate calls: the operator's approval goes in between (phase 17).
 
-    Tek bir `ogret()` çağrısı olsaydı onaya yer kalmaz, ölçüm doğrudan
-    referans hâline gelirdi.
+    With a single `teach()` call there would be no room for approval and the measurement
+    would become the reference directly.
     """
     monkeypatch.setattr(
         core,
@@ -286,7 +286,7 @@ def test_measurement_writes_no_file(monkeypatch, vision_cfg, declaration, tmp_pa
     assert result.accepted
     assert list(tmp_path.rglob("*.yaml")) == [], "measuring must not write anything"
 
-    # Yazmak ayrı bir karar ve ayrı bir çağrı.
+    # Writing is a separate decision and a separate call.
     path = core.write(
         core.output_path(declaration.name), core.to_recipe(declaration, result), result.teaching
     )
@@ -294,14 +294,14 @@ def test_measurement_writes_no_file(monkeypatch, vision_cfg, declaration, tmp_pa
     assert path == tmp_path / "parts" / "plate_test.yaml"
 
 
-# --- ilerleme bildirimi --------------------------------------------------
+# --- progress reporting --------------------------------------------------
 
 
 def test_progress_reported_for_every_pose_and_frame(monkeypatch, vision_cfg) -> None:
-    """Arayüz ölçüm sırasında donmamalı; tek kanca bu geri çağrıdır.
+    """The interface must not freeze during measurement; this callback is the only hook.
 
-    Ölçüm üç poza gidip poz başına birkaç kare alıyor (~7 s). Geri çağrı saf
-    Python'dur — çekirdek Qt tanımaz.
+    The measurement goes to three poses and takes a few frames per pose (~7 s). The
+    callback is pure Python: the core does not know Qt.
     """
     vision_cfg["teaching"]["frames_per_pose"] = 2
 
@@ -310,9 +310,9 @@ def test_progress_reported_for_every_pose_and_frame(monkeypatch, vision_cfg) -> 
             return None
 
         def capture_frame(self):
-            # `Gozlem` karenin RENK dizisini taşıyor (ölçüm düştüğünde
-            # operatöre son kare gösterilebilsin diye), o yüzden sahte
-            # kamera da kare biçiminde bir şey üretmeli.
+            # `Observation` carries the colour array of the frame (so that the last frame
+            # can be shown to the operator when the measurement fails), so the fake camera
+            # has to produce something shaped like a frame too.
             return Frame(color=object(), depth_m=None, timestamp_s=0.0)
 
         def intrinsics_of(self):
@@ -349,20 +349,20 @@ def test_progress_reported_for_every_pose_and_frame(monkeypatch, vision_cfg) -> 
 
 
 def test_measurement_runs_without_progress_callback(monkeypatch, vision_cfg) -> None:
-    """Komut satırı geri çağrı vermez; None geçilmesi bir hata olmamalı."""
+    """The command line gives no callback; passing None must not be an error."""
     cell = FakeCell(vision_cfg)
     cell.cell_cfg = {"scan": {"poses": []}}
     rounds, poses, _reason = core.collect_rounds(cell)
     assert rounds == [] and poses == []
 
 
-# --- önizleme ve gözlemci (Faz 18 PR 4) ----------------------------------
+# --- preview and observer (phase 18 PR 4) --------------------------------
 
 
 def _fake_look_cell(
     vision_cfg: dict, pose_names=("pose_a", "pose_b"), gate=None
 ):
-    """Kolu ve kamerayı taklit eden, render etmeyen hücre."""
+    """A cell imitating arm and camera, without rendering."""
 
     class FakeCamera:
         def get_pose_in_world(self):
@@ -393,11 +393,11 @@ def _fake_look_cell(
 
 
 def test_observer_sees_every_frame(monkeypatch, vision_cfg) -> None:
-    """Ölçüm sırasında görülen HER kare gözlemciye düşmeli.
+    """Every frame seen during the measurement must reach the observer.
 
-    Kanca, ölçüm düştüğünde operatöre son kareyi gösterebilmek için var:
-    bugün ekranda yalnız "no_plate" yazıyor ve kadraj mı ışık mı beyan mı
-    yanlış söylenmiyor.
+    The hook exists so that the last frame can be shown to the operator when the
+    measurement fails: today the screen only says "no_plate", and it is not said whether
+    the framing, the light or the declaration is wrong.
     """
     vision_cfg["teaching"]["frames_per_pose"] = 3
     cell = _fake_look_cell(vision_cfg)
@@ -418,10 +418,10 @@ def test_observer_sees_every_frame(monkeypatch, vision_cfg) -> None:
 
 
 def test_measurement_without_observer_uses_same_path(monkeypatch, vision_cfg) -> None:
-    """Gözlemci verilmediğinde davranış BİREBİR eskisi gibi olmalı.
+    """Without an observer behaviour must be exactly as before.
 
-    Komut satırı hiçbir şey geçmiyor (app/teach.py); kanca oraya
-    sızsaydı aynı ölçüm iki yoldan farklı koşardı.
+    The command line passes nothing (app/teach.py); if the hook leaked there, the same
+    measurement would run differently by two routes.
     """
     vision_cfg["teaching"]["frames_per_pose"] = 2
     cell = _fake_look_cell(vision_cfg)
@@ -436,10 +436,11 @@ def test_measurement_without_observer_uses_same_path(monkeypatch, vision_cfg) ->
 
 
 def test_preview_pose_selected_by_name(monkeypatch, vision_cfg) -> None:
-    """Önizleme, ayarda ADI yazan poza gitmeli — listenin ilkine değil.
+    """The preview must go to the pose named in settings, not to the first of the list.
 
-    Pozların sırası bir gün değişirse önizleme sessizce başka bir açıdan
-    bakmaya başlar ve operatör ölçümün kullanacağı kadrajı gördüğünü sanır.
+    If the order of poses changes one day, the preview would silently start looking from
+    another angle and the operator would think they saw the framing the measurement will
+    use.
     """
     vision_cfg["teaching"]["preview_pose"] = "pose_b"
     cell = _fake_look_cell(vision_cfg)
@@ -459,7 +460,7 @@ def test_preview_pose_selected_by_name(monkeypatch, vision_cfg) -> None:
 
 
 def test_undefined_preview_pose_raises_settings_error(monkeypatch, vision_cfg) -> None:
-    """Ayarda olmayan poz adı sessizce ilk poza düşmemeli."""
+    """A pose name that is not in settings must not silently fall back to the first pose."""
     vision_cfg["teaching"]["preview_pose"] = "no_such_pose"
     cell = _fake_look_cell(vision_cfg)
 
@@ -470,10 +471,10 @@ def test_undefined_preview_pose_raises_settings_error(monkeypatch, vision_cfg) -
 
 
 def test_unreachable_preview_pose_is_not_silent(monkeypatch, vision_cfg) -> None:
-    """Kol poza gidemediyse önizleme boş kare döndürmemeli, HATA vermeli.
+    """If the arm could not reach the pose, the preview must raise, not return an empty frame.
 
-    Boş bir önizleme "kamera bir şey görmüyor" diye okunur; oysa sorun
-    kolun oraya hiç gitmemiş olmasıdır.
+    An empty preview reads as "the camera sees nothing", while the problem is that the
+    arm never went there.
     """
     vision_cfg["teaching"]["preview_pose"] = "pose_a"
     cell = _fake_look_cell(vision_cfg)
@@ -485,11 +486,12 @@ def test_unreachable_preview_pose_is_not_silent(monkeypatch, vision_cfg) -> None
 
 
 def test_refresh_detector_uses_new_declaration(monkeypatch, vision_cfg, declaration) -> None:
-    """Beyan değişince dedektör yeni ÖLÇÜLERLE kurulmalı.
+    """When the declaration changes, the detector must be rebuilt with the new sizes.
 
-    Uzun ömürlü ölçüm süreci bağlantıyı açık tutarken operatör ölçüleri
-    düzeltip yeniden önizliyor. Dedektör yenilenmezse önizleme bir önceki
-    beyanın aradığı şeyi gösterir ve operatör düzelttiğini sanır.
+    While the long lived measurement process keeps the connection open, the operator
+    corrects the sizes and previews again. If the detector is not refreshed, the preview
+    shows what the previous declaration looked for and the operator thinks they have
+    corrected it.
     """
     cell = FakeCell(vision_cfg)
     cell.cell_cfg = {}
@@ -513,20 +515,19 @@ def test_refresh_detector_uses_new_declaration(monkeypatch, vision_cfg, declarat
     ), "the detector was not built with the declared dimensions"
 
 
-# --- operatör durdurması (Faz 18 PR 5) -----------------------------------
+# --- operator stop (phase 18 PR 5) ---------------------------------------
 #
-# Öğretme hücresi bugüne kadar kapısız kuruluyordu (OtomatikKapi) ve 3 poz /
-# 12 kare / ~7 s boyunca operatörün durdurma tuşu yoktu. Tek çıkış süreci
-# terminate etmekti — PyBullet çağrısının ortasında SIGTERM ve ölen bağlantı.
+# Until now the teaching cell was built without a gate (AutoGate), and for 3 poses /
+# 12 frames / ~7 s the operator had no stop key. The only way out was to terminate the
+# process: SIGTERM in the middle of a PyBullet call and a dead connection.
 
 
 def test_stop_does_not_go_to_next_pose(monkeypatch, vision_cfg) -> None:
-    """Bu dosyadaki en kritik test: "Durdur" bütün poz döngüsünü kırmalı.
+    """The most critical test in this file: "Stop" must break the whole pose loop.
 
-    Poza gidilememesi bir ARIZADIR ve sıradaki poz denenir; operatörün
-    durdurması bir KARARDIR ve denenmez. İkisi aynı `False`'a indirgenseydi
-    "Durdur"a basan operatör kolun bir sonraki poza gitmesini izlerdi —
-    düğmenin yalan söylemesi.
+    Not reaching a pose is a fault and the next pose is tried; an operator stop is a
+    decision and it is not. Had both been reduced to the same `False`, an operator
+    pressing "Stop" would watch the arm go to the next pose: the button lying.
     """
     cell = _fake_look_cell(vision_cfg, pose_names=("pose_a", "pose_b", "pose_c"))
     visited: list[str] = []
@@ -545,7 +546,7 @@ def test_stop_does_not_go_to_next_pose(monkeypatch, vision_cfg) -> None:
 
 
 def test_unreachable_pose_tries_next_one(monkeypatch, vision_cfg) -> None:
-    """Arıza yolunun bugünkü davranışı KORUNUYOR — durdurmanın ikizi değil."""
+    """Today's behaviour on the fault path is preserved: it is not the twin of a stop."""
     cell = _fake_look_cell(vision_cfg, pose_names=("pose_a", "pose_b", "pose_c"))
     visited: list[str] = []
 
@@ -562,11 +563,11 @@ def test_unreachable_pose_tries_next_one(monkeypatch, vision_cfg) -> None:
 
 
 def test_stopped_measurement_does_not_say_no_plate(monkeypatch, vision_cfg, declaration) -> None:
-    """İlk pozda durdurulan ölçümde hiç plaka pozu toplanmamış olur.
+    """A measurement stopped at the first pose has collected no plate pose.
 
-    Sıra ters olsaydı operatöre kendi bastığı düğmenin sonucu "plaka
-    görülemedi" diye gösterilir, o da parçayı yeniden yerleştirmeye
-    çalışırdı.
+    In the reverse order, the result of the button the operator pressed themself would be
+    shown to them as "the plate could not be seen", and they would try to place the part
+    again.
     """
     cell = _fake_look_cell(vision_cfg)
     monkeypatch.setattr(
@@ -585,10 +586,10 @@ def test_stopped_measurement_does_not_say_no_plate(monkeypatch, vision_cfg, decl
 
 
 def test_teaching_cell_without_gate_behaves_as_before(vision_cfg) -> None:
-    """Kapı verilmeyen hücre `OtomatikKapi` takar ve HİÇ durdurmaz.
+    """A cell given no gate fits `AutoGate` and never stops.
 
-    §3'ün bütün rakamları bu yoldan koşuyor: komut satırı, senaryo ve
-    testler kapı geçmiyor. Kapı eklenirken bu yolun kıpırdamaması şart.
+    All the figures of §3 run this way: command line, scenario and tests pass no gate.
+    Adding the gate must not move this path.
     """
     from skills.cell import Cell
     from skills.gate import AutoGate
@@ -606,15 +607,15 @@ def test_teaching_cell_without_gate_behaves_as_before(vision_cfg) -> None:
     assert cell.gate.poll().value == "resume"
 
 
-# --- plaka boyu çapraz kontrolü (Faz 18 PR 5) ----------------------------
+# --- cross check of the plate size (phase 18 PR 5) -----------------------
 #
-# Boşluğu `ui/form.py:16-19` kendisi yazmıştı: çap için çapraz kontrol
-# var, plaka boyu için yoktu ve 0.12 yerine 12 yazılınca dedektör "plaka
-# bulunamadı" deyip sebebini söyleyemiyordu.
+# `ui/form.py` had written the gap itself: there is a cross check for the diameter,
+# there was none for the plate size, and when 12 was typed instead of 0.12 the
+# detector said "plate not found" and could not say why.
 
 
 def test_decimal_slip_caught(vision_cfg) -> None:
-    """Operatör 120 yerine 12 mm yazdı: tek teşhis edilebilir hata sınıfı."""
+    """The operator typed 12 mm instead of 120: the one class of error that can be diagnosed."""
     warning = core.cross_check_size(
         (0.012, 0.008, 0.006), (0.120, 0.080), vision_cfg
     )
@@ -624,7 +625,7 @@ def test_decimal_slip_caught(vision_cfg) -> None:
 
 
 def test_reverse_decimal_slip_caught(vision_cfg) -> None:
-    """12 mm'lik parçayı 120 mm diye beyan etmek de aynı hata."""
+    """Declaring a 12 mm part as 120 mm is the same error."""
     warning = core.cross_check_size(
         (0.120, 0.080, 0.006), (0.012, 0.008), vision_cfg
     )
@@ -634,8 +635,9 @@ def test_reverse_decimal_slip_caught(vision_cfg) -> None:
 
 
 def test_matching_declaration_rules_out_dimension(vision_cfg) -> None:
-    """Bu dal en az diğeri kadar değerli: beyanı eleyip operatörü kadraja
-    ve ışığa yolluyor."""
+    """This branch is at least as valuable as the other: it rules out the declaration and
+    sends the operator to the framing and the light.
+    """
     warning = core.cross_check_size(
         (0.120, 0.080, 0.006), (0.123, 0.082), vision_cfg
     )
@@ -643,12 +645,11 @@ def test_matching_declaration_rules_out_dimension(vision_cfg) -> None:
 
 
 def test_swapped_axis_order_not_an_error(vision_cfg) -> None:
-    """`minAreaRect`'in (genişlik, yükseklik) sırası konturun dönüşüne göre
-    değişir.
+    """The (width, height) order of `minAreaRect` changes with the rotation of the contour.
 
-    Sırayı olduğu gibi karşılaştırmak, doğru ölçüyü ama eksenleri ters
-    beyan eden operatöre VAR OLMAYAN bir hata gösterirdi. Parçanın hangi
-    kenarının X olduğu ayrı bir sorudur ve cevabı besleme yönü beyanıdır.
+    Comparing the order as it is would show an operator who declared the right size with
+    the axes swapped an error that does not exist. Which edge of the part is X is a
+    separate question, answered by the feed direction declaration.
     """
     flat = core.cross_check_size(
         (0.120, 0.080, 0.006), (0.120, 0.080), vision_cfg
@@ -662,7 +663,7 @@ def test_swapped_axis_order_not_an_error(vision_cfg) -> None:
 
 
 def test_unrelated_contour_says_mismatch(vision_cfg) -> None:
-    """Ne ondalık hatası ne de uyum: masada başka bir parça olabilir."""
+    """Neither a decimal error nor a match: there may be another part on the table."""
     warning = core.cross_check_size(
         (0.120, 0.080, 0.006), (0.300, 0.040), vision_cfg
     )
@@ -670,8 +671,9 @@ def test_unrelated_contour_says_mismatch(vision_cfg) -> None:
 
 
 def test_single_edge_tenfold_not_a_decimal_slip(vision_cfg) -> None:
-    """Ondalık hatası her iki kenarı birden kaydırır; tek kenarın on katı
-    olması yanlış parça ya da yanlış ölçüm demektir."""
+    """A decimal error shifts both edges at once; a single edge being tenfold means a
+    wrong part or a wrong measurement.
+    """
     warning = core.cross_check_size(
         (0.012, 0.080, 0.006), (0.120, 0.080), vision_cfg
     )
@@ -679,15 +681,16 @@ def test_single_edge_tenfold_not_a_decimal_slip(vision_cfg) -> None:
 
 
 def test_no_contour_no_warning(vision_cfg) -> None:
-    """Plaka bulunduysa `en_buyuk_aday_kenarlari_m` None (vision/diagnostics.py) —
-    karşılaştıracak bir uyuşmazlık da yok."""
+    """If the plate was found, `largest_candidate_edges_m` is None (vision/diagnostics.py),
+    so there is no mismatch to compare either.
+    """
     assert core.cross_check_size(
         (0.120, 0.080, 0.006), None, vision_cfg
     ) is None
 
 
 def test_zero_declaration_does_not_crash(vision_cfg) -> None:
-    """Form sıfır boyu zaten reddediyor ama çekirdek ona güvenmemeli."""
+    """The form already rejects a zero size, but the core must not rely on it."""
     assert core.cross_check_size(
         (0.0, 0.0, 0.0), (0.120, 0.080), vision_cfg
     ) is None
@@ -696,11 +699,10 @@ def test_zero_declaration_does_not_crash(vision_cfg) -> None:
     ) is None
 
 
-# --- üzerine yazma koruması (Faz 18 PR 5) --------------------------------
+# --- overwrite protection (phase 18 PR 5) --------------------------------
 #
-# `yaz()` 2026-09-24'e kadar var olan tarifin üstüne SESSİZCE yazıyordu ve
-# ad olarak `plaka` yazan bir operatör senaryonun referans tarifini geri
-# alınamaz biçimde siliyordu.
+# Until 2026-09-24 `write()` silently wrote over an existing recipe, and an operator
+# typing `plate` as the name irreversibly erased the reference recipe of the scenario.
 
 
 def _recipe_and_result():
@@ -723,7 +725,7 @@ def test_existing_recipe_not_overwritten_without_permission(tmp_path) -> None:
 
 
 def test_permission_writes_and_takes_backup(tmp_path) -> None:
-    """Yedek operatörün geri dönüş yolu: onay bir kez verilir, hata kalıcıdır."""
+    """The backup is the operator's way back: approval is given once, the error is permanent."""
     path = tmp_path / "plate.yaml"
     old = "# Drilled plate\nsimulation:\n  teaching_never_produces_this: true\n"
     path.write_text(old, encoding="utf-8")
@@ -736,7 +738,7 @@ def test_permission_writes_and_takes_backup(tmp_path) -> None:
 
 
 def test_new_file_takes_no_backup(tmp_path) -> None:
-    """Yedeklenecek bir şey yok; boş bir .yedek dosyası kafa karıştırırdı."""
+    """There is nothing to back up; an empty .bak file would be confusing."""
     path = tmp_path / "new.yaml"
     recipe, result = _recipe_and_result()
 
@@ -747,8 +749,9 @@ def test_new_file_takes_no_backup(tmp_path) -> None:
 
 
 def test_recipe_status_distinguishes_hand_written() -> None:
-    """Depodaki gerçek dosyalar üzerinde: ayrım işe yaramazsa uyarı da yanlış
-    ağırlıkta çıkar."""
+    """On the real files in the repository: if the distinction does not work, the warning
+    comes out with the wrong weight too.
+    """
     from common import settings
 
     parts = settings.CONFIG_ROOT / "parts"
@@ -761,8 +764,9 @@ def test_recipe_status_distinguishes_hand_written() -> None:
 
 
 def test_generated_marker_is_first_header_line(tmp_path) -> None:
-    """Sabit ile başlık ayrışırsa `tarif_durumu` her dosyayı 'elle yazılmış'
-    sayar ve üretilmiş tarifler gereksiz yere ağır uyarı alır."""
+    """If the constant and the header diverge, `recipe_status` counts every file as
+    'hand written' and generated recipes get a needlessly heavy warning.
+    """
     path = tmp_path / "new.yaml"
     recipe, result = _recipe_and_result()
 
@@ -774,7 +778,7 @@ def test_generated_marker_is_first_header_line(tmp_path) -> None:
 
 
 def test_unreadable_file_treated_as_hand_written(tmp_path) -> None:
-    """Şüphede ağır olan taraf seçilir: yanlış tarafa düşmek dosyayı siler."""
+    """In doubt the heavy side is chosen: falling on the wrong side erases the file."""
     path = tmp_path / "broken.yaml"
     path.write_bytes(b"\xff\xfe\x00bozuk")
 
@@ -782,12 +786,12 @@ def test_unreadable_file_treated_as_hand_written(tmp_path) -> None:
 
 
 def test_can_stop_inside_frame_loop(monkeypatch, vision_cfg) -> None:
-    """Kare almak HAREKET DEĞİLDİR ve `skills/waiting.py` orada yoklamaz.
+    """Grabbing a frame is not motion, and `skills/waiting.py` does not poll there.
 
-    Poz başına dört kare ~2.4 saniye sürüyor; yoklama kare döngüsünde
-    olmasaydı durdurma ancak bir sonraki poz geçişinde yakalanırdı.
-    ÖLÇÜLDÜ (2026-09-24): yoklama eklenmeden önce 1.204 s, sonra
-    0.052-0.498 s (gecikme o anki kare render'ının kalanı).
+    Four frames per pose take ~2.4 seconds; without a poll in the frame loop the stop
+    would only be caught at the next pose transition. Measured (2026-09-24): 1.204 s
+    before the poll was added, 0.052-0.498 s after (the latency is the rest of the
+    current frame render).
     """
     vision_cfg["teaching"]["frames_per_pose"] = 4
     stopped = {"yes": False}
@@ -801,7 +805,7 @@ def test_can_stop_inside_frame_loop(monkeypatch, vision_cfg) -> None:
 
     def _counting_look(cell_, pose_name=""):
         received_frames["count"] += 1
-        # İkinci karede operatör "Durdur"a bastı.
+        # On the second frame the operator pressed "Stop".
         if received_frames["count"] == 2:
             stopped["yes"] = True
         return original_look(cell_, pose_name)
@@ -811,13 +815,14 @@ def test_can_stop_inside_frame_loop(monkeypatch, vision_cfg) -> None:
     _rounds, _poses, reason = core.collect_rounds(cell)
 
     assert reason == REASON_OPERATOR_STOPPED
-    # Üçüncü kare HİÇ alınmamalı: iki poz x dört kare = 8 kare olacaktı.
+    # The third frame must never be taken: it would have been two poses x four frames = 8.
     assert received_frames["count"] == 2, f"a frame was taken after the stop: {received_frames}"
 
 
 def test_frame_loop_polls_without_gate_too(monkeypatch, vision_cfg) -> None:
-    """`OtomatikKapi` daima DEVAM döner: yoklama satırı komut satırı
-    yolunda ATIL ve §3'ün rakamları kıpırdamaz."""
+    """`AutoGate` always returns CONTINUE: the poll line is inert on the command line path
+    and the figures of §3 do not move.
+    """
     vision_cfg["teaching"]["frames_per_pose"] = 3
     cell = _fake_look_cell(vision_cfg)
     monkeypatch.setattr(scan_skill, "go_to_scan_pose", _always_ok)
@@ -832,7 +837,7 @@ def test_frame_loop_polls_without_gate_too(monkeypatch, vision_cfg) -> None:
     assert len(seen_items) == 2 * 3, "the frame count changed in a cell without a gate"
 
 
-# --- ad doğrulaması: dosya yolu tek geçitten (Faz 18 PR 6e) --------------
+# --- name validation: one gate for the file path (phase 18 PR 6e) --------
 
 
 @pytest.mark.parametrize(
@@ -842,18 +847,18 @@ def test_frame_loop_polls_without_gate_too(monkeypatch, vision_cfg) -> None:
         "../../etc/passwd",
         "/absolute/path",
         "plate/sub",
-        "plate.yaml",       # nokta: uzantıyı çekirdek koyar
-        "plate v2",         # boşluk
+        "plate.yaml",       # dot: the core adds the extension
+        "plate v2",         # space
         "",
     ],
 )
 def test_output_path_rejects_dangerous_name(name) -> None:
-    """Ad dosya yoluna doğrudan giriyor; kapı `cikti_yolu`'nda.
+    """The name goes straight into the file path; the gate is in `output_path`.
 
-    `--name ../cell` komut satırında doğrulanmıyordu ve
-    `config/parts/../cell.yaml`, yani hücre ayarının ta kendisini hedef
-    gösteriyordu. PR 5'in üzerine yazma koruması bu deliği daralttı ama
-    kapatmadı: `--overwrite` ile birlikte dosya gerçekten eziliyordu.
+    `--name ../cell` was not validated on the command line and pointed at
+    `config/parts/../cell.yaml`, that is, the cell settings themselves. The overwrite
+    protection of PR 5 narrowed this hole but did not close it: together with
+    `--overwrite` the file really was overwritten.
     """
     with pytest.raises(core.InvalidNameError):
         core.output_path(name)
@@ -867,10 +872,10 @@ def test_output_path_puts_valid_name_under_config_parts() -> None:
 
 
 def test_name_pattern_defined_in_one_place() -> None:
-    """Form ile çekirdek aynı kalıbı kullanmalı.
+    """Form and core must use the same pattern.
 
-    İki kopya ayrışsaydı bir ad formda geçerli, komut satırında geçersiz
-    olurdu — ya da tersi, ki tehlikeli olan o.
+    If the two copies diverged, a name would be valid in the form and invalid on the
+    command line, or the other way round, which is the dangerous one.
     """
     from ui import form
 

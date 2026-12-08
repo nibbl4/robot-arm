@@ -150,7 +150,7 @@ class HoleRow:
     operator has one cell to look at.
     """
 
-    no: int
+    number: int
     name: str
     kind: str
     result: str
@@ -161,11 +161,11 @@ class HoleRow:
 
 
 def hole_rows(packet: InspectionPacket) -> list[HoleRow]:
-    """Table rows. `no` is the same number as the badge in the picture: both start at 1
+    """Table rows. `number` is the same number as the badge in the picture: both start at 1
     from the order of `packet.findings` (`ui/inspection_process.py`).
     """
     lines = []
-    for no, b in enumerate(packet.findings, start=1):
+    for number, b in enumerate(packet.findings, start=1):
         text, tone = _FINDING_LABEL.get(b.finding, (b.finding, "caution"))
         accent = None
         if b.finding == quality.FINDING_SHIFTED:
@@ -174,7 +174,7 @@ def hole_rows(packet: InspectionPacket) -> list[HoleRow]:
             accent = "diameter"
         lines.append(
             HoleRow(
-                no,
+                number,
                 b.name,
                 b.kind,
                 text,
@@ -190,10 +190,10 @@ def hole_rows(packet: InspectionPacket) -> list[HoleRow]:
 def defect_rows(packet: InspectionPacket) -> list[tuple[int, str]]:
     """(number, one sentence) pairs of defective holes; the number matches the table."""
     result = []
-    for no, b in enumerate(packet.findings, start=1):
+    for number, b in enumerate(packet.findings, start=1):
         sentence = defect_sentence(b)
         if sentence is not None:
-            result.append((no, sentence))
+            result.append((number, sentence))
     return result
 
 

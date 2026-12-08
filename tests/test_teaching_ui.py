@@ -1,14 +1,14 @@
-"""Öğretme arayüzünün testleri — PENCERE AÇMADAN.
+"""Tests of the teaching interface, without opening a window.
 
-`tests/test_panel.py`'nin kalıbı: *"sınanan şey çizim değil, KARAR
-yollarıdır."* Dosyanın büyük kısmı `ui/form.py`'ye bakar ve PySide6
-yüklü olmasa bile koşar; yalnız sondaki birkaç test Qt ister ve o da
-`QT_QPA_PLATFORM=offscreen` altında, ekrana hiçbir şey çizmeden.
+The pattern of `tests/test_panel.py`: what is tested is not drawing but the decision
+paths. Most of the file looks at `ui/form.py` and runs even without PySide6
+installed; only a few tests at the end need Qt, and they run under
+`QT_QPA_PLATFORM=offscreen`, drawing nothing on screen.
 
-Neden pencereyi sınamıyoruz: pencerenin doğru çizip çizmediği ancak bakarak
-anlaşılır ve otomatik test onu taklit ederse hem kırılgan hem yalancı olur.
-Sınanabilir olan şudur — hangi girdi ölçümü BAŞLATIR, hangi sonuç kaydı
-ENGELLER, seçilen tip tarife AYNEN düşer mi.
+Why we do not test the window: whether the window draws correctly can only be told
+by looking, and an automatic test imitating that would be both brittle and
+untruthful. What can be tested is this: which input starts a measurement, which
+result blocks saving, and whether the chosen type lands in the recipe unchanged.
 """
 
 from __future__ import annotations
@@ -39,7 +39,7 @@ def kinds(vision_cfg: dict) -> dict:
 
 
 def _texts(**changes) -> dict[str, str]:
-    """Geçerli bir formun metinleri — MİLİMETRE ve DERECE cinsinden."""
+    """Texts of a valid form, in millimetres and degrees."""
     basis = {
         form.NAME: "new_plate",
         form.SIZE_X: "120",
@@ -55,16 +55,16 @@ def _texts(**changes) -> dict[str, str]:
     return basis
 
 
-# --- birim çevrimi: ekranda mm, çekirdekte m -----------------------------
+# --- unit conversion: mm on screen, m in the core ------------------------
 
 
 def test_millimetres_converted_to_metres(kinds) -> None:
-    """Operatör kumpasın gösterdiğini yazar; çekirdek metre görür.
+    """The operator types what the caliper shows; the core sees metres.
 
-    Çevrimin TEK yeri form modülüdür. İki yerde yapılsaydı biri unutulur ve
-    plaka boyu 1000 kat yanlış giderdi — dedektör alan süzgecini geçemez ve
-    hata operatöre "plaka bulunamadı" diye görünürdü, yani sebebi hiç
-    söylenmezdi.
+    The one place of the conversion is the form module. Done in two places, one would be
+    forgotten and the plate size would go 1000 times wrong: the detector could not pass
+    the area filter and the error would reach the operator as "plate not found", so the
+    cause would never be told.
     """
     declaration, errors = form.build_declaration(_texts(), kinds, "screw", True)
     assert errors == {}
@@ -84,21 +84,22 @@ def test_degrees_converted_to_radians(kinds) -> None:
 
 
 def test_decimal_comma_accepted(kinds) -> None:
-    """Türkçe klavyede ondalık ayırıcı virgüldür; reddetmek suni bir engel."""
+    """Many keyboard layouts use a decimal comma; rejecting it is an artificial obstacle.
+    """
     declaration, errors = form.build_declaration(_texts(diameter="12,5"), kinds, "screw", True)
     assert errors == {}
     assert declaration is not None
     assert declaration.diameter_m == pytest.approx(0.0125)
 
 
-# --- doğrulama: geçersiz girdi ölçümü BAŞLATMAZ --------------------------
+# --- validation: invalid input does not start a measurement ---------------
 
 
 def test_empty_field_builds_no_declaration(kinds) -> None:
-    """Eksik alanla ölçüm başlamamalı.
+    """A measurement must not start with a missing field.
 
-    Başlasaydı kol yedi saniye gezip döner ve sonunda "boyut yanlış" derdi;
-    operatör hatayı ölçüme bağlar, forma değil.
+    If it did, the arm would travel for seven seconds, come back and finally say "size
+    is wrong"; the operator would tie the error to the measurement, not to the form.
     """
     declaration, errors = form.build_declaration(_texts(diameter=""), kinds, "screw", True)
     assert declaration is None
@@ -112,7 +113,7 @@ def test_non_numeric_field_caught(kinds) -> None:
 
 
 def test_zero_and_negative_dimension_rejected(kinds) -> None:
-    """Sıfır kalınlık ya da negatif çap fiziksel olarak yok."""
+    """Zero thickness or negative diameter do not exist physically."""
     for key in (form.SIZE_Z, form.DIAMETER):
         _, errors = form.build_declaration(_texts(**{key: "0"}), kinds, "screw", True)
         assert errors[key] == form.ERROR_NOT_POSITIVE
@@ -121,8 +122,9 @@ def test_zero_and_negative_dimension_rejected(kinds) -> None:
 
 
 def test_errors_reported_per_field(kinds) -> None:
-    """Tek bir 'geçersiz giriş' mesajı operatörü hangi kutuya bakacağını
-    bilmeden bırakır; hata kutunun yanında durmalı."""
+    """A single "invalid input" message leaves the operator not knowing which box to look
+    at; the error must stand next to the box.
+    """
     _, errors = form.build_declaration(
         _texts(diameter="", depth="abc"), kinds, "screw", True
     )
@@ -137,10 +139,10 @@ def test_yaw_limits_cannot_be_reversed(kinds) -> None:
 
 
 def test_unknown_yaw_skips_its_fields(kinds) -> None:
-    """Besleme yönü bilinmiyorsa aralık NONE olur, boş liste değil.
+    """With an unknown feed direction the range is None, not an empty list.
 
-    Eşleştirici None'da önceli yok sayar ve simetrik parçada belirsizliği
-    RAPORLAR; boş bir aralık verilseydi hiçbir yönelimi kabul etmezdi.
+    On None the matcher ignores the prior and reports the ambiguity on a symmetric part;
+    given an empty range it would accept no orientation at all.
     """
     declaration, errors = form.build_declaration(
         _texts(yaw_low="", yaw_high=""), kinds, "screw", False
@@ -150,15 +152,15 @@ def test_unknown_yaw_skips_its_fields(kinds) -> None:
     assert declaration.yaw_range_rad is None
 
 
-# --- parça adı dosya yoluna giriyor --------------------------------------
+# --- the part name goes into the file path --------------------------------
 
 
 @pytest.mark.parametrize("name", ["../cell", "a/b", "plate 2", "plate.yaml", ""])
 def test_dangerous_part_name_rejected(kinds, name: str) -> None:
-    """Ad doğrudan `config/parts/<ad>.yaml` yoluna giriyor.
+    """The name goes straight into the path `config/parts/<name>.yaml`.
 
-    Komut satırında bu operatörün kendi sorumluluğuydu; serbest metin yazılan
-    bir formda değil. "../cell" gibi bir ad hücre ayarının üstüne yazardı.
+    On the command line that was the operator's own responsibility; in a form that takes
+    free text it is not. A name like "../cell" would write over the cell settings.
     """
     _, errors = form.build_declaration(_texts(name=name), kinds, "screw", True)
     assert form.NAME in errors
@@ -173,7 +175,7 @@ def test_valid_name_accepted(kinds) -> None:
     assert core.output_path(declaration.name).name == "plate-v2_small.yaml"
 
 
-# --- tip beyanı: seçim tarife AYNEN düşer --------------------------------
+# --- type declaration: the choice lands in the recipe unchanged -----------
 
 
 def _measurement_result(
@@ -208,11 +210,11 @@ def _measurement_result(
 
 
 def test_selected_kind_goes_into_recipe(kinds) -> None:
-    """Onay ekranındaki tip seçimi tarifin `tip` alanına aynen düşmeli.
+    """The type chosen on the approval screen must land in the recipe's `kind` field unchanged.
 
-    Tip ÖLÇÜLMEZ, beyan edilir: kamera pim deliği ile vida deliğini ayıramaz.
-    Seçim kaybolursa kol gitmemesi gereken deliğe gider ve bu sapma
-    ölçüsünde HİÇ görünmez.
+    The type is not measured but declared: the camera cannot tell a pin hole from a
+    screw hole. If the choice is lost, the arm goes to a hole it should not, and that
+    never shows in the error figure.
     """
     declaration, _ = form.build_declaration(_texts(), kinds, "screw", True)
     assert declaration is not None
@@ -227,7 +229,7 @@ def test_selected_kind_goes_into_recipe(kinds) -> None:
 
 
 def test_undefined_kind_choice_ignored(kinds) -> None:
-    """Katalogda olmayan tip beyana geçmez; varsayılan tip korunur."""
+    """A type not in the catalogue does not pass into the declaration; the default type is kept."""
     declaration, _ = form.build_declaration(_texts(), kinds, "screw", True)
     assert declaration is not None
     with_selection = form.assign_kinds(declaration, {"hole_0": "made_up_type"})
@@ -235,10 +237,10 @@ def test_undefined_kind_choice_ignored(kinds) -> None:
 
 
 def test_kind_catalog_comes_from_config(vision_cfg: dict, kinds: dict) -> None:
-    """Katalog kodda sabit DURMAMALI (docs/CODING_RULES.md).
+    """The catalogue must not be a constant in code (docs/CODING_RULES.md).
 
-    Arayüzün açılır listesi ile komut satırının kabul ettiği tipler aynı
-    kaynaktan gelmezse aynı ad bir yerde geçerli, bir yerde tanımsız olur.
+    If the drop down of the interface and the types the command line accepts do not come
+    from the same source, a name is valid in one place and undefined in another.
     """
     assert set(kinds) == set(settings.get(vision_cfg, "teaching.hole_kinds"))
     assert any(fields.get("target") for fields in kinds.values())
@@ -247,17 +249,17 @@ def test_kind_catalog_comes_from_config(vision_cfg: dict, kinds: dict) -> None:
 
 
 def test_default_kind_is_reachable_by_arm(vision_cfg: dict, kinds: dict) -> None:
-    """Varsayılan delik tipinin `hedef` alanı TRUE olmak zorunda.
+    """The `target` field of the default hole type must be true.
 
-    2026-09-09'da uçtan uca koşuda yakalanan hatanın bekçisi. Arayüzün açılır
-    listesi alfabetik sıralanıyordu ve listenin başına 'gecis' düşüyordu;
-    seçili tip o oluyor, öğretilen plakadaki BÜTÜN delikler hedef=false
-    tiple yazılıyordu. Sonuç: kol o parçada hiçbir deliğe gitmez
-    (skills/targets.py) ve bu hiçbir yerde HATA olarak görünmez —
-    senaryo sessizce "0 dokunuş" der, sapma ölçüsü bomboş çıkar.
+    Guard of a bug caught in an end to end run on 2026-09-09. The drop down of the
+    interface was sorted alphabetically and a through hole type landed at the head of
+    the list; that became the selected type, and all holes of the taught plate were
+    written with a target=false type. Result: the arm goes to no hole on that part
+    (skills/targets.py), and this shows nowhere as an error: the scenario quietly says
+    "0 touches" and the error figures come out empty.
 
-    Sessiz kalan hatanın testi de sessiz olmamalı: eşik değil, mantık
-    kontrolüdür.
+    The test of a bug that stayed silent must not be silent either: it is not a
+    threshold but a logic check.
     """
     default = str(settings.get(vision_cfg, "teaching.default_hole_kind"))
     assert default in kinds, "the default type is not in the catalogue"
@@ -268,11 +270,11 @@ def test_default_kind_is_reachable_by_arm(vision_cfg: dict, kinds: dict) -> None
     )
 
 
-# --- Qt: yalnız offscreen, yalnız karar yolları --------------------------
+# --- Qt: offscreen only, decision paths only -----------------------------
 
-# DİKKAT: modül düzeyinde `importorskip` KULLANILMAZ — dosyanın tamamını
-# atlatır ve PySide6 yokken saf karar testleri de sessizce koşmamış olur.
-# Atlama yalnız Qt isteyen testlere takılır.
+# Note: `importorskip` is not used at module level; it would skip the whole file,
+# and without PySide6 the pure decision tests would silently not run either. The
+# skip is attached only to the tests that need Qt.
 _HAS_QT = importlib.util.find_spec("PySide6") is not None
 requires_qt = pytest.mark.skipif(not _HAS_QT, reason="PySide6 is not installed")
 
@@ -280,13 +282,13 @@ _ROOT = Path(__file__).resolve().parent.parent
 
 
 def test_ui_dependency_must_be_installed() -> None:
-    """requirements.txt Qt'yi sabitliyorsa kurulu OLMAK ZORUNDA.
+    """If requirements.txt pins Qt, it has to be installed.
 
-    skipif'li bir takım tuzak taşır: bağımlılık ortamda yoksa bütün Qt
-    testleri sessizce atlanır ve yeşil bir koşu hiçbir şey kanıtlamaz —
-    CI'da libEGL eksik olsaydı tam olarak bu olurdu. Bu test o sessizliği
-    gürültüye çevirir: atlama yalnız Qt'nin bağımlılık listesinde
-    OLMADIĞI durumda meşrudur.
+    A suite with skipif carries a trap: if the dependency is missing from the
+    environment, all Qt tests are silently skipped and a green run proves nothing; had
+    libEGL been missing in CI, exactly that would have happened. This test turns that
+    silence into noise: skipping is legitimate only when Qt is not in the dependency
+    list.
     """
     requirements = (_ROOT / "requirements.txt").read_text(encoding="utf-8")
     if "PySide6" not in requirements:
@@ -299,7 +301,7 @@ def test_ui_dependency_must_be_installed() -> None:
 
 @pytest.fixture(scope="module")
 def application():
-    """Offscreen QApplication — ekrana hiçbir şey çizilmez."""
+    """Offscreen QApplication: nothing is drawn on screen."""
     import os
 
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -320,7 +322,7 @@ def window_obj(application, vision_cfg: dict):
 
 @requires_qt
 def test_window_builds(window_obj) -> None:
-    """Duman testi: Qt gerçekten yüklü ve pencere kurulabiliyor."""
+    """Smoke test: Qt is really installed and the window can be built."""
     from ui.teaching_window import PAGE_DECLARATION
 
     assert window_obj.page() == PAGE_DECLARATION
@@ -328,7 +330,7 @@ def test_window_builds(window_obj) -> None:
 
 @requires_qt
 def test_invalid_form_does_not_start_measurement(window_obj) -> None:
-    """Doğrulama başarısızsa `olc()` HİÇ çağrılmaz ve sayfa değişmez."""
+    """If validation fails, `measure()` is never called and the page does not change."""
     from ui.teaching_window import PAGE_DECLARATION
 
     assert window_obj.start_measurement() is False
@@ -337,10 +339,10 @@ def test_invalid_form_does_not_start_measurement(window_obj) -> None:
 
 @requires_qt
 def test_over_threshold_measurement_cannot_be_saved(window_obj) -> None:
-    """Reddedilen ölçümde Kaydet KAPALI ve `kaydet()` dosya yazmaz.
+    """On a rejected measurement Save is disabled and `save()` writes no file.
 
-    Kötü bir öğretme dosyaya yazılırsa sonraki bütün koşuların referansı
-    olur ve kimse ona şüpheyle bakmaz (skills/teaching.py).
+    A bad teaching written to a file becomes the reference of all later runs, and nobody
+    looks at it with suspicion (skills/teaching.py).
     """
     from ui.teaching_window import PAGE_APPROVAL
 
@@ -359,7 +361,7 @@ def test_accepted_measurement_enables_save(window_obj, kinds) -> None:
 
 @requires_qt
 def test_approval_table_shows_measured_in_mm(window_obj) -> None:
-    """Operatör metre okumaz; tabloda mm görünmeli."""
+    """The operator does not read metres; the table must show mm."""
     window_obj.show_result(_measurement_result())
     assert window_obj.table.rowCount() == 3
     assert window_obj.table.item(0, 0).text() == "hole_0"
@@ -368,7 +370,7 @@ def test_approval_table_shows_measured_in_mm(window_obj) -> None:
 
 @requires_qt
 def test_window_takes_default_kind_from_config(window_obj, vision_cfg: dict) -> None:
-    """Form ve onay tablosu aynı varsayılanı göstermeli — alfabetik ilk değil."""
+    """Form and approval table must show the same default, not the alphabetically first."""
     default = str(settings.get(vision_cfg, "teaching.default_hole_kind"))
     assert window_obj._default_kind.currentText() == default
 
@@ -382,12 +384,12 @@ def test_window_takes_default_kind_from_config(window_obj, vision_cfg: dict) -> 
 
 @requires_qt
 def test_stopping_writes_no_file_and_keeps_page(window_obj) -> None:
-    """Durdurulan ölçüm dosya YAZMAZ — ve sayfa yerinde kalır.
+    """A stopped measurement writes no file, and the page stays where it is.
 
-    Sayfanın değişmemesi davranışın kendisi: yumuşak durdurma kolun
-    durmasını BEKLİYOR ve cevap çocuktan `stopped_by_operator` sonucu olarak
-    geliyor. Hemen Beyan sayfasına dönmek, kol hâlâ hareket ediyorken
-    operatöre "bitti" demek olurdu.
+    The page not changing is the behaviour itself: the soft stop waits for the arm to
+    stop, and the answer comes from the child as a `stopped_by_operator` result. Going
+    back to the declaration page at once would tell the operator "done" while the arm is
+    still moving.
     """
     from ui.teaching_window import PAGE_MEASUREMENT
 
@@ -418,11 +420,11 @@ def test_stopping_writes_no_file_and_keeps_page(window_obj) -> None:
 
 @requires_qt
 def test_symmetry_warning_shown_on_approval(window_obj) -> None:
-    """Simetri uyarısı KAYDETMEDEN ÖNCE görünmeli.
+    """The symmetry warning must show before saving.
 
-    Sonradan düzeltmek yeniden öğretmek demek. Uyarı kol çalışırken de
-    çıkar (panelde "!kimlik belirsiz") ama orada bedeli çoktan ödenmiştir:
-    kol yanlış deliğe gitmiştir ve sapma ölçüsü bunu GÖSTERMEZ.
+    Correcting it afterwards means teaching again. The warning also appears while the
+    arm is working ("!ambiguous identity" on the panel), but there the price has already
+    been paid: the arm has gone to the wrong hole and the error figure does not show it.
     """
     window_obj.show_result(_measurement_result(symmetry=True))
     text = window_obj.warning_label.text()
@@ -435,40 +437,40 @@ def test_symmetry_warning_shown_on_approval(window_obj) -> None:
 
 @requires_qt
 def test_symmetry_warning_does_not_block_save(window_obj) -> None:
-    """Uyarıdır, ret değil: operatör besleme yönünü bilmiyor olabilir.
+    """It is a warning, not a rejection: the operator may not know the feed direction.
 
-    Eşleştirici belirsizliği raporluyor ve `skills/targets.py` belirsiz
-    oturtmada hedef üretmiyor — yani sistem zaten güvenli tarafa düşüyor.
-    Kaydı engellemek, bilgisi olmayan operatörü hiç tanıtamaz hâle
-    getirirdi.
+    The matcher reports the ambiguity and `skills/targets.py` produces no targets from
+    an ambiguous fit, so the system already falls on the safe side. Blocking the save
+    would leave an operator without that knowledge unable to introduce the part at all.
     """
     window_obj.show_result(_measurement_result(accepted=True, symmetry=True))
     assert window_obj.save_button.isEnabled() is True
 
 
-# --- önizleme (Faz 18 PR 4) ----------------------------------------------
+# --- preview (phase 18 PR 4) ----------------------------------------------
 
 
-# `test_arayuz_cv2_ice_aktarmiyor` BURADAN TAŞINDI → tests/test_architecture.py
+# The cv2 import test of the interface moved from here to tests/test_architecture.py.
 #
-# Sebebi bir ölçüm, üslup değil: buradaki hâli dolaylı cv2'yi `vision.drawing`
-# adıyla arıyordu, ama `ui/measurement_process.py:74` `from vision import cizim`
-# yazıyor ve AST'de modül adı yalnız `'vision'` görünüyor — yasak liste o
-# satırı hiç görmüyordu. Ölçüldü (2026-10-20): `import ui.measurement_process`
-# sonrası `'cv2' in sys.modules` **True**, yani kural TESADÜFEN geçiyordu.
+# The reason is a measurement, not style: the form here looked for indirect cv2 under
+# the name `vision.drawing`, but `ui/measurement_process.py` writes
+# `from vision import drawing`, and in the AST the module name is just `'vision'`, so
+# the forbidden list never saw that line. Measured (2026-10-20): after
+# `import ui.measurement_process`, `'cv2' in sys.modules` was True, so the rule was
+# passing by accident.
 #
-# Yeni yerinde delik kapalı (`ice_aktarilanlar()` iki import biçimini tek ada
-# indiriyor) ve istisna adı konmuş: pencere cv2 görmez (`_qt_tarafi()`),
-# çocuk süreç Qt görmez (`_COCUK_SURECLERI`). Çocukta cv2 bilinçlidir —
-# gerekçesi `ui/measurement_process.py:60-65`.
+# In the new place the hole is closed (`imported_names()` reduces both import forms to
+# one name) and the exception is named: the window does not see cv2 (`_qt_side()`),
+# the child process does not see Qt (`_CHILD_PROCESSES`). cv2 in the child is
+# deliberate; the reason is in `ui/measurement_process.py`.
 
 
 def test_measurement_process_does_not_import_qt() -> None:
-    """Çocuk sürecin gövdesinde Qt OLMAMALI.
+    """There must be no Qt in the body of the child process.
 
-    `multiprocessing` "spawn" hedef fonksiyonun modülünü yeniden import
-    eder; Qt buraya sızsaydı her ölçümde 318 MB'lık PySide6 hiç pencere
-    açmayacak bir süreçte de yüklenirdi.
+    `multiprocessing` "spawn" re imports the module of the target function; if Qt leaked
+    in here, the 318 MB PySide6 would load on every measurement in a process that never
+    opens a window.
     """
     tree = ast.parse(
         (_ROOT / "ui" / "measurement_process.py").read_text(encoding="utf-8")
@@ -486,11 +488,11 @@ def test_measurement_process_does_not_import_qt() -> None:
 
 
 def test_no_hardcoded_colors_in_preview_window() -> None:
-    """Çizim renkleri ayardan gelmeli (docs/CODING_RULES.md: kodda sabit sayı olmaz).
+    """Drawing colours must come from settings (docs/CODING_RULES.md: no numeric constants in code).
 
-    Stil sayfası (`_STYLE_SHEET`) kapsam dışı ve bilinçli: o tek parça opak bir
-    varlık, ayrı bir işin konusu. Sınanan şey QPainter'ın çizdiği
-    GEOMETRİNİN rengi.
+    The style sheet (`_STYLE_SHEET`) is out of scope on purpose: it is one opaque asset
+    and the subject of a separate job. What is tested is the colour of the geometry
+    QPainter draws.
     """
     source = (_ROOT / "ui" / "teaching_window.py").read_text(encoding="utf-8")
     body = source.split("_STYLE_SHEET = ")[0]
@@ -499,7 +501,7 @@ def test_no_hardcoded_colors_in_preview_window() -> None:
 
 
 def _fake_preview(**changes):
-    """Süreç açmadan kurulan önizleme paketi."""
+    """A preview packet built without opening a process."""
     from ui.measurement_process import Preview
 
     default = {
@@ -518,11 +520,11 @@ def _fake_preview(**changes):
 
 
 def test_preview_packet_is_picklable() -> None:
-    """Önizleme süreç sınırından geçecek; turşulanamayan alan SESSİZ ölüm.
+    """The preview crosses the process boundary; an unpicklable field is a silent death.
 
-    Çocuğa cv2 nesnesi, lambda ya da açık dosya sızarsa süreç kuyruğa
-    hiçbir şey bırakmadan ölür ve pencere sonsuza kadar "ölçülüyor"
-    der. Testte ise açık bir hata verir.
+    If a cv2 object, a lambda or an open file leaks into the child, the process dies
+    without leaving anything on the queue and the window says "measuring" for ever. In a
+    test it raises an explicit error.
     """
     import numpy as np
 
@@ -537,10 +539,10 @@ def test_preview_packet_is_picklable() -> None:
 
 
 def test_preview_text_gives_rejected_candidate_size() -> None:
-    """PR 4'ün varlık sebebi: "plaka yok" demek YETMEZ, sebebi söylenmeli.
+    """The reason PR 4 exists: saying "no plate" is not enough, the cause has to be told.
 
-    `ui/form.py:17-19`: plaka boyu 0.12 yerine 12 yazılırsa dedektör
-    alan süzgecini geçemez ve *"sebebi operatöre hiç anlatılmaz."*
+    ui/form.py: if the plate size is typed as 12 instead of 0.12, the detector cannot
+    pass the area filter and "the reason is never told to the operator".
     """
     from ui.teaching_window import TeachingWindow
 
@@ -551,12 +553,12 @@ def test_preview_text_gives_rejected_candidate_size() -> None:
     )
 
     assert "not found" in text
-    # EKRANDA MİLİMETRE (ui/form.py:9), metre değil.
+    # Millimetres on screen (ui/form.py), not metres.
     assert "120x80 mm" in text
 
 
 def test_preview_text_differs_without_contours() -> None:
-    """Aday bile yoksa ölçü karşılaştırması anlamsız; sebep başka."""
+    """With no candidate at all a size comparison is meaningless; the cause is another."""
     from ui.teaching_window import TeachingWindow
 
     text = TeachingWindow._preview_text(
@@ -568,10 +570,10 @@ def test_preview_text_differs_without_contours() -> None:
 
 
 def test_diagnostics_line_uses_operator_units() -> None:
-    """Ekranda MİLİMETRE ve YÜZDE; çekirdekte metre ve oran.
+    """Millimetres and percent on screen; metres and ratio in the core.
 
-    Ve EŞİK YOK: "doygunluk çok yüksek" diyen bir sınır ölçülmemiş bir
-    kalite yargısıdır ve PR 3'ün konusudur. PR 4 sayıyı nötr gösterir.
+    And no threshold: a limit saying "saturation too high" is an unmeasured quality
+    judgement and the subject of PR 3. PR 4 shows the number neutrally.
     """
     from ui.teaching_window import TeachingWindow
 
@@ -588,7 +590,8 @@ def test_diagnostics_line_uses_operator_units() -> None:
 
 
 def test_detector_without_diagnostics_keeps_line() -> None:
-    """Tanı isteğe bağlı bir yetenek; vermeyen dedektörde ekran yalan söylememeli."""
+    """Diagnostics are optional; with a detector that gives none the screen must not lie.
+    """
     from ui.teaching_window import TeachingWindow
 
     text = TeachingWindow._diagnostics_text(
@@ -599,17 +602,16 @@ def test_detector_without_diagnostics_keeps_line() -> None:
 
 @requires_qt
 def test_bgr_qimage_channel_order_correct(application) -> None:
-    """Saf MAVİ bir BGR kare ekranda MAVİ görünmeli.
+    """A pure blue BGR frame must look blue on screen.
 
-    Kanal takası başka hiçbir testin yakalamadığı, insanın bakar bakmaz
-    gördüğü hatadır: kırmızı ile mavi yer değiştirir ve her şey çalışıyor
-    görünür.
+    A channel swap is the error no other test catches and a human sees at a glance: red
+    and blue change places and everything seems to work.
     """
     import numpy as np
 
     from ui.teaching_window import make_pixmap
 
-    # BGR düzeninde (255, 0, 0) = MAVİ (driver/camera.py:53).
+    # In BGR order (255, 0, 0) = blue (driver/camera.py).
     frame = np.zeros((2, 2, 3), dtype=np.uint8)
     frame[:, :, 0] = 255
 
@@ -620,7 +622,7 @@ def test_bgr_qimage_channel_order_correct(application) -> None:
 
 @requires_qt
 def test_invalid_form_does_not_start_preview(window_obj) -> None:
-    """Önizleme de kolu hareket ettiriyor; doğrulama ondan ÖNCE olmalı."""
+    """The preview moves the arm too; validation must come before it."""
     from ui.teaching_window import PAGE_DECLARATION
 
     assert window_obj.start_preview() is False
@@ -630,7 +632,7 @@ def test_invalid_form_does_not_start_preview(window_obj) -> None:
 
 @requires_qt
 def test_preview_page_shows_frame_and_diagnostics(window_obj) -> None:
-    """Slot doğrudan çağrılıyor: süreç yok, kamera yok, render yok."""
+    """The slot is called directly: no process, no camera, no render."""
     import numpy as np
 
     from ui.teaching_window import PAGE_PREVIEW
@@ -646,11 +648,11 @@ def test_preview_page_shows_frame_and_diagnostics(window_obj) -> None:
 
 @requires_qt
 def test_failure_shows_last_frame(window_obj) -> None:
-    """Ölçüm düştüğünde operatör KAREYİ görmeli, yalnız sebep kodunu değil.
+    """When the measurement fails the operator must see the frame, not only the reason code.
 
-    Eskiden ekranda "Ölçüm yapılamadı: no_plate" yazıp Beyan sayfasına
-    dönülüyordu; operatör kadraj mı ışık mı beyan mı yanlış bilemeden
-    yedi saniyelik ölçümü yeniden koşuyordu.
+    The screen used to say "measurement failed: no_plate" and go back to the declaration
+    page; the operator ran the seven second measurement again without knowing whether
+    framing, light or declaration was wrong.
     """
     import numpy as np
 
@@ -672,10 +674,10 @@ def test_failure_shows_last_frame(window_obj) -> None:
 
 @requires_qt
 def test_error_without_frame_returns_to_declaration(window_obj) -> None:
-    """İptal ve "süreç öldü" yollarında gösterilecek kare YOK.
+    """On the cancel and "process died" paths there is no frame to show.
 
-    Boş bir görüntü alanı "kamera bir şey görmüyor" diye okunurdu; oysa
-    kamera hiç bakmamıştır.
+    An empty image area would read as "the camera sees nothing", while the camera never
+    looked.
     """
     from ui.teaching_window import PAGE_DECLARATION
 
@@ -685,36 +687,36 @@ def test_error_without_frame_returns_to_declaration(window_obj) -> None:
     assert not window_obj._frame_view_widget.has_frame()
 
 
-# --- işçi: kademeli durdurma (Faz 18 PR 5) -------------------------------
+# --- worker: staged stopping (phase 18 PR 5) ------------------------------
 #
-# İşçinin durdurma mantığı Qt sinyali göndermiyor, yalnız durum tutuyor —
-# bu yüzden pencere açmadan sınanabiliyor. Sınanan şey iki karar: bayat bir
-# durdurma sonraki isteği zehirliyor mu, ve yumuşak durdurma cevapsız
-# kalınca zorlamaya yükseliyor mu.
+# The stopping logic of the worker sends no Qt signals, it only holds state, so it can
+# be tested without opening a window. Two decisions are tested: does a stale stop
+# poison the next request, and does a soft stop left unanswered escalate to force.
 
 
 def _worker(vision_cfg):
-    """Qt'siz kurulabilen işçi — `run()` çağrılmadığı için süreç doğmaz."""
+    """A worker that can be built without Qt; no process is spawned since `run()` is not called."""
     from ui.worker import MeasurementWorker
 
     return MeasurementWorker({}, {}, vision_cfg)
 
 
 def _release_worker(worker) -> None:
-    """İşçinin istek kuyruğunu bırakır — `close()` TEK BAŞINA YETMİYOR.
+    """Releases the worker's request queue: `close()` alone is not enough.
 
-    Ölçüldü (2026-10-22): bu testler kuyruğa istek YAZIYOR (`isci.olc(...)`)
-    ama süreç hiç başlamadığı için okuyan yok. `close()` tamponu atmaz,
-    arkada boşaltmaya çalışır; kuyruk çöp toplandığında besleyici iş
-    parçacığı kapanmış bir boruya yazar ve pytest çıktısına sahipsiz bir
-    `BrokenPipeError` izi basılır — üstelik o anda koşan BAŞKA bir testin
-    satırının altına. On satırlık bir yeniden üretimle doğrulandı: yazılıp
-    okunmayan ve `cancel_join_thread`siz kapatılan kuyruk bunu her seferinde
-    yapıyor, çocuk süreç hiç olmasa bile.
+    Measured (2026-10-22): these tests write requests to the queue (`worker.measure(...)`)
+    but since the process never starts nobody reads them. `close()` does not drop the
+    buffer, it tries to drain it in the background; when the queue is garbage collected
+    the feeder thread writes into a closed pipe and an ownerless `BrokenPipeError` trace
+    is printed into the pytest output, under the line of whatever other test is running
+    at that moment. Confirmed with a ten line reproduction: a queue written to, not
+    read and closed without `cancel_join_thread` does this every time, even with no
+    child process at all.
 
-    İz uzun süre görünmedi çünkü çöp toplamanın ZAMANI tesadüfe bağlıydı;
-    Faz 19 Q1a'nın testleri eklenince her tam koşuda görünür oldu. Tamponun
-    atılması burada doğru olan: süreç hiç başlamadı, isteğin gideceği yer yok.
+    The trace did not show for a long time because the timing of garbage collection was
+    down to chance; adding the tests of phase 19 Q1a made it visible on every full run.
+    Dropping the buffer is right here: the process never started and the request has
+    nowhere to go.
     """
     worker._request_queue.cancel_join_thread()
     worker._request_queue.close()
@@ -722,10 +724,10 @@ def _release_worker(worker) -> None:
 
 @requires_qt
 def test_sending_request_clears_stale_stop(vision_cfg) -> None:
-    """Durdurulan bir ölçümden sonra "Ölç"e basılırsa yeniden ölçülmeli.
+    """Pressing "Measure" after a stopped measurement must measure again.
 
-    Olay kurulu kalsaydı yeni ölçüm ilk hareket yoklamasında anında durur
-    ve operatör düğmeye bastığı hâlde hiçbir şey olmadığını görürdü.
+    If the event stayed set, the new measurement would stop at the first motion poll and
+    the operator would see nothing happen although they pressed the button.
     """
     worker = _worker(vision_cfg)
     try:
@@ -742,8 +744,9 @@ def test_sending_request_clears_stale_stop(vision_cfg) -> None:
 
 @requires_qt
 def test_stop_not_escalated_before_budget(vision_cfg) -> None:
-    """Kol duruyor olabilir; bütçe dolmadan terminate etmek bağlantıyı
-    gereksiz yere öldürürdü."""
+    """The arm may be stopping; terminating before the budget runs out would kill the
+    connection needlessly.
+    """
     worker = _worker(vision_cfg)
     try:
         worker.halt()
@@ -754,15 +757,17 @@ def test_stop_not_escalated_before_budget(vision_cfg) -> None:
 
 @requires_qt
 def test_unanswered_stop_escalates_to_force(vision_cfg) -> None:
-    """Kamera render'ının (565 ms) ortasında kapı yoklanamıyor; takılan bir
-    sürücüde yumuşak durdurma hiç cevap vermeyebilir."""
+    """In the middle of a camera render (565 ms) the gate cannot be polled; with a hung
+    driver the soft stop may never answer.
+    """
     import time
 
     worker = _worker(vision_cfg)
     try:
         worker.halt()
-        # Son tarih MONOTONİK saatten okunuyor, mesaj başına sayaçtan değil:
-        # ilerleme üreten takılmış bir ölçüm bütçeyi uzatamamalı.
+        # The deadline is read from the monotonic clock, not from a per message counter: a
+        # hung measurement that keeps reporting progress must not be able to extend the
+        # budget.
         worker._stop_started_s = time.monotonic() - (
             worker._max_stop_s + 1.0
         )
@@ -773,7 +778,7 @@ def test_unanswered_stop_escalates_to_force(vision_cfg) -> None:
 
 @requires_qt
 def test_no_force_without_stop_request(vision_cfg) -> None:
-    """Boşta bekleyen bir işçi kendi kendini sonlandırmamalı."""
+    """A worker waiting idle must not terminate itself."""
     worker = _worker(vision_cfg)
     try:
         assert worker._stop_started_s is None
@@ -784,7 +789,7 @@ def test_no_force_without_stop_request(vision_cfg) -> None:
 
 @requires_qt
 def test_reply_clears_stop_deadline(vision_cfg) -> None:
-    """Çocuktan nihai cevap geldi: durdurma yerine oturdu ya da iş bitti."""
+    """A final answer arrived from the child: the stop took hold or the job finished."""
     worker = _worker(vision_cfg)
     try:
         worker.halt()
@@ -794,20 +799,20 @@ def test_reply_clears_stop_deadline(vision_cfg) -> None:
         _release_worker(worker)
 
 
-# --- işçi: zaman aşımı TOPLAM süredir (Faz 18 PR 6b) ---------------------
+# --- worker: the timeout is the total duration (phase 18 PR 6b) ----------
 #
-# 2026-09-25'e kadar sayaç her mesajda sıfırlanıyordu: ayar "ölçüm bu sürede
-# bitmezse" diyordu ama kod "iki mesaj arasında bu kadar sessizlik olursa"
-# yapıyordu. 12 ilerleme mesajıyla gerçek tavan ~720 saniyeydi.
+# Until 2026-09-25 the counter was reset on every message: the setting said "if the
+# measurement does not finish within this time", while the code did "if there is this
+# much silence between two messages". With 12 progress messages the real ceiling was
+# ~720 seconds.
 
 
 @requires_qt
 def test_request_sets_total_deadline(vision_cfg) -> None:
-    """Son tarih İLK CEVAPTA değil, düğmeye basıldığında başlar.
+    """The deadline starts when the button is pressed, not at the first answer.
 
-    Kurulum bedeli (kol + URDF + kamera + sahne) de bu bütçenin içindedir;
-    dışında bırakılsaydı kurulumda takılan bir ölçüm hiç zaman aşımına
-    uğramazdı.
+    The cost of setup (arm + URDF + camera + scene) is inside this budget too; left
+    outside, a measurement hanging in setup would never time out.
     """
     import time
 
@@ -826,7 +831,7 @@ def test_request_sets_total_deadline(vision_cfg) -> None:
 
 @requires_qt
 def test_preview_budget_separate_from_measurement(vision_cfg) -> None:
-    """Önizleme tek poz tek kare; 60 saniye beklemek takılmayı görünmez kılardı."""
+    """A preview is one pose, one frame; waiting 60 seconds would make a hang invisible."""
     import time
 
     worker = _worker(vision_cfg)
@@ -843,11 +848,10 @@ def test_preview_budget_separate_from_measurement(vision_cfg) -> None:
 
 @requires_qt
 def test_progress_messages_do_not_extend_total_time(vision_cfg, monkeypatch) -> None:
-    """6b'nin asıl kusuru: ilerleme üreten takılmış ölçüm hiç durmuyordu.
+    """The real flaw 6b fixed: a hung measurement reporting progress never stopped.
 
-    Kuyruk durmadan ilerleme mesajı veriyor — yani pompa BOŞ KUYRUK dalına
-    hiç girmiyor. Sınır yalnız orada yoklansaydı bu ölçüm sonsuza kadar
-    koşardı.
+    The queue keeps giving progress messages, so the pump never enters the empty queue
+    branch. If the limit were only checked there, this measurement would run for ever.
     """
     from ui import measurement_process
     from ui import worker as worker_module
@@ -861,7 +865,7 @@ def test_progress_messages_do_not_extend_total_time(vision_cfg, monkeypatch) -> 
     worker.failed.connect(lambda message, _extra: errors.append(message))
     try:
         worker.measure(declaration=None)
-        # Saat bütçenin ötesine alınıyor; kuyruk hâlâ ilerleme üretiyor.
+        # The clock is moved past the budget; the queue is still producing progress.
         deadline_value = worker._deadline_s
         monkeypatch.setattr(
             worker_module.time, "monotonic", lambda: deadline_value + 1.0
@@ -877,7 +881,7 @@ def test_progress_messages_do_not_extend_total_time(vision_cfg, monkeypatch) -> 
 
 @requires_qt
 def test_no_pending_no_timeout(vision_cfg) -> None:
-    """Boşta bekleyen pencere 60 saniye sonra "ölçüm bitmedi" dememeli."""
+    """A window waiting idle must not say "the measurement did not finish" after 60 seconds."""
     worker = _worker(vision_cfg)
     try:
         assert worker._deadline_s is None
@@ -888,7 +892,7 @@ def test_no_pending_no_timeout(vision_cfg) -> None:
 
 @requires_qt
 def test_reply_clears_total_deadline(vision_cfg) -> None:
-    """Nihai cevap geldi: bekleyen bir iş yok, sayılacak bir süre de yok."""
+    """The final answer arrived: there is no pending job and no time to count."""
     worker = _worker(vision_cfg)
     try:
         worker.measure(declaration=None)
@@ -898,14 +902,14 @@ def test_reply_clears_total_deadline(vision_cfg) -> None:
         _release_worker(worker)
 
 
-# --- deliksiz ret: boş tabloya düşmüyor (Faz 18 PR 5) --------------------
+# --- rejection without holes: no empty table (phase 18 PR 5) -------------
 
 
 def _rejection_without_holes(reason: str):
-    """`no_plate`, `yaw_out_of_range`, `stopped_by_operator` böyle döner.
+    """`no_plate`, `yaw_out_of_range` and `stopped_by_operator` return like this.
 
-    `skills/teaching._red` hiç delik üretmeden bir `OlcumSonucu` kurar;
-    onay sayfası o durumda boş bir tablo ve boş bir çizim gösteriyordu.
+    `skills/teaching._rejected` builds a `MeasurementResult` without producing any hole;
+    in that case the approval page showed an empty table and an empty drawing.
     """
     return core.MeasurementResult(
         accepted=False,
@@ -916,7 +920,7 @@ def _rejection_without_holes(reason: str):
 
 @requires_qt
 def test_rejection_without_holes_shows_frame(window_obj) -> None:
-    """Bakılacak yer tabloda değil karede: orada hiç sayı yok."""
+    """The place to look is the frame, not the table: there are no numbers there."""
     import numpy as np
 
     from ui.teaching_window import PAGE_PREVIEW
@@ -937,10 +941,10 @@ def test_rejection_without_holes_shows_frame(window_obj) -> None:
 
 @requires_qt
 def test_stopped_measurement_states_reason(window_obj) -> None:
-    """Ekranda `stopped_by_operator` diye bir sebep kodu görünmemeli.
+    """A reason code such as `stopped_by_operator` must not show on screen.
 
-    Sebep SABİTLERİ yetenek katmanının sözleşmesi; cümleye çevirmek sunumun
-    işi (skills/gate.py'nin kuralı).
+    The reason constants are the contract of the skill layer; turning them into a
+    sentence is the job of presentation (the rule of skills/gate.py).
     """
     import numpy as np
 
@@ -952,13 +956,13 @@ def test_stopped_measurement_states_reason(window_obj) -> None:
     text = window_obj._preview_status.text()
     assert "stopped_by_operator" not in text, "a raw reason code leaked to the screen"
     assert "stopped" in text.lower()
-    # En önemli kısım: bağlantı yaşadığı için yeniden denemek ucuz.
+    # The most important part: since the connection is alive, trying again is cheap.
     assert "again" in text.lower()
 
 
 @requires_qt
 def test_rejection_without_holes_or_frame_returns_to_declaration(window_obj) -> None:
-    """Gösterilecek kare yoksa boş bir görüntü alanı bırakılmaz."""
+    """With no frame to show, no empty image area is left."""
     from ui.teaching_window import PAGE_DECLARATION
 
     window_obj.show_result(_rejection_without_holes("no_plate"), None)
@@ -969,10 +973,10 @@ def test_rejection_without_holes_or_frame_returns_to_declaration(window_obj) -> 
 
 @requires_qt
 def test_rejection_with_holes_stays_on_approval(window_obj) -> None:
-    """Eşikte reddedilen ama ölçülmüş bir sonuçta bakılacak sayılar VAR.
+    """A result rejected at a threshold but measured has numbers worth looking at.
 
-    `spread_too_large` tam olarak bu: delikler ölçülmüş, saçılmaları tabloda
-    duruyor ve operatörün görmesi gereken şey o sayılar.
+    `spread_too_large` is exactly that: the holes were measured, their spread is in the
+    table and those numbers are what the operator needs to see.
     """
     from ui.teaching_window import PAGE_APPROVAL
 
@@ -983,7 +987,7 @@ def test_rejection_with_holes_stays_on_approval(window_obj) -> None:
     assert not window_obj.save_button.isEnabled()
 
 
-# --- plaka boyu çapraz kontrolü, ekranda (Faz 18 PR 5) -------------------
+# --- plate size cross check, on screen (phase 18 PR 5) -------------------
 
 
 def _size_warning(state: str, declared_mm=(12.0, 8.0), measured_mm=(120.0, 80.0),
@@ -1003,10 +1007,10 @@ def _preview_with_edges(warning):
 
 @requires_qt
 def test_decimal_slip_named_on_screen(window_obj) -> None:
-    """PR 5'in varlık sebebi bu cümle.
+    """This sentence is why PR 5 exists.
 
-    `ui/form.py` 2026-09-09'dan beri şunu yazıyordu: 0.12 yerine 12
-    yazılırsa *"sebebi operatöre hiç anlatılmaz."*
+    Since 2026-09-09 ui/form.py had said: if 12 is typed instead of 0.12, "the reason is
+    never told to the operator".
     """
     text = window_obj._preview_text(
         _preview_with_edges(_size_warning(core.SIZE_DECIMAL_SLIP))
@@ -1036,8 +1040,9 @@ def test_reverse_slip_says_larger(window_obj) -> None:
 
 @requires_qt
 def test_matching_declaration_sends_operator_to_framing(window_obj) -> None:
-    """Ölçüyü ELEMEK, yanlış olduğunu söylemek kadar değerli: operatör
-    aksi hâlde doğru olan sayıyı tekrar tekrar düzeltmeye çalışır."""
+    """Ruling the size out is as valuable as saying it is wrong: otherwise the operator
+    keeps trying to correct a number that is already right.
+    """
     text = window_obj._preview_text(
         _preview_with_edges(_size_warning(core.SIZE_MATCHES, ratio=1.0))
     )
@@ -1049,7 +1054,8 @@ def test_matching_declaration_sends_operator_to_framing(window_obj) -> None:
 
 @requires_qt
 def test_without_cross_check_old_text_kept(window_obj) -> None:
-    """Tanı üretmeyen bir dedektörde uyarı None kalır; ekran susmamalı."""
+    """Without diagnostics the warning stays None; the screen must not go quiet.
+    """
     text = window_obj._preview_text(_preview_with_edges(None))
 
     assert "Plate not found" in text
@@ -1058,10 +1064,10 @@ def test_without_cross_check_old_text_kept(window_obj) -> None:
 
 @requires_qt
 def test_size_warning_crosses_process_boundary() -> None:
-    """`BoyutUyarisi` çocuk süreçte üretilip kuyruktan geçiyor.
+    """`SizeWarning` is produced in the child process and goes through the queue.
 
-    Turşulanamasaydı süreç kuyruğa hiçbir şey bırakmadan ölür ve pencere
-    sonsuza kadar "ölçülüyor" ekranında kalırdı.
+    If it could not be pickled, the process would die leaving nothing on the queue and
+    the window would stay on the "measuring" screen for ever.
     """
     import pickle
 
@@ -1072,11 +1078,11 @@ def test_size_warning_crosses_process_boundary() -> None:
     assert restored.size_warning.measured_mm == (120.0, 80.0)
 
 
-# --- üzerine yazma, ekranda (Faz 18 PR 5) --------------------------------
+# --- overwriting, on screen (phase 18 PR 5) -------------------------------
 
 
 def _declaration():
-    """Onay ekranının ihtiyaç duyduğu geçerli beyan."""
+    """The valid declaration the approval screen needs."""
     from common import settings
 
     kinds = core.hole_kinds(settings.load("vision.yaml"))
@@ -1088,8 +1094,9 @@ def _declaration():
 
 @requires_qt
 def test_existing_recipe_not_written_on_first_click(window_obj, monkeypatch, tmp_path) -> None:
-    """Referans bir tarifi kaybetmek geri alınamaz; bu ekran onu 2026-09-24'e
-    kadar sessizce siliyordu."""
+    """Losing a reference recipe cannot be undone; until 2026-09-24 this screen erased it
+    silently.
+    """
     path = tmp_path / "already_exists.yaml"
     path.write_text("hand written\n", encoding="utf-8")
     monkeypatch.setattr(core, "output_path", lambda name: path)
@@ -1125,8 +1132,9 @@ def test_confirm_writes_and_gives_backup_path(
 
 @requires_qt
 def test_new_name_written_on_single_click(window_obj, monkeypatch, tmp_path) -> None:
-    """Koruma, olmayan bir dosya için operatörü ikinci bir tıklamaya
-    zorlamamalı — her kayıtta onay istemek onayı anlamsızlaştırır."""
+    """The protection must not force a second click for a file that does not exist: asking
+    for approval on every save makes approval meaningless.
+    """
     path = tmp_path / "new.yaml"
     monkeypatch.setattr(core, "output_path", lambda name: path)
 
@@ -1140,8 +1148,9 @@ def test_new_name_written_on_single_click(window_obj, monkeypatch, tmp_path) -> 
 
 @requires_qt
 def test_hand_written_recipe_warns_harder(window_obj) -> None:
-    """Kaybedilen şey farklı: elle yazılmış tarif öğretmenin üretmediği
-    bölümler içerebilir (`simulasyon`) ve senaryo bir daha koşmaz."""
+    """What would be lost is different: a hand written recipe may contain sections teaching
+    does not produce (`simulation`), and the scenario would not run again.
+    """
     taught = window_obj._overwrite_text("x", core.RECIPE_TAUGHT)
     by_hand = window_obj._overwrite_text("x", core.RECIPE_HAND_WRITTEN)
 
@@ -1154,8 +1163,9 @@ def test_hand_written_recipe_warns_harder(window_obj) -> None:
 
 @requires_qt
 def test_declaration_page_flags_existing_name_early(window_obj) -> None:
-    """Yanlış seçimi ÖNLEME yarısı: ölçümü koşup onay ekranına geldikten
-    sonra ad değiştirmek on dakikayı çöpe atmak demek."""
+    """The half that prevents the wrong choice: changing the name after running the
+    measurement and reaching the approval screen throws ten minutes away.
+    """
     assert window_obj._name_note_text("") == ""
     assert window_obj._name_note_text("no_such_part") == ""
 
@@ -1170,7 +1180,7 @@ def test_declaration_page_flags_existing_name_early(window_obj) -> None:
 
 @requires_qt
 def test_name_change_updates_note(window_obj) -> None:
-    """Not doğrulamada değil YAZARKEN çıkmalı."""
+    """The note must appear while typing, not at validation."""
     window_obj._boxes[form.NAME].setText("plate")
     assert "hand-written" in window_obj._name_note.text()
 
@@ -1180,11 +1190,11 @@ def test_name_change_updates_note(window_obj) -> None:
 
 @requires_qt
 def test_invalid_name_while_typing_does_not_crash(window_obj) -> None:
-    """Not operatör YAZARKEN üretiliyor, yani ad yarım olabilir.
+    """The note is produced while the operator is typing, so the name may be half done.
 
-    Çekirdek Faz 18 PR 6e'den beri adı doğruluyor ve `cikti_yolu` geçersiz
-    adda istisna atıyor. Burada yakalanmasaydı "plaka/" yazan operatör
-    uyarı yerine ÇÖKEN bir pencere görürdü.
+    Since phase 18 PR 6e the core validates the name and `output_path` raises on an
+    invalid one. If it were not caught here, an operator typing "plate/" would see a
+    crashed window instead of a warning.
     """
     window_obj._boxes[form.NAME].setText("plate/sub")
 
@@ -1196,7 +1206,8 @@ def test_invalid_name_while_typing_does_not_crash(window_obj) -> None:
 def test_new_result_clears_overwrite_button(
     window_obj, monkeypatch, tmp_path
 ) -> None:
-    """Bir önceki ölçümden kalan düğme, şu anki sonucun onayı sanılırdı."""
+    """A button left from the last measurement would be taken as approval of the current result.
+    """
     path = tmp_path / "already_exists.yaml"
     path.write_text("x\n", encoding="utf-8")
     monkeypatch.setattr(core, "output_path", lambda name: path)
@@ -1210,13 +1221,14 @@ def test_new_result_clears_overwrite_button(
     assert not window_obj.overwrite_button.isVisible()
 
 
-# --- simetri gölgesi ve toplu tip ataması (Faz 18 PR 5) ------------------
+# --- symmetry shadow and bulk type assignment (phase 18 PR 5) -------------
 
 
 @requires_qt
 def test_symmetry_warning_draws_shadow(window_obj) -> None:
-    """Uyarı 2026-09-09'dan beri yalnız metindi ve metin belirsizliği
-    ANLATIYOR, GÖSTERMİYORDU."""
+    """Since 2026-09-09 the warning had been text only, and the text described the
+    ambiguity without showing it.
+    """
     window_obj._declaration = _declaration()
 
     window_obj.show_result(_measurement_result(symmetry=True))
@@ -1228,8 +1240,9 @@ def test_symmetry_warning_draws_shadow(window_obj) -> None:
 
 @requires_qt
 def test_shadow_uses_decision_numbers(window_obj) -> None:
-    """Ayrı hesaplansaydı uyarı "simetrik" derken çizim örtüşmeyen iki küme
-    gösterebilir ve operatör hangisine inanacağını bilemezdi."""
+    """Computed separately, the warning could say "symmetric" while the drawing showed two
+    sets that do not coincide, and the operator would not know which to believe.
+    """
     result = _measurement_result(symmetry=True)
     window_obj._declaration = _declaration()
     window_obj.show_result(result)
@@ -1267,8 +1280,9 @@ def test_apply_selected_changes_only_selected_row(window_obj) -> None:
 
 @requires_qt
 def test_apply_selected_without_selection_changes_nothing(window_obj) -> None:
-    """Boş seçimi "hepsi" saymak, operatörün bir deliği seçmeyi unuttuğu
-    anda bütün tabloyu sessizce değiştirirdi."""
+    """Treating an empty selection as "all" would silently change the whole table the
+    moment the operator forgot to select a hole.
+    """
     window_obj._declaration = _declaration()
     window_obj.show_result(_measurement_result())
     previous = {name: k.currentText() for name, k in window_obj._kind_boxes.items()}
@@ -1282,7 +1296,7 @@ def test_apply_selected_without_selection_changes_nothing(window_obj) -> None:
 
 @requires_qt
 def test_selection_on_drawing_selects_table_row(window_obj) -> None:
-    """20 delikte operatörün baktığı yer tablo değil örüntüdür."""
+    """With 20 holes the operator looks at the pattern, not at the table."""
     window_obj._declaration = _declaration()
     window_obj.show_result(_measurement_result())
 
@@ -1293,7 +1307,7 @@ def test_selection_on_drawing_selects_table_row(window_obj) -> None:
 
 @requires_qt
 def test_table_selection_reflected_on_drawing(window_obj) -> None:
-    """Bağ çift yönlü: seçili delik çizimde de işaretlenmeli."""
+    """The link goes both ways: the selected hole must be marked in the drawing too."""
     window_obj._declaration = _declaration()
     window_obj.show_result(_measurement_result())
 
@@ -1304,7 +1318,7 @@ def test_table_selection_reflected_on_drawing(window_obj) -> None:
 
 @requires_qt
 def test_bulk_assignment_reaches_recipe(window_obj, monkeypatch, tmp_path) -> None:
-    """Uçtan uca: toplu seçim `form.tipleri_ata` üzerinden dosyaya yazılmalı."""
+    """End to end: a bulk selection must be written to the file through `form.assign_kinds`."""
     path = tmp_path / "bulk.yaml"
     monkeypatch.setattr(core, "output_path", lambda name: path)
 
@@ -1326,12 +1340,12 @@ def test_bulk_assignment_reaches_recipe(window_obj, monkeypatch, tmp_path) -> No
 
 @requires_qt
 def test_shadow_drawn_larger_than_hole_circle(window_obj) -> None:
-    """Gölge aynı yarıçapla çizilmişti ve GÖRÜNMÜYORDU.
+    """The shadow was drawn with the same radius and did not show.
 
-    Sebebi uyarının kendisi: örüntü simetrikse yansımalar ölçülen
-    deliklerin tam üstüne düşer ve düz çember kesikliyi örter — yani
-    gösterilmek istenen şey (iki kümenin çakışması) tam da onu görünmez
-    kılıyordu. Üretilen ekran görüntüsüne BAKILARAK bulundu.
+    The reason is the warning itself: if the pattern is symmetric, the reflections land
+    exactly on the measured holes and the solid circle hides the dashed one, so the very
+    thing to be shown (the two sets coinciding) made it invisible. Found by looking at
+    the produced screenshot.
     """
     assert window_obj._drawing._SHADOW_FACTOR > 1.0, (
         "the shadow is the same size as the hole circle: invisible on a symmetric pattern"
@@ -1340,10 +1354,10 @@ def test_shadow_drawn_larger_than_hole_circle(window_obj) -> None:
 
 @requires_qt
 def test_symmetric_pattern_reflections_land_on_holes(window_obj) -> None:
-    """Uyarının iddiası bu: her delik bir yansımanın üstünde.
+    """This is the claim of the warning: every hole sits on a reflection.
 
-    Çizim bunu gösteriyorsa sayılar da bunu söylemeli; ayrışırlarsa
-    operatör hangisine inanacağını bilemez.
+    If the drawing shows it, the numbers must say it too; if they diverge, the operator
+    does not know which to believe.
     """
     import math
 
@@ -1359,7 +1373,7 @@ def test_symmetric_pattern_reflections_land_on_holes(window_obj) -> None:
         assert nearest < 0.003, "the reflection sits on no hole"
 
 
-# --- operatör ekranına gömülme: meşgul bilgisi, kapat(), kaydedildi --------
+# --- embedding in the operator screen: busy state, close, saved -----------
 
 
 @requires_qt
@@ -1368,14 +1382,14 @@ def test_busy_signal_on_at_start_off_at_result(window_obj) -> None:
     window_obj.busy_changed.connect(events.append)
 
     class _Worker:
-        def isRunning(self) -> bool:  # noqa: N802 — Qt adı
+        def isRunning(self) -> bool:  # noqa: N802 - Qt name
             return True
 
         def measure(self, declaration) -> None:
             pass
 
     window_obj._worker = _Worker()
-    window_obj._read_declaration = lambda: _declaration()  # form doğrulaması bu testin işi değil
+    window_obj._read_declaration = lambda: _declaration()  # form validation is not this test's job
     assert window_obj.start_measurement()
     assert window_obj.is_busy() and events == [True]
 
@@ -1390,7 +1404,7 @@ def test_busy_signal_off_on_error_and_stop(window_obj) -> None:
     window_obj.busy_changed.connect(events.append)
     window_obj._show_error("no camera")
     assert events == [False]
-    # Aynı değer tekrar yayılmaz.
+    # The same value is not emitted again.
     window_obj._show_error("no camera")
     assert events == [False]
 
@@ -1401,7 +1415,7 @@ def test_close_shuts_worker_and_clears_busy(window_obj) -> None:
         def __init__(self) -> None:
             self.was_closed = False
 
-        def isRunning(self) -> bool:  # noqa: N802 — Qt adı
+        def isRunning(self) -> bool:  # noqa: N802 - Qt name
             return True
 
         def shut_down(self) -> None:

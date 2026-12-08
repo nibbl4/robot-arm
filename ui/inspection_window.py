@@ -122,13 +122,13 @@ class DefectList(QWidget):
             if item.widget() is not None:
                 item.widget().deleteLater()
         self._sentences = [sentence for _, sentence in lines]
-        for no, sentence in lines:
+        for number, sentence in lines:
             row = QFrame()
             row.setObjectName("defectRow")
             h = QHBoxLayout(row)
             h.setContentsMargins(12, 7, 12, 7)
             h.setSpacing(10)
-            badge = QLabel(str(no))
+            badge = QLabel(str(number))
             badge.setObjectName("numberBadge")
             badge.setProperty("mono", True)
             badge.setAlignment(Qt.AlignCenter)
@@ -826,7 +826,7 @@ class InspectionWindow(QWidget):
         self._hole_meta.setText(f"{len(lines)} holes")
         for i, s in enumerate(lines):
             cells = (
-                (str(s.no), Qt.AlignLeft, True, "no"),
+                (str(s.number), Qt.AlignLeft, True, "number"),
                 (s.name, Qt.AlignLeft, True, None),
                 (s.kind, Qt.AlignLeft, False, None),
                 (s.deviation, Qt.AlignRight, True, "deviation"),

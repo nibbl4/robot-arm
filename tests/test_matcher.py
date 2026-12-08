@@ -1,9 +1,9 @@
-"""Eşleştirici testleri — simülatör açılmadan, sentetik nokta takımlarıyla.
+"""Matcher tests: without opening a simulator, with synthetic point sets.
 
-Bu testler bilerek PyBullet'siz koşar: eşleştirici saf geometri yapar, ve
-görüntü hattının tamamını kurmadan sınanabilmesi onun iyi bir arayüzü
-olduğunun kanıtıdır. Ayrıca bu sayede aykırı değer, eksik delik ve simetri
-gibi simülasyonda üretmesi zor durumlar tam denetimle kurulabilir.
+These tests deliberately run without PyBullet: the matcher does pure geometry, and
+being testable without building the whole image chain is the evidence that it has a
+good interface. It also lets cases that are hard to produce in simulation, such as
+outliers, missing holes and symmetry, be set up under full control.
 """
 
 from __future__ import annotations
@@ -18,9 +18,10 @@ from driver.base import Pose
 from vision import matcher
 from vision.detector import KIND_HOLE, KIND_PART, Detection
 
-# Modelin gerçek plakayla aynı ölçüde olması kasıtlı: eşikler (azami_artik_m)
-# gerçek delik aralıklarına göre ayarlı, sentetik model başka ölçekte olursa
-# test ayarları değil kendi uydurduğu sayıları sınar.
+# The model being the same size as the real plate is deliberate: the thresholds
+# (max_residual_m) are tuned to the real hole pitches; if the synthetic model were
+# at another scale, the test would be checking numbers it made up instead of the
+# settings.
 ROW_SPACING_M = 0.08
 COL_SPACING_M = 0.07
 TOP_SURFACE_Z_M = 0.306
@@ -33,7 +34,7 @@ def vision_cfg() -> dict:
 
 
 def _model(yaw_range=(-0.5, 0.5), off_target: str = "pin_0_0") -> PartModel:
-    """2x3 ızgara — gerçek plakanın deseni."""
+    """2x3 grid: the pattern of the real plate."""
     holes = []
     for row in range(2):
         for col in range(3):
@@ -72,7 +73,7 @@ def _detection(x: float, y: float, state: str = "empty", confidence: float = 0.9
 
 
 def _move_points(model: PartModel, x: float, y: float, yaw: float, noise=None) -> list[Detection]:
-    """Modeli bilinen bir poza taşıyıp tespit listesi üretir."""
+    """Moves the model to a known pose and produces a list of detections."""
     cosine, sinus = math.cos(yaw), math.sin(yaw)
     detections = []
     for order, hole in enumerate(model.holes):
@@ -84,12 +85,12 @@ def _move_points(model: PartModel, x: float, y: float, yaw: float, noise=None) -
     return detections
 
 
-# --- temel çözüm ---------------------------------------------------------
+# --- basic solution ------------------------------------------------------
 
 
 @pytest.mark.parametrize("yaw", [0.0, 0.3, -0.45])
 def test_known_transform_recovered(vision_cfg: dict, yaw: float) -> None:
-    """Gürültüsüz veride çözüm tam olmalı — matematiğin kendisinin testi."""
+    """On noise free data the solution must be exact: a test of the mathematics itself."""
     model = _model()
     pose_fit = matcher.fit_pose(_move_points(model, 0.55, 0.02, yaw), model, vision_cfg)
 
@@ -100,12 +101,12 @@ def test_known_transform_recovered(vision_cfg: dict, yaw: float) -> None:
     position = pose_fit.part_pose_in_world.position_m
     assert position[0] == pytest.approx(0.55, abs=1e-9)
     assert position[1] == pytest.approx(0.02, abs=1e-9)
-    # z ölçülmez, delik ağzından yarım kalınlık çıkarılarak türetilir.
+    # z is not measured; it is derived by subtracting half the thickness from the hole mouth.
     assert position[2] == pytest.approx(TOP_SURFACE_Z_M - THICKNESS_M / 2.0, abs=1e-9)
 
 
 def test_identities_assigned_correctly(vision_cfg: dict) -> None:
-    """Asıl kazanç: her lekenin HANGİ delik olduğu."""
+    """The real gain: which hole each blob is."""
     model = _model()
     detections = _move_points(model, 0.55, 0.0, 0.25)
     pose_fit = matcher.fit_pose(detections, model, vision_cfg)
@@ -125,15 +126,15 @@ def test_residual_at_noise_level_under_noise(vision_cfg: dict) -> None:
     assert pose_fit.residual_rms_m < 0.0005, "the residual came out larger than the noise"
 
 
-# --- aykırı değer dayanıklılığı (planın asıl sınavı) ---------------------
+# --- robustness to outliers (the real test of the plan) ------------------
 
 
 def test_false_blob_does_not_break_solution(vision_cfg: dict) -> None:
-    """Işık yansıması senaryosu.
+    """The light reflection scenario.
 
-    Bu test, hipotez skorunun neden artık RMS'i değil INLIER SAYISI olduğunun
-    gerekçesidir: RMS bütün noktaları eşit dinler, tek bir sahte leke çözümü
-    kendine çeker ve açıyı bozar. Oy sayısına aykırı değer katkı veremez.
+    This test is the reason the hypothesis score is now the inlier count and not the
+    RMS: RMS listens to all points equally, and a single fake blob pulls the solution
+    towards itself and spoils the angle. An outlier cannot contribute to a vote count.
     """
     model = _model()
     clean = _move_points(model, 0.55, 0.0, 0.2)
@@ -145,7 +146,7 @@ def test_false_blob_does_not_break_solution(vision_cfg: dict) -> None:
     assert dirty_fit.valid
     assert len(dirty_fit.unmatched_detections) == 1
     assert len(dirty_fit.matches) == len(model.holes)
-    # Çözüm sahte lekeden etkilenmemeli — temiz çözümle aynı kalmalı.
+    # The solution must not be affected by the fake blob: same as the clean solution.
     clean_position = clean_fit.part_pose_in_world.position_m
     dirty_position = dirty_fit.part_pose_in_world.position_m
     assert dirty_position[0] == pytest.approx(clean_position[0], abs=1e-9)
@@ -153,7 +154,7 @@ def test_false_blob_does_not_break_solution(vision_cfg: dict) -> None:
 
 
 def test_missing_hole_reported(vision_cfg: dict) -> None:
-    """Delik açılmamış / tıkanmış. Modelsiz bir hatta bu HİÇ fark edilmez."""
+    """A hole not drilled / blocked. In a chain without a model this is never noticed."""
     model = _model()
     detections = _move_points(model, 0.55, 0.0, 0.15)
     missing_name = model.holes[2].name
@@ -181,13 +182,13 @@ def test_missing_and_false_together(vision_cfg: dict) -> None:
     assert pose_fit.part_pose_in_world.position_m[0] == pytest.approx(0.55, abs=1e-9)
 
 
-# --- simetri ve yönelim önceli -------------------------------------------
+# --- symmetry and orientation prior --------------------------------------
 
 
 def test_orientation_prior_removes_180_degree_twin(vision_cfg: dict) -> None:
-    """2x3 düzgün ızgara 180° dönme altında kendisiyle örtüşür.
+    """A regular 2x3 grid maps onto itself under a 180° turn.
 
-    Öncel varken tek çözüm kalır ve kimlik tekildir.
+    With a prior only one solution remains and identity is unique.
     """
     model = _model(yaw_range=(-0.5, 0.5))
     pose_fit = matcher.fit_pose(_move_points(model, 0.55, 0.0, 0.2), model, vision_cfg)
@@ -197,10 +198,10 @@ def test_orientation_prior_removes_180_degree_twin(vision_cfg: dict) -> None:
 
 
 def test_without_prior_symmetry_ambiguity_reported(vision_cfg: dict) -> None:
-    """Öncel yoksa eşleştirici UYDURMAZ, belirsizliği söyler.
+    """Without a prior the matcher does not make one up; it reports the ambiguity.
 
-    Parça fiziksel olarak simetrikse kamera da simetrik görür; bunun
-    görüntüden çözümü yoktur. Doğru davranış tahmin etmek değil, bildirmektir.
+    If the part is physically symmetric the camera sees it symmetric too; there is no
+    solution from the image. The right behaviour is to report, not to guess.
     """
     model = _model(yaw_range=None)
     pose_fit = matcher.fit_pose(_move_points(model, 0.55, 0.0, 0.2), model, vision_cfg)
@@ -209,18 +210,18 @@ def test_without_prior_symmetry_ambiguity_reported(vision_cfg: dict) -> None:
 
 
 def test_pose_outside_prior_rejected(vision_cfg: dict) -> None:
-    """Parça beklenen besleme yönünün dışında gelirse oturtma geçersizdir."""
+    """If the part arrives outside the expected feed direction, the fit is invalid."""
     model = _model(yaw_range=(-0.5, 0.5))
     pose_fit = matcher.fit_pose(_move_points(model, 0.55, 0.0, 1.2), model, vision_cfg)
 
     assert not pose_fit.valid
 
 
-# --- geçersizlik yolları -------------------------------------------------
+# --- invalid paths -------------------------------------------------------
 
 
 def test_different_pattern_is_wrong_part(vision_cfg: dict) -> None:
-    """Oturtma artığı aynı zamanda yanlış-ürün dedektörüdür (bedava gelir)."""
+    """The fit residual is also a wrong product detector (it comes for free)."""
     model = _model()
     detections = [_detection(0.50 + 0.03 * order, 0.0) for order in range(6)]
 
@@ -235,7 +236,7 @@ def test_different_pattern_is_wrong_part(vision_cfg: dict) -> None:
 
 
 def test_single_detection_does_not_crash(vision_cfg: dict) -> None:
-    """Tek noktadan yönelim çözülemez — hata değil, geçersiz sonuç."""
+    """Orientation cannot be solved from one point: not an error but an invalid result."""
     model = _model()
     pose_fit = matcher.fit_pose([_detection(0.55, 0.0)], model, vision_cfg)
 
@@ -251,7 +252,7 @@ def test_empty_list_does_not_crash(vision_cfg: dict) -> None:
 
 
 def test_plate_detection_ignored(vision_cfg: dict) -> None:
-    """Eşleştirici yalnız delik tespitlerine bakar; plaka tespiti girdiye karışmaz."""
+    """The matcher only looks at hole detections; a plate detection does not mix into the input."""
     model = _model()
     detections = _move_points(model, 0.55, 0.0, 0.1)
     plate = Detection(
@@ -269,17 +270,17 @@ def test_plate_detection_ignored(vision_cfg: dict) -> None:
     assert not pose_fit.unmatched_detections
 
 
-# --- literatür standardıyla çapraz doğrulama -----------------------------
+# --- cross check against the literature standard -------------------------
 
 
 def test_solution_matches_opencv(vision_cfg: dict) -> None:
-    """Kendi kapalı form matematiğimiz cv2 ile aynı sonucu veriyor mu.
+    """Does our own closed form mathematics give the same result as cv2.
 
-    cv2.estimateAffinePartial2D ÜRETİMDE kullanılmıyor: eşleşmeyi kendisi
-    çözmüyor (sırası eşleşmiş çift ister) ve ölçeği serbest bırakıyor —
-    144 mm yarı köşegende %1 ölçek sapması 1.44 mm konum hatası gizler.
-    Ama eşleşme elle verildiğinde aynı cevabı vermeli; matematiğimizin
-    bağımsız kontrolü budur.
+    cv2.estimateAffinePartial2D is not used in production: it does not solve the
+    matching itself (it wants pairs already matched in order) and leaves scale free; a
+    1% scale error over a 144 mm half diagonal hides 1.44 mm of position error. But
+    with the matching given by hand it must give the same answer; that is the
+    independent check of our mathematics.
     """
     cv2 = pytest.importorskip("cv2")
     import numpy as np

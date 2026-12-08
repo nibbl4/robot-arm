@@ -1,12 +1,12 @@
-"""Yetenek katmanı testleri — sahte sürücüyle, simülatör açılmadan.
+"""Skill layer tests: with a fake driver, without opening a simulator.
 
-`RobotDriver` soyut bir arayüz olduğu için sahte uygulama yazmak kolaydır ve
-bu, arayüzün gerçekten donanımdan bağımsız olduğunun kanıtıdır: yetenekler
-PyBullet'i değil arayüzü tanıyor.
+Since `RobotDriver` is an abstract interface, writing a fake implementation is
+easy, and that is the evidence that the interface really is independent of
+hardware: the skills know the interface, not PyBullet.
 
-Buradaki testler yeteneklerin KARAR mantığını sınar — hata durumunda ne
-yapıldığını. Gerçek hareket testleri pahalıdır (tests/test_scenario.py) ve
-az sayıda tutulur; hata yollarını orada üretmek zordur, burada kolaydır.
+The tests here check the decision logic of the skills, what is done on an error.
+Real motion tests are expensive (tests/test_scenario.py) and kept few; error paths
+are hard to produce there and easy here.
 """
 
 from __future__ import annotations
@@ -22,27 +22,27 @@ from skills.cell import Cell
 from skills.motion import go, touch
 from skills.tour import ON_ERROR_SKIP, ON_ERROR_STOP, tour_targets
 
-# Delik ağzının DÜNYA çerçevesindeki yüksekliği: çalışma yüzeyi + plaka
-# kalınlığı. Yetenek katmanı hedefleri dünya çerçevesinde alır.
+# Height of the hole mouth in the world frame: work surface + plate thickness. The
+# skill layer takes targets in the world frame.
 TOP_SURFACE_Z_M = 0.306
 
 
 def _base_z_m(cell_cfg: dict) -> float:
-    """Robot tabanının dünyadaki yüksekliği.
+    """Height of the robot base in the world.
 
-    Kolun komutları TABAN çerçevesindedir; yetenekler dünyadan tabana
-    çeviriyor (skills/cell.py). Taban 2026-09-05'te çalışma yüzeyine
-    monte edildi (z = 0.30) ve iki çerçeve artık çakışmıyor — bu testlerin
-    beklentileri o güne kadar farkı görmediği için dünya sayısıyla yazılıydı.
+    The arm's commands are in the base frame; the skills convert from world to base
+    (skills/cell.py). On 2026-09-05 the base was mounted on the work surface
+    (z = 0.30) and the two frames no longer coincide; until that day these tests had
+    not seen the difference and their expectations were written as world numbers.
     """
     return float(settings.get(cell_cfg, "cell.robot_base_in_world.position_m")[2])
 
 
 class FakeArm:
-    """Komutları kaydeden, sonucu testin belirlediği sahte sürücü.
+    """A fake driver recording commands, with the outcome set by the test.
 
-    Gerçek sürücünün üç davranışını taklit eder: hareket komutları bloklamaz,
-    bitti_mi() yoklanır, başarı durum_al() ile anlaşılır.
+    Imitates three behaviours of a real driver: motion commands do not block, is_done()
+    is polled, success is learnt from get_state().
     """
 
     def __init__(
@@ -56,12 +56,12 @@ class FakeArm:
         self.time_s = 0.0
         self._command_to_fail = command_to_fail
         self._failure_kind = failure_kind
-        # Kol hedefe TAM oturmaz; varış kayması gerçek kolun sapmasını taklit
-        # eder. Sıfır kayma "sapma yok" demektir ve sapmanın işaretini sınayan
-        # testler bunu ayırt edemezdi.
+        # The arm does not settle exactly on the target; the arrival offset imitates
+        # the error of a real arm. Zero offset means "no error", and the tests
+        # checking the sign of the error could not tell that apart.
         self._arrival_shift_m = arrival_shift_m
         self._state = StatusCode.READY
-        # Kolun bilinen başlangıç duruşu — ters_kinematik açıklamasına bakınız.
+        # The known start posture of the arm; see the description of inverse_kinematics.
         self._configuration = tuple(
             settings.get(settings.load("robot.yaml"), "robot.start_joint_angles_rad")
         )
@@ -99,16 +99,16 @@ class FakeArm:
         return True
 
     def inverse_kinematics(self, target: Pose, seed=None):
-        """Sürücü arayüzünün parçası (driver/base.py) — sahte de uygulamalı.
+        """Part of the driver interface (driver/base.py), so the fake implements it too.
 
-        2026-09-06'da eklendi: çarpışma koruması (skills/guard.py) yolu
-        taramak için sürücünün kendi çözücüsünü kullanıyor ve sahte kol onu
-        uygulamadığı için on test birden düştü. Sahtenin eksikliği, korumanın
-        hatası değildi — arayüzün bir metodu taklit edilmemişti.
+        Added on 2026-09-06: the collision guard (skills/guard.py) uses the driver's own
+        solver to sweep the path, and since the fake arm did not implement it, ten tests
+        failed at once. It was the fake's omission, not a fault of the guard: one method of
+        the interface had not been imitated.
 
-        Sabit duruş döner: bu testler HAREKET MANTIĞINI sınıyor (komut
-        sırası, hata yolları), kinematiği değil. Korumanın kendi testleri
-        gerçek sürücüyle koşuyor (tests/test_guard.py).
+        Returns a fixed posture: these tests check the motion logic (command order, error
+        paths), not kinematics. The guard's own tests run with the real driver
+        (tests/test_guard.py).
         """
         return self._configuration
 
@@ -120,7 +120,7 @@ class FakeArm:
             joint_angles_rad=self._configuration,
             joint_velocities_rad_s=tuple(0.0 for _ in self._configuration),
             tip_pose_in_robot_base=self.pose,
-            # Sahte sürücüde alet ofseti yok: TCP ile flanş çakışık.
+            # The fake driver has no tool offset: TCP and flange coincide.
             flange_pose_in_robot_base=self.pose,
             state=self._state,
             timestamp_s=self.time_s,
@@ -153,11 +153,12 @@ def _target_pose() -> Pose:
     return Pose(position_m=(0.55, 0.02, TOP_SURFACE_Z_M), orientation_quat=(0.0, 0.0, 0.0, 1.0))
 
 
-# --- git -----------------------------------------------------------------
+# --- go ------------------------------------------------------------------
 
 
 def test_move_ik_unsolvable_raises_no_exception(cfgs) -> None:
-    """Yetenekler istisna fırlatmaz; sebep döner. Tek delik bütün çevrimi düşürmemeli."""
+    """Skills raise nothing; they return a reason. One hole must not bring down the whole cycle.
+    """
     arm = FakeArm(command_to_fail=1, failure_kind="ik")
     result = go(_cell(arm, cfgs), _target_pose())
 
@@ -174,7 +175,7 @@ def test_move_limit_violation_returns_reason(cfgs) -> None:
 
 
 def test_move_error_state_reports_timeout(cfgs) -> None:
-    """bitti_mi() "vardım" demez, "hareket bitti" der; ayrımı durum yapar."""
+    """is_done() does not say "I arrived" but "the motion ended"; the state makes the difference."""
     arm = FakeArm(command_to_fail=1, failure_kind="status")
     result = go(_cell(arm, cfgs), _target_pose())
 
@@ -191,18 +192,19 @@ def test_successful_move_returns_actual_pose(cfgs) -> None:
     assert result.duration_s > 0.0
 
 
-# --- dokun ---------------------------------------------------------------
+# --- touch ---------------------------------------------------------------
 
 
 def test_touch_follows_approach_descend_retract(cfgs) -> None:
-    """İniş ve kalkış DÜZ ÇİZGİ olmalı: serbest yolda uç plakadan geçebilir."""
+    """Descent and ascent must be straight lines: on a free path the tip can pass through the plate.
+    """
     arm = FakeArm()
     result = touch(_cell(arm, cfgs), "screw_1_1", _target_pose(), TOUCH_CFG)
 
     assert result.success
     assert [name for name, _ in arm.commands] == ["move_pose", "move_linear", "move_linear"]
 
-    # Komutlar TABAN çerçevesindedir; beklenen değer de oraya indirilir.
+    # Commands are in the base frame; the expected value is brought down there too.
     mouth_z = TOP_SURFACE_Z_M - _base_z_m(cfgs[1])
     approach_z = arm.commands[0][1].position_m[2]
     descent_z = arm.commands[1][1].position_m[2]
@@ -213,7 +215,7 @@ def test_touch_follows_approach_descend_retract(cfgs) -> None:
 
 
 def test_touch_yaw_aligned_with_reach_direction(cfgs) -> None:
-    """Yaw keyfi değil: hizalanmazsa bilek limite dayanır ve IK çözülemez."""
+    """Yaw is not arbitrary: unaligned, the wrist hits its limit and IK cannot be solved."""
     arm = FakeArm()
     target = Pose(position_m=(0.55, 0.16, TOP_SURFACE_Z_M), orientation_quat=(0.0, 0.0, 0.0, 1.0))
 
@@ -226,13 +228,13 @@ def test_touch_yaw_aligned_with_reach_direction(cfgs) -> None:
 
 
 def test_failed_descent_retracts_arm(cfgs) -> None:
-    """Kol deliğin içinde takılı kalırsa sonraki hedef de düşer — kurtarma şart."""
+    """If the arm stays stuck in the hole the next target fails too: recovery is required."""
     arm = FakeArm(command_to_fail=2, failure_kind="ik")
     result = touch(_cell(arm, cfgs), "screw_1_1", _target_pose(), TOUCH_CFG)
 
     assert not result.success
     assert result.reason == results.REASON_IK_UNSOLVABLE
-    # 3. komut kurtarma: yaklaşma yüksekliğine geri çekilme.
+    # The 3rd command is recovery: retreating to the approach height.
     assert len(arm.commands) == 3
     assert arm.commands[2][0] == "move_pose"
     assert arm.commands[2][1].position_m[2] == pytest.approx(
@@ -241,7 +243,7 @@ def test_failed_descent_retracts_arm(cfgs) -> None:
 
 
 def test_failed_approach_skips_descent(cfgs) -> None:
-    """Yaklaşamadıysak inmeye kalkmak kolu bilinmeyen bir yerden indirmektir."""
+    """If we could not approach, trying to descend means descending from an unknown place."""
     arm = FakeArm(command_to_fail=1, failure_kind="ik")
     result = touch(_cell(arm, cfgs), "screw_1_1", _target_pose(), TOUCH_CFG)
 
@@ -250,7 +252,8 @@ def test_failed_approach_skips_descent(cfgs) -> None:
 
 
 def test_failed_retract_still_reports_error(cfgs) -> None:
-    """İniş ölçümü kalkıştan önce alınır; kalkış düşse de sayı kaybolmaz."""
+    """The descent is measured before the ascent; if the ascent fails the number is not lost.
+    """
     arm = FakeArm(command_to_fail=3, failure_kind="status")
     result = touch(_cell(arm, cfgs), "screw_1_1", _target_pose(), TOUCH_CFG)
 
@@ -272,7 +275,7 @@ class FakeTarget:
 
 
 def test_tour_continues_after_failed_hole(cfgs) -> None:
-    """Sanayide olağan olan: deliği atla, say, devam et."""
+    """What is normal in industry: skip the hole, count it, go on."""
     arm = FakeArm(command_to_fail=2, failure_kind="ik")
     targets = [FakeTarget("a", 0.52), FakeTarget("b", 0.55), FakeTarget("c", 0.58)]
 
@@ -312,41 +315,42 @@ def test_tour_succeeds_when_all_succeed(cfgs) -> None:
     assert len(result.touches) == 2
 
 
-# --- dikey sapma (2026-09-06) --------------------------------------------
+# --- vertical error (2026-09-06) -----------------------------------------
 #
-# NEDEN BU TESTLER VAR: dikey bileşen 2026-09-06'ya kadar HİÇ ölçülmüyordu.
-# §3'ün birincil ölçütü yalnız yataydı (_yatay_uzaklik_m) ve ölçülünce en
-# derin bastırma 3.124 mm çıktı — en kötü yatay kol bileşeninin altı katı.
-# İki şey birden korunuyor: bileşenin var olması ve İŞARETİNİN korunması.
+# Why these tests exist: the vertical component was not measured at all until
+# 2026-09-06. The primary criterion of §3 was only horizontal
+# (_horizontal_distance_m), and when measured the deepest press came out 3.124 mm,
+# six times the worst horizontal arm component. Two things are protected: that the
+# component exists, and that its sign is kept.
 
 
 def test_vertical_error_negative_when_pressing(cfgs) -> None:
-    """Uç komutlanan düzlemin ALTINA inerse dikey sapma negatif olmalı.
+    """If the tip goes below the commanded plane the vertical error must be negative.
 
-    Gerçek hücrede bunun karşılığı plakaya bastırmaktır: basılmış kol eğilir,
-    plaka kayar ya da motor kilitlenir. İşaret kaybolursa bu, hedefe hiç
-    değmemekle aynı sayıya düşer.
+    In a real cell this means pressing into the plate: a pressed arm bends, the plate
+    slides or a motor locks. If the sign is lost, this drops to the same number as
+    never touching the target.
     """
     arm = FakeArm(arrival_shift_m=(0.0, 0.0, -0.003))
     result = touch(_cell(arm, cfgs), "hole", _target_pose(), TOUCH_CFG)
 
     assert result.vertical_error_m == pytest.approx(-0.003, abs=1e-9)
 
-    # 3 mm'lik bastırma, ayardaki bütçeyi (2 mm) AŞIYOR ve dokunuş bu yüzden
-    # başarısız sayılıyor — 2026-09-06'da eklenen bastırma bütçesi
-    # (config/robot.yaml, carpisma.bastirma_butcesi_m). Test o davranışı
-    # birlikte sınıyor: işaret korunmalı VE bütçe aşımı görünmeli. İkisi ayrı
-    # şeydir; sapma raporlanmadan reddedilseydi, ne kadar bastırdığı
-    # kaybolurdu ve bir sonraki ölçüm dayanaksız kalırdı.
+    # A press of 3 mm exceeds the budget in settings (2 mm), so the touch counts
+    # as failed: the press budget added on 2026-09-06 (config/robot.yaml,
+    # collision.press_budget_m). The test checks that behaviour together: the sign
+    # must be kept and the budget overrun must show. They are separate things; had
+    # it been refused without reporting the error, how far it pressed would be lost
+    # and the next measurement would have no basis.
     assert not result.success
     assert result.reason == results.REASON_PRESS_BUDGET
 
 
 def test_vertical_error_positive_when_not_touching(cfgs) -> None:
-    """Uç düzlemin ÜSTÜNDE kalırsa dikey sapma pozitif olmalı.
+    """If the tip stays above the plane the vertical error must be positive.
 
-    Bastırmanın tersi bir arızadır: iş yapılmamıştır. İkisi aynı işaretle
-    raporlanırsa ortalamada birbirini götürür ve ikisi de görünmez olur.
+    The opposite of pressing is also a fault: the work was not done. Reported with the
+    same sign, the two cancel in the mean and both become invisible.
     """
     arm = FakeArm(arrival_shift_m=(0.0, 0.0, 0.002))
     result = touch(_cell(arm, cfgs), "hole", _target_pose(), TOUCH_CFG)
@@ -356,11 +360,11 @@ def test_vertical_error_positive_when_not_touching(cfgs) -> None:
 
 
 def test_horizontal_error_unaffected_by_vertical(cfgs) -> None:
-    """İki bileşen AYRI kalmalı: saf dikey hata yatay sapmayı kıpırdatmamalı.
+    """The components must stay separate: a pure vertical error must not move the horizontal one.
 
-    §3'teki bütün geçmiş sayılar yataydır. Dikey bileşen yataya sızarsa o
-    tablo sessizce anlamını değiştirir ve hiçbir satırı eskisiyle
-    karşılaştırılamaz — bu yüzden dikey bileşen yerine değil YANINA kondu.
+    All past numbers in §3 are horizontal. If the vertical component leaked into the
+    horizontal, that table would silently change meaning and no row would be comparable
+    with before; so the vertical component was put beside it, not instead of it.
     """
     arm = FakeArm(arrival_shift_m=(0.0, 0.0, -0.005))
     result = touch(_cell(arm, cfgs), "hole", _target_pose(), TOUCH_CFG)
@@ -370,7 +374,7 @@ def test_horizontal_error_unaffected_by_vertical(cfgs) -> None:
 
 
 def test_horizontal_error_measures_horizontal(cfgs) -> None:
-    """Karşı sınav: yatay kayma varken yatay sapma onu göstermeli."""
+    """Counter test: with a horizontal shift the horizontal error must show it."""
     arm = FakeArm(arrival_shift_m=(0.003, 0.004, 0.0))
     result = touch(_cell(arm, cfgs), "hole", _target_pose(), TOUCH_CFG)
 

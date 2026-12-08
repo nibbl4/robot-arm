@@ -1,8 +1,8 @@
-"""Denetim penceresi testleri — `QT_QPA_PLATFORM=offscreen`, süreç DOĞMADAN.
+"""Tests of the inspection window: `QT_QPA_PLATFORM=offscreen`, without spawning a process.
 
-İşçi sahte: gerçek `DenetimIscisi` `run()` içinde PyBullet süreci doğurur ve
-bu testlerin işi pencerenin davranışı, hattın kendisi değil (hat
-`app/measure_quality.py` ve elle ekran görüntüsüyle sınandı).
+The worker is fake: the real `InspectionWorker` spawns a PyBullet process inside
+`run()`, and the job of these tests is the behaviour of the window, not the chain
+itself (the chain was tested with `app/measure_quality.py` and screenshots by hand).
 """
 
 from __future__ import annotations
@@ -83,7 +83,7 @@ def _packet(verdict, findings=(), reason="ok"):
 def test_inspect_button_disabled_before_connect(qapp):
     window_obj, worker = _window(qapp)
     assert not window_obj._inspect_button.isEnabled()
-    window_obj._inspect_requested()  # kısayol / tıklama yine de bir şey göndermemeli
+    window_obj._inspect_requested()  # a shortcut / click must still not send anything
     assert worker.requests == []
 
 
@@ -92,11 +92,11 @@ def test_ready_enables_button_and_request_goes(qapp):
     window_obj, worker = _window(qapp)
     worker.ready.emit(1.2, ["intact", "pin_missing"])
     assert window_obj._inspect_button.isEnabled()
-    assert window_obj._scenario.count() == 2  # simülasyonda parça seçici görünür
+    assert window_obj._scenario.count() == 2  # in simulation the part selector is visible
     window_obj._scenario.setCurrentIndex(1)
     window_obj._inspect_requested()
     assert worker.requests == ["pin_missing"]
-    # Denetim sürerken ikinci istek gönderilmez, düğme kilitli.
+    # While an inspection is running no second request is sent, the button is locked.
     assert not window_obj._inspect_button.isEnabled()
     window_obj._inspect_requested()
     assert worker.requests == ["pin_missing"]
@@ -105,7 +105,7 @@ def test_ready_enables_button_and_request_goes(qapp):
 @requires_qt
 def test_real_cell_hides_part_picker(qapp):
     window_obj, worker = _window(qapp)
-    worker.ready.emit(0.5, [])  # parca_sahnesi None -> senaryo listesi boş
+    worker.ready.emit(0.5, [])  # part_scene None -> the scenario list is empty
     assert window_obj._scenario.count() == 0
     assert window_obj._scenario.isHidden()
     window_obj._inspect_requested()
@@ -136,7 +136,7 @@ def test_verdicts_shown_on_screen_in_both_themes(qapp, theme):
     assert window_obj._verdict.text() == "RECHECK"
     assert window_obj._verdict.property("tone") == "caution"
     assert "bright" in window_obj._description.text()
-    # Önceki denetimin kusur listesi yeni hükümde KALMAZ.
+    # The defect list of the previous inspection does not stay under the new verdict.
     assert window_obj._defects.count() == 0
 
     assert "Parts inspected: 3" in window_obj._counter_label.text()
@@ -146,7 +146,8 @@ def test_verdicts_shown_on_screen_in_both_themes(qapp, theme):
 
 @requires_qt
 def test_hole_table_paints_defect_only_in_its_cell(qapp):
-    """Renk durum anlatır: tablo nötr, yalnız kusurlu hücre ve sonuç boyanır."""
+    """Colour tells state: the table is neutral, only the defective cell and the result are painted.
+    """
     window_obj, worker = _window(qapp)
     worker.ready.emit(0.1, [])
     healthy = FindingRow("pin_0", "pin", quality.FINDING_OK, 0.04, 12.0, "")
@@ -157,19 +158,20 @@ def test_hole_table_paints_defect_only_in_its_cell(qapp):
     assert t.rowCount() == 2
     assert [t.item(0, j).text() for j in range(6)] == ["1", "pin_0", "pin", "0.04", "12.0", "Good"]
     assert t.item(1, 3).text() == "3.90"
-    assert t.item(1, 0).text() == "2"  # numara kadrajdaki rozetle aynı
+    assert t.item(1, 0).text() == "2"  # the number is the same as the badge in the frame
     background = lambda s, j: t.item(s, j).background().color().name()  # noqa: E731
     bad_ground = window_obj._r["bad_ground"]
-    # Kusurlu satırda yalnız sapma ve sonuç boyanır...
+    # On a defective row only the error and the result are painted...
     assert background(1, 3) == bad_ground and background(1, 5) == bad_ground
     assert background(1, 1) != bad_ground and background(1, 4) != bad_ground
-    # ...sağlam satır tamamen nötr.
+    # ...a healthy row is entirely neutral.
     assert all(background(0, j) != bad_ground for j in range(6))
 
 
 @requires_qt
 def test_window_font_is_really_ibm_plex(qapp):
-    """Qt istenen yazıyı bulamazsa SESSİZCE başka yazıya düşer; ölçülen budur."""
+    """Qt silently falls back to another font if it cannot find one; that is what is measured.
+    """
     from PySide6.QtGui import QFontInfo
 
     window_obj, _ = _window(qapp)
@@ -219,7 +221,7 @@ def test_closing_shuts_down_worker(qapp):
 
 @requires_qt
 def test_accessible_names_complete(qapp):
-    """Ekran okuyucu ve test için: her etkileşimli parçanın adı var."""
+    """For screen readers and tests: every interactive part has a name."""
     window_obj, _ = _window(qapp)
     for part in (
         window_obj._frame_view,
@@ -245,7 +247,7 @@ def test_defect_list_shares_table_numbers_and_collapses_when_empty(qapp):
     worker.result.emit(_packet(quality.VERDICT_FAIL, [healthy, shifted]))
     assert not window_obj._defects.isHidden()
     assert window_obj._defects.count() == 1
-    # Kusurlu delik tabloda 2. satır; kusur satırı da onu 2 diye gösteriyor.
+    # The defective hole is row 2 of the table; the defect line shows it as 2 as well.
     assert window_obj._table.item(1, 0).text() == "2"
     badge = window_obj._defects.findChildren(type(window_obj._verdict), "numberBadge")
     assert [r.text() for r in badge] == ["2"]
@@ -254,8 +256,9 @@ def test_defect_list_shares_table_numbers_and_collapses_when_empty(qapp):
 
 @requires_qt
 def test_quality_badge_small_and_status_large_once(qapp):
-    """Aynı büyüklükte iki durum kutusu yok: büyük kelime yalnız bantta, kalite
-    panelinde rozet (yükseklik bandın durum alanının çok altında)."""
+    """There are not two state boxes of the same size: the large word is only on the bar,
+    the quality panel has a badge (height far below the state area of the bar).
+    """
     window_obj, worker = _window(qapp)
     window_obj.show()
     qapp.processEvents()
@@ -269,10 +272,11 @@ def test_quality_badge_small_and_status_large_once(qapp):
 
 @requires_qt
 def test_defective_cell_background_painted_on_screen(qapp):
-    """GÖRÜNTÜDEN ölçülür, modelden değil. Stil dosyasındaki `::item` kuralı
-    Qt'nin hücre zemini çizimini sessizce kapatıyordu: model doğruydu
-    (`item.background()`), ekrandaki piksel panel rengiydi. Bu test render
-    edilmiş pikseli okur."""
+    """Measured from the image, not from the model. The `::item` rule in the style sheet
+    silently switched off Qt's drawing of cell backgrounds: the model was right
+    (`item.background()`), the pixel on screen was the panel colour. This test reads
+    the rendered pixel.
+    """
     window_obj, worker = _window(qapp)
     window_obj.show()
     worker.ready.emit(0.1, [])
@@ -329,9 +333,10 @@ def test_no_result_shows_explanation_instead_of_table(qapp):
 
 @requires_qt
 def test_quality_panel_shrinks_when_defect_list_hidden(qapp):
-    """Kusurlu parçadan sağlam parçaya geçince boşalan yükseklik tablo paneline
-    gitmeli. Kök yerleşimi `activate()` etmek yetmiyordu: panel kusurlu
-    parçadaki boyunda (129 px) donuyordu, olması gereken 84 px'ti."""
+    """Going from a defective part to a healthy one, the freed height must go to the
+    table panel. `activate()` on the root layout was not enough: the panel froze at its
+    defective part height (129 px) when it should have been 84 px.
+    """
     window_obj, worker = _window(qapp)
     window_obj.resize(1280, 800)
     window_obj.show()
@@ -352,11 +357,11 @@ def test_quality_panel_shrinks_when_defect_list_hidden(qapp):
     worker.result.emit(_packet(quality.VERDICT_PASS, good))
     healthy = panel_length()
     assert healthy < defective - 20, (healthy, defective)
-    # Sağlam parçada panelin boyu, ilk sağlam sonuçtakiyle aynı olmalı.
+    # With a healthy part the panel height must equal that of the first healthy result.
     window_obj.close()
 
 
-# --- kabuk: sayfalar, gezinti, alarm sayaçları, olay kaydı -----------------
+# --- shell: pages, navigation, alarm counters, event record ----------------
 
 
 def _defective():
@@ -378,7 +383,7 @@ def test_pages_come_from_config_and_have_nav_buttons(qapp):
 @requires_qt
 def test_nav_button_changes_page_and_action_area(qapp):
     window_obj, _ = _window(qapp)
-    # Offscreen pencere gösterilmemiş: `isVisible` yerine açıkça gizlenmedi mi.
+    # The offscreen window is not shown: check not explicitly hidden instead of `isVisible`.
     window_obj._nav.button("events").click()
     assert window_obj._stack.current_key() == "events"
     assert window_obj._nav.button("events").isChecked()
@@ -395,7 +400,7 @@ def test_enter_on_other_page_does_not_inspect(qapp):
     window_obj, worker = _window(qapp)
     worker.ready.emit(0.1, [])
     window_obj._nav.button("events").click()
-    window_obj._inspect_requested()  # Enter kısayolunun çağırdığı yer
+    window_obj._inspect_requested()  # what the Enter shortcut calls
     assert worker.requests == []
     window_obj._nav.button("inspection").click()
     window_obj._inspect_requested()
@@ -420,11 +425,11 @@ def test_event_log_and_alarm_counters_agree(qapp):
         "Verdict",
         "Error",
     ]
-    # kırmızı: KALDI + hata, sarı: TEKRAR BAK, mavi: bağlantı bilgisi + GEÇTİ
+    # red: FAIL + error, yellow: RECHECK, blue: connection info + PASS
     assert events.numbers() == (2, 1, 2)
     b = window_obj._top_bar
     assert (b.alarm_bad.text(), b.alarm_caution.text(), b.alarm_info.text()) == ("2", "1", "2")
-    # En yeni en üstte.
+    # The newest is at the top.
     assert "camera lost" in events._table.item(0, 2).text()
     window_obj.close()
 
@@ -451,8 +456,8 @@ def test_event_log_keeps_to_max_count(qapp):
     for i in range(5):
         page.add(g.error_event(f"event {i}"))
     assert len(page.lines()) == 3 == page._table.rowCount()
-    assert page._table.item(0, 2).text() == "event 4"  # en yeni üstte
-    assert page.lines()[0].text == "event 2"  # en eskiler silindi
+    assert page._table.item(0, 2).text() == "event 4"  # newest at the top
+    assert page.lines()[0].text == "event 2"  # the oldest were removed
 
 
 @requires_qt
@@ -494,8 +499,9 @@ def test_icon_files_exist_and_load(qapp):
 
 @requires_qt
 def test_icon_color_is_applied(qapp):
-    """`currentColor` yerine verilen renk yazılmalı; yoksa ikon siyah çıkar ve
-    koyu temada görünmez olurdu."""
+    """The given colour must be written in place of `currentColor`; otherwise the icon
+    comes out black and would be invisible in the dark theme.
+    """
     from ui import hmi_shell
 
     img = hmi_shell.icon_pixmap("error", "#ff0000", 24).toImage()
@@ -507,7 +513,7 @@ def test_icon_color_is_applied(qapp):
     assert red_pixels > 20, red_pixels
 
 
-# --- tek pencere: sekmeler, bağlantı sahipliği, tarif seçimi ---------------
+# --- one window: tabs, connection ownership, recipe selection -------------
 
 
 def _fake_teaching_content():
@@ -533,7 +539,7 @@ def _fake_teaching_content():
 
 
 def _single_window(qapp):
-    """(pencere, doğan denetim işçileri, sahte öğretme içi)."""
+    """(window, inspection workers spawned, fake teaching content)."""
     from ui.inspection_window import InspectionWindow
 
     cell_cfg = settings.load("cell.yaml")
@@ -572,13 +578,13 @@ def test_teaching_tab_closes_inspection_and_return_reopens(qapp):
     window_obj._page_requested("teaching")
     assert workers[0].was_closed
     assert window_obj._stack.current_key() == "teaching"
-    assert window_obj._worker is None  # hiçbir an iki bağlantı yok
+    assert window_obj._worker is None  # at no instant two connections
 
     window_obj._page_requested("inspection")
     assert fake_content.was_closed == 1
     assert len(workers) == 2 and window_obj._worker is workers[1]
     assert window_obj._stack.current_key() == "inspection"
-    assert not window_obj._inspect_button.isEnabled()  # yeni bağlantı kurulana kadar
+    assert not window_obj._inspect_button.isEnabled()  # until the new connection is made
 
 
 @requires_qt
@@ -586,7 +592,7 @@ def test_late_signal_from_old_worker_ignored(qapp):
     window_obj, workers, _ = _single_window(qapp)
     _ready(window_obj, workers[0])
     window_obj._page_requested("teaching")
-    workers[0].ready.emit(0.1, [])  # kopuk işçi: dinlenmemeli
+    workers[0].ready.emit(0.1, [])  # disconnected worker: must not be listened to
     assert not window_obj._ready
 
 
@@ -596,8 +602,8 @@ def test_teaching_tab_locked_while_inspecting(qapp):
     _ready(window_obj, workers[0])
     window_obj._inspect_requested()
     assert not window_obj._nav.button("teaching").isEnabled()
-    assert window_obj._nav.button("events").isEnabled()  # olaylar hep açık
-    window_obj._page_requested("teaching")  # tıklama gelse bile geçmez
+    assert window_obj._nav.button("events").isEnabled()  # events always open
+    window_obj._page_requested("teaching")  # does not go through even if a click arrives
     assert window_obj._stack.current_key() == "inspection" and not workers[0].was_closed
     workers[0].result.emit(_packet(quality.VERDICT_PASS))
     assert window_obj._nav.button("teaching").isEnabled()

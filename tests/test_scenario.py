@@ -1,13 +1,14 @@
-"""Uçtan uca senaryo testleri — gerçek simülasyonda, kol fiilen hareket eder.
+"""End to end scenario tests: in the real simulation, the arm actually moves.
 
-Pahalıdır (render + hareket), bu yüzden az sayıda tur koşar. Asıl ölçüm
-app/scenario.py'nin işidir. Buradaki sorular şunlar: kol gerçekten gidiyor mu,
-DOĞRU deliklere mi gidiyor, ve bir tur bittiğinde sistem bilinen bir duruma
-dönüyor mu.
+They are expensive (render + motion), so few rounds are run. The actual
+measurement is the job of app/scenario.py. The questions here are: does the arm
+really go, does it go to the right holes, and does the system return to a known
+state when a round ends.
 
-En kritik test `test_pim_ve_dolu_delige_gidilmiyor`: sapma ölçüsünde ASLA
-görünmeyecek bir hatayı yakalar. Kol yanlış deliğe milimetre hassasiyetle
-giderse sapma mükemmel çıkar, üretimde parça bozulur.
+The most critical test is `test_pin_and_filled_holes_not_visited`: it catches an
+error that never shows in the error figure. If the arm goes to the wrong hole with
+millimetre precision, the error comes out perfect and in production the part is
+ruined.
 """
 
 from __future__ import annotations
@@ -23,16 +24,17 @@ from skills.cell import Cell
 from skills.results import REASON_OK
 from skills.tour import tour_targets
 
-# BU DOSYA AĞIR: PyBullet bağlantısı kuruyor ve/veya kare render ediyor
-# (Faz 18 PR 6g). `pytest -m "not agir"` ile dışarıda bırakılabilir.
+# This file is heavy: it opens a PyBullet connection and/or renders frames
+# (phase 18 PR 6g). It can be left out with `pytest -m "not heavy"`.
 pytestmark = pytest.mark.heavy
 
 
 
 
-# §3'ün birincil ölçütünün regresyon sınırı. Sayı değişmedi (1.0 mm), yalnız
-# YERİ değişti: kodda sabit durmak yerine config/regression.yaml'dan okunuyor
-# (docs/CODING_RULES.md). Ölçüm günlüğü ve neden daraltılmadığı orada.
+# Regression limit of the primary criterion of §3. The number did not change
+# (1.0 mm), only its place: instead of a constant in code it is read from
+# config/regression.yaml (docs/CODING_RULES.md). The measurement log and why it was
+# not tightened are there.
 _TIP_ERROR_THRESHOLD_MM = float(
     settings.get(settings.load("regression.yaml"), "scenario.max_tip_error_mm")
 )
@@ -45,7 +47,7 @@ def scenario_cfg() -> dict:
 
 @pytest.fixture(scope="module")
 def cell_and_scene(scenario_cfg: dict, robot_cfg, cell_cfg):
-    # Ayarlar tests/conftest.py'den (Faz 18 PR 6g).
+    # Settings come from tests/conftest.py (phase 18 PR 6g).
     vision_cfg = settings.load("vision.yaml")
     part_cfg = settings.load(settings.get(scenario_cfg, "scenario.part"))
 
@@ -78,7 +80,7 @@ def _step(scenario_cfg: dict, skill_name: str) -> dict:
 
 @pytest.fixture(scope="module")
 def one_round(cell_and_scene, scenario_cfg: dict):
-    """Bir tam tur koşar: parça yerleşir, taranır, hedefler dolaşılır."""
+    """Runs one full round: the part is placed, scanned and the targets visited."""
     cell, part_scene = cell_and_scene
     part_scene.place()
 
@@ -104,10 +106,10 @@ def test_arm_actually_reaches_every_target(one_round) -> None:
 
 
 def test_pin_and_filled_holes_not_visited(one_round) -> None:
-    """Sapma ölçüsünde görünmeyen hata: doğru yere değil, YANLIŞ deliğe gitmek.
+    """The error the error figure does not show: going to the wrong hole, not the wrong place.
 
-    Uç konumları gerçek delik konumlarıyla karşılaştırılır; kol hangi deliğin
-    üstünde durduysa o deliğin hedef olması gerekir.
+    Tip positions are compared with the true hole positions; whichever hole the arm
+    stood over must be a target.
     """
     _, part_scene, _, tour = one_round
     truths = list(part_scene.holes())
@@ -127,23 +129,24 @@ def test_pin_and_filled_holes_not_visited(one_round) -> None:
 
 
 def test_tip_stops_over_hole_center(one_round) -> None:
-    """§3'ün birincil ölçütü: uç indiğinde delik merkezinden sapma.
+    """Primary criterion of §3: offset from the hole centre when the tip is down.
 
-    Eşik ölçülerek konuldu. ÖLÇÜM 2026-09-05'te YENİ KOLLA TEKRARLANDI
-    (app/scenario.py --rounds 20, 60 dokunuş, hepsi başarılı):
+    The threshold was set by measuring. The measurement was repeated on 2026-09-05 with
+    the new arm (app/scenario.py --rounds 20, 60 touches, all successful):
 
-        toplam  ortalama 0.366 mm · medyan 0.356 · en kötü 0.506 · std 0.066
-        ├─ hedef bileşeni (görüntü) ortalama 0.020 · en kötü 0.050 mm
-        └─ kol bileşeni            ortalama 0.351 · en kötü 0.488 mm
+        total   mean 0.366 mm · median 0.356 · worst 0.506 · std 0.066
+        ├─ target component (vision) mean 0.020 · worst 0.050 mm
+        └─ arm component             mean 0.351 · worst 0.488 mm
 
-    Eski sayı (0.058 / 0.118 mm) KUKA iiwa'ya ve tam boy plakaya aitti;
-    taşınamazdı. Sapmayı artık kol domine ediyor, görüntü değil — küçük kolun
-    servo takip hatası büyük kolunkinden büyük. §3'ün 3.0 mm'lik bütçesinde
-    hâlâ rahat yer var.
+    The old numbers (0.058 / 0.118 mm) belonged to the KUKA iiwa and the full size
+    plate and could not be carried over. The error is now dominated by the arm, not by
+    vision: the servo tracking error of the small arm is larger than that of the big
+    one. There is still plenty of room in the 3.0 mm budget of §3.
 
-    Sınır ölçülen en kötünün ~2 katıdır; görevi "kol iyi mi" demek değil,
-    BOZULMAYI yakalamaktır (ör. yaw hizalaması kaybolursa hedefler hiç
-    çözülemez, doğrusal hız eski değerine dönerse iniş yolu 16 mm sapar).
+    The limit is about twice the measured worst; its job is not to say "is the arm
+    good" but to catch degradation (for instance, if yaw alignment is lost the targets
+    cannot be solved at all, and if the linear speed returns to its old value the
+    descent path deviates by 16 mm).
     """
     _, part_scene, _, tour = one_round
     truths = {d.name: d for d in part_scene.holes()}
@@ -164,7 +167,7 @@ def test_tip_stops_over_hole_center(one_round) -> None:
 
 
 def test_tip_stops_at_hole_mouth_without_entering(one_round) -> None:
-    """Uç delik ağzında durur (descent_depth_m = 0); plakanın içine girmez."""
+    """The tip stops at the hole mouth (descent_depth_m = 0); it does not go into the plate."""
     _, part_scene, _, tour = one_round
     top_surface_z = part_scene.top_surface_height_m()
 
@@ -174,7 +177,7 @@ def test_tip_stops_at_hole_mouth_without_entering(one_round) -> None:
 
 
 def test_returns_to_start_after_round(one_round) -> None:
-    """Bilinen bir noktadan başlamak ters kinematiği belirlenimci kılar."""
+    """Starting from a known point makes inverse kinematics deterministic."""
     cell, _, _, _ = one_round
 
     assert scan_skill.return_to_start(cell) == REASON_OK
@@ -194,19 +197,19 @@ def test_scan_skips_non_target_holes_with_reason(one_round) -> None:
     assert "kind_not_target" in reasons
 
 
-# --- çevrim süresi regresyon sınırı (§3, 2026-09-09) ---------------------
+# --- cycle time regression limit (§3, 2026-09-09) ------------------------
 #
-# §3'ün "çevrim süresi hedefi" alanı BOŞ ve öyle kalıyor: hedefi ilk gerçek
-# işin şartnamesi belirleyecek ve öyle bir iş yok. Uydurulmuş bir hedef,
-# tutulduğunda da tutulmadığında da hiçbir şey söylemez.
+# The "cycle time target" field of §3 is empty and stays so: the specification of the
+# first real job will set it, and there is no such job. A made up target says nothing
+# whether it is met or not.
 #
-# Buradaki sınır başka bir iş yapıyor: BOZULMAYI yakalıyor. Doğrusal hızı
-# düşüren ya da yola bir adım ekleyen bir değişiklik çevrimi uzatır ve bu
-# bugüne kadar hiçbir yerde görünmüyordu.
+# The limit here does a different job: it catches degradation. A change that lowers
+# linear speed or adds a step to the path lengthens the cycle, and until now that
+# showed nowhere.
 
 
 def test_cycle_time_limit_configured_and_read() -> None:
-    """Sınır tarifte durmalı, kodda değil (docs/CODING_RULES.md)."""
+    """The limit must be in the recipe, not in code (docs/CODING_RULES.md)."""
     from app.scenario import cycle_time_exceeded
 
     recipe = settings.load("scenarios/hole_tour.yaml")
@@ -218,7 +221,7 @@ def test_cycle_time_limit_configured_and_read() -> None:
 
 
 def test_no_limit_recipe_no_check() -> None:
-    """Sınır yazılmamış bir tarif eskisi gibi koşar — sessizce kırılmaz."""
+    """A recipe with no limit written runs as before; it does not silently break."""
     from app.scenario import cycle_time_exceeded
 
     assert cycle_time_exceeded({"time_per_hole_s": 999.0}, {"scenario": {}}) is None
@@ -226,15 +229,15 @@ def test_no_limit_recipe_no_check() -> None:
 
 
 def test_real_cycle_time_below_limit() -> None:
-    """TEK TUR koşar ve delik başına süreyi sınırla karşılaştırır.
+    """Runs a single round and compares the time per hole with the limit.
 
-    Bir tur yetiyor çünkü süre BELİRLENİMCİ: sürücünün zaman damgasından
-    geliyor (adım sayısı x dt), duvar saatinden değil. İki ayrı koşu birebir
-    aynı sayıyı veriyor, dolayısıyla CI yükü sonucu etkilemiyor. Maliyeti
-    ~3 s ve karşılığında çevrim süresi KORUNAN bir sayıya dönüşüyor.
+    One round is enough because the time is deterministic: it comes from the driver's
+    timestamps (step count x dt), not from the wall clock. Two separate runs give
+    exactly the same number, so CI load does not affect the result. It costs ~3 s and
+    in return cycle time becomes a protected number.
 
-    Bu test kırmızıya döndüğünde sorulacak soru "sınırı yükseltelim mi"
-    değil: ne yavaşladı ve neden.
+    When this test turns red the question is not "shall we raise the limit" but what
+    got slower and why.
     """
     from app import scenario as scenario_tool
 
@@ -245,9 +248,9 @@ def test_real_cycle_time_below_limit() -> None:
         )
     )
 
-    # main() sıfır dışında bir kod döndürüyorsa ölçütlerden biri tutmadı;
-    # hangisinin tutmadığı `hedef_degerlendirmesi` olayında yazılı
-    # (cevrim_suresi_siniri_s alanı doluysa süre aşılmış demektir).
+    # If main() returns a non zero code, one of the criteria was not met; which one is
+    # written in the `target_evaluation` event (a filled cycle_time_limit_s field means
+    # the time was exceeded).
     exit_code = scenario_tool.main(["--rounds", "1"])
     assert exit_code == 0, (
         f"the scenario missed one of the criteria in a single round (cycle time limit {limit} "

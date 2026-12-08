@@ -1,8 +1,8 @@
-"""common/log.py testleri.
+"""Tests of common/log.py.
 
-Bu modül Faz 18 PR 6f'e kadar HİÇ test edilmemişti: `kur()` yalnız stderr'e
-yazdığı sürece sınanacak bir kalıcı sonuç yoktu. Dosyaya yazmaya başladığı
-anda "dün gecenin kaydı duruyor mu" sorusu ölçülebilir bir iddia oldu.
+This module had not been tested at all until phase 18 PR 6f: as long as `setup()`
+only wrote to stderr there was no lasting result to test. The moment it started
+writing to a file, "is last night's record still there" became a measurable claim.
 """
 
 from __future__ import annotations
@@ -33,11 +33,11 @@ def _log_cfg(directory: Path, enabled: bool = True, retention_days: int = 30) ->
 
 @pytest.fixture(autouse=True)
 def _restore_log_state():
-    """Her test kök logger'ı bulduğu gibi bırakır.
+    """Every test leaves the root logger as it found it.
 
-    `kur()` `force=True` ile kök logger'ı eziyor; temizlenmeseydi bu
-    dosyanın açtığı dosya handler'ı sonraki testlerin loglarını da
-    toplardı (ve dosya tanımlayıcısı açık kalırdı).
+    `setup()` overwrites the root logger with `force=True`; without cleanup the file
+    handler opened by this file would also collect the logs of later tests (and the
+    file descriptor would stay open).
     """
     root = logging.getLogger()
     old_handlers, old_level = root.handlers[:], root.level
@@ -59,7 +59,7 @@ def test_daily_file_opened_and_line_written(tmp_path):
 
 
 def test_line_carries_pid(tmp_path):
-    """İki süreç aynı dosyaya yazıyor; hangi satır kimin, ancak pid söyler."""
+    """Two processes write to the same file; only the pid says whose line is which."""
     log.setup(_log_cfg(tmp_path))
     log.event(logging.getLogger("test.source"), "event")
 
@@ -68,7 +68,7 @@ def test_line_carries_pid(tmp_path):
 
 
 def test_directory_resolved_from_repo_root(tmp_path, monkeypatch):
-    """Göreli `dizin` LOG_KOKU altında açılır — çalışma dizinine göre DEĞİL."""
+    """A relative `directory` is created under LOG_ROOT, not relative to the working directory."""
     monkeypatch.setattr(log, "LOG_ROOT", tmp_path)
     log.setup(_log_cfg(Path("records")))
 
@@ -77,7 +77,7 @@ def test_directory_resolved_from_repo_root(tmp_path, monkeypatch):
 
 
 def test_disabled_writes_no_file(tmp_path):
-    """`acik: false` ölçüm koşularının kapısı: log altyapısı devre dışı."""
+    """`enabled: false` is the switch of measurement runs: file logging is off."""
     log.setup(_log_cfg(tmp_path, enabled=False))
     log.event(logging.getLogger("test.source"), "event")
 
@@ -98,7 +98,7 @@ def test_expired_file_deleted(tmp_path):
 
 
 def test_retention_touches_only_log_files(tmp_path):
-    """Dizin yanlışlıkla dolu bir klasöre çevrilirse temizlik onu götürmemeli."""
+    """If the directory is mistakenly pointed at a full folder, cleanup must not take it away."""
     foreign = tmp_path / "recipe.yaml"
     foreign.write_text("body: {}\n", encoding="utf-8")
     os.utime(foreign, (time.time() - 400 * 86400, time.time() - 400 * 86400))
@@ -109,7 +109,7 @@ def test_retention_touches_only_log_files(tmp_path):
 
 
 def test_zero_retention_deletes_nothing(tmp_path):
-    """0 "sınırsız sakla" demektir; bugünün dosyasını silmeye kalkmamalı."""
+    """0 means "keep without limit"; it must not try to delete today's file."""
     old = tmp_path / "2020-01-01.log"
     old.write_text("old record\n", encoding="utf-8")
     os.utime(old, (time.time() - 999 * 86400, time.time() - 999 * 86400))
@@ -120,15 +120,15 @@ def test_zero_retention_deletes_nothing(tmp_path):
 
 
 def test_undeletable_file_does_not_break_setup(tmp_path, monkeypatch, capsys):
-    """Log altyapısı, işi DURDURAN şey olamaz.
+    """The log infrastructure must not be what stops the work.
 
-    Saha hücresinde dolu bir diskin ya da izin sorununun bedeli ölçümün hiç
-    koşmaması değil, bir uyarı satırıdır.
+    In a field cell the price of a full disk or a permission problem is not that the
+    measurement does not run, but a warning line.
 
-    `caplog` DEĞİL `capsys` kullanılıyor ve sebebi buraya yazılmalı: `kur()`
-    `basicConfig(force=True)` çağırıyor, o da kök logger'daki BÜTÜN
-    handler'ları söküyor — pytest'in caplog handler'ı dahil. Yani `kur()`
-    sırasında yazılan hiçbir satır caplog'a düşmez; stderr'e düşer.
+    `capsys` is used, not `caplog`, and the reason belongs here: `setup()` calls
+    `basicConfig(force=True)`, which removes all handlers of the root logger,
+    including pytest's caplog handler. So no line written during `setup()` reaches
+    caplog; it reaches stderr.
     """
     old = tmp_path / "2020-01-01.log"
     old.write_text("old record\n", encoding="utf-8")
@@ -146,7 +146,7 @@ def test_undeletable_file_does_not_break_setup(tmp_path, monkeypatch, capsys):
 
 
 def test_second_setup_keeps_appending_to_same_file(tmp_path):
-    """İki süreç aynı dosyayı açıyor: ikinci açılış birinciyi EZMEMELİ."""
+    """Two processes open the same file: the second open must not overwrite the first."""
     logger = logging.getLogger("test.source")
     log.setup(_log_cfg(tmp_path))
     log.event(logger, "first_process")
@@ -158,15 +158,15 @@ def test_second_setup_keeps_appending_to_same_file(tmp_path):
 
 
 def test_measurement_process_sets_up_own_log(tmp_path):
-    """ÇOCUK SÜREÇ LOG KURAR — 6f'in asıl bulgusu.
+    """The child process sets up logging: the real finding of 6f.
 
-    `ui/measurement_process.kos` `spawn` ile doğan ayrı bir süreçte koşuyor ve
-    o süreç ana sürecin logging durumunu MİRAS ALMAZ. Kurulum satırı
-    silinirse bu test, öğretme penceresinden koşan ölçümün bütün INFO
-    telemetrisinin sessizce düştüğü günlere geri dönüldüğünü söyler.
+    `ui/measurement_process.run` runs in a separate process born with `spawn`, and
+    that process does not inherit the logging state of the main process. If the setup
+    line is deleted, this test says we are back to the days when all INFO telemetry of
+    a measurement run from the teaching window silently dropped.
 
-    Bağlantı bilerek kurulamıyor (boş `robot_cfg`): `kos` istisnayı
-    kuyruğa koyup çıkıyor, ama log kurulumu ondan ÖNCE yapılıyor.
+    The connection deliberately cannot be made (empty `robot_cfg`): `run` puts the
+    exception on the queue and exits, but logging is set up before that.
     """
     from ui import measurement_process
 

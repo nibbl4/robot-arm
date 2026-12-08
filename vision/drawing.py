@@ -60,7 +60,7 @@ class Mark:
         image and works with coordinates).
     label: identity of the hole; for skipped ones it includes the reason.
     category: decides which colour it is drawn in.
-    no: if given, the mark is drawn with a small numbered badge beside the hole
+    number: if given, the mark is drawn with a small numbered badge beside the hole
         instead of a written label (quality inspection screen). The reason is
         measured: labels of neighbouring holes (~80 px) were longer than the hole
         spacing (~96 px), and even drawn in order they overlapped. A badge is 20 px;
@@ -72,7 +72,7 @@ class Mark:
     position_in_world: tuple[float, float, float]
     label: str
     category: str
-    no: Optional[int] = None
+    number: Optional[int] = None
 
 
 @dataclass(frozen=True)
@@ -143,8 +143,8 @@ def draw_marks(
         else:
             cv2.circle(canvas, center, radius, color, thickness_px, lineType=cv2.LINE_AA)
 
-        if mark.no is not None:
-            _draw_number(canvas, center, mark.no, color, radius, drawing_cfg)
+        if mark.number is not None:
+            _draw_number(canvas, center, mark.number, color, radius, drawing_cfg)
             continue
         _draw_label(
             canvas,
@@ -161,7 +161,7 @@ def draw_marks(
 def _draw_number(
     canvas: np.ndarray,
     center: tuple[int, int],
-    no: int,
+    number: int,
     color: tuple[int, int, int],
     ring_radius: int,
     drawing_cfg: dict[str, Any],
@@ -184,7 +184,7 @@ def _draw_number(
 
     brightness = 0.114 * color[0] + 0.587 * color[1] + 0.299 * color[2]
     text_color = _color(drawing_cfg, "number_dark" if brightness > 150 else "number_light")
-    text = str(int(no))
+    text = str(int(number))
     (width, height), base = cv2.getTextSize(
         text, cv2.FONT_HERSHEY_SIMPLEX, scale, thickness_px
     )

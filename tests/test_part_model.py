@@ -1,9 +1,8 @@
-"""Parça tarifi okuma testleri.
+"""Tests of reading part recipes.
 
-Tarif dosyası "ustabaşının 10 dakikada yeni parça tanıtması" hedefinin
-(PROJE.md §2, adım 8) taşıyıcısıdır. Elle yazılan bir dosyadaki hatanın
-sessiz kalması, saatlerce yanlış yere giden bir kol demektir; bu yüzden
-doğrulamanın kendisi test edilir.
+The recipe file carries the goal of "the foreman introduces a new part in 10
+minutes" (PROJE.md §2, step 8). An error in a hand written file staying silent
+means an arm going to the wrong place for hours; so the validation itself is tested.
 """
 
 from __future__ import annotations
@@ -32,7 +31,7 @@ def test_real_recipe_loads(cfg: dict) -> None:
 
 
 def test_special_kind_applied(cfg: dict) -> None:
-    """Izgaradaki bir delik pim yapılabiliyor — parçaya hiçbir şey eklemeden."""
+    """A hole in the grid can be made a pin hole without adding anything to the part."""
     model = part_model.load(cfg)
 
     pin = model.hole("pin_0_0")
@@ -66,10 +65,10 @@ def test_extra_hole_can_be_added_outside_grid(cfg: dict) -> None:
 
 
 def test_recipe_without_grid_loads(cfg: dict) -> None:
-    """Izgara bir ÜRETİCİDİR, tek yol değil.
+    """The grid is a generator, not the only way.
 
-    Öğretme modu ileride doğrudan açık delik listesi üretecek; o gün ızgara
-    bloğu olmayan bir tarif de aynı yoldan geçmelidir.
+    Teaching mode will later produce an explicit hole list; on that day a recipe
+    without a grid block must go through the same path.
     """
     del cfg["part"]["holes"]["grid"]
     cfg["part"]["holes"]["extra_holes"] = [
@@ -90,7 +89,7 @@ def test_undefined_kind_raises(cfg: dict) -> None:
 
 
 def test_duplicate_name_raises(cfg: dict) -> None:
-    """Ad eşleştirme kimliğidir; tekrar ederse kimlik sessizce yanlış olur."""
+    """The name is the identity used for matching; if it repeats, identity is silently wrong."""
     cfg["part"]["holes"]["extra_holes"] = [
         {"name": "screw_1_1", "center_in_part_m": [0.10, 0.06], "kind": "screw"}
     ]
@@ -116,7 +115,7 @@ def test_grid_not_fitting_plate_raises(cfg: dict) -> None:
 
 
 def test_orientation_prior_can_be_removed(cfg: dict) -> None:
-    """Besleme yönü bilinmiyorsa öncel null olur; bu geçerli bir tariftir."""
+    """If the feed direction is unknown the prior is null; that is a valid recipe."""
     del cfg["part"]["orientation_prior"]
 
     model = part_model.load(cfg)

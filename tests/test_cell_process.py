@@ -1,15 +1,16 @@
-"""Çevrimi ayrı sürece taşıyan katmanın testleri (Faz 19 Q1a).
+"""Tests of the layer that moves the cycle into a separate process (phase 19 Q1a).
 
-İKİ KÜME, İKİ FARKLI SORU:
+Two sets, two different questions:
 
-  HIZLI testler süreç AÇMAZ. Kuyruk ördek tipli olduğu için yerine düz
-  `queue.Queue` geçiyor ve sınanan şey SÖZLEŞME: hangi yük hangi kuyruğa
-  yazılıyor, süre dolunca ne dönüyor, beklenmeyen mesaj ne oluyor.
+  The fast tests open no process. Since the queue is duck typed a plain
+  `queue.Queue` stands in, and what is tested is the contract: which payload goes
+  to which queue, what is returned on timeout, what happens to an unexpected
+  message.
 
-  AĞIR test (`@pytest.mark.agir`) portun asıl iddiasını ölçüyor: çocuk
-  süreçte koşan bir turun sayıları, süreç içi `bir_tur_kos` ile BİREBİR aynı
-  olmalı. Taşıma bir düzeltme değil YER DEĞİŞTİRMEDİR; sayı oynarsa taşıma
-  yanlıştır.
+  The heavy test (`@pytest.mark.heavy`) measures the real claim of the move: the
+  numbers of a round run in the child process must be identical to the in process
+  `run_one_round`. The move is not a fix but a relocation; if a number moves, the
+  move is wrong.
 """
 
 from __future__ import annotations
@@ -30,14 +31,14 @@ from skills.cell import Cell
 from skills.gate import ANSWER_STOP, ChannelGate, OperatorChannel, Question
 from ui import cell_process
 
-# --- kanal sözleşmesi ----------------------------------------------------
+# --- channel contract ----------------------------------------------------
 
 
 def _channel():
-    """Kanal + iki kuyruk. `multiprocessing.Queue` yerine düz kuyruk.
+    """Channel + two queues. A plain queue instead of `multiprocessing.Queue`.
 
-    Kanalın ördek tipli olması `skills/gate.py:204-212`'nin kuralı ve bu
-    test onun karşılığı: taşıma teknolojisi sınanmıyor, SÖZLEŞME sınanıyor.
+    The channel being duck typed is the rule in skills/gate.py and this test is its
+    counterpart: what is tested is not the transport technology but the contract.
     """
     reply_queue: queue.Queue = queue.Queue()
     gate_queue: queue.Queue = queue.Queue()
@@ -67,16 +68,16 @@ def test_waiting_and_question_written_to_reply_queue() -> None:
         cell_process.MESSAGE_QUESTION, 8, "unreachable", "d3", ("skip", "stop"),
     )
     assert reply_queue.get_nowait() == (cell_process.MESSAGE_ANSWERED, 8, "skip")
-    # Sorular EBEVEYNE gider; cevap kuyruğu ters yöndedir ve kirlenmemeli.
+    # Questions go to the parent; the reply queue runs the other way and must stay clean.
     assert gate_queue.empty()
 
 
 def test_receive_answer_returns_none_on_timeout() -> None:
-    """Süre dolması BAŞARISIZLIK DEĞİL, NABIZ.
+    """A timeout is not a failure but a heartbeat.
 
-    Kapı bu çağrıyı döngüde yapıp her turda durdurma bayrağını yokluyor
-    (`skills/gate.py:233`'ün ikinci kararı). None dönmek yerine fırlasaydı
-    operatör düşünürken kapı çökerdi.
+    The gate makes this call in a loop and polls the stop flag on every turn (the
+    second decision in skills/gate.py). If it raised instead of returning None, the
+    gate would crash while the operator was thinking.
     """
     channel, _, _ = _channel()
     assert channel.receive_answer(0.001) is None
@@ -89,10 +90,11 @@ def test_receive_answer_decodes_token_and_choice() -> None:
 
 
 def test_unexpected_gate_message_not_swallowed(caplog) -> None:
-    """Yanlış mesaj düşürülür ama loglanır.
+    """A wrong message is dropped but logged.
 
-    Sessizce geçilseydi ebeveyndeki bir hata "operatör cevap vermiyor" gibi
-    görünür ve kapı sonsuza kadar beklerdi — teşhis edilemez bir donma.
+    If it were passed over silently, an error in the parent would look like "the
+    operator is not answering" and the gate would wait for ever: a freeze that cannot
+    be diagnosed.
     """
     channel, _, gate_queue = _channel()
     gate_queue.put(("a_completely_different_message", 1, "resume"))
@@ -104,19 +106,18 @@ def test_unexpected_gate_message_not_swallowed(caplog) -> None:
 
 
 def test_gate_receives_answer_over_two_queues() -> None:
-    """`KanalKapisi` + `_KuyrukKanali` birlikte: soru gidiyor, cevap dönüyor.
+    """`ChannelGate` + `_QueueChannel` together: the question goes, the answer returns.
 
-    Q2'de kapı yazıldı ve testlendi ama hiçbir taşımaya bağlı DEĞİLDİ. Bu
-    test o boşluğu kapatıyor: kapı artık gerçek bir kuyruk çiftinin üstünde
-    koşuyor.
+    In Q2 the gate was written and tested but connected to no transport. This test
+    closes that gap: the gate now runs on a real pair of queues.
     """
     channel, reply_queue, gate_queue = _channel()
     gate = ChannelGate(
         channel, is_stopped=lambda: False, poll_interval_s=0.001
     )
 
-    # Cevap ÖNCE konuyor: kapı `sor()` içinde bloklar ve testte ikinci bir iş
-    # parçacığı açmak, sınanan şeyi (jeton eşleşmesi) gürültüye boğardı.
+    # The answer is put first: the gate blocks inside `ask()`, and opening a second
+    # thread in the test would drown what is being tested (token matching) in noise.
     gate_queue.put((cell_process.REQUEST_ANSWER, 1, "skip"))
     answer = gate.ask(Question(reason="unreachable", model_name="d3", options=("skip",)))
 
@@ -126,18 +127,18 @@ def test_gate_receives_answer_over_two_queues() -> None:
 
 
 def test_stale_answer_rejected_by_token() -> None:
-    """Jetonu eşleşmeyen cevap SORUYU YEMİYOR.
+    """An answer with a mismatching token does not consume the question.
 
-    `skills/gate.py:233`'ün dördüncü kararı: jetonsuz, 1. soru için
-    tıklanan ama geç ulaşan bir cevabı 2. soru yerdi. Burada bayat cevap
-    kuyrukta hazır duruyor; kapı onu düşürüp döngüde kalmalı ve ancak
-    durdurma bayrağıyla çıkmalı.
+    The fourth decision in skills/gate.py: without a token, an answer clicked for
+    question 1 but arriving late would be consumed by question 2. Here a stale answer
+    sits ready in the queue; the gate must drop it, stay in the loop and leave only
+    through the stop flag.
     """
     channel, _, gate_queue = _channel()
     gate_queue.put((cell_process.REQUEST_ANSWER, 99, "skip"))
 
     class _StopsAtOnce:
-        """İlk yoklamada geçirir (soru gönderilsin), sonrakinde durdurur."""
+        """Lets the first poll through (so the question is sent) and stops on the next."""
 
         def __init__(self) -> None:
             self.count = 0
@@ -152,12 +153,13 @@ def test_stale_answer_rejected_by_token() -> None:
     assert answer.choice == ANSWER_STOP, "a stale answer consumed the question"
 
 
-# --- paketin turşulanabilirliği ------------------------------------------
+# --- picklability of the packet ------------------------------------------
 
 
 def test_round_packet_is_picklable() -> None:
-    """Paket süreç sınırını geçecek; içine turşulanamaz bir şey sızarsa
-    çocuk SESSİZCE ölür ve pencere "koşuyor" ekranında kalır."""
+    """The packet crosses the process boundary; if something unpicklable leaks in, the
+    child dies silently and the window stays on the "running" screen.
+    """
     packet = cell_process.RoundPacket(
         round_number=1,
         round_count=3,
@@ -179,7 +181,7 @@ def test_round_packet_is_picklable() -> None:
 
 
 def test_packet_without_frame_is_picklable() -> None:
-    """Kol tarama pozuna hiç gidemediğinde kare None olur — olağan durum."""
+    """When the arm never reached the scan pose the frame is None: an ordinary case."""
     packet = cell_process.RoundPacket(
         round_number=1, round_count=1, annotated_frame_bgr=None,
         panel_lines=[], status_lines=[], fatal=True,
@@ -188,15 +190,15 @@ def test_packet_without_frame_is_picklable() -> None:
     assert pickle.loads(pickle.dumps(packet)).annotated_frame_bgr is None
 
 
-# --- hata yolu: istisna kuyruktan geçer, dışarı sızmaz -------------------
+# --- error path: the exception goes through the queue, it does not leak out ---
 
 
 def test_broken_config_error_travels_through_queue() -> None:
-    """`log:` bölümü olmayan ayarda bile `kos()` fırlamıyor, HATA koyuyor.
+    """Even with settings lacking the `log:` section `run()` does not raise, it puts an error.
 
-    Fırlasaydı çocuk süreç sessizce ölürdü: ebeveyn kuyruktan hiçbir şey
-    alamaz ve pencere sonsuza kadar "koşuyor" der. Hata da bir sonuçtur ve
-    kuyruktan geçer.
+    If it raised, the child process would die silently: the parent receives nothing
+    from the queue and the window says "running" for ever. An error is a result too
+    and goes through the queue.
     """
     reply_queue: queue.Queue = queue.Queue()
 
@@ -207,7 +209,7 @@ def test_broken_config_error_travels_through_queue() -> None:
         stop_signal=multiprocessing.Event(),
         pause_signal=multiprocessing.Event(),
         robot_cfg={},
-        cell_cfg={},          # `log:` ve `operator:` bölümleri YOK
+        cell_cfg={},          # no `log:` and `operator:` sections
         vision_cfg={},
         scenario_cfg={},
         part_cfg={},
@@ -219,10 +221,11 @@ def test_broken_config_error_travels_through_queue() -> None:
 
 
 def test_child_overrides_window_setting_at_its_boundary() -> None:
-    """`--gui` sızıntısı burada da kapalı — ölçülmüş bir hatanın tekrarı değil.
+    """The `--gui` leak is closed here too; not a repeat of a measured error.
 
-    `kos()` kendisine verilen ayarı KOPYALAYIP pencereyi kapatıyor; çağıranın
-    sözlüğü de kirlenmemeli, yoksa ebeveynin kendi ayarı sessizce değişirdi.
+    `run()` copies the setting it is given and turns the window off; the caller's
+    dictionary must not be polluted either, or the parent's own setting would change
+    silently.
     """
     cell_cfg = {"simulation": {"gui": True, "real_time": True}}
 
@@ -242,7 +245,7 @@ def test_child_overrides_window_setting_at_its_boundary() -> None:
     assert cell_cfg["simulation"]["gui"] is True, "the caller's settings were modified"
 
 
-# --- ASIL KABUL ÖLÇÜTÜ: sayılar yer değiştirmeyle oynamaz ----------------
+# --- the real acceptance criterion: relocation does not move the numbers ---
 
 
 _ROUND_COUNT = 1
@@ -263,10 +266,10 @@ def _settings():
 
 
 def _in_process_round(cfgs):
-    """Referans koşu: tur SÜREÇ İÇİNDE koşuyor (`tests/test_scenario.py` kalıbı).
+    """Reference run: the round runs in process (the pattern of `tests/test_scenario.py`).
 
-    `(ozet, tarama, model, ic_parametreler)` döner — çocuğun ürettiği
-    satırların referansı bunlardan kuruluyor.
+    Returns `(summary, scan, model, intrinsics)`: the reference for the lines the
+    child produces is built from these.
     """
     arm = factory.make_robot_driver(cfgs["robot_cfg"], cfgs["cell_cfg"])
     arm.connect()
@@ -286,10 +289,10 @@ def _in_process_round(cfgs):
                 vision_cfg=cfgs["vision_cfg"],
             )
             part_scene = factory.make_part_scene(cfgs["cell_cfg"], arm)
-            # TEK yerleştirme, TAZE sahne: `sim/scene.py:96-101` üreteci sahne
-            # başına bir kez kuruyor ve tohum `config/parts/plate_small.yaml`'da
-            # sabit (20260817), yani iki koşu AYNI yerleşime bakıyor.
-            # Tekrarlanabilirlik buna dayanıyor, varsayıma değil.
+            # One placement, fresh scene: sim/scene.py builds the generator once per
+            # scene and the seed is fixed in config/parts/plate_small.yaml (20260817),
+            # so both runs look at the same placement. Repeatability rests on this, not
+            # on an assumption.
             if part_scene is not None:
                 part_scene.place()
             outcome = cycle.run_one_round(cell, cfgs["scenario_cfg"])
@@ -304,11 +307,11 @@ def _in_process_round(cfgs):
 
 
 def _packet_from_child(cfgs) -> cell_process.RoundPacket:
-    """Aynı turu GERÇEK bir çocuk süreçte koşturur ve paketi getirir.
+    """Runs the same round in a real child process and brings back the packet.
 
-    `spawn` bilerek: `multiprocessing.get_context("spawn")` üretimde
-    kullanılan bağlam (`ui/worker.py:129`) ve hedef modülü yeniden import
-    eder — Qt sızıntısı gibi hatalar ancak bu yolda görünür.
+    `spawn` on purpose: `multiprocessing.get_context("spawn")` is the context used in
+    production (ui/worker.py) and re imports the target module; errors such as a Qt
+    leak only show on this path.
     """
     context = multiprocessing.get_context("spawn")
     request_queue = context.Queue()
@@ -346,17 +349,16 @@ def _packet_from_child(cfgs) -> cell_process.RoundPacket:
         process.join(timeout=30)
         if process.is_alive():
             process.terminate()
-        # KUYRUKLAR KAPATILIR ve bu ölçülmüş bir gürültünün düzeltmesi:
-        # kapatılmadığında besleyici iş parçacıkları çocuk öldükten SONRA
-        # boşalmaya çalışıyor ve takımın ilerleyen bir yerinde (ölçüldü:
-        # `test_ogretme_arayuz.py`'nin ortasında) `BrokenPipeError` izi
-        # basılıyordu — başka bir testin çıktısına yazılan, sahibi
-        # belirsiz bir hata. Kural zaten yazılı: `ui/worker.py:236-241`.
+        # The queues are closed, and this is the fix of a measured noise: left
+        # open, the feeder threads try to drain after the child is dead, and
+        # somewhere later in the suite (measured: in the middle of
+        # `test_teaching_ui.py`) a `BrokenPipeError` trace was printed, an error
+        # with no clear owner written into another test's output. The rule is
+        # already written in ui/worker.py.
         #
-        # `cancel_join_thread` ÖNCE: tur bitti ve çocuk kapandı, yani
-        # boşalmamış veri kaldıysa gidecek yeri yok. Atılması bilinçli;
-        # `join_thread` onsuz çağrılırsa okuyucusu olmayan bir boruyu
-        # beklerken ASILIR.
+        # `cancel_join_thread` first: the round is over and the child is closed, so
+        # any undrained data has nowhere to go. Dropping it is deliberate; calling
+        # `join_thread` without it hangs waiting on a pipe with no reader.
         for queue_obj in (request_queue, gate_queue, reply_queue):
             queue_obj.cancel_join_thread()
             queue_obj.close()
@@ -365,27 +367,27 @@ def _packet_from_child(cfgs) -> cell_process.RoundPacket:
 
 @pytest.mark.heavy
 def test_child_round_matches_in_process_round() -> None:
-    """PORTUN ASIL İDDİASI: taşıma sayıları kıpırdatmıyor.
+    """The real claim of the move: relocation does not move the numbers.
 
-    Aynı tur iki kez koşuyor — bir kez süreç İÇİNDE (referans), bir kez
-    GERÇEK bir çocuk süreçte — ve operatöre giden satırların TAMAMI birebir
-    eşit olmalı. Liste eşitliği, elle seçilmiş alan eşitliği DEĞİL: altküme
-    seçmek, oynayan alanın gözden kaçması demek olurdu. Liste bu parçada
-    otuzdan fazla satır taşıyor (sayılar, atlananlar, sebep histogramı, tanı
-    satırları, eleme hunisi).
+    The same round runs twice, once in process (reference) and once in a real child
+    process, and all the lines going to the operator must be exactly equal. List
+    equality, not equality of hand picked fields: picking a subset would mean
+    overlooking the field that moved. For this part the list carries more than thirty
+    lines (numbers, skipped ones, reason histogram, diagnostics lines, elimination
+    funnel).
 
-    TEKRARLANABİLİRLİĞİN DAYANAĞI ÖLÇÜLÜ, varsayım değil: yerleşim üreteci
-    sahne başına bir kez kuruluyor (`sim/scene.py:96-101`) ve tohum
-    `config/parts/plate_small.yaml:81`'de sabit (20260817), yani taze sahnede
-    tek `yerlestir()` iki koşuda da aynı yerleşimi verir. Simülasyonun süreç
-    sınırı boyunca determinist olduğu ayrıca ölçülmüş: §3 dökümünün 243 ham
-    satırı iki ayrı süreçte birebir aynı çıkıyor.
+    What repeatability rests on is measured, not assumed: the placement generator is
+    built once per scene (sim/scene.py) and the seed is fixed in
+    `config/parts/plate_small.yaml` (20260817), so a single `place()` on a fresh
+    scene gives the same placement in both runs. That the simulation is deterministic
+    across a process boundary was measured separately: the 243 raw lines of the §3
+    dump come out identical in two separate processes.
 
-    BU KARŞILAŞTIRMANIN SINIRI ADI KONUYOR: satırlar biçimlenmiş metin ve
-    biçimleme yuvarlıyor (`app/screen.py:_mm` 3 basamak, süreler 2). Bu
-    basamakların ALTINDA doğan bir kayma burada görünmez. Ham hassasiyetin
-    bekçisi ayrı ve bu PR'da da koşuldu: `app/measure_detection.py`'nin 17 basamaklı
-    dökümü (243 satır), PR öncesi/sonrası `diff` boş.
+    The limit of this comparison is named: the lines are formatted text and
+    formatting rounds (`app/screen.py:_mm` 3 digits, durations 2). A shift born
+    below those digits does not show here. The guard of raw precision is separate and
+    was run in that PR too: the 17 digit dump of `app/measure_detection.py` (243
+    lines), empty `diff` before and after.
     """
     cfgs = _settings()
 
@@ -407,6 +409,6 @@ def test_child_round_matches_in_process_round() -> None:
     assert packet.round_count == _ROUND_COUNT
     assert packet.annotated_frame_bgr is not None, "the child did not draw the frame"
     assert packet.annotated_frame_bgr.shape == expected_scan.frame.color.shape
-    # Sürücü durumu YALNIZ çocuğun bilebileceği satır: kol bağlantısının
-    # sahibi o süreç (Faz 19 PR 6c-1).
+    # The driver state is a line only the child can know: that process owns the
+    # arm connection (phase 19 PR 6c-1).
     assert dict(packet.status_lines)["driver"], "driver status line is empty"

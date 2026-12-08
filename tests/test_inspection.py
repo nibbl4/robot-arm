@@ -1,9 +1,9 @@
-"""Denetci entegrasyon testi — gerçek simülasyon sahnesi, kamera ve dedektörle.
+"""Inspector integration test: with the real simulation scene, camera and detector.
 
-AĞIR: PyBullet kare render'ı yapar. Çocuk süreç ve Qt BU TESTTE YOK; onlar
-`tests/test_inspection_window.py` (sahte işçi) ve elle ekran görüntüsüyle
-sınandı. Burada sınanan, çekirdeğin sağlam parçaya GEÇTİ, kusurluya KALDI
-demesi ve paketin turşulanabilir olması.
+Heavy: it renders PyBullet frames. The child process and Qt are not in this test;
+those were tested with `tests/test_inspection_window.py` (fake worker) and with
+screenshots by hand. What is tested here is that the core says PASS for a healthy
+part and FAIL for a defective one, and that the packet is picklable.
 """
 
 from __future__ import annotations
@@ -83,7 +83,8 @@ def test_defective_part_fails_and_names_defect(environment, cell_cfg, scenario, 
 
 
 def test_packet_is_picklable(environment, cell_cfg):
-    """Çocuk süreçten kuyrukla geçer; turşulanamazsa süreç sessizce ölür."""
+    """It crosses a queue from the child; if it cannot be pickled the process dies silently.
+    """
     packet = _inspect_button(environment, "screw_not_drilled", cell_cfg)
     restored = pickle.loads(pickle.dumps(packet))
     assert restored.verdict == packet.verdict

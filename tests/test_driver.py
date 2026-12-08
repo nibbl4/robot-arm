@@ -1,10 +1,11 @@
-"""Simülasyon sürücüsünün RobotDriver arayüzünü doğru uyguladığını sınar.
+"""Tests that the simulation driver implements the RobotDriver interface correctly.
 
-Testler GUI açmaz (gui: false) ve gerçek zamanlı çalışmaz; her yoklamada tek
-sim adımı atılır, böylece koşu hızlı ve belirlenimcidir.
+The tests open no GUI (gui: false) and do not run in real time; every poll takes a
+single sim step, so the run is fast and deterministic.
 
-Bu dosya bilerek somut sınıfın iç yapısına değil, arayüz sözleşmesine bakar.
-Gerçek donanım sürücüsü yazıldığında aynı testler ona da uygulanabilmelidir.
+This file deliberately looks at the interface contract and not at the internals of
+the concrete class. When a real hardware driver is written, the same tests should
+be applicable to it.
 """
 
 from __future__ import annotations
@@ -26,18 +27,18 @@ from driver.base import (
 from driver.camera import Camera, Frame, Intrinsics
 from kinematics import frames
 
-# BU DOSYA AĞIR: PyBullet bağlantısı kuruyor ve/veya kare render ediyor
-# (Faz 18 PR 6g). `pytest -m "not agir"` ile dışarıda bırakılabilir.
+# This file is heavy: it opens a PyBullet connection and/or renders frames
+# (phase 18 PR 6g). It can be left out with `pytest -m "not heavy"`.
 pytestmark = pytest.mark.heavy
 
 
 
-# Testin kendi sabiti değil; hareketin sonsuza kadar yoklanmasını engelleyen
-# güvenlik sınırı. Sürücünün zaman aşımı ayarı bundan çok daha küçüktür.
+# Not a constant of the test itself; a safety limit against polling a motion for
+# ever. The driver's timeout setting is far smaller than this.
 _MAX_POLLS = 200_000
 
 
-# `robot_cfg` ve `hucre_cfg` tests/conftest.py'den geliyor (Faz 18 PR 6g).
+# `robot_cfg` and `cell_cfg` come from tests/conftest.py (phase 18 PR 6g).
 
 
 @pytest.fixture
@@ -49,18 +50,18 @@ def arm(robot_cfg: dict, cell_cfg: dict) -> RobotDriver:
 
 
 def _finish_move(driver: RobotDriver) -> None:
-    """Hareket bitene kadar yoklar. bitti_mi() sözleşmesinin kullanım biçimi."""
+    """Polls until the motion is done. The way the is_done() contract is used."""
     for _ in range(_MAX_POLLS):
         if driver.is_done():
             return
     pytest.fail("motion did not finish within a reasonable number of polls")
 
 
-# --- arayüz uyumu --------------------------------------------------------
+# --- interface conformance -----------------------------------------------
 
 
 def test_driver_implements_abstract_interface(robot_cfg: dict, cell_cfg: dict) -> None:
-    """Fabrika soyut tipte nesne verir ve eksik metot yoktur."""
+    """The factory gives an object of the abstract type and no method is missing."""
     driver = factory.make_robot_driver(robot_cfg, cell_cfg)
     assert isinstance(driver, RobotDriver)
     for method_name in (
@@ -86,10 +87,10 @@ def test_motion_without_connection_raises(robot_cfg: dict, cell_cfg: dict) -> No
 def test_connect_disconnect_state(arm: RobotDriver) -> None:
     assert arm.get_state().state is StatusCode.READY
     arm.disconnect()
-    arm.disconnect()  # ikinci kez kesmek hata değildir
+    arm.disconnect()  # disconnecting a second time is not an error
 
 
-# --- durum ---------------------------------------------------------------
+# --- state ---------------------------------------------------------------
 
 
 def test_get_state_types(arm: RobotDriver) -> None:
@@ -118,7 +119,7 @@ def test_start_configuration_comes_from_config(arm: RobotDriver, robot_cfg: dict
         assert abs(actual - target) <= tolerance
 
 
-# --- eklem hareketi ------------------------------------------------------
+# --- joint motion --------------------------------------------------------
 
 
 def test_move_joints_reaches_target(arm: RobotDriver, robot_cfg: dict) -> None:
@@ -147,14 +148,14 @@ def test_joint_count_mismatch_raises(arm: RobotDriver) -> None:
 
 def test_out_of_limit_target_rejected(arm: RobotDriver) -> None:
     target = list(arm.get_state().joint_angles_rad)
-    target[0] = 100.0  # her eklem limitinin çok ötesinde
+    target[0] = 100.0  # far beyond every joint limit
     with pytest.raises(LimitViolation):
         arm.move_joints(target)
     assert arm.get_state().state is StatusCode.ERROR
 
 
 def test_limits_not_exceeded(arm: RobotDriver) -> None:
-    """Sürücü limitleri URDF'ten okuyup daralttığı için hiçbir eklem taşmaz."""
+    """Since the driver reads the limits from the URDF and narrows them, no joint overflows."""
     target = list(arm.get_state().joint_angles_rad)
     target[1] += 0.5
     arm.move_joints(target)
@@ -163,11 +164,11 @@ def test_limits_not_exceeded(arm: RobotDriver) -> None:
         assert abs(angle) < math.pi
 
 
-# --- kartezyen hareket ---------------------------------------------------
+# --- cartesian motion ----------------------------------------------------
 
 
 def _demo_pose(cell_cfg: dict, name: str) -> Pose:
-    """Demo ayarındaki adlandırılmış pozu okur — testte koordinat sabiti olmasın."""
+    """Reads the named pose in the demo settings, so there is no coordinate constant in the test."""
     for pose_cfg in settings.get(cell_cfg, "demo.poses"):
         if pose_cfg["name"] == name:
             return Pose.from_rpy(pose_cfg["position_m"], pose_cfg["rpy_rad"])
@@ -195,7 +196,7 @@ def test_unreachable_pose_raises_ik_error(arm: RobotDriver) -> None:
 def test_move_linear_stays_on_line(
     arm: RobotDriver, robot_cfg: dict, cell_cfg: dict
 ) -> None:
-    """Uç, başlangıç ile hedef arasındaki doğrudan belirgin biçimde sapmamalı."""
+    """The tip must not deviate markedly from the straight line between start and target."""
     arm.move_to_pose(_demo_pose(cell_cfg, "above_hole"))
     _finish_move(arm)
 
@@ -213,12 +214,12 @@ def test_move_linear_stays_on_line(
         pytest.fail("linear motion did not finish")
 
     assert arm.get_state().state is StatusCode.READY
-    # Ara nokta toleransı yolun izin verdiği sapmanın üst sınırıdır.
+    # The waypoint tolerance is the upper bound of the deviation the path allows.
     assert max_error_m <= settings.get(robot_cfg, "motion.linear_path_tolerance_m")
 
 
 def _direct_error_m(start: Pose, target: Pose, point: Pose) -> float:
-    """Noktanın başlangıç-hedef doğru parçasına dik uzaklığı."""
+    """Perpendicular distance of the point to the start-target segment."""
     direction = [s - b for b, s in zip(start.position_m, target.position_m)]
     length_m = math.sqrt(sum(component * component for component in direction))
     if length_m == 0.0:
@@ -230,20 +231,21 @@ def _direct_error_m(start: Pose, target: Pose, point: Pose) -> float:
     return math.sqrt(sum(component * component for component in perpendicular))
 
 
-# --- dur ve uç ofseti ----------------------------------------------------
+# --- stop and tip offset -------------------------------------------------
 
 
 def test_stop_cancels_motion(arm: RobotDriver) -> None:
-    """Hedef, j1'in KENDİ limitlerinden türetilir; sabit bir açı yazılmaz.
+    """The target is derived from j1's own limits; no constant angle is written.
 
-    Eskiden +1.0 rad yazılıydı ve KUKA iiwa'da (j1 ±2.96) sorun değildi.
-    Kendi kolumuzda j1 ±0.968 ve test dur()'u hiç sınayamadan LimitIhlali
-    ile düşüyordu — sınanan davranış bozulmamıştı, testin sayısı taşınmıştı.
+    It used to be +1.0 rad, which was no problem on the KUKA iiwa (j1 ±2.96). On our
+    own arm j1 is ±0.968, and the test fell with LimitViolation before it could test
+    stop() at all: the behaviour under test had not broken, the test's number had been
+    carried over.
     """
     start = list(arm.get_state().joint_angles_rad)
     lower, upper = arm.joint_limits_rad()[0]
-    # Aralığın geniş tarafına, limitin biraz berisine kadar git: hareket
-    # dur() çağrılmadan bitmeyecek kadar uzun olmalı.
+    # Go to the wide side of the range, a little short of the limit: the motion must be
+    # long enough not to finish before stop() is called.
     margin_rad = 0.05
     target = list(start)
     target[0] = (
@@ -259,7 +261,7 @@ def test_stop_cancels_motion(arm: RobotDriver) -> None:
     assert arm.is_done(), "is_done() must be True immediately after stop()"
     assert arm.get_state().state is StatusCode.READY
 
-    # Kol duruyor: birkaç adım sonra hızlar sükûnet eşiğinin altına iner.
+    # The arm is stopping: after a few steps the speeds fall below the rest threshold.
     for _ in range(_MAX_POLLS):
         state = arm.get_state()
         if all(abs(speed) < 1e-3 for speed in state.joint_velocities_rad_s):
@@ -267,24 +269,24 @@ def test_stop_cancels_motion(arm: RobotDriver) -> None:
     else:
         pytest.fail("the arm did not stop after stop()")
 
-    # Hedefe ulaşılmadan durulduğu için ilk eklem hedefin gerisinde kalmalı.
+    # Since it was stopped before reaching the target, the first joint must be short of it.
     assert abs(arm.get_state().joint_angles_rad[0] - target[0]) > 0.0
 
 
 def test_tip_offset_shifts_reported_pose(arm: RobotDriver) -> None:
-    """Ofset, AYNI ANIN fotoğrafında flanş ile TCP arasındaki farktır.
+    """The offset is the difference between flange and TCP in a snapshot of the same instant.
 
-    İKİ AYRI durum_al() ile ölçülemez ve bu ölçüldü: durum_al() simülasyonu
-    bir adım ilerletiyor, kol iki okuma arasında 0.25 mm kıpırdıyor. Eski
-    biçim tam bunu yapıyordu ve 0.10000 yerine 0.10010 m okuyordu — ofset
-    hesabı kusursuzken. RobotDurumu flanşı ve TCP'yi zaten aynı pakette
-    taşıyor (driver/base.py); ölçüm oradan yapılır.
+    It cannot be measured with two separate get_state() calls, and this was measured:
+    get_state() advances the simulation one step and the arm moves 0.25 mm between the
+    two reads. The old form did exactly that and read 0.10010 m instead of 0.10000,
+    while the offset computation was flawless. RobotState already carries flange and
+    TCP in the same packet (driver/base.py); measure from there.
     """
     shift_by_m = 0.10
     arm.set_tip_offset(Pose.from_rpy([0.0, 0.0, shift_by_m], [0.0, 0.0, 0.0]))
     state = arm.get_state()
 
-    # Flanş çerçevesinde ifade edilen TCP, bildirilen ofsetin kendisidir.
+    # The TCP expressed in the flange frame is the reported offset itself.
     measured = frames.express_in_frame(
         state.tip_pose_in_robot_base, state.flange_pose_in_robot_base
     )
@@ -295,7 +297,7 @@ def test_tip_offset_shifts_reported_pose(arm: RobotDriver) -> None:
         0.0, abs=1e-7
     )
 
-    # Sıfır ofsette TCP flanşla çakışır — varsayılan davranış.
+    # At zero offset the TCP coincides with the flange: the default behaviour.
     arm.set_tip_offset(Pose.from_rpy([0.0, 0.0, 0.0], [0.0, 0.0, 0.0]))
     state = arm.get_state()
     assert state.tip_pose_in_robot_base.position_distance_m(
@@ -306,7 +308,7 @@ def test_tip_offset_shifts_reported_pose(arm: RobotDriver) -> None:
 def test_tip_offset_applied_to_pose_target(
     arm: RobotDriver, robot_cfg: dict, cell_cfg: dict
 ) -> None:
-    """Ofset takılıyken hedefe giden, ucun kendisi değil TCP olmalı."""
+    """With the offset fitted, what goes to the target must be the TCP, not the tip itself."""
     arm.set_tip_offset(Pose.from_rpy([0.0, 0.0, 0.05], [0.0, 0.0, 0.0]))
     target_pose_in_robot_base = _demo_pose(cell_cfg, "above_table")
     arm.move_to_pose(target_pose_in_robot_base)
@@ -318,7 +320,7 @@ def test_tip_offset_applied_to_pose_target(
     assert error_m <= settings.get(robot_cfg, "motion.position_tolerance_m")
 
 
-# --- sanal kamera --------------------------------------------------------
+# --- virtual camera ------------------------------------------------------
 
 
 @pytest.fixture
@@ -354,10 +356,10 @@ def test_intrinsics_consistent_with_fov(camera: Camera, cell_cfg: dict) -> None:
 
     assert intrinsics.fy == pytest.approx(expected_fy)
 
-    # Asal nokta görüntü merkezi ARTI ayardaki ölçülmüş kaymadır. Kayma ideal
-    # olarak sıfır olurdu ama render'ın satır düzeni dikeyde bir piksel
-    # kaydırıyor (cell.yaml'daki açıklama). Test ideali değil ayarı doğrular;
-    # aksi hâlde ölçülmüş gerçeği "hata" sayardı.
+    # The principal point is the image centre plus the measured shift in settings. The
+    # shift would ideally be zero, but the row layout of the render shifts it one pixel
+    # vertically (the comment in cell.yaml). The test verifies the setting, not the
+    # ideal; otherwise it would count a measured fact as an "error".
     offset_u, offset_v = settings.get(cell_cfg, "camera.principal_point_offset_px")
     width = settings.get(cell_cfg, "camera.resolution.width")
     assert intrinsics.cx == pytest.approx(width / 2.0 + offset_u)
@@ -366,7 +368,7 @@ def test_intrinsics_consistent_with_fov(camera: Camera, cell_cfg: dict) -> None:
 
 
 def test_on_tip_camera_follows_arm(arm: RobotDriver, cell_cfg: dict) -> None:
-    """Uçtaki kamera, kol hareket edince farklı bir görüntü üretmeli."""
+    """The camera on the arm must produce a different image when the arm moves."""
     on_tip_cfg = copy.deepcopy(cell_cfg)
     on_tip_cfg["camera"]["mode"] = "on_tip"
 
@@ -387,7 +389,7 @@ def test_on_tip_camera_follows_arm(arm: RobotDriver, cell_cfg: dict) -> None:
 
 
 def test_fixed_camera_produces_frame(arm: RobotDriver, cell_cfg: dict) -> None:
-    """Sabit mod, ayardaki varsayılan mod ne olursa olsun çalışır."""
+    """Fixed mode works whatever the default mode in settings is."""
     fixed_cfg = copy.deepcopy(cell_cfg)
     fixed_cfg["camera"]["mode"] = "fixed"
 
@@ -408,7 +410,7 @@ def test_fixed_camera_produces_frame(arm: RobotDriver, cell_cfg: dict) -> None:
 
 
 def test_on_tip_camera_approaches_target_as_it_lowers(arm: RobotDriver, cell_cfg: dict) -> None:
-    """Uçtaki kamera kolla birlikte iner: görüntü ortasındaki derinlik azalır."""
+    """The camera on the arm descends with it: depth at the image centre shrinks."""
     on_tip_cfg = copy.deepcopy(cell_cfg)
     on_tip_cfg["camera"]["mode"] = "on_tip"
 
@@ -425,7 +427,7 @@ def test_on_tip_camera_approaches_target_as_it_lowers(arm: RobotDriver, cell_cfg
         _finish_move(arm)
         near_m = _center_depth_m(device)
 
-        # Kol ne kadar indiyse derinlik o kadar azalmalı.
+        # Depth must shrink by as much as the arm descended.
         descent_m = high.position_m[2] - low.position_m[2]
         assert near_m < far_m
         assert (far_m - near_m) == pytest.approx(descent_m, abs=0.01)

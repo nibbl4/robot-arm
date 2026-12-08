@@ -1,8 +1,8 @@
-"""Kalite hükmü testleri — simülatörsüz, bilinen kusurlu sentetik parçalarla.
+"""Quality verdict tests: without a simulator, with synthetic parts of known defects.
 
-Her test parçaya TEK bir kusur takar ve hükmün onu adıyla yakaladığını
-doğrular. Sağlam parçanın "geçti" demesi de ayrı testtir: her şeye "kaldı"
-diyen bir kontrol hiçbir kusuru kaçırmaz ama işe de yaramaz.
+Every test puts one defect on the part and verifies that the verdict catches it by
+name. That a healthy part is passed is a separate test: a check that fails
+everything misses no defect but is also useless.
 """
 
 from __future__ import annotations
@@ -23,12 +23,12 @@ def vision_cfg() -> dict:
 
 
 def _measured_diameter_m(vision_cfg, diameter_m=0.012):
-    """Dedektör sağlam bir deliği ayarlardaki katsayı kadar büyük ölçer."""
+    """The detector measures a healthy hole larger by the factor in settings."""
     return diameter_m * float(settings.get(vision_cfg, "quality.diameter_measurement_factor"))
 
 
 def _healthy(model, vision_cfg, x=0.55, y=0.0, yaw=0.1):
-    """Sağlam parça: pim deliği dolu (pim takılı), vida delikleri boş."""
+    """Healthy part: pin hole filled (pin fitted), screw holes empty."""
     detections = _move_points(model, x, y, yaw)
     for order, hole in enumerate(model.holes):
         detections[order] = _modify(
@@ -60,7 +60,7 @@ def _verdict(vision_cfg, model, detections):
 
 
 def test_healthy_part_passes(vision_cfg):
-    model = _model(off_target="hole_0_0")  # pimli parca: dolu pim da gecer
+    model = _model(off_target="hole_0_0")  # part with a pin: a filled pin hole passes too
     h = _verdict(vision_cfg, model, _healthy(model, vision_cfg))
     assert h.verdict == quality.VERDICT_PASS
     assert h.defects() == ()
@@ -78,7 +78,7 @@ def test_undrilled_hole_caught(vision_cfg):
 
 
 def test_missing_pin_caught(vision_cfg):
-    model = _model(off_target="hole_0_0")  # bu delik pim tipinde
+    model = _model(off_target="hole_0_0")  # this hole is of pin type
     t = _healthy(model, vision_cfg)
     order = [d.kind for d in model.holes].index("pin")
     t[order] = _modify(t[order], state="empty")
@@ -88,8 +88,9 @@ def test_missing_pin_caught(vision_cfg):
 
 
 def test_filled_screw_hole_caught(vision_cfg):
-    """Vida deliği vidalanmayı bekler; içi dolu ise yabancı cisim ya da
-    önceden takılmış vida vardır."""
+    """A screw hole is waiting to be screwed; if it is filled there is a foreign body or
+    a screw already fitted.
+    """
     model = _model()
     t = _healthy(model, vision_cfg)
     t[3] = _modify(t[3], state="filled")
@@ -109,8 +110,9 @@ def test_oversized_hole_caught(vision_cfg):
 
 @pytest.mark.parametrize("shift_m", [0.002, 0.004])
 def test_shifted_hole_called_shifted_not_undrilled(vision_cfg, shift_m):
-    """2 mm: eşleşir, kayma eşiğini (1.5 mm) aşar. 4 mm: eşleştirici
-    (3 mm) bırakır, yakındaki artık lekeden 'kaymış' çıkarılır."""
+    """2 mm: it matches and exceeds the shift threshold (1.5 mm). 4 mm: the matcher
+    (3 mm) drops it, and 'shifted' is deduced from the leftover blob nearby.
+    """
     model = _model()
     t = _healthy(model, vision_cfg)
     t[2] = _modify(t[2], dx=shift_m)
@@ -159,18 +161,18 @@ def test_scene_defects_read_and_unknown_kind_rejected():
         _read_defects([{"row_col": [0, 0], "type": "wrong_type"}])
 
 
-# --- Faz 20 Aşama 2: bozulma altında "emin değilim" -----------------------
+# --- phase 20 stage 2: "not sure" under degradation -----------------------
 
 
 def test_high_saturation_says_recheck(vision_cfg):
-    """Parlayan yüzeyde boş delik pimli görünür; hüküm vermek yerine tekrar bak."""
+    """On a glaring surface an empty hole looks filled; instead of a verdict, look again."""
     model = _model(off_target="hole_0_0")
     pose_fit = matcher.fit_pose(_healthy(model, vision_cfg), model, vision_cfg)
     threshold_value = float(settings.get(vision_cfg, "quality.max_saturation_ratio"))
     h = quality.evaluate(pose_fit, model, vision_cfg, saturation_ratio=threshold_value * 2)
     assert h.verdict == quality.VERDICT_RECHECK
     assert h.reason == quality.REASON_SATURATION
-    # Eşiğin altında ve hiç verilmediğinde hüküm değişmez.
+    # Below the threshold, and when not given at all, the verdict does not change.
     assert (
         quality.evaluate(pose_fit, model, vision_cfg, saturation_ratio=0.0).verdict
         == quality.VERDICT_PASS
@@ -179,12 +181,13 @@ def test_high_saturation_says_recheck(vision_cfg):
 
 
 def test_half_the_holes_wrong_means_suspect_measurement(vision_cfg):
-    """Altı delikten üçü birden kusurlu = parça değil ölçüm (kalibrasyonsuz mercek,
-    bulanıklık). Parçayı çöpe atmak yerine tekrar bak."""
+    """Three of six holes defective at once = not the part but the measurement
+    (uncalibrated lens, blur). Look again instead of scrapping the part.
+    """
     model = _model(off_target="hole_0_0")
     t = _healthy(model, vision_cfg)
     for order in (1, 2, 3):
-        t[order] = _modify(t[order], state="filled")  # vida deliği "dolu" okundu
+        t[order] = _modify(t[order], state="filled")  # the screw hole was read as "filled"
     h = _verdict(vision_cfg, model, t)
     assert h.verdict == quality.VERDICT_RECHECK
     assert h.reason == quality.REASON_GLOBAL_ERROR
@@ -199,8 +202,10 @@ def test_two_filled_screw_holes_still_a_real_defect(vision_cfg):
 
 
 def test_uniform_swelling_does_not_reject_healthy_part(vision_cfg):
-    """Bulanıklık her deliği aynı oranda büyük ölçtürür; komşu ortancası bunu
-    sıfırlar. Mutlak sınır (%25) altında kaldıkça parça geçer."""
+    """Blur makes every hole measure larger by the same ratio; the median of the
+    neighbours cancels it. As long as it stays under the absolute limit (25%) the part
+    passes.
+    """
     model = _model(off_target="hole_0_0")
     t = _healthy(model, vision_cfg)
     factor = 1.12
@@ -219,7 +224,7 @@ def test_single_oversized_hole_caught_against_peers(vision_cfg):
 
 
 def test_sim_scenario_finding_names_match_quality_constants():
-    """sim katmanı yetenek katmanını import etmez; düz metin ayrışmasın."""
+    """The sim layer does not import the skill layer; the plain text must not drift apart."""
     from sim import defect_scenarios
 
     valid = {quality.FINDING_NOT_DRILLED, quality.FINDING_SHIFTED, quality.FINDING_BAD_DIAMETER,

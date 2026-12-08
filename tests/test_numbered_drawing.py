@@ -1,12 +1,12 @@
-"""Kadrajdaki NUMARALI işaretler (`Isaret.no`, `vision/drawing.py: _numara_ciz`).
+"""Numbered marks in the frame (`Mark.number`, `vision/drawing.py: _draw_number`).
 
-Neden var: kalite denetimi ekranında her deliğe yazılı etiket çiziliyordu ve
-komşu deliklerin etiketleri (~80 px) delik aralığından (~96 px) uzun olduğu
-için üst üste biniyordu (gerçek ekran görüntüsünde görüldü). Numaralı rozet
-küçük (20 px) ve etiket yazısı çizmiyor; ad delik tablosunda okunuyor.
+Why they exist: the quality inspection screen drew a written label on every hole,
+and since the labels of neighbouring holes (~80 px) were long compared with the
+hole pitch (~96 px), they overlapped (seen in a real screenshot). A numbered badge
+is small (20 px) and draws no label text; the name is read in the hole table.
 
-`no` verilmezse eski davranış AYNEN sürer (öğretme ve çevrim ekranları
-yazılı etiketle çalışıyor, onları bu değişiklik etkilememeli).
+Without `number` the old behaviour continues unchanged (the teaching and cycle
+screens work with written labels and must not be affected by this change).
 """
 
 from __future__ import annotations
@@ -46,7 +46,7 @@ def _draw(intrinsics, cfg, marks) -> np.ndarray:
 
 
 def _painted_box(drawn: np.ndarray):
-    """Boyanmış piksellerin (x0, y0, x1, y1) sınır kutusu."""
+    """Bounding box (x0, y0, x1, y1) of the painted pixels."""
     ys, xs = np.nonzero(drawn.any(axis=2))
     return int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())
 
@@ -61,13 +61,13 @@ def test_numbered_mark_has_no_label_and_stays_small(intrinsics, drawing_cfg) -> 
     numbered = _draw(
         intrinsics,
         drawing_cfg,
-        [drawing.Mark(position, "screw_1_1 shifted", drawing.CLASS_QUALITY_DEFECT, no=2)],
+        [drawing.Mark(position, "screw_1_1 shifted", drawing.CLASS_QUALITY_DEFECT, number=2)],
     )
 
     ya, cb, cc, yd = _painted_box(written_text)
     na, pb, pc, nd = _painted_box(numbered)
     assert (pc - na) < (cc - ya), "the numbered mark is wider than the text label"
-    # Halka + rozet: ~ halka çapı + rozet kayması + rozet çapı, 80 px'in çok altında.
+    # Ring + badge: ~ ring diameter + badge offset + badge diameter, far below 80 px.
     assert (pc - na) <= 60 and (nd - pb) <= 60, (pc - na, nd - pb)
 
 
@@ -77,17 +77,19 @@ def test_without_number_old_text_label_remains(intrinsics, drawing_cfg) -> None:
         intrinsics, drawing_cfg, [drawing.Mark(position, "screw_0", drawing.CLASS_TARGET)]
     )
     same = _draw(
-        intrinsics, drawing_cfg, [drawing.Mark(position, "screw_0", drawing.CLASS_TARGET, no=None)]
+        intrinsics, drawing_cfg,
+        [drawing.Mark(position, "screw_0", drawing.CLASS_TARGET, number=None)],
     )
     assert np.array_equal(previous, same)
 
 
 def test_badge_diameter_smaller_than_hole_spacing(intrinsics, drawing_cfg) -> None:
-    """AYAR KONTROLÜ, çizim testi değil: rozetin çapı, komşu delikler arası
-    uzaklıktan küçük kalmalı ki iki rozet birbirine binemesin. Aralık
-    (~96 px) gerçek ekran görüntüsünden ölçülen sayı; yazılı etiketin
-    genişliği (~80 px) o aralığa yakın olduğu için biniyordu. Biri ayardaki
-    yarıçapı büyütürse bu test o noktada durdurur."""
+    """A check of the setting, not a drawing test: the badge diameter must stay smaller
+    than the distance between neighbouring holes so that two badges cannot overlap. The
+    pitch (~96 px) is measured from a real screenshot; the width of a written label
+    (~80 px) is close to it, which is why they overlapped. If someone enlarges the
+    radius in settings, this test stops them at that point.
+    """
     r = int(settings.get(drawing_cfg, "mark.number_radius_px"))
     measured_hole_spacing_px = 96
     assert 2 * r < measured_hole_spacing_px / 2, "the badge exceeds half the hole spacing"
@@ -96,9 +98,9 @@ def test_badge_diameter_smaller_than_hole_spacing(intrinsics, drawing_cfg) -> No
 @pytest.mark.parametrize(
     "category, expected_digit_color",
     [
-        (drawing.CLASS_QUALITY_UNCERTAIN, "number_dark"),   # sarı: beyaz rakam okunmaz
-        (drawing.CLASS_QUALITY_DEFECT, "number_light"),       # kırmızı
-        (drawing.CLASS_QUALITY_OK, "number_dark"),       # açık yeşil
+        (drawing.CLASS_QUALITY_UNCERTAIN, "number_dark"),   # yellow: a white digit is unreadable
+        (drawing.CLASS_QUALITY_DEFECT, "number_light"),       # red
+        (drawing.CLASS_QUALITY_OK, "number_dark"),       # light green
     ],
 )
 def test_digit_color_follows_background_brightness(
@@ -109,7 +111,9 @@ def test_digit_color_follows_background_brightness(
     setting_name = "number_dark" if brightness > 150 else "number_light"
     assert setting_name == expected_digit_color, (category, color, brightness)
 
-    drawn = _draw(intrinsics, drawing_cfg, [drawing.Mark((0.55, 0.0, 0.3), "v", category, no=7)])
+    drawn = _draw(
+        intrinsics, drawing_cfg, [drawing.Mark((0.55, 0.0, 0.3), "v", category, number=7)]
+    )
     digit_bgr = tuple(int(v) for v in settings.get(drawing_cfg, f"colors.{setting_name}"))
     assert (drawn == np.array(digit_bgr, dtype=np.uint8)).all(axis=2).any(), (
         "the digit was not drawn in the expected colour"

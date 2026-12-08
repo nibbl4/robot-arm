@@ -1,12 +1,12 @@
-"""Çevrim işçisinin testleri (Faz 19 Q1b).
+"""Tests of the cycle worker (phase 19 Q1b).
 
-İŞÇİ KURULURKEN SÜREÇ DOĞMUYOR (`ui/cell_worker.py`, `isci.py:129-135`
-kalıbı) ve bu dosyanın hızlı kalmasının sebebi o: aşağıdaki testler pencere
-de açmıyor, PyBullet de açmıyor. Pompa sahte kuyruklarla besleniyor
-(`tests/test_teaching_ui.py:703-760` kalıbı).
+Building the worker does not spawn a process (ui/cell_worker.py, the pattern of
+ui/worker.py), and that is why this file stays fast: the tests below open neither a
+window nor PyBullet. The pump is fed with fake queues (the pattern of
+`tests/test_teaching_ui.py`).
 
-Sonda BİR ağır test var ve portun ikinci ölçümünü o yapıyor: operatör
-"Durdur"a bastığında kol GERÇEKTEN ne kadar sonra duruyor.
+At the end there is one heavy test, which makes the second measurement of the move:
+how long after the operator presses "Stop" the arm really stops.
 """
 
 from __future__ import annotations
@@ -21,9 +21,9 @@ from common import settings
 from skills.results import REASON_OPERATOR_STOPPED
 from ui import cell_process
 
-# DİKKAT: modül düzeyinde `importorskip` KULLANILMAZ — dosyanın tamamını
-# atlatır. Atlama yalnız Qt isteyen testlere takılır
-# (`tests/test_teaching_ui.py:272-276`'nın kuralı).
+# Note: `importorskip` is not used at module level, it would skip the whole file.
+# The skip is attached only to the tests that need Qt (the rule of
+# `tests/test_teaching_ui.py`).
 _HAS_QT = importlib.util.find_spec("PySide6") is not None
 requires_qt = pytest.mark.skipif(not _HAS_QT, reason="PySide6 is not installed")
 
@@ -42,7 +42,7 @@ def cfgs() -> dict:
 
 
 def _worker(cfgs: dict):
-    """Qt'siz kurulabilen işçi — `run()` çağrılmadığı için süreç doğmaz."""
+    """A worker that can be built without Qt; no process is spawned since `run()` is not called."""
     from ui.cell_worker import CellWorker
 
     return CellWorker(
@@ -55,26 +55,28 @@ def _worker(cfgs: dict):
 
 
 def _release_worker(worker) -> None:
-    """Kuyrukları bırakır. `cancel_join_thread` şart — gerekçe Faz 19 Q1a'da
-    ölçüldü (`tests/test_teaching_ui.py:_isciyi_birak`): yazılıp okunmayan
-    bir kuyruk, tek başına `close()` ile kapatılırsa çöp toplanırken sahipsiz
-    bir `BrokenPipeError` izi basıyor."""
+    """Releases the queues. `cancel_join_thread` is required; the reason was measured in
+    phase 19 Q1a (`tests/test_teaching_ui.py:_release_worker`): a queue written to
+    but not read, closed with `close()` alone, prints an ownerless `BrokenPipeError`
+    trace when it is garbage collected.
+    """
     for queue_obj in (worker._request_queue, worker._gate_queue):
         queue_obj.cancel_join_thread()
         queue_obj.close()
-        # `join_thread()` ŞART: olmadan besleyici iş parçacığı test bittikten
-        # SONRA kapanıyor ve izi başka bir testin çıktısına düşüyor (ölçüldü:
-        # bu dosya tek başına temiz, ağır testle birlikte bir iz basıyor).
+        # `join_thread()` is required: without it the feeder thread closes after the
+        # test has ended and its trace lands in another test's output (measured: this
+        # file alone is clean, together with the heavy test it prints a trace).
         queue_obj.join_thread()
 
 
-# --- kurulum: süreç doğmuyor, bütçe ayardan geliyor ----------------------
+# --- setup: no process is spawned, the budget comes from settings ---------
 
 
 @requires_qt
 def test_constructor_spawns_no_process(cfgs) -> None:
-    """Doğursaydı işçiyi kuran her test bir PyBullet süreci açardı ve bütün
-    Qt takımı hızlı kümeden düşerdi."""
+    """If it spawned one, every test building the worker would open a PyBullet process
+    and the whole Qt suite would drop out of the fast set.
+    """
     worker = _worker(cfgs)
     try:
         assert worker._process is None
@@ -85,7 +87,7 @@ def test_constructor_spawns_no_process(cfgs) -> None:
 
 @requires_qt
 def test_stop_budget_read_from_config(cfgs) -> None:
-    """Kodda sabit sayı yok: bütçe `operator.max_stop_duration_s`'den."""
+    """No constants in code: the budget comes from `operator.max_stop_duration_s`."""
     worker = _worker(cfgs)
     try:
         assert worker._max_stop_s == float(
@@ -95,15 +97,15 @@ def test_stop_budget_read_from_config(cfgs) -> None:
         _release_worker(worker)
 
 
-# --- istekler ve cevaplar AYRI kuyruklarda -------------------------------
+# --- requests and answers are on separate queues --------------------------
 
 
 @requires_qt
 def test_answer_goes_to_gate_queue_not_request_queue(cfgs) -> None:
-    """Cevap istek kuyruğuna yazılsaydı turun bitmesini beklerdi.
+    """An answer written to the request queue would wait for the round to finish.
 
-    Çocuk `devam_bekle()` içindeyken istek kuyruğunu OKUMUYOR; oysa turu
-    sürdüren şey tam olarak bu cevap.
+    While the child is inside `wait_to_resume()` it does not read the request queue;
+    yet this answer is exactly what lets the round continue.
     """
     worker = _worker(cfgs)
     try:
@@ -137,10 +139,10 @@ def test_requests_go_to_request_queue(cfgs) -> None:
 
 @requires_qt
 def test_sending_request_clears_stale_stop(cfgs) -> None:
-    """Durdurulan bir çevrimden sonra "Başlat"a basılırsa yeniden koşmalı.
+    """Pressing "Start" after a stopped cycle must run again.
 
-    Olay kurulu kalsaydı yeni çevrim ilk hareket yoklamasında anında durur
-    ve operatör düğmeye bastığı hâlde hiçbir şey olmadığını görürdü.
+    If the event stayed set, the new cycle would stop at the first motion poll and
+    the operator would see nothing happen although they pressed the button.
     """
     worker = _worker(cfgs)
     try:
@@ -157,8 +159,9 @@ def test_sending_request_clears_stale_stop(cfgs) -> None:
 
 @requires_qt
 def test_pause_and_resume_toggle_signal(cfgs) -> None:
-    """Duraklatma da kuyruktan GEÇMEZ: `yokla()` tur başına ~1370 kez
-    çağrılıyor ve kuyruğa dokunmamalı."""
+    """Pausing does not go through the queue either: `poll()` is called ~1370 times
+    per round and must not touch the queue.
+    """
     worker = _worker(cfgs)
     try:
         worker.pause()
@@ -173,12 +176,12 @@ def test_pause_and_resume_toggle_signal(cfgs) -> None:
 
 @requires_qt
 def test_close_stops_first_then_queues_shutdown(cfgs) -> None:
-    """Sıra ters olsaydı pencere kapanırken KİLİTLENİRDİ.
+    """In the reverse order closing the window would deadlock.
 
-    Çocuk tur koşuyorsa ya da operatörün cevabını bekliyorsa istek
-    kuyruğunu okumuyor; tek başına KAPAN koymak hiç okunmayacak bir mesaj
-    bırakmak olurdu. Durdurma olayı kapıyı çözer, tur kapanır, çocuk istek
-    kuyruğuna döner ve KAPAN'ı orada görür.
+    If the child is running a round or waiting for the operator's answer it is not
+    reading the request queue; putting only the shutdown request would leave a
+    message that is never read. The stop event releases the gate, the round closes,
+    the child returns to the request queue and sees the shutdown there.
     """
     worker = _worker(cfgs)
     try:
@@ -190,11 +193,11 @@ def test_close_stops_first_then_queues_shutdown(cfgs) -> None:
         _release_worker(worker)
 
 
-# --- pompa: mesajlar sinyallere ------------------------------------------
+# --- the pump: messages to signals ---------------------------------------
 
 
 class _FakeProcess:
-    """`is_alive()` cevabı sabit olan en küçük süreç taklidi."""
+    """The smallest process imitation, with a fixed `is_alive()` answer."""
 
     def __init__(self, alive: bool = True) -> None:
         self._alive = alive
@@ -210,14 +213,14 @@ class _FakeProcess:
 
 
 def _feed_pump(worker, messages, alive: bool = True, shutdown_message: bool = True):
-    """Pompaya verilen mesajları yedirir ve yayılan sinyalleri toplar.
+    """Feeds the given messages to the pump and collects the emitted signals.
 
-    Gerçek süreç yok: `_kuyrugu_bosalt` yalnız bir kuyruk ve `is_alive()`
-    istiyor. Pompa kuyruk boşalınca `is_alive()` False görüp çıkar.
+    No real process: `_drain_queue` only needs a queue and `is_alive()`. When the
+    queue empties the pump sees `is_alive()` False and exits.
 
-    `kapanis` varsayılan olarak True: çıkış İSTENEN bir kapanış sayılır ve
-    pompa sessizce döner. False verilirse aynı ölüm SESSİZ ÖLÜM olur ve
-    `basarisiz` yayılır — ikisi ayrı şeyler ve ayrı sınanıyor.
+    `shutdown_message` defaults to True: the exit counts as a requested shutdown and
+    the pump returns silently. With False the same death is a silent death and
+    `failed` is emitted; the two are different things and are tested separately.
     """
     queue_obj: queue.Queue = queue.Queue()
     for message in messages:
@@ -276,8 +279,9 @@ def test_messages_reach_correct_signals(cfgs) -> None:
 
 @requires_qt
 def test_unknown_message_does_not_kill_pump(cfgs, caplog) -> None:
-    """Yeni bir mesaj tipi eklenip dağıtımı unutulursa çevrim SESSİZCE
-    hataya düşmemeli; sorun kendi adıyla loglanır."""
+    """If a new message type is added and its dispatch forgotten, the cycle must not
+    silently fall into error; the problem is logged under its own name.
+    """
     worker = _worker(cfgs)
     try:
         with caplog.at_level("WARNING"):
@@ -295,7 +299,7 @@ def test_unknown_message_does_not_kill_pump(cfgs, caplog) -> None:
 
 @requires_qt
 def test_process_dying_without_message_is_not_silent(cfgs) -> None:
-    """Sessiz kalınsaydı pencere sonsuza kadar "koşuyor" derdi."""
+    """If it stayed silent, the window would say "running" for ever."""
     worker = _worker(cfgs)
     try:
         emitted = _feed_pump(worker, [], alive=False, shutdown_message=False)
@@ -309,12 +313,12 @@ def test_process_dying_without_message_is_not_silent(cfgs) -> None:
 
 @requires_qt
 def test_requested_shutdown_not_reported_as_error(cfgs, caplog) -> None:
-    """`kapat()`tan sonra çıkan çocuk bir arıza DEĞİL, planlanan son.
+    """A child exiting after `shut_down()` is not a fault but the planned end.
 
-    Ayrım olmasaydı pencereyi kapatan operatör, kapanış anında ekranda
-    "cevrim sureci beklenmedik sekilde sonlandi" görürdü. `ui/worker.py`
-    bugün bu ayrımı yapmıyor (`:257-266`) ve orada görünmemesinin tek sebebi
-    pencerenin o anda zaten kapanıyor olması.
+    Without the distinction an operator closing the window would see "the cycle
+    process ended unexpectedly" on screen at the moment of closing. ui/worker.py does
+    not make this distinction today, and the only reason it does not show there is
+    that the window is closing anyway.
     """
     worker = _worker(cfgs)
     try:
@@ -330,13 +334,14 @@ def test_requested_shutdown_not_reported_as_error(cfgs, caplog) -> None:
         _release_worker(worker)
 
 
-# --- durdurmanın iki kademesi --------------------------------------------
+# --- the two levels of stopping ------------------------------------------
 
 
 @requires_qt
 def test_stop_not_escalated_before_budget(cfgs) -> None:
-    """Kol duruyor olabilir; bütçe dolmadan `terminate()` bağlantıyı
-    gereksiz yere öldürürdü."""
+    """The arm may be stopping; `terminate()` before the budget runs out would kill
+    the connection needlessly.
+    """
     worker = _worker(cfgs)
     try:
         worker.halt()
@@ -347,12 +352,13 @@ def test_stop_not_escalated_before_budget(cfgs) -> None:
 
 @requires_qt
 def test_unanswered_stop_escalates_to_force(cfgs) -> None:
-    """Kamera render'ının ortasında kapı yoklanamıyor; takılan bir sürücüde
-    yumuşak durdurma hiç cevap vermeyebilir."""
+    """In the middle of a camera render the gate cannot be polled; with a hung driver
+    the soft stop may never answer.
+    """
     worker = _worker(cfgs)
     try:
         worker.halt()
-        # Son tarih MONOTONİK saatten okunuyor, mesaj başına sayaçtan değil.
+        # The deadline is read from the monotonic clock, not from a per message counter.
         worker._stop_started_s = time.monotonic() - (
             worker._max_stop_s + 1.0
         )
@@ -368,8 +374,9 @@ def test_unanswered_stop_escalates_to_force(cfgs) -> None:
 
 @requires_qt
 def test_round_arrival_clears_stop_budget(cfgs) -> None:
-    """Çocuktan nihai cevap geldi: durdurma yerine oturdu, zorlama gündemden
-    kalkar."""
+    """A final answer arrived from the child: the stop has taken hold, forcing is off
+    the table.
+    """
     worker = _worker(cfgs)
     try:
         worker.halt()
@@ -384,10 +391,11 @@ def test_round_arrival_clears_stop_budget(cfgs) -> None:
 
 @requires_qt
 def test_waiting_message_keeps_stop_budget(cfgs) -> None:
-    """`MESAJ_BEKLIYOR` "durdurma tuttu" demez, "operatörü bekliyorum" der.
+    """`MESSAGE_WAITING` does not say "the stop took hold" but "I am waiting for the
+    operator".
 
-    Bütçeyi kaldırsaydı, operatöre soru göndermiş ama durdurmaya cevap
-    vermeyen takılmış bir çocuk zorlamaya HİÇ yükselmezdi.
+    If it lifted the budget, a hung child that sent the operator a question but does
+    not answer the stop would never escalate to force.
     """
     worker = _worker(cfgs)
     try:
@@ -403,13 +411,14 @@ def test_waiting_message_keeps_stop_budget(cfgs) -> None:
         _release_worker(worker)
 
 
-# --- katman sınırı -------------------------------------------------------
+# --- layer boundary ------------------------------------------------------
 
 
 def test_worker_does_not_import_cv2() -> None:
-    """Pencere tarafı cv2 görmez — kural `tests/test_architecture.py`'de türetilerek
-    koşuyor, burada adıyla da duruyor: satırları ÇOCUK üretiyor, bu dosya
-    `app/`'a hiç dokunmuyor."""
+    """The window side does not see cv2. The rule runs derived in
+    `tests/test_architecture.py` and stands here by name too: the lines are produced
+    by the child and this file never touches `app/`.
+    """
     import pathlib
     import sys
 
@@ -425,61 +434,60 @@ def test_worker_does_not_import_cv2() -> None:
     )
 
 
-# --- ASIL ÖLÇÜM: operatör Durdur'a bastığında kol ne kadar sonra duruyor --
+# --- the real measurement: how long after Stop does the arm stop ---------
 
 
 @requires_qt
 @pytest.mark.heavy
 @pytest.mark.parametrize("wait_s", [0.1, 0.3, 0.5, 0.7])
 def test_stop_latency_measured(wait_s: float) -> None:
-    """Gerçek çocuk süreçte, tur ORTASINDA durdurma gecikmesi ölçülüyor.
+    """Stop latency measured in a real child process, in the middle of a round.
 
-    Öğretme yolunda bu beş kez ölçülmüştü (0.052 · 0.219 · 0.333 · 0.465 ·
-    0.498 s) ve üst sınır bir kare render'ının kalanı. Çevrim yolu AYNI
-    mekanizmayı kullanıyor ama ayrı bir kapı (`KanalKapisi`) üzerinden ve
-    ayrı bir kuyruk düzeniyle; ölçüm tekrarlanmadan "aynıdır" denmez.
+    On the teaching path this had been measured five times (0.052 · 0.219 · 0.333 ·
+    0.465 · 0.498 s), and the upper bound is the remainder of one frame render. The
+    cycle path uses the same mechanism but through a different gate (`ChannelGate`)
+    and a different queue arrangement; one does not say "it is the same" without
+    repeating the measurement.
 
-    DÖRT AYRI AN ÖLÇÜLÜYOR (`wait_s`) ve bu şart: gecikme, durdurmaya
-    basıldığı anın kare render'ı içinde nereye denk geldiğine bağlı. Tek
-    andan ölçmek, hep aynı yere denk gelen bir ölçümü "üst sınır" sanmak
-    olurdu — ilk koşuda beş tekrarın hepsi 0.171-0.182 s çıktı, çünkü hepsi
-    aynı anı örnekliyordu.
+    Four different instants are measured (`wait_s`), and this is required: the
+    latency depends on where inside the frame render the stop was pressed. Measuring
+    from a single instant would mean mistaking a measurement that always lands in the
+    same place for the upper bound; on the first run all five repeats came out
+    0.171-0.182 s because they all sampled the same instant.
 
-    ÖLÇÜLEN (2026-10-23, macOS, simülasyon):
+    Measured (2026-10-23, macOS, simulation):
 
-        basıldığı an  0.1 s -> gecikme 0.563 s
+        pressed at    0.1 s -> latency 0.563 s
                       0.3 s ->         0.384 s
                       0.5 s ->         0.182 s
                       0.7 s ->         0.016 s
 
-    BASILMA ANI + GECİKME ≈ SABİT (0.663 · 0.684 · 0.682 · 0.716 s) ve bu
-    toplamın sabitliği ölçümün kendisinden daha çok şey söylüyor: gecikme
-    "karenin kalanı" değil, BİR SONRAKİ KAPI YOKLAMASINA KALAN SÜRE.
-    Yoklanmayan tek aralık `skills/scan.py:107-116`: kare alınması +
-    tespit + oturtma. Kapı hareket ve durulum beklemelerinin İÇİNDE her
-    turda yoklanıyor (`skills/waiting.py:52,74`), o yüzden geç basıldığında
-    gecikme 16 ms'e iniyor.
+    Press instant + latency ≈ constant (0.663 · 0.684 · 0.682 · 0.716 s), and the
+    constancy of this sum says more than the measurement itself: the latency is not
+    "the rest of the frame" but the time left until the next gate poll. The only
+    stretch without a poll is in skills/scan.py: grabbing the frame + detection +
+    fit. The gate is polled on every turn inside the motion and settling waits
+    (skills/waiting.py), so a late press brings the latency down to 16 ms.
 
-    ÖĞRETME YOLUNUN KARE DÖNGÜSÜ DÜZELTMESİ BURAYA GEREKMİYOR.
-    `skills/teaching.py:585-594` kare döngüsüne bir yoklama ekliyor ve
-    gerekçesi orada ölçülü (poz başına DÖRT kare ~2.4 s; yoklama olmadan
-    durdurma 1.204 s'de yakalanıyordu). Çevrimin taraması poz başına TEK
-    kare alıyor, yani arka arkaya yoklanmayan bir kare dizisi yok —
-    eklenecek yoklama render'ın ortasına giremez ve kazanç yalnız tespit +
-    oturtma kadar olurdu. Ölçüm yapılmadan "aynı hata burada da var"
-    denmedi; ölçüldü ve yoktu.
+    The frame loop fix of the teaching path is not needed here. skills/teaching.py
+    adds a poll to the frame loop, and its reason is measured there (four frames per
+    pose, ~2.4 s; without the poll the stop was caught after 1.204 s). The cycle's
+    scan takes a single frame per pose, so there is no run of unpolled frames: an
+    added poll could not get into the middle of a render and the gain would only be
+    as large as detection + fit. "The same bug is here too" was not said without
+    measuring; it was measured and it was not.
 
-    0.563 s, öğretme yolunda ölçülen üst sınırın (0.498 s) bir miktar
-    ÜSTÜNDE ve sebebi bu: oradaki kesilemez birim bir render, buradaki
-    render + görüntü işleme hattı. İkisi aynı iş değil.
+    0.563 s is somewhat above the upper bound measured on the teaching path
+    (0.498 s), and the reason is this: the uninterruptible unit there is a render,
+    here it is the render + image processing chain. The two are not the same work.
 
-    KABUL ÖLÇÜTÜ: gecikme ayardaki zorlama
-    bütçesinin (`operator.max_stop_duration_s`) altında kalmalı, yoksa
-    yumuşak durdurma pratikte hiç tutmuyor ve her durdurma `terminate()`'e
-    yükseliyor demektir — bağlantı her seferinde ölür.
+    Acceptance criterion: the latency must stay under the force budget in settings
+    (`operator.max_stop_duration_s`), otherwise the soft stop never works in practice
+    and every stop escalates to `terminate()`, killing the connection each time.
 
-    Ölçülen şey SÜREÇLER ARASI gecikme: olay kurulduğu an ile çocuğun
-    `stopped_by_operator` sebebiyle kapanan turu bildirdiği an arası.
+    What is measured is the latency between processes: from the moment the event is
+    set to the moment the child reports a round closed with reason
+    `stopped_by_operator`.
     """
     import multiprocessing
 
@@ -512,9 +520,9 @@ def test_stop_latency_measured(wait_s: float) -> None:
         assert ready[0] == cell_process.MESSAGE_READY, f"setup failed: {ready}"
 
         request_queue.put((cell_process.REQUEST_ROUNDS, 1))
-        # Tur BAŞLADIKTAN sonra durduruluyor: hemen durdurmak, kapının ilk
-        # yoklamasını ölçmek olurdu ve ölçülmek istenen şey hareketin
-        # ORTASINDAN dönüş.
+        # Stopped after the round has started: stopping at once would measure the
+        # gate's first poll, and what is to be measured is the return from the
+        # middle of a motion.
         time.sleep(wait_s)
 
         pressed_s = time.monotonic()

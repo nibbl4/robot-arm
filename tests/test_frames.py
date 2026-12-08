@@ -1,9 +1,9 @@
-"""Merkezi çerçeve dönüşümlerinin testleri.
+"""Tests of the central frame transforms.
 
-Modül saf NumPy'dır ama simülasyonda PyBullet'in dönüşümleriyle yan yana
-çalışacak. İkisi ayrışırsa uç pozu ile kamera pozu sessizce kayar ve hata
-milimetre olarak dedektöre yansır. Bu yüzden testlerin çoğu, sonucu doğrudan
-PyBullet'in kendi dönüşümleriyle karşılaştırır.
+The module is pure NumPy but will work side by side with PyBullet's transforms in
+simulation. If the two diverge, tip pose and camera pose shift silently and the
+error reaches the detector as millimetres. So most tests compare the result
+directly with PyBullet's own transforms.
 """
 
 from __future__ import annotations
@@ -17,17 +17,17 @@ import pytest
 from driver.base import Pose
 from kinematics import frames
 
-# Bu modül çift duyarlıklı çalışır; kendi içindeki tutarlılık bu eşikle ölçülür.
+# This module works in double precision; its internal consistency is measured with this threshold.
 _THRESHOLD = 1e-9
 
-# PyBullet dönüşümleri tek duyarlıklı (float32) döner, bu yüzden onunla
-# karşılaştırırken eşik gevşetilir. 1 mikron, hareket toleransının (3 mm)
-# binde birinden küçüktür; gerçek bir dönüşüm hatası bu eşiği daima aşar.
+# PyBullet transforms return single precision (float32), so the threshold is
+# loosened when comparing with it. 1 micron is less than a thousandth of the motion
+# tolerance (3 mm); a real transform error always exceeds this threshold.
 _PB_THRESHOLD = 1e-6
 
 
 def _sample_poses() -> list[Pose]:
-    """Eksen hizalı ve keyfi açılı pozlardan oluşan küçük bir küme."""
+    """A small set of axis aligned and arbitrary angle poses."""
     return [
         Pose.from_rpy([0.0, 0.0, 0.0], [0.0, 0.0, 0.0]),
         Pose.from_rpy([0.3, -0.2, 0.5], [0.0, 0.0, 0.0]),
@@ -38,8 +38,9 @@ def _sample_poses() -> list[Pose]:
 
 
 def _close_to(left_side: Pose, right_side: Pose, threshold_value: float = _THRESHOLD) -> bool:
-    """İki pozu karşılaştırır. Kuaterniyonun işareti önemsizdir: q ve -q aynı
-    dönmeyi anlatır, bu yüzden yönelim açı farkıyla kıyaslanır."""
+    """Compares two poses. The sign of a quaternion is irrelevant: q and -q describe the
+    same rotation, so orientation is compared by angle difference.
+    """
     return (
         np.allclose(left_side.position_m, right_side.position_m, atol=threshold_value)
         and left_side.angle_distance_rad(right_side) < 1e-6
@@ -48,10 +49,9 @@ def _close_to(left_side: Pose, right_side: Pose, threshold_value: float = _THRES
 
 @pytest.mark.parametrize("pose", _sample_poses())
 def test_from_rpy_matches_pybullet(pose: Pose) -> None:
-    """Poz.rpy_den, PyBullet'in rpy->kuaterniyon çevrimiyle aynı sonucu verir."""
-    # Poz.rpy_den girdi olarak rpy alır; aynı rpy'yi PyBullet'e verip
-    # karşılaştırmak için pozu rpy'ye geri çevirmek yerine kuaterniyonu
-    # doğrudan kıyaslıyoruz.
+    """Pose.from_rpy gives the same result as PyBullet's rpy->quaternion conversion."""
+    # Pose.from_rpy takes rpy as input; to give the same rpy to PyBullet and compare, we
+    # compare the quaternion directly instead of converting the pose back to rpy.
     rpy = pb.getEulerFromQuaternion(pose.orientation_quat)
     expected = pb.getQuaternionFromEuler(rpy)
     assert (
@@ -90,7 +90,7 @@ def test_pose_composed_with_inverse_is_identity(pose: Pose) -> None:
 
 @pytest.mark.parametrize("pose", _sample_poses())
 def test_express_in_frame_inverts_compose(pose: Pose) -> None:
-    """Bir pozu başka çerçeveye alıp geri getirmek başlangıcı verir."""
+    """Taking a pose into another frame and bringing it back gives the start."""
     border = Pose.from_rpy([0.2, -0.4, 0.7], [0.1, 0.8, -1.3])
     in_new_frame = frames.express_in_frame(pose, border)
     assert _close_to(frames.compose(border, in_new_frame), pose)
@@ -107,7 +107,7 @@ def test_transform_point_matches_pybullet(pose: Pose) -> None:
 
 @pytest.mark.parametrize("pose", _sample_poses())
 def test_transform_direction_ignores_translation(pose: Pose) -> None:
-    """Yön vektörü yalnız döner; kaydırılmaz ve boyu değişmez."""
+    """A direction vector only rotates; it is not translated and its length does not change."""
     direction = (0.0, 0.0, 1.0)
     rotated = frames.transform_direction(pose, direction)
     matrix = frames.rotation_from_quat(pose)
@@ -129,11 +129,11 @@ def test_axes_are_rotation_matrix_columns(pose: Pose) -> None:
 
 
 def test_down_looking_camera_z_axis_points_down() -> None:
-    """Kamera çerçevesi OpenCV düzenindedir: +Z bakış yönüdür.
+    """The camera frame follows the OpenCV convention: +Z is the viewing direction.
 
-    cell.yaml'daki sabit kamera roll=pi ile tanımlıdır; bu pozda bakış ekseni
-    dünyanın -Z'sine, yani masaya bakmalıdır. Bu kural bozulursa kamera tavana
-    bakar ve dedektör boş görüntü alır.
+    The fixed camera in cell.yaml is defined with roll=pi; in that pose the viewing
+    axis must look along world -Z, that is, at the table. If this rule breaks, the
+    camera looks at the ceiling and the detector gets an empty image.
     """
     camera_pose_in_world = Pose.from_rpy([0.6, 0.0, 1.05], [math.pi, 0.0, 0.0])
     _, _, view_direction = frames.axes(camera_pose_in_world)

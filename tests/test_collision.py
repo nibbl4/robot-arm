@@ -1,14 +1,16 @@
-"""Taşınabilir çarpışma modeli PyBullet'le aynı gerçeği mi görüyor (Faz 10, adım 2).
+"""Does the portable collision model see the same truth as PyBullet (phase 10, step 2).
 
-NEYİ KORUYOR. `kinematics/collision.py` korumanın (adım 3) tek bilgi kaynağıdır
-ve gerçek kolda PyBullet olmayacağı için orada tek başına çalışacak. Modelin
-sessizce yanlış olması, korumanın "yol temiz" deyip kolu bir şeye sürmesi
-demektir — ve bu, korumanın hiç olmamasından KÖTÜDÜR, çünkü ona güvenilir.
+What it protects. `kinematics/collision.py` is the only source of knowledge of the
+guard (step 3), and since there will be no PyBullet on the real arm it will work
+there alone. The model being silently wrong means the guard saying "the path is
+clear" and driving the arm into something, which is worse than having no guard at
+all, because it is trusted.
 
-KABUL ÖLÇÜTÜ TEK YÖNLÜDÜR: model, PyBullet'in çarpışma dediği hiçbir duruşa
-temiz diyemez. Ters yön (modelin gereğinden karamsar olması) serbesttir ve
-ölçülür — model bilinçli olarak karamsardır (kutu kesitler çevrel yarıçapla
-sarılır, kapsül-kutu mesafesinden örnekleme payı düşülür).
+The acceptance criterion is one sided: the model may not call any posture clear
+that PyBullet calls a collision. The other direction (the model being more
+pessimistic than needed) is free and is measured; the model is deliberately
+pessimistic (box sections are wrapped with their circumradius, and the sampling
+margin is subtracted from the capsule-box distance).
 """
 
 from __future__ import annotations
@@ -24,17 +26,17 @@ from common import factory, settings
 from driver.base import Pose
 from kinematics import collision
 
-# BU DOSYA AĞIR: PyBullet bağlantısı kuruyor ve/veya kare render ediyor
-# (Faz 18 PR 6g). `pytest -m "not agir"` ile dışarıda bırakılabilir.
+# This file is heavy: it opens a PyBullet connection and/or renders frames
+# (phase 18 PR 6g). It can be left out with `pytest -m "not heavy"`.
 pytestmark = pytest.mark.heavy
 
 
 
-# Karar bandı: PyBullet'in boşluğunun sıfıra bu kadar yakın olduğu bölge.
-# Korumanın kararı burada verilir; modelin PyBullet'in ÜSTÜNE çıkmaması
-# gereken yer de burasıdır. Derin girmelerde iki ölçü farklı büyüklüklerdir
-# (nokta-kutu "en yakın yüz" ile temas normali boyunca ayırma) ve orada fark
-# zararsızdır — ikisi de çarpışma der.
+# Decision band: the region where PyBullet's clearance is this close to zero. The
+# guard's decision is made here, and this is also where the model must not rise
+# above PyBullet. In deep penetrations the two measures are different quantities
+# (point-box "nearest face" versus separation along the contact normal) and the
+# difference is harmless there: both say collision.
 _DECISION_BAND_M = 0.005
 
 _SEED = 20260904
@@ -42,8 +44,8 @@ _SEED = 20260904
 
 @pytest.fixture(scope="module")
 def setup_state(robot_cfg, cell_cfg):
-    # Ayarlar tests/conftest.py'den geliyor (Faz 18 PR 6g). Bu dosya yüklenen
-    # sözlüğü KOPYALAMADAN değiştiriyordu; fixture artık kopyalıyor.
+    # Settings come from tests/conftest.py (phase 18 PR 6g). This file used to modify
+    # the loaded dictionary without copying; the fixture now copies.
     part_cfg = settings.load(str(settings.get(cell_cfg, "cell.part.definition_file")))
 
     arm = factory.make_robot_driver(robot_cfg, cell_cfg)
@@ -71,7 +73,7 @@ def setup_state(robot_cfg, cell_cfg):
 
 
 def _model_structural(setup_state) -> set:
-    """Modelin kendi türettiği yapısal + cıvatalı çiftler."""
+    """The structural + bolted pairs the model derives itself."""
     mount = next(e for e in setup_state["obstacles"] if e.name == "table")
     return setup_state["model"].structural_pairs(setup_state["start"]) | collision.bolted_pairs(
         setup_state["model"], setup_state["start"], mount, 0.002
@@ -79,18 +81,18 @@ def _model_structural(setup_state) -> set:
 
 
 def test_structural_pairs_match_pybullet_measurement(setup_state) -> None:
-    """Model zincirden TÜRETİYOR, PyBullet 200 duruş tarayarak ÖLÇÜYOR.
+    """The model derives from the chain, PyBullet measures by sweeping 200 postures.
 
-    İkisinin aynı çıkması tesadüf değil ama garanti de değil: "komşuları atla"
-    kuralının yetmediği ölçülerek bulunmuştu (link_4 ile link_5 aynı eklem
-    merkezini paylaşır, bu yüzden komşu OLMAYAN link_3 <-> link_5 de yapısal).
-    Model uç noktası paylaşımına bakıyor; bu test o kuralın ölçümle aynı
-    kümeyi verdiğini sabitler.
+    The two coming out equal is no coincidence but not guaranteed either: that the
+    rule "skip neighbours" is not enough had been found by measuring (link_4 and
+    link_5 share the same joint centre, so the non neighbouring link_3 <-> link_5 is
+    structural too). The model looks at shared end points; this test pins that the
+    rule gives the same set as the measurement.
 
-    `link_1 <-> table` de bu kümededir ve anlamı şudur: kaide sütunu masadan
-    hiçbir duruşta ayrılmaz — çünkü robot ona CIVATALIDIR. PyBullet bunu
-    adım 0'da ölçmüştü; üretim sahnesinde aynı gerçeğin temas kısıtı olarak
-    durduğu ise Faz 10 adım 1c'de bulundu (PROJE.md §3).
+    `link_1 <-> table` is in this set too, and it means this: the pedestal column
+    never separates from the table in any posture, because the robot is bolted to it.
+    PyBullet had measured it in step 0; that the same fact stood in the production
+    scene as a contact constraint was found in phase 10 step 1c (PROJE.md §3).
     """
     measured = set(
         setup_state["twin"].find_structural_pairs(setup_state["limits"], 200, _SEED).keys()
@@ -100,12 +102,12 @@ def test_structural_pairs_match_pybullet_measurement(setup_state) -> None:
 
 
 def test_model_gives_no_false_clear_against_pybullet(setup_state) -> None:
-    """Fazın kabul ölçütü: yanlış-temiz SIFIR, karar bandında iyimserlik yok.
+    """Acceptance criterion of the phase: zero false clears, no optimism in the decision band.
 
-    Tam tarama araçta kalır (`app/measure_collision.py --validate-model`,
-    500 duruş); buradaki küçük sürüm takımın bütçesine sığar ve bozulmayı
-    yakalar. Ölçülen (500 duruş): yanlış-temiz 0, karar bandında en iyimser
-    -0.012 mm, ortalama karamsarlık 12.9 mm.
+    The full sweep stays in the tool (`app/measure_collision.py --validate-model`,
+    500 postures); the small version here fits the budget of the suite and catches
+    degradation. Measured (500 postures): false clear 0, most optimistic in the
+    decision band -0.012 mm, mean pessimism 12.9 mm.
     """
     setup_state["twin"].find_structural_pairs(setup_state["limits"], 200, _SEED)
     structural = _model_structural(setup_state)
@@ -145,38 +147,39 @@ def test_model_gives_no_false_clear_against_pybullet(setup_state) -> None:
 
 
 def test_capsule_capsule_hand_computed_cases() -> None:
-    """Kapalı form, elle çözülebilen üç durumda doğrulanır.
+    """The closed form is verified in three cases that can be solved by hand.
 
-    Ayrık durumlar bilerek seçildi: paralel parçalar (payda sıfıra gider),
-    sıfır boylu parça (bilek uzuvlarında olabiliyor) ve kesişen parçalar.
+    Disjoint cases were chosen on purpose: parallel segments (the denominator goes to
+    zero), a zero length segment (can happen in the wrist links) and crossing
+    segments.
     """
     def unit(a, b, r):
         return collision.Capsule("x", np.array(a, float), np.array(b, float), r)
 
-    # Paralel, 3 m ayrık, yarıçaplar 0.5 + 0.25 -> bosluk 2.25
+    # Parallel, 3 m apart, radii 0.5 + 0.25 -> clearance 2.25
     assert collision.capsule_capsule_distance_m(
         unit([0, 0, 0], [1, 0, 0], 0.5), unit([0, 3, 0], [1, 3, 0], 0.25)
     ) == pytest.approx(2.25)
 
-    # Sıfır boylu (nokta) ile parça: dik uzaklık 4, yarıçaplar 1 -> 2
+    # Zero length (point) and a segment: perpendicular distance 4, radii 1 -> 2
     assert collision.capsule_capsule_distance_m(
         unit([0, 0, 0], [0, 0, 0], 1.0), unit([-5, 4, 0], [5, 4, 0], 1.0)
     ) == pytest.approx(2.0)
 
-    # Kesişen parçalar: mesafe 0, yarıçaplar toplamı kadar NEGATİF
+    # Crossing segments: distance 0, negative by the sum of the radii
     assert collision.capsule_capsule_distance_m(
         unit([-1, 0, 0], [1, 0, 0], 0.1), unit([0, -1, 0], [0, 1, 0], 0.2)
     ) == pytest.approx(-0.3)
 
 
 def test_capsule_box_sampling_never_exceeds_truth() -> None:
-    """Kaba örnekleme, ince örneklemenin verdiğinden BÜYÜK bir boşluk vermemeli.
+    """Coarse sampling must not give a larger clearance than fine sampling does.
 
-    Örnekleme payı (adim/2) bunun için düşülüyor: mesafe fonksiyonu doğru
-    parçası boyunca 1-Lipschitz olduğu için iki örnek arasında kalan gerçek
-    en küçük değer, örneklerin en küçüğünden en fazla adim/2 aşağıdadır.
-    Yani örnekleme kirliyi temiz gösteremez. Bu test o savı, kaba (5 mm) ile
-    çok ince (0.05 mm) örneklemeyi karşılaştırarak sınar.
+    That is why the sampling margin (step/2) is subtracted: since the distance
+    function is 1-Lipschitz along a line segment, the true minimum between two
+    samples is at most step/2 below the smallest of the samples. So sampling cannot
+    make a dirty posture look clean. This test checks that argument by comparing
+    coarse (5 mm) with very fine (0.05 mm) sampling.
     """
     box = collision.Box.from_pose(
         "table", Pose.from_rpy([0.0, 0.0, 0.0], [0.0, 0.3, 0.0]), [0.4, 0.4, 0.1]

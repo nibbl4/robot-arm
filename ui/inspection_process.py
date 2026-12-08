@@ -62,7 +62,7 @@ def drawn_packet(result, cell_cfg: Mapping[str, Any]):
     # findings), so the i-th mark is the i-th finding. There is no text in
     # the picture; the name is read in the table.
     marks = [
-        drawing.Mark(i.position_in_world, i.label, _CLASS[i.finding], no=order)
+        drawing.Mark(i.position_in_world, i.label, _CLASS[i.finding], number=order)
         for order, i in enumerate(result.marks, start=1)
     ]
     drawn = drawing.draw_marks(
