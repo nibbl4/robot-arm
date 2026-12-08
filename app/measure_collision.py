@@ -1,78 +1,81 @@
-"""Çarpışma ölçümü — bugünkü yolun en dar boşluğu (Faz 10, adım 0).
+"""Collision measurement: the narrowest clearance of today's path (phase 10, step 0).
 
-Bu araç hiçbir şeyi DÜZELTMEZ, yalnız ölçer. Faz 10'un ilk adımının ölçüm
-olması bilinçlidir: bugün 100 tur / 300 iniş sıfır hatayla koşuyor, ama kolun
-masaya, plakaya ve kendine ne kadar yaklaştığı **hiç bakılmadığı için**
-bilinmiyor. Koruma önce yazılsaydı neyi düzelttiği hiçbir zaman bilinemezdi.
+This tool fixes nothing, it only measures. That the first step of phase 10 is a
+measurement is deliberate: today 100 rounds / 300 descents run with zero errors,
+but how close the arm comes to the table, the plate and itself is unknown because
+nobody ever looked. Had the guard been written first, what it fixed would never
+have been known.
 
---- ÖLÇÜM SAHNEYİ KIPIRDATMAZ ---
+--- The measurement does not disturb the scene ---
 
-Boşluklar üretim sahnesinde değil, ayrı bir DIRECT istemcide ("ikiz") ölçülür.
-İkiz aynı ayarlardan kurulur ve her örnekte üretim kolunun duruşuna getirilir;
-hiç adımlanmaz.
+Clearances are measured not in the production scene but in a separate DIRECT client
+(the "twin"). The twin is built from the same settings, brought to the posture of
+the production arm at every sample, and never stepped.
 
-Sebep: ölçüme giren gövdelerin bir kısmı üretim sahnesinde YOK ve onları
-oraya eklemek ölçülen yörüngenin kendisini değiştirebilir — hayalet bir gövde
-kolu itebilir. Ölçüm aracı ölçtüğü şeyi kıpırdatmaz (app/scenario.py'nin gerçek
-delik konumlarını yalnız OKUMASI ile aynı ilke).
+The reason: some of the bodies in the measurement do not exist in the production
+scene, and adding them there could change the trajectory being measured, since a
+ghost body can push the arm. A measuring tool does not disturb what it measures
+(the same principle by which app/scenario.py only reads the true hole positions).
 
-BU LİSTE 2026-09-06'DA (adım 1c) KISALDI: kamera braketi artık URDF'in bir
-uzvudur (`camera_bracket`, tool0'a cıvatalı) ve her sahnede vardır, kütlesiyle
-birlikte. İkize özel kalan tek gövde ALETTİR — alet geometrisi bilinçli olarak
-robotun tarifinde değil config/tools/*.yaml'dadır ve onu üretim sahnesine
-koymak §3'ün bütün sapma sayılarını değiştirirdi (PROJE.md §3).
+This list became shorter on 2026-09-06 (step 1c): the camera bracket is now a link
+of the URDF (`camera_bracket`, bolted to tool0) and exists in every scene, mass
+included. The only body still specific to the twin is the tool: tool geometry is
+deliberately not in the robot description but in config/tools/*.yaml, and putting
+it into the production scene would change all the error numbers of §3 (PROJE.md §3).
 
-İkizin üretimden ayrışmadığı her örnekte SINANIR: iki sahnedeki flanş pozu
-birbirini tutmazsa ölçüm durur. Sessizce yanlış sahneyi ölçmek, hiç ölçmemekten
-kötüdür.
+That the twin has not diverged from production is checked at every sample: if the
+flange poses of the two scenes disagree, the measurement stops. Silently measuring
+the wrong scene is worse than not measuring.
 
---- getClosestPoints KENDİ KENDİNE ÇARPIŞMAYI BAYRAKSIZ DA GÖRÜYOR ---
+--- getClosestPoints sees self collision without the flag too ---
 
-ÖLÇÜLDÜ (2026-09-05), varsayılmadı: URDF_USE_SELF_COLLISION açıkken ve
-kapalıyken aynı katlanmış duruşta aynı altı çift, aynı mesafelerle
-raporlanıyor (en derini link_1 ↔ link_3, -66.6 mm). Bayrak çarpışmanın
-FİZİĞİNİ açar; sorgu ondan bağımsızdır.
+Measured (2026-09-05), not assumed: with URDF_USE_SELF_COLLISION on and off, the
+same six pairs are reported at the same distances in the same folded posture (the
+deepest link_1 ↔ link_3, -66.6 mm). The flag turns on the physics of collision;
+the query is independent of it.
 
-Bu ölçülmeseydi boş sonuç "çarpışma yok" sanılabilirdi — tam olarak sessiz
-yanlış cevap sınıfı. İkizde bayrak yine de açık bırakıldı: ileride fizik
-gerekirse aynı sahne kullanılabilsin.
+Unmeasured, an empty result could have been taken for "no collision", exactly the
+class of silent wrong answer. The flag is left on in the twin anyway, so the same
+scene can be used if physics is needed later.
 
---- URDF SİLİNDİRLERİ 1 mm MARJ TAŞIYOR ---
+--- URDF cylinders carry a 1 mm margin ---
 
-ÖLÇÜLDÜ (2026-09-05), bilinen ayrıklıklara karşı sınandı:
+Measured (2026-09-05) against known separations:
 
-    şekil                              sapma
-    kutu (URDF)                        0.000 mm
-    silindir (URDF, varsayılan)       -1.000 mm   her mesafede birebir aynı
-    silindir (URDF_USE_IMPLICIT_CYLINDER)  0.000 mm
+    shape                                    error
+    box (URDF)                               0.000 mm
+    cylinder (URDF, default)                -1.000 mm   identical at every distance
+    cylinder (URDF_USE_IMPLICIT_CYLINDER)    0.000 mm
 
-PyBullet URDF silindirlerini varsayılan olarak 1 mm marjlı bir dışbükey
-gövdeye çeviriyor. Kolumuzda link_1, link_4 ve link_5 silindirdir; link_2
-ve link_3 kutudur. Yani bayrak konmazsa boşlukların bir kısmı 1 mm karamsar,
-bir kısmı tam çıkar — ve fark, gerçek bir geometri farkı sanılır.
+PyBullet turns URDF cylinders into a convex hull with a 1 mm margin by default. In
+our arm link_1, link_4 and link_5 are cylinders; link_2 and link_3 are boxes.
+Without the flag some clearances come out 1 mm pessimistic and others exact, and
+the difference would be taken for a real geometric one.
 
-İki somut sonucu oldu:
-  1. `link_1 <-> table` -1.000 mm çıkıyordu; girme DEĞİL, kaide masaya tam
-     oturuyor (0.000). Marj olmasa yanlışlıkla "kol masanın içinde" denirdi.
-  2. config/arm_design.yaml'daki braket boşluk tablosu (+26.5 mm dahil)
-     bu marjla ölçülmüş, yani 1 mm karamsar. Engel link_5, bir silindir.
+It had two concrete consequences:
+  1. `link_1 <-> table` came out -1.000 mm; not penetration, the base sits exactly
+     on the table (0.000). Without the margin question it would wrongly have been
+     said that the arm is inside the table.
+  2. The bracket clearance table in config/arm_design.yaml (+26.5 mm included) was
+     measured with this margin, so it is 1 mm pessimistic. The obstacle is link_5,
+     a cylinder.
 
-Bayrak bu yüzden AÇIK: ölçülen sayı geometrinin kendisi olsun. Faz 10'un
-taşınabilir modeli (kinematics/collision.py) geometrik gerçeği hesaplayacak;
-bayrak olmasaydı her silindir çiftinde 1 mm'lik hayalet bir fark çıkardı.
+So the flag is on: the measured number should be the geometry itself. The portable
+model of phase 10 (kinematics/collision.py) computes geometric truth; without the
+flag every cylinder pair would show a ghost difference of 1 mm.
 
---- YAPISAL ÇİFTLER İNDEKSLE DEĞİL, ÖLÇÜLEREK ELENİR ---
+--- Structural pairs are removed by measurement, not by index ---
 
-"Komşu uzuvları atla" kuralı YETMİYOR, ölçülerek görüldü: link_4 ile link_5
-AYNI eklem merkezini paylaşıyor (J5 alet ekseni dönüşüdür, ötelemesi yok) ve
-`link_3 <-> link_5` her duruşta komşu çift `link_3 <-> link_4` ile birebir
-aynı sayıyı veriyor. Yani komşu olmayan bir çift de yapısal olarak iç içe
-olabilir.
+The rule "skip neighbouring links" is not enough, as measurement showed: link_4 and
+link_5 share the same joint centre (J5 is rotation about the tool axis, with no
+translation), and `link_3 <-> link_5` gives the same number as the neighbour pair
+`link_3 <-> link_4` in every posture. So a non neighbouring pair can be
+structurally nested too.
 
-Bu yüzden yapısal çiftler taranarak bulunur: rastgele geçerli duruşlarda bir
-çiftin gördüğü EN GENİŞ boşluk hâlâ negatifse, o çift hiçbir duruşta
-ayrılmıyor demektir — bu bir çarpışma değil, gövdelerin eklemde üst üste
-binmesidir. Elenenler rapora yazılır ki neyin ölçülmediği görünsün.
+Structural pairs are therefore found by scanning: if the widest clearance a pair
+sees over random valid postures is still negative, the pair never separates in any
+posture. That is not a collision but bodies overlapping at the joint. The removed
+ones are written into the report so that it is visible what is not measured.
 """
 
 from __future__ import annotations
@@ -107,34 +110,34 @@ from skills.cell import Cell  # noqa: E402
 
 _logger = logging.getLogger("app.measure_collision")
 
-# İkiz ile üretim sahnesinin ayrışmadığını sınayan eşik. Aynı sayılardan
-# kurulan iki sahnede flanş pozu bit düzeyinde aynı çıkmalı; eşik yalnız
-# kayan nokta gürültüsüne pay bırakır.
+# Threshold checking that twin and production scene have not diverged. In two scenes
+# built from the same numbers the flange pose must be identical at the bit level; the
+# threshold only leaves room for floating point noise.
 _TWIN_CONSISTENCY_M = 1e-9
 
-# Yapısal tarama sırasında kullanılan sorgu mesafesi. Yapısal çift arayışında
-# ölçülen şey "bu çift hiç ayrılıyor mu" olduğu için sorgunun sıfırın hemen
-# üstünü görmesi yeter; büyütmek yalnız yavaşlatır.
+# Query distance used during the structural scan. Since what is measured when looking
+# for structural pairs is "does this pair ever separate", it is enough for the query
+# to see just above zero; a larger value only slows it down.
 _STRUCTURAL_SCAN_DISTANCE_M = 0.001
 
-# Bir çiftin "hiç ayrılmadı" sayılması için en geniş boşluğunun altında
-# kalması gereken değer. SIFIRA KARŞI KARŞILAŞTIRMA YETMİYOR ve bu ölçüldü:
-# tam temas eden iki çift (kaide/masa ve alet/bilek) sırasıyla +1.6e-17 ve
-# +3.2e-8 m veriyor — geometrik olarak sıfır, kayan noktada pozitif.
+# Value the widest clearance of a pair has to stay below to count as "never
+# separated". Comparing against zero is not enough, as measured: two exactly touching
+# pairs (base/table and tool/wrist) give +1.6e-17 and +3.2e-8 m, geometrically zero
+# and positive in floating point.
 #
-# EŞİK ÖLÇÜLEN ARALIĞA KONDU, seçilmedi (200 rastgele duruş):
-#     yapısal çiftlerin en geniş boşluğu    <= 3.2e-8 m
-#     ayrılan her çiftin en geniş boşluğu   >  1.0e-3 m (sorgu ufku)
-# Arada beş mertebe var ve ortada duran hiçbir çift yok. 1e-6 gürültünün
-# ~30 katı, ufkun binde biri. Aynı değer ve aynı gerekçe kinematics/
-# analitik.py'deki _TUTARLILIK_M'de de var: fiziksel büyüklüğe kayan nokta
-# gürültüsü mertebesinde eşik konmaz (PROJE.md §14, 2026-09-05).
+# The threshold was put into a measured gap, not chosen (200 random postures):
+#     widest clearance of structural pairs        <= 3.2e-8 m
+#     widest clearance of every separating pair   >  1.0e-3 m (query horizon)
+# Five orders of magnitude lie between, with no pair in the middle. 1e-6 is ~30 times
+# the noise and a thousandth of the horizon. The same value and reason are in
+# `_CONSISTENCY_M` of kinematics/analytic.py: a physical quantity does not get a
+# threshold at the order of floating point noise (PROJE.md §14, 2026-09-05).
 _STRUCTURAL_THRESHOLD_M = 1e-6
 
 
 @dataclass
 class PairRecord:
-    """Bir gövde çiftinin bütün koşu boyunca gördüğü en dar boşluk."""
+    """Narrowest clearance a body pair saw over the whole run."""
 
     name: str
     tightest_m: float
@@ -145,11 +148,11 @@ class PairRecord:
 
 @dataclass(frozen=True)
 class Segment:
-    """Tek bir hareketin (git/inis/kalkis) izlenen çifte olan profili.
+    """Profile of one motion (go/descent/lift) against the watched pair.
 
-    en_derin_m: hareket sırasında görülen en küçük boşluk — AŞMA.
-    bitis_m: hareket bittiğinde görülen boşluk — OTURMUŞ değer.
-    İkisinin farkı kolun dalıp geri çıktığı miktardır.
+    deepest_m: smallest clearance seen during the motion, the overshoot.
+    final_m: clearance when the motion ended, the settled value.
+    The difference is how far the arm dipped and came back out.
     """
 
     deepest_m: float
@@ -157,11 +160,11 @@ class Segment:
 
 
 class Twin:
-    """Ölçüm sahnesi: aynı ayarlardan kurulmuş, adımlanmayan ikinci dünya.
+    """Measurement scene: a second world built from the same settings and never stepped.
 
-    Üretim sahnesinde OLMAYAN tek şey buraya eklenir: tornavida ucunun kaba
-    gövdesi. Geri kalan her şey (zemin, mobilya, parça, robot — braket dahil,
-    o artık URDF'in uzvu) aynı ayar dosyalarından, aynı pozlarla kurulur.
+    Only what is not in the production scene is added here: the rough body of the
+    screwdriver tip. Everything else (floor, furniture, part, robot with bracket, now a
+    URDF link) is built from the same settings files at the same poses.
     """
 
     def __init__(
@@ -191,10 +194,10 @@ class Twin:
         self._tool, self._tool_offset_in_flange = self._load_tool()
         self._part: Optional[int] = None
 
-        # Yapısal çiftler ölçülerek doldurulur (yapisal_ciftleri_bul).
+        # Structural pairs are filled by measurement (find_structural_pairs).
         self._structural: set[str] = set()
 
-    # --- kurulum ---------------------------------------------------------
+    # --- setup -----------------------------------------------------------
 
     def _load_robot(self) -> int:
         return self._client.loadURDF(
@@ -205,10 +208,10 @@ class Twin:
             basePosition=self._base_in_world.position_m,
             baseOrientation=self._base_in_world.orientation_quat,
             useFixedBase=bool(settings.get(self._robot_cfg, "robot.urdf.fixed_base")),
-            # IMPLICIT_CYLINDER olmadan silindir uzuvlar 1 mm marj taşır
-            # (dosya başındaki ölçüme bakınız). SELF_COLLISION fiziği açar;
-            # sorgu ondan bağımsız çalışıyor ama ikiz ileride adımlanmak
-            # istenirse hazır olsun.
+            # Without IMPLICIT_CYLINDER the cylinder links carry a 1 mm margin (see
+            # the measurement at the top of the file). SELF_COLLISION turns on the
+            # physics; the query works without it, but it is ready if the twin should
+            # ever be stepped.
             flags=pb.URDF_USE_SELF_COLLISION | pb.URDF_USE_IMPLICIT_CYLINDER,
         )
 
@@ -235,7 +238,7 @@ class Twin:
         raise DriverError(f"link not found in the twin: {name}")
 
     def _load_obstacles(self) -> dict[str, int]:
-        """Zemin ve mobilya — üretim sahnesindekiyle aynı ayarlardan."""
+        """Floor and furniture, from the same settings as the production scene."""
         obstacles = {
             "ground": self._client.loadURDF(
                 _urdf_path(
@@ -252,16 +255,16 @@ class Twin:
         return obstacles
 
     def _load_tool(self) -> tuple[Optional[int], Optional[Pose]]:
-        """Tornavida ucunun kaba gövdesi — bu da hiçbir sahnede YOK.
+        """Rough body of the screwdriver tip; this one exists in no scene.
 
-        config/tools/screwdriver_tip.yaml `carpisma:` bölümünü taşıyor ve
-        yorumu "Faz 10 (çarpışma) okuyacak" diyor; bugüne kadar okunmadı.
-        Sonucu şu: uç plakaya iner, deliğe girer ve ÇARPIŞACAK BİR GÖVDESİ
-        OLMADIĞI için hiçbir temas hiçbir yerde görünmez. Ölçüm bu boşluğu
-        kapatmadan "boşluk şu kadar" diyemez.
+        config/tools/screwdriver_tip.yaml carries a `collision:` section whose
+        comment says phase 10 (collision) will read it; until now it was not read.
+        The consequence: the tip goes down onto the plate, enters the hole, and
+        since it has no body that can collide, no contact appears anywhere. The
+        measurement cannot say "the clearance is this much" without closing this
+        gap.
 
-        Silindir, flanş yüzünden TCP'ye doğru uzanır; merkezi ikisinin
-        ortasındadır.
+        A cylinder from the flange face towards the TCP, centred halfway between.
         """
         tool_path = settings.if_present(self._cell_cfg, "tool.definition_file")
         if tool_path is None:
@@ -292,14 +295,14 @@ class Twin:
             baseOrientation=pose_in_world.orientation_quat,
         )
 
-    # --- her turda ------------------------------------------------------
+    # --- every round ----------------------------------------------------
 
     def put_part(self, pose_in_world: Pose) -> None:
-        """Parçayı ikizde de aynı poza koyar.
+        """Puts the part at the same pose in the twin.
 
-        Parça sim/scene.py'de TEK BİR ÇARPIŞMA KUTUSUDUR; delikler ve vida
-        başları yalnız görsel çocuk şekillerdir (linkCollisionShapeIndices
-        hepsi -1). Yani kutu birebir aynı geometridir, yaklaşıklık değil.
+        The part is a single collision box in sim/scene.py; holes and screw heads are
+        visual child shapes only (all linkCollisionShapeIndices are -1). So the box
+        is exactly the same geometry, not an approximation.
         """
         if self._part is None:
             self._part = self._make_box(
@@ -311,10 +314,10 @@ class Twin:
                 self._part, pose_in_world.position_m, pose_in_world.orientation_quat
             )
 
-    # --- her örnekte ----------------------------------------------------
+    # --- every sample ---------------------------------------------------
 
     def set_configuration(self, joint_angles_rad: Sequence[float]) -> Pose:
-        """İkizi verilen duruşa getirir ve flanşın ikizdeki pozunu döndürür."""
+        """Brings the twin to the given posture and returns the flange pose in the twin."""
         for idx, angle in zip(self._joint_indices, joint_angles_rad):
             self._client.resetJointState(self._robot, idx, float(angle))
 
@@ -322,8 +325,9 @@ class Twin:
         flange_in_world = Pose(
             position_m=tuple(state[4]), orientation_quat=tuple(state[5])
         )
-        # Braket taşınmaz: URDF'in uzvu olduğu için eklem açıları verilince
-        # kendiliğinden doğru yere gider (adım 1c). Alet hâlâ ayrı gövdedir.
+        # The bracket is not moved: being a URDF link, giving the joint angles puts
+        # it in the right place by itself (step 1c). The tool is still a separate
+        # body.
         if self._tool is not None:
             tool_in_world = frames.compose(flange_in_world, self._tool_offset_in_flange)
             self._client.resetBasePositionAndOrientation(
@@ -332,15 +336,15 @@ class Twin:
         return flange_in_world
 
     def _bodies(self) -> list[tuple[str, int, int]]:
-        """Boşluğu ölçülecek her gövde: (ad, pybullet gövdesi, link indeksi).
+        """Every body whose clearance is measured: (name, pybullet body, link index).
 
-        Kolun uzuvları — kamera braketi DAHİL — tek bir gövdenin linkleridir;
-        yalnız alet ayrı bir gövdedir (URDF'te yoktur). Ayrım yalnız sorgunun
-        biçimini değiştirir, ölçülen şeyi değil.
+        The arm links, camera bracket included, are links of a single body; only the
+        tool is a separate body (it is not in the URDF). The distinction changes only
+        the form of the query, not what is measured.
 
-        Braket 2026-09-06'ya kadar burada elle eklenen bir kutuydu; adım 1c'de
-        URDF'e girince bu liste onu `_link_adlari`'ndan kendiliğinden alıyor.
-        Çift adı da o yüzden "braket" değil "camera_bracket" oldu.
+        Until 2026-09-06 the bracket was a box added here by hand; when step 1c put it
+        into the URDF, this list started getting it from the link names by itself.
+        That is why the pair name is "camera_bracket".
         """
         bodies = [
             (name, self._robot, link) for link, name in sorted(self._link_names.items())
@@ -350,7 +354,7 @@ class Twin:
         return bodies
 
     def pairs(self) -> list[tuple[str, tuple[int, int], tuple[int, int]]]:
-        """Ölçülecek bütün çiftler: gövde-gövde ve gövde-engel."""
+        """All pairs to measure: body-body and body-obstacle."""
         bodies = self._bodies()
         output = []
         for order, (name_a, body_a, link_a) in enumerate(bodies):
@@ -370,19 +374,19 @@ class Twin:
         sample_count: int,
         seed: int,
     ) -> dict[str, float]:
-        """Hiçbir duruşta ayrılmayan çiftleri ÖLÇEREK bulur.
+        """Finds by measurement the pairs that separate in no posture.
 
-        Bir çiftin rastgele geçerli duruşlarda gördüğü EN GENİŞ boşluk hâlâ
-        negatifse, o çift gövdelerin eklemde üst üste binmesidir; çarpışma
-        değildir ve ölçümden elenir.
+        If the widest clearance a pair sees over random valid postures is still
+        negative, the pair is bodies overlapping at the joint; it is not a collision
+        and is removed from the measurement.
 
-        Neden indeks aritmetiğiyle değil: link_4 ile link_5 aynı eklem
-        merkezini paylaşıyor, bu yüzden komşu OLMAYAN link_3 <-> link_5 de
-        yapısal çıkıyor (dosya başındaki ölçüm). "Komşuları atla" kuralı
-        bunu kaçırır ve korumaya kalıcı bir sahte alarm bırakırdı.
+        Why not by index arithmetic: link_4 and link_5 share a joint centre, so the
+        non neighbouring link_3 <-> link_5 comes out structural too (measurement at
+        the top of the file). A "skip neighbours" rule would miss it and leave the
+        guard a permanent false alarm.
 
-        Parça bilerek dışarıda: o her turda başka yere konur, yapısal
-        olamaz. Tarama parça sahneye girmeden koşulur.
+        The part is deliberately left out: it is put somewhere else every round and
+        cannot be structural. The scan runs before the part enters the scene.
         """
         picker = random.Random(seed)
         widest: dict[str, float] = {}
@@ -406,7 +410,7 @@ class Twin:
         return self._structural
 
     def clearances(self, scan_distance_m: float) -> list[tuple[str, float]]:
-        """Yapısal olmayan bütün çiftlerin boşlukları. Negatif = iç içe."""
+        """Clearances of all non structural pairs. Negative = nested."""
         result: list[tuple[str, float]] = []
         for name, (body_a, link_a), (body_b, link_b) in self.pairs():
             if name in self._structural:
@@ -438,7 +442,7 @@ class Twin:
 
 
 class Measurement:
-    """Koşu boyunca biriken en dar boşluklar."""
+    """Narrowest clearances accumulated over the run."""
 
     def __init__(
         self, twin: Twin, scan_distance_m: float, sampling: int, watched_pair: str
@@ -450,11 +454,11 @@ class Measurement:
         self.skipped_samples = 0
         self.pairs: dict[str, PairRecord] = {}
 
-        # --- hareket segmenti profili (V1b) ---
-        # AŞMA ile OTURMUŞ HATA farklı şeylerdir ve farklı çözümleri vardır:
-        # aşma hareket sırasındaki en derin noktadır, oturmuş hata hareket
-        # bittiğindeki değerdir. İkisini AYNI koşudan almak, iki ayrı koşuyu
-        # karşılaştırma hatasını da ortadan kaldırır.
+        # --- motion segment profile (V1b) ---
+        # Overshoot and settled error are different things with different fixes:
+        # overshoot is the deepest point during motion, settled error the value when
+        # the motion ends. Taking both from the same run also removes the error of
+        # comparing two separate runs.
         self._watched_pair = watched_pair
         self._segment_deepest_m: Optional[float] = None
         self._segment_last_m: Optional[float] = None
@@ -499,10 +503,10 @@ class Measurement:
                 )
 
     def close_segment(self) -> None:
-        """Bir hareket bitti: o hareketin en derin ve son değeri kaydedilir.
+        """A motion ended: the deepest and final values of that motion are recorded.
 
-        Sarmalayıcı bunu `bitti_mi()` False'tan True'ya döndüğünde çağırır —
-        yani tam olarak sürücünün "hareket bitti" dediği anda.
+        The wrapper calls this when `is_done()` turns from False to True, that is,
+        exactly when the driver says the motion is over.
         """
         if self._segment_deepest_m is None or self._segment_last_m is None:
             return
@@ -516,24 +520,25 @@ class Measurement:
         self._segment_last_m = None
 
     def pressing_segments(self) -> list["Segment"]:
-        """Komutlanan düzlemin ALTINDA BİTEN hareketler — temas inişleri.
+        """Motions ending below the commanded plane: the contact descents.
 
-        Ölçüt segmentin BİTİŞ değeridir, en derin noktası değil. Fark önemli
-        ve ölçülerek bulundu: kalkış hareketi zaten bastırılmış noktadan
-        BAŞLADIĞI için en derin noktası da negatiftir; "en derin < 0" ölçütü
-        kalkışları da temas sanıyordu (5 turda 28 segment, oysa iniş 15).
+        The criterion is the final value of the segment, not its deepest point. The
+        difference matters and was found by measurement: since the lift motion starts
+        from the already pressed point, its deepest point is negative too, and a
+        "deepest < 0" criterion took lifts for contacts (28 segments in 5 rounds,
+        while there were 15 descents).
 
-        Bitiş ölçütü eşiksizdir ve kendiliğinden ayırır: iniş dipte biter
-        (negatif), yaklaşma ve kalkış plakanın 60 mm üstünde biter (pozitif).
-        Bir yükseklik eşiği uydurmak gerekmiyor.
+        The final value criterion needs no threshold and separates by itself: a
+        descent ends at the bottom (negative), approach and lift end 60 mm above the
+        plate (positive). No height threshold has to be made up.
         """
         return [segment for segment in self.segments if segment.end_value_m < 0.0]
 
     def dip_segment_count(self) -> int:
-        """Düzlemin altına inip ÜSTÜNDE biten hareketler.
+        """Motions that go below the plane and end above it.
 
-        Bugün bunlar kalkışlardır. Sayı beklenmedik biçimde büyürse iniş
-        hedefini tutturamayan bir hareket var demektir; sessiz kalmasın.
+        Today these are the lifts. If the number grows unexpectedly there is a motion
+        that misses its descent target, and it should not stay silent.
         """
         return sum(
             1
@@ -542,7 +547,7 @@ class Measurement:
         )
 
     def vertical_report(self) -> dict[str, Any]:
-        """Aşma ile oturmuş hatanın ayrıştırılmış hâli. Hepsi mm."""
+        """Overshoot and settled error taken apart. All in mm."""
         pressers = self.pressing_segments()
         if not pressers:
             return {"contact_descent": 0, "segment": len(self.segments)}
@@ -555,13 +560,13 @@ class Measurement:
             "segment": len(self.segments),
             "contact_descent": len(pressers),
             "dipped_ending_above": self.dip_segment_count(),
-            # Hareket SIRASINDA ulaşılan en derin nokta — aşma.
+            # Deepest point reached during the motion: overshoot.
             "overshoot_mean_mm": round(statistics.mean(deepest_values), 3),
             "overshoot_deepest_mm": round(max(deepest_values), 3),
-            # Hareket BİTTİĞİNDEKİ değer — oturmuş hata.
+            # Value when the motion ended: settled error.
             "settled_mean_mm": round(statistics.mean(ends_values), 3),
             "settled_deepest_mm": round(max(ends_values), 3),
-            # İkisinin farkı: kol ne kadar dalıp geri çıkmış.
+            # The difference: how far the arm dipped and came back.
             "retreat_mean_mm": round(statistics.mean(retractions), 3),
             "retreat_max_mm": round(max(retractions), 3),
         }
@@ -585,20 +590,22 @@ class Measurement:
 
 
 class ProductionReader:
-    """Üretim sahnesinden ADIM ATMADAN duruş okur.
+    """Reads the posture from the production scene without stepping it.
 
-    NEDEN GEREKLİ — bu ölçülerek bulundu ve aracın kendisindeki bir hataydı:
-    sürücünün `durum_al()` metodu simülasyonu bir adım İLERLETİYOR
-    (sim/pybullet_driver.py, `durum_al` içindeki `_ilerlet()`). Örnekleyici
-    onu çağırdığında her yoklamada bir yerine iki adım atılıyor; hareket
-    döngüsü `while not bitti_mi()` olduğu için varış kontrolü her adımda
-    değil her İKİ adımda bir yapılıyor ve kol hedefini daha fazla aşıyor.
+    Why it is needed, found by measurement and a bug in the tool itself: the
+    driver's `get_state()` advances the simulation one step
+    (sim/pybullet_driver.py, the `_advance()` inside `get_state`). When the
+    sampler called it, two steps were taken per poll instead of one; since the
+    motion loop is `while not is_done()`, arrival was checked every two steps
+    instead of every step, and the arm overshot its target more.
 
-    Yani ölçüm, ölçtüğü yörüngeyi bozuyordu — bu aracın dosya başında
-    reddettiği şeyin ta kendisi. Duruş bu yüzden üretim istemcisinden
-    doğrudan okunur: getJointStates ve getLinkState simülasyonu ilerletmez.
+    So the measurement was spoiling the trajectory it measured, the very thing
+    this tool rejects at the top of the file. The posture is therefore read
+    straight from the production client: getJointStates and getLinkState do not
+    advance the simulation.
 
-    Robot gövdesi ADIYLA bulunur, sürücünün özel alanına uzanılmaz.
+    The robot body is found by name; no private field of the driver is reached
+    into.
     """
 
     def __init__(self, client: Any, robot_name: str, tip_link_name: str) -> None:
@@ -626,7 +633,7 @@ class ProductionReader:
         raise DriverError(f"link not found in the generated scene: {name}")
 
     def configuration(self) -> tuple[tuple[float, ...], Pose]:
-        """Eklem açıları ve flanşın DÜNYA pozu. Simülasyonu ilerletmez."""
+        """Joint angles and the world pose of the flange. Does not advance the simulation."""
         states = self._client.getJointStates(self._body, self._joint_indices)
         angles = tuple(float(state[0]) for state in states)
         link = self._client.getLinkState(
@@ -636,15 +643,15 @@ class ProductionReader:
 
 
 class SampledArm(RobotDriver):
-    """Sürücüyü sarar ve her yoklamada bir örnek alır.
+    """Wraps the driver and takes a sample at every poll.
 
-    Neden sarmalayıcı: `bitti_mi()` hareket döngüsünün içinde sıkı bir
-    döngüde çağrılır ve simülasyonu bir adım ilerletir (gerçek zamansız
-    koşuda). Yani her çağrı bir sim adımıdır ve örnekleme noktası tam
-    olarak orasıdır. Üretim kodu değişmez.
+    Why a wrapper: `is_done()` is called in a tight loop inside the motion loop and
+    advances the simulation one step (in a run without real time). So every call is
+    one sim step and exactly that is the sampling point. Production code does not
+    change.
 
-    Örnek alınırken sürücünün HİÇBİR metodu çağrılmaz (bkz. UretimOkuyucu):
-    `durum_al()` bile simülasyonu ilerletir ve yörüngeyi değiştirirdi.
+    No method of the driver is called while sampling (see ProductionReader): even
+    `get_state()` advances the simulation and would change the trajectory.
     """
 
     def __init__(
@@ -668,14 +675,14 @@ class SampledArm(RobotDriver):
             flange_in_world,
             frames.compose(flange_in_world, self._tool_offset_in_flange),
         )
-        # False -> True geçişi bir hareketin bittiği andır. Örnek ÖNCE
-        # alınır: hareketin son duruşu da segmente girsin.
+        # The False -> True transition is the moment a motion ends. The sample is
+        # taken first, so that the last posture of the motion enters the segment.
         if rounds_done and not self._previous_done:
             self._measurement.close_segment()
         self._previous_done = rounds_done
         return rounds_done
 
-    # --- geri kalanı olduğu gibi aktarılır -------------------------------
+    # --- everything else is passed through unchanged ---------------------
 
     def connect(self) -> None:
         self._arm.connect()
@@ -714,12 +721,12 @@ class SampledArm(RobotDriver):
 def _obstacles_to_boxes(
     cell_cfg: dict[str, Any], part_cfg: dict[str, Any], part_pose_in_world: Pose
 ) -> list["collision.Box"]:
-    """Mobilya ve parça — taşınabilir modelin beklediği ROBOT TABANI çerçevesinde.
+    """Furniture and part, in the robot base frame the portable model expects.
 
-    Model taban çerçevesinde çalışır (kinematics/analytic.py zinciri oradan
-    başlar); ikiz ve sahne dünya çerçevesindedir. Dönüşüm burada bir kez
-    yapılır ki iki çerçeve karışmasın (docs/CODING_RULES.md: her koordinat hangi
-    çerçevede olduğunu adında taşır).
+    The model works in the base frame (the kinematics/analytic.py chain starts
+    there); twin and scene are in the world frame. The transform is done once
+    here so that the two frames do not mix (docs/CODING_RULES.md: every
+    coordinate carries its frame in its name).
     """
     base = _pose_from_settings(settings.get(cell_cfg, "cell.robot_base_in_world"))
     obstacles = []
@@ -743,10 +750,10 @@ def _obstacles_to_boxes(
 
 
 def _pair_key(name: str) -> frozenset:
-    """Çift adını sıralamadan bağımsız hâle getirir.
+    """Makes a pair name independent of order.
 
-    İkiz çiftleri link indeksine göre, model kendi gövde sırasına göre
-    adlandırıyor; "a <-> b" ile "b <-> a" aynı çifttir.
+    The twin names pairs by link index, the model by its own body order;
+    "a <-> b" and "b <-> a" are the same pair.
     """
     return frozenset(part.strip() for part in name.split("<->"))
 
@@ -759,14 +766,14 @@ def validate_model(
     start_angles: Sequence[float],
     options: argparse.Namespace,
 ) -> int:
-    """Taşınabilir modeli PyBullet'e karşı sınar — Faz 10 adım 2'nin kabulü.
+    """Tests the portable model against PyBullet: acceptance of phase 10 step 2.
 
-    ÖLÇÜT TEK YÖNLÜDÜR: model, PyBullet'in çarpışma dediği hiçbir duruşa
-    temiz diyemez (YANLIŞ-TEMİZ SIFIR). Ters yön serbesttir ve ölçülür:
-    model karamsardır (kutu kesitli uzuvlar çevrel yarıçapla sarılır,
-    kapsül-kutu mesafesinden örnekleme payı düşülür), bu yüzden gerçek
-    boşluktan küçük sayılar vermesi BEKLENİR. Beklenen şeyin ne kadar
-    olduğu ise ölçülür, varsayılmaz.
+    The criterion is one way: the model may not call clean any posture PyBullet
+    calls a collision (zero false cleans). The other direction is free and is
+    measured: the model is pessimistic (box section links are wrapped with the
+    circumscribed radius, and the sampling margin is subtracted from the
+    capsule-box distance), so it is expected to give numbers smaller than the true
+    clearance. How much is measured, not assumed.
     """
     picker = random.Random(options.seed)
     structural = model.structural_pairs(start_angles) | collision.bolted_pairs(
@@ -774,17 +781,18 @@ def validate_model(
     )
     twin.find_structural_pairs(limits, options.structural_samples, options.seed)
 
-    # BÖLGEYE GÖRE AYRILIYOR ve bu ayrım ölçülerek gerekli oldu. Model,
-    # İKİSİNİN DE ÇARPIŞMA DEDİĞİ derin girmelerde PyBullet'ten daha SIĞ bir
-    # girme raporlayabiliyor (ölçüldü: 14.1 mm) — çünkü nokta-kutu ölçüsü
-    # "en yakın yüze uzaklık", PyBullet'inki ise temas normali boyunca ayırma
-    # mesafesidir. İkisi negatif bölgede farklı büyüklüklerdir.
+    # Split by region, and measurement made that necessary. In deep
+    # penetrations that both call a collision, the model can report a shallower
+    # penetration than PyBullet (measured: 14.1 mm), because the point-box
+    # measure is "distance to the nearest face" while PyBullet's is the
+    # separation distance along the contact normal. In the negative region the
+    # two are different quantities.
     #
-    # BU ZARARSIZDIR ama tek bir sayıya bakılsaydı model "iyimser" görünürdü.
-    # Kararı belirleyen bölge sıfırın civarıdır: orada işaret dönerse koruma
-    # kirliye temiz der. Ölçülen (500 duruş): karar bölgesinde en büyük
-    # iyimserlik -0.021 mm, yani model orada HİÇBİR ZAMAN PyBullet'in
-    # üstünde değil.
+    # This is harmless, but looking at one number the model would seem
+    # "optimistic". The region that decides is around zero: if the sign flips
+    # there, the guard calls dirty clean. Measured (500 postures): the largest
+    # optimism in the decision region is -0.021 mm, so the model is never above
+    # PyBullet there.
     _DECISION_BAND_M = 0.005
     false_clear: list[tuple[str, float, float]] = []
     most_optimistic_in_band = (-math.inf, "")
@@ -855,8 +863,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     scenario_cfg = settings.load(options.scenario)
     log.setup(settings.get(cell_cfg, "log"))
 
-    # Ölçüm koşusu penceresizdir ve gerçek zamansızdır: her bitti_mi() tek
-    # sim adımı atsın, örnekleme duvar saatinin hızına bağlı olmasın.
+    # The measurement run has no window and no real time: every is_done() takes
+    # one sim step, and sampling does not depend on the wall clock.
     cell_cfg["simulation"]["gui"] = False
     cell_cfg["simulation"]["real_time"] = False
 
@@ -880,10 +888,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     twin = Twin(robot_cfg, cell_cfg, part_cfg)
 
     if options.validate_model:
-        # Doğrulama çevrimi KOŞMAZ: karşılaştırılan şey yörünge değil,
-        # geometri. Parça bir kez konur, duruşlar eklem limitleri içinden
-        # rastgele çekilir — adım 0'ın %42.1'i çarpışan taramasıyla aynı
-        # kaynak, aynı tohum.
+        # The validation does not run the cycle: what is compared is geometry, not
+        # trajectory. The part is placed once and postures are drawn at random
+        # within the joint limits, the same source and seed as the step 0 scan in
+        # which 42.1% collided.
         part_pose = part_scene.place()
         twin.put_part(part_pose)
         tool_path = settings.if_present(cell_cfg, "tool.definition_file")
@@ -922,8 +930,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         vision_cfg=vision_cfg,
     )
 
-    # YAPISAL ÇİFTLER ÖNCE ELENİR. Parça henüz sahnede değil: parça her turda
-    # başka yere konur, yapısal olamaz.
+    # Structural pairs are removed first. The part is not in the scene yet: it is
+    # put somewhere else every round and cannot be structural.
     structural = twin.find_structural_pairs(
         arm.joint_limits_rad(), options.structural_samples, options.seed
     )
@@ -975,7 +983,7 @@ def main(argv: Optional[list[str]] = None) -> int:
 
 
 def _write_pairs(measurement: Measurement, how_many: int) -> None:
-    """En dar çiftleri tek tek yazar — hangi geometri hangi duruşta dar."""
+    """Writes the narrowest pairs one by one: which geometry is tight in which posture."""
     for record in measurement.ordered_pairs()[:how_many]:
         log.event(
             _logger, "closest_pair_report",
@@ -987,15 +995,16 @@ def _write_pairs(measurement: Measurement, how_many: int) -> None:
 
 
 def _override_setting(source: dict[str, Any], assignment: str) -> None:
-    """`a.b.c=value` biçiminde tek bir ayarı geçersiz kılar.
+    """Overrides a single setting given as `a.b.c=value`.
 
-    NEDEN VAR — sebep süzgeci için (PROJE.md §3, dikey sapma): "aşma mı, yay
-    sagittası mı, tork mu" sorusu ancak HER SEFERİNDE TEK DEĞİŞKEN
-    değiştirilerek cevaplanır. Ayar dosyasını elle değiştirip geri almak
-    yediye yakın koşuda hataya açık; üstelik değiştirilmiş dosyayla koşulan
-    bir ölçüm sessizce yanlış etiketlenir.
+    Why it exists, for sieving causes (PROJE.md §3, vertical error): "is it
+    overshoot, arc sagitta or torque" can only be answered by changing one variable
+    at a time. Editing and restoring the settings file by hand across some seven
+    runs is error prone, and a measurement run with an edited file is silently
+    mislabelled.
 
-    Yalnız ÖLÇÜM aracında var. Üretim kodu ayarını buradan almaz.
+    Only the measurement tool has it. Production code does not take settings from
+    here.
     """
     key, _, raw_value = assignment.partition("=")
     if not _:
@@ -1010,8 +1019,8 @@ def _override_setting(source: dict[str, Any], assignment: str) -> None:
     if not isinstance(node, dict) or pieces[-1] not in node:
         raise DriverError(f"no setting key to override: {key}")
 
-    # Tip mevcut değerden alınır: ayarın kendisi neyse o. Böylece "1" yazınca
-    # int, "1.0" yazınca float olma sürprizi olmaz.
+    # The type is taken from the current value: whatever the setting is. That
+    # avoids the surprise of "1" becoming int and "1.0" float.
     existing = node[pieces[-1]]
     node[pieces[-1]] = type(existing)(raw_value) if existing is not None else raw_value
 
@@ -1021,7 +1030,7 @@ def _pose_from_settings(record: dict[str, Any]) -> Pose:
 
 
 def _urdf_path(source: str, path: str) -> str:
-    """URDF yolunu çözer — sim/pybullet_driver.py ile aynı kural."""
+    """Resolves the URDF path, by the same rule as sim/pybullet_driver.py."""
     if str(source) == "pybullet_data":
         return str(path)
     return str(Path(__file__).resolve().parent.parent / str(path))

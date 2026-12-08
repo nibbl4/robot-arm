@@ -1,28 +1,32 @@
-"""El-göz kalibrasyonu — PROJE.md §9, kalibrasyonun 3. işi.
+"""Hand-eye calibration: PROJE.md §9, the third calibration job.
 
-Sorulan soru: **kamera, FLANŞIN neresinde?** Görüntüden çıkan her dünya
-koordinatı bu dönüşümden geçer; yanlışsa dedektör deliği doğru bulur ama kol
-yanlış yere gider ve hata görüntü kodunda aranır.
+The question: where on the flange is the camera? Every world coordinate coming
+from the image passes through this transform; if it is wrong, the detector finds
+the hole correctly but the arm goes to the wrong place, and the error gets
+searched for in the vision code.
 
-Kurulum "göz elde" (eye-in-hand): tahta masada sabit durur, kamera kolla
-birlikte hareket eder. Her karede iki şey bilinir — FLANŞIN robot tabanındaki
-pozu (koldan) ve tahtanın kameradaki pozu (solvePnP'den). AX = XB denklemi
-bu iki zincirden flanş ↔ kamera dönüşümünü verir; çözücü kinematics/hand_eye.py'de
-(OpenCV 5.0'da cv2.calibrateHandEye Python bağlarından kaldırılmış).
+The setup is eye-in-hand: the board stays fixed on the table and the camera moves
+with the arm. In each frame two things are known: the pose of the flange in the
+robot base (from the arm) and the pose of the board in the camera (from
+solvePnP). The equation AX = XB gives the flange ↔ camera transform from these two
+chains; the solver is in kinematics/hand_eye.py (OpenCV 5.0 removed
+cv2.calibrateHandEye from the Python bindings).
 
-ZİNCİRE FLANŞ GİRER, TCP DEĞİL (2026-09-05'te düzeltildi). Braket flanşa
-cıvatalıdır; uçtaki alet değiştiğinde kamera kıpırdamaz. TCP verilseydi
-çözüm kameranın TCP'ye göre pozu olurdu ve cell.yaml'daki flanş çerçevesindeki
-tasarım değeriyle karşılaştırılamazdı — aradaki fark alet boyudur (60 mm).
+The flange goes into the chain, not the TCP (fixed 2026-09-05). The bracket is
+bolted to the flange; changing the tool on the tip does not move the camera. With
+the TCP, the solution would be the camera pose relative to the TCP and could not
+be compared with the design value in the flange frame in cell.yaml; the difference
+is the tool length (60 mm).
 
-NEDEN ŞİMDİ: simülasyonda doğru cevap biliniyor —
-cell.yaml'daki `camera.on_tip.offset_in_flange_frame`. Kalibrasyonun bulduğu
-değer onunla karşılaştırılır. Gerçek kolda karşılaştırılacak bir doğru
-olmayacak; orada güven ölçütü pozlar arası saçılmadır.
+Why now: in simulation the right answer is known,
+`camera.on_tip.offset_in_flange_frame` in cell.yaml. The value the calibration
+finds is compared with it. On the real arm there will be no truth to compare with;
+the confidence measure there is the spread across poses.
 
-ÖNEMLİ AYRIM: cell.yaml'daki ofset **tasarımdır** (kamera nereye monte
-edilecek), bu aracın ürettiği hand_eye.yaml ise **ölçümdür** (fiilen nereye
-monte edilmiş). Gerçek hücrede ikisi tutmaz ve doğru olan ölçümdür.
+An important distinction: the offset in cell.yaml is the design (where the camera
+will be mounted), while the hand_eye.yaml this tool produces is a measurement
+(where it is actually mounted). In a real cell the two will not agree, and the
+measurement is the right one.
 """
 
 from __future__ import annotations
@@ -51,19 +55,19 @@ from kinematics import frames, hand_eye  # noqa: E402
 
 _logger = logging.getLogger("app.calibrate_hand_eye")
 
-# Güven ölçütü için kaç alt küme çözülecek. Gerçek kolda karşılaştırılacak
-# bir doğru olmadığı için tek ölçüt, aynı verinin farklı parçalarının aynı
-# cevabı verip vermediğidir.
+# How many subsets to solve for the confidence measure. Since there is no truth to
+# compare with on the real arm, the only measure is whether different parts of the
+# same data give the same answer.
 _SUBSET_COUNT = 8
 
 
 def select_intrinsics(camera: Camera) -> tuple[Intrinsics, str]:
-    """Kalibre edilmiş iç parametreler varsa onlar, yoksa kameranın bildiği.
+    """The calibrated intrinsics if present, otherwise what the camera knows.
 
-    Üretimde daima kalibrasyon dosyası kullanılır — gerçek kameranın kendi
-    bildiği bir doğrusu yoktur. Simülasyonda dosya yoksa kameranın ideal
-    değerleri kullanılır ve bu durum raporlanır: o zaman ölçülen şey saf
-    el-göz hatasıdır, iç parametre hatası karışmaz.
+    In production the calibration file is always used; a real camera has no truth of
+    its own. In simulation, without the file, the camera's ideal values are used and
+    this is reported: what is then measured is pure hand-eye error, with no intrinsic
+    error mixed in.
     """
     from_file = calibration.read_intrinsics()
     if from_file is not None:
@@ -79,7 +83,7 @@ def select_intrinsics(camera: Camera) -> tuple[Intrinsics, str]:
 def board_pose_in_camera(
     object_points: np.ndarray, corners: np.ndarray, intrinsics: Intrinsics
 ) -> Optional[tuple[np.ndarray, np.ndarray]]:
-    """Tahtanın kamera çerçevesindeki pozu (donme_matrisi, oteleme)."""
+    """Pose of the board in the camera frame (rotation matrix, translation)."""
     success, rotation_vector, translation = cv2.solvePnP(
         object_points, corners, intrinsics.matrix(), intrinsics.distortion_array()
     )
@@ -91,15 +95,15 @@ def board_pose_in_camera(
 def _subset_spread(
     flange_poses: list[Pose], board_poses: list[Pose], seed: int
 ) -> tuple[float, float, int]:
-    """Verinin farklı yarılarından çıkan çözümlerin saçılması.
+    """Spread of the solutions from different halves of the data.
 
-    GERÇEK KOLDAKİ TEK GÜVEN ÖLÇÜTÜ BUDUR: orada karşılaştırılacak bir doğru
-    yoktur. Aynı verinin farklı parçaları aynı cevabı vermiyorsa çözüm
-    veriye değil gürültüye oturmuştur — genelde sebebi dönme çeşitliliğinin
-    azlığıdır.
+    This is the only confidence measure on the real arm: there is no truth to compare
+    with. If different parts of the same data do not give the same answer, the
+    solution has fitted noise, not data, usually because of too little rotational
+    variety.
 
-    Saçılma, çözülebilen alt kümeler arasındaki EN BÜYÜK farktır; ortalama
-    değil. Ortalama, tek bir kötü alt kümeyi gizler.
+    The spread is the largest difference among the subsets that could be solved, not
+    the mean. A mean hides a single bad subset.
     """
     if len(flange_poses) < 6:
         return 0.0, 0.0, 0
@@ -141,12 +145,12 @@ def calibrate(
     intrinsics_of: Optional[Intrinsics] = None,
     collected: Optional[tuple] = None,
 ) -> Optional[dict[str, Any]]:
-    """Taramayı koşar ve uç ↔ kamera dönüşümünü çözer. Yetersiz veride None.
+    """Runs the scan and solves the tip ↔ camera transform. None with too little data.
 
-    ic_parametreler verilmezse üretim yolu izlenir: kalibrasyon dosyası varsa
-    o, yoksa kameranın kendi değeri. Testler bunu AÇIKÇA verir, çünkü
-    kalibrasyon dosyası makineye özeldir (.gitignore) ve varlığına bağlı bir
-    test temiz bir klonda başka sonuç verir.
+    If intrinsics are not given, the production path is followed: the calibration file
+    if present, otherwise the camera's own value. Tests give them explicitly, because
+    the calibration file is specific to the machine (.gitignore), and a test depending
+    on its presence would give another result on a clean clone.
     """
     calib_cfg = settings.get(cell_cfg, "calibration.intrinsics")
 
@@ -158,8 +162,8 @@ def calibrate(
         arm, camera, target, cell_cfg
     )
 
-    # calibrateHandEye en az üç poz ister ve dönme çeşitliliği şarttır;
-    # bütün kareler aynı yönelimden alınırsa çözüm tek türlü değildir.
+    # calibrateHandEye needs at least three poses and rotational variety; if
+    # all frames are taken with one orientation the solution is not unique.
     if len(obj) < 3:
         log.error(_logger, "hand_eye_not_possible", frame=len(obj), minimum_value=3)
         return None
@@ -202,11 +206,11 @@ def calibrate(
 
 
 def compare_with_design(result: dict[str, Any], cell_cfg: dict[str, Any]) -> dict[str, float]:
-    """Ölçülen dönüşümü ayar dosyasındaki TASARIM değeriyle karşılaştırır.
+    """Compares the measured transform with the design value in the settings file.
 
-    Simülasyonda tasarım ile gerçek aynıdır, dolayısıyla bu karşılaştırma
-    kalibrasyonun doğruluğunu ölçer. Gerçek hücrede ikisi tutmaz ve fark
-    montaj hatasıdır — kalibrasyonun hatası değil.
+    In simulation design and reality are the same, so this comparison measures the
+    accuracy of the calibration. In a real cell they do not agree, and the difference
+    is a mounting error, not a calibration error.
     """
     design = calibrate_intrinsics._pose_from_settings(
         settings.get(cell_cfg, "camera.on_tip.offset_in_flange_frame")
@@ -219,7 +223,7 @@ def compare_with_design(result: dict[str, Any], cell_cfg: dict[str, Any]) -> dic
 
 
 def evaluate_thresholds(result: dict[str, Any], cell_cfg: dict[str, Any]) -> list[str]:
-    """Eşiği aşan ölçüleri döndürür. Boş liste = geçti."""
+    """Returns the measures exceeding the threshold. An empty list means passed."""
     thresholds = settings.if_present(cell_cfg, "calibration.hand_eye.thresholds", None)
     if not thresholds:
         log.warning(
@@ -311,9 +315,9 @@ def main() -> int:
         )
         log.event(_logger, "written", path=str(written))
 
-        # Seans başı kontrolünün referansı AYNI GÜN yazılır (§9). Başka bir
-        # gün alınsaydı arada gerçekleşmiş bir kayma referansın içine girer
-        # ve kontrol onu bir daha göremezdi.
+        # The reference of the start of session check is written the same day
+        # (§9). Taken another day, a drift that happened in between would enter
+        # the reference and the check could never see it again.
         if reference_records:
             written = calibration.write_check_reference(
                 reference_records, hand_eye_residual_m=result["spread_m"]
@@ -334,15 +338,15 @@ def main() -> int:
 def _measure_reference(
     arm: RobotDriver, camera: Camera, cell_cfg: dict[str, Any], result
 ) -> list[dict]:
-    """Seans başı kontrolünün referansını ölçer (§9).
+    """Measures the reference of the start of session check (§9).
 
-    Çözülen el-göz dönüşümü DOSYADAN değil buradan verilir: dosya bu
-    fonksiyondan sonra yazılıyor ve okumaya kalkışmak bir önceki
-    kalibrasyonun değerini kullanmak olurdu — yani referans, ölçüldüğü
-    zincirden BAŞKA bir zincirle hesaplanırdı.
+    The solved hand-eye transform is given from here, not from the file: the file is
+    written after this function, and trying to read it would use the value of the
+    previous calibration, so the reference would be computed with a chain different
+    from the one it was measured with.
 
-    İçe aktarma fonksiyonun içinde: app/calibration_check.py bu modülü
-    zaten aktarıyor ve tepede yazılsaydı döngüsel olurdu.
+    The import is inside the function: app/calibration_check.py already imports this
+    module, and writing it at the top would be circular.
     """
     from app import calibration_check
 

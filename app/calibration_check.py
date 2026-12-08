@@ -1,41 +1,41 @@
-"""Seans başı kalibrasyon kontrolü — PROJE.md §9.
+"""Start of session calibration check: PROJE.md §9.
 
-    "Ayrıca her seans başında 60 saniyelik kalibrasyon kontrol rutini
-     çalıştırılır: sabit işaretlere git, sapmayı ekrana yaz. Sapma
-     büyümüşse mekanik oynamıştır — yazılımda hata aranmaz."
+The section requires a 60 second calibration check routine at the start of every
+session: go to fixed markers and write the error on screen. If the error has grown,
+the mechanics have moved; do not look for a bug in the software.
 
-Bu cümle 2026-08-17'den beri belgede duruyordu ve karşılığı yazılmamıştı
-(§10, Faz 11'in dört boşluğundan biri).
+That sentence had been in the document since 2026-08-17 and its implementation had
+not been written (§10, one of the four gaps of phase 11).
 
-**NE ÖLÇÜLÜYOR.** Kalibrasyon gününde kaydedilmiş pozlara gidilir, her pozda
-sabit işaret (satranç tahtası) görülür ve zincirden işaretin DÜNYA pozu
-hesaplanır:
+What is measured. The poses recorded on calibration day are visited, the fixed
+marker (a chessboard) is seen at each, and the world pose of the marker is computed
+from the chain:
 
-    işaret_dünyada = taban_dünyada · flanş_tabanda · kamera_flansta · işaret_kamerada
-                       (ayar)        (koldan)       (hand_eye.yaml)     (solvePnP)
+    marker_in_world = base_in_world · flange_in_base · camera_in_flange · marker_in_camera
+                        (setting)       (from arm)      (hand_eye.yaml)      (solvePnP)
 
-Bugünkü sonuç, referanstaki aynı poza ait sonuçla karşılaştırılır. Fark
-büyümüşse zincirin bir halkası oynamıştır — braket, kamera vidası ya da kolun
-kendisi. **Yazılım oynamamıştır**: aynı kod, aynı ayar, aynı çözücü.
+Today's result is compared with the reference result for the same pose. If the
+difference has grown, a link of the chain has moved: bracket, camera screw or the
+arm itself. The software has not moved: same code, same settings, same solver.
 
-**NEDEN KOL TEKRARLANABİLİRLİĞİ DEĞİL.** "Poza git, komutlananla varılanı
-karşılaştır" çok daha ucuzdur ve kamera bile gerektirmez; ama braketin
-oynamasını GÖREMEZ — kol hedefine gitmeye devam eder, yalnız kamera başka
-yere bakar. §9'un yakalamak istediği arıza tam olarak budur.
+Why not arm repeatability. "Go to a pose and compare commanded with reached" is far
+cheaper and needs no camera, but it cannot see the bracket moving: the arm keeps
+going to its target, only the camera looks elsewhere. That is exactly the fault §9
+wants to catch.
 
-**NEDEN skills/ ALTINDA DEĞİL.** Satranç tahtası tespiti cv2 işidir ve
-yetenek katmanı cv2 bilmez (PROJE.md §4). Kontrol, diğer iki kalibrasyon
-aracıyla aynı katmanda ve aynı kalıpta durur.
+Why not under skills/. Chessboard detection is cv2 work and the skill layer does
+not know cv2 (PROJE.md §4). The check sits in the same layer and pattern as the two
+other calibration tools.
 
-**EŞİK UYDURULMAZ.** Kalibrasyonun kendi ölçülmüş saçılmasının katıdır
-(config/cell.yaml → calibration.check.threshold_factor). Kontrol "iyi mi" demez,
-"DEĞİŞTİ Mİ" der; eşiğin dayanağı da o yüzden bir kalite hedefi değil,
-ölçümün kendi gürültüsüdür.
+The threshold is not made up. It is a multiple of the calibration's own measured
+spread (config/cell.yaml → calibration.check.threshold_factor). The check does not
+ask "is it good" but "has it changed", and so the basis of the threshold is not a
+quality target but the noise of the measurement itself.
 
-**REFERANS YOKSA KONTROL GEÇMEZ.** `config/calib/check_reference.yaml`
-bulunamazsa sonuç `no_reference`'tur ve seans HAZIR'a geçmez. Sessizce
-"tamam" demek, kalibre edilmemiş bir hücreyi kalibre sanmaktır
-(common/calibration.py'nin doktrini).
+Without a reference the check does not pass. If
+`config/calib/check_reference.yaml` is not found, the result is `no_reference` and
+the session does not become ready. Saying "fine" silently would be taking an
+uncalibrated cell for a calibrated one (the doctrine of common/calibration.py).
 """
 
 from __future__ import annotations
@@ -74,11 +74,10 @@ STATUS_MARKER_NOT_SEEN = "marker_not_seen"
 
 @dataclass(frozen=True)
 class CheckResult:
-    """Bir kontrol koşusunun sonucu.
+    """Result of one check run.
 
-    `gecti` tek başına bakılacak alandır; geri kalanı operatöre NİÇİN
-    sorusunun cevabını verir. Sapmalar mm cinsindendir (§3'ün bütün
-    tablolarıyla aynı birim).
+    `passed` is the single field to look at; the rest answers the operator's "why".
+    Errors are in mm (the same unit as all tables of §3).
     """
 
     state: str
@@ -96,7 +95,7 @@ class CheckResult:
         return self.state == STATUS_PASSED
 
     def lines(self) -> list[tuple[str, str]]:
-        """Operatör paneline çıkacak satırlar (app/screen.py biçimi)."""
+        """Rows to show on the operator panel (the format of app/screen.py)."""
         prefix = "" if self.passed else "!"
         lines = [
             (f"{prefix}calibration check", self.state),
@@ -117,20 +116,20 @@ def check(
     reference: Optional[dict] = None,
     gate: Optional[Any] = None,
 ) -> CheckResult:
-    """Referans pozlara gidip işaretin kaymasını ölçer.
+    """Goes to the reference poses and measures the drift of the marker.
 
-    `referans` verilmezse diskten okunur. Testler açıkça verir: kalibrasyon
-    dosyaları makineye özeldir (.gitignore) ve varlığına bağlı bir test temiz
-    bir klonda başka sonuç verir.
+    If `reference` is not given it is read from disk. Tests give it explicitly:
+    calibration files are specific to the machine (.gitignore), and a test depending
+    on their presence would give another result on a clean clone.
 
-    `kapi` OPERATÖRÜN DURDURMA YOLUDUR ve 2026-09-21'de eklendi. Bu kontrol
-    seans başında, panel penceresi AÇIKKEN koşuyor ve kol altı poza gidiyor;
-    o süre boyunca durdurma tuşu ÇALIŞMIYORDU çünkü bekleme
-    `while not bitti_mi(): pass` biçimindeydi — `skills/waiting.py` tam bu
-    kalıbı kaldırmak için yazılmıştı ama bu kopya gözden kaçmıştı.
+    `gate` is the operator's way to stop and was added on 2026-09-21. This check runs
+    at the start of the session with the panel window open, and the arm goes to six
+    poses; during that time the stop key did not work, because the wait was written as
+    `while not is_done(): pass`. skills/waiting.py was written exactly to remove that
+    pattern, but this copy had been missed.
 
-    Kapı verilmezse davranış eskisiyle BİREBİR aynıdır: ölçüm araçları ve
-    testler kapısız çağırmaya devam eder.
+    Without a gate the behaviour is exactly as before: measurement tools and tests keep
+    calling without one.
     """
     check_cfg = settings.get(cell_cfg, "calibration.check")
     budget_s = float(settings.get(check_cfg, "budget_s"))
@@ -145,8 +144,9 @@ def check(
 
     camera_in_flange = calibration.read_hand_eye()
     if camera_in_flange is None:
-        # El-göz ölçümü yoksa zincirin ortası eksiktir. Tasarım değerine
-        # düşmek, ölçülmemiş bir montajı ölçülmüş gibi göstermek olurdu.
+        # Without the hand-eye measurement the middle of the chain is missing.
+        # Falling back to the design value would present an unmeasured mounting
+        # as measured.
         log.error(_logger, "hand_eye_file_missing", reason="the middle of the chain is missing")
         return CheckResult(STATUS_NO_REFERENCE, budget_s=budget_s)
 
@@ -164,7 +164,7 @@ def check(
                 1000.0 * measured.position_distance_m(record["marker_pose_in_world"])
             )
     finally:
-        # Kontrol düşse de tahta masada bırakılmaz.
+        # The board is not left on the table even if the check fails.
         context.remove_marker()
 
     duration_s = arm.get_state().timestamp_s - start_s
@@ -204,25 +204,26 @@ def check(
         threshold_mm=result.threshold_mm, duration_s=result.duration_s, budget_s=budget_s,
     )
     if result.duration_s > budget_s:
-        # Bütçe bir ŞARTTIR (§9: "60 saniyelik rutin"). Aşılırsa kontrol
-        # yine de geçerlidir ama şart tutmamıştır ve operatör bunu görmeli.
+        # The budget is a requirement (§9: a 60 second routine). If exceeded the
+        # check is still valid but the requirement is not met, and the operator
+        # should see that.
         log.warning(
             _logger, "check_budget_exceeded", duration_s=result.duration_s, budget_s=budget_s
         )
     return result
 
 
-# --- ölçüm bağlamı --------------------------------------------------------
+# --- measurement context --------------------------------------------------
 
 
 class _CheckContext:
-    """Bir poza gidip işaretin DÜNYA pozunu ölçen zincir.
+    """Chain that goes to a pose and measures the world pose of the marker.
 
-    Sınıf olmasının sebebi kapsülleme değil, **referans ile kontrolün aynı
-    kodu koşmasını yapısal olarak garanti etmek.** İkisi ayrı yazılsaydı
-    aralarındaki en küçük fark (başka bir iç parametre kaynağı, başka bir
-    alt piksel penceresi) ilk seansta sahte bir kayma olarak raporlanırdı ve
-    operatör olmayan bir arızayı arardı.
+    The reason it is a class is not encapsulation but to guarantee structurally that
+    reference and check run the same code. Written separately, the smallest difference
+    between them (another intrinsics source, another subpixel window) would be
+    reported as a false drift in the first session, and the operator would look for a
+    fault that is not there.
     """
 
     def __init__(self, arm, camera, cell_cfg, intrinsics, inner_corners, object_template,
@@ -243,7 +244,7 @@ class _CheckContext:
         intrinsics, _ = calibrate_hand_eye.select_intrinsics(camera)
         target = factory.make_calibration_target(cell_cfg, arm)
         if target is not None:
-            # Simülasyonda tahtayı sahne koyar; gerçek hücrede operatör koymuştur.
+            # In simulation the scene places the board; in a real cell the operator did.
             target.place(
                 _pose_from_settings(settings.get(cell_cfg, "calibration.intrinsics.pose_in_world"))
             )
@@ -259,27 +260,27 @@ class _CheckContext:
         )
 
     def remove_marker(self) -> None:
-        """Tahtayı masadan alır.
+        """Takes the board off the table.
 
-        GERÇEK HÜCREDE BUNU OPERATÖR YAPAR ve kontrol bittiğinde yapması
-        gerekir; simülasyonda kaldıran olmayınca tahta masada kalıyordu ve
-        dedektör onu SAHTE LEKE olarak görüyordu (ölçüldü: operatör ekranında
-        "modelde olmayan leke 10"). Simülasyonun gerçeği taklit etmesi
-        gereken yer tam olarak burası — tahta orada bırakılırsa gerçek
-        hücrede olmayan bir bozulma ölçülür.
+        In a real cell the operator does this and has to when the check is over; in
+        simulation with nobody to lift it, the board stayed on the table and the
+        detector saw it as false blobs (measured: the operator screen showed 10 blobs
+        not in the model). This is exactly where the simulation has to imitate reality:
+        with the board left there, a degradation that does not exist in a real cell is
+        measured.
         """
         if self._target is not None:
             self._target.remove_part()
 
     def _wait(self) -> bool:
-        """Hareket bitene kadar bekler; operatör durdurursa False döner.
+        """Waits until the motion ends; returns False if the operator stops.
 
-        `skills/waiting.hareket_bitene_kadar`ın kalıbı. O fonksiyon `Hucre`
-        ister, burada `Hucre` yok — bu bir kalibrasyon aracı, yetenek katmanı
-        değil — o yüzden aynı karar burada kuruluyor.
+        The pattern of `skills/waiting.wait_for_motion`. That function needs a `Cell`
+        and there is none here (this is a calibration tool, not the skill layer), so the
+        same decision is built here.
 
-        KOL BURADA DURDURULUR, çağıranda değil: tuşa basma ile kolun durması
-        arasına başka bir iş girmemeli.
+        The arm is stopped here, not in the caller: nothing may come between the key
+        press and the arm stopping.
         """
         while not self._arm.is_done():
             if self._gate is None:
@@ -290,22 +291,22 @@ class _CheckContext:
         return True
 
     def measure(self, camera_pose_in_world: Pose) -> Optional[Pose]:
-        """Bir pozdan işaretin dünya pozunu ölçer; görülemezse None."""
+        """Measures the world pose of the marker from one pose; None if not visible."""
         try:
             self._arm.move_to_pose(
                 calibrate_intrinsics._tip_pose_in_base(camera_pose_in_world, self._cell_cfg)
             )
         except DriverError:
             return None
-        # MEŞGUL DÖNGÜ DEĞİL: `skills/waiting.py` tam bu kalıbı ortadan
-        # kaldırmak için yazılmıştı ama bu kopya gözden kaçmıştı. Buradaki
-        # önemli: kontrol SEANS BAŞINDA, panel penceresi açıkken koşuyor
-        # (app/panel.py) ve kol altı poza giderken operatörün durdurma tuşu
-        # ÇALIŞMIYORDU. Kapı yoksa davranış eskisiyle birebir aynı kalır.
+        # Not a busy loop: skills/waiting.py was written to remove exactly this
+        # pattern but this copy had been missed. It matters here: the check runs at
+        # the start of the session with the panel window open (app/panel.py), and
+        # while the arm went to six poses the operator's stop key did not work.
+        # Without a gate the behaviour stays exactly as before.
         if not self._wait():
             return None
 
-        # Poz ve görüntü AYNI ANDAN alınır; arası açılırsa zincir kayar.
+        # Pose and image are taken at the same moment; with a gap the chain drifts.
         flange_in_base = self._arm.get_state().flange_pose_in_robot_base
         gray = cv2.cvtColor(self._camera.capture_frame().color, cv2.COLOR_BGR2GRAY)
         was_found, corners = cv2.findChessboardCorners(gray, self._inner_corners, None)
@@ -322,25 +323,25 @@ class _CheckContext:
         if solution is None:
             return None
 
-        # ZİNCİR: taban(ayar) · flanş(kol) · kamera(hand_eye.yaml) · işaret(solvePnP)
+        # The chain: base(setting) · flange(arm) · camera(hand_eye.yaml) · marker(solvePnP)
         marker_in_camera = frames.from_matrix(solution[0], np.asarray(solution[1]).ravel())
         flange_in_world = frames.compose(self._base_in_world, flange_in_base)
         camera_in_world = frames.compose(flange_in_world, self._camera_in_flange)
         return frames.compose(camera_in_world, marker_in_camera)
 
 
-# --- referansın üretilmesi ------------------------------------------------
+# --- producing the reference ----------------------------------------------
 
 
 def check_poses(cell_cfg: dict[str, Any]) -> list[Pose]:
-    """Kontrolün kullanacağı kamera pozları — kalibrasyon pozlarının alt kümesi.
+    """Camera poses the check will use: a subset of the calibration poses.
 
-    Kalibrasyon listesinden EŞİT ARALIKLA seçilir: baştan N tane alınsaydı
-    hepsi aynı azimut/mesafe bölgesinden gelirdi ve kontrol, kolun yalnız bir
-    köşesindeki kaymayı görürdü.
+    They are picked at equal spacing from the calibration list: taking the first N
+    would give them all from the same azimuth/distance region, and the check would see
+    a drift only in one corner of the arm.
 
-    Poz sayısı 60 saniyelik bütçeden gelir (config/cell.yaml
-    calibration.check.pose_count) ve o sayı ÖLÇÜLEREK belirlenmiştir.
+    The pose count comes from the 60 second budget (config/cell.yaml
+    calibration.check.pose_count), and that number was determined by measurement.
     """
     calib_cfg = settings.get(cell_cfg, "calibration.intrinsics")
     board_pose = _pose_from_settings(settings.get(calib_cfg, "pose_in_world"))
@@ -358,14 +359,15 @@ def make_reference(
     cell_cfg: dict[str, Any],
     camera_in_flange: Pose,
 ) -> list[dict]:
-    """Kontrolün karşılaştıracağı referansı ölçer — kalibrasyon gününde.
+    """Measures the reference the check compares against, on calibration day.
 
-    Kontrolün KENDİ ölçüm zinciriyle (`_Baglam`) üretilir. Bu bir kolaylık
-    değil şart: referans başka bir yolla hesaplansaydı, iki yol arasındaki
-    fark ilk seansta "kayma" diye raporlanırdı.
+    It is produced with the check's own measurement chain (`_CheckContext`). This is
+    not a convenience but a requirement: computed another way, the difference between
+    the two ways would be reported as "drift" in the first session.
 
-    İşaretin görülemediği poz referansa GİRMEZ. Girseydi kontrol her seans
-    o pozu deneyip göremeyecek ve "işaret görülmedi" sayısını şişirecekti.
+    A pose where the marker is not seen does not go into the reference. If it did, the
+    check would try that pose every session, fail to see it and inflate the "marker not
+    seen" count.
     """
     context = _CheckContext.setup(arm, camera, cell_cfg, camera_in_flange)
     records: list[dict] = []
@@ -391,7 +393,7 @@ def _pose_from_settings(section: dict[str, Any]) -> Pose:
     return Pose.from_rpy(settings.get(section, "position_m"), settings.get(section, "rpy_rad"))
 
 
-# --- betik ----------------------------------------------------------------
+# --- script ---------------------------------------------------------------
 
 
 def main(argv: Optional[list[str]] = None) -> int:

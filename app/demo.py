@@ -1,12 +1,12 @@
-"""Simülasyon iskeleti demosu.
+"""Demo of the simulation skeleton.
 
-Sahneyi kurar, kolu ayar dosyasındaki pozlara sırayla gönderir ve sanal
-kamera görüntüsünü ikinci bir pencerede gösterir.
+Builds the scene, sends the arm to the poses in the settings file in turn and shows
+the virtual camera image in a second window.
 
-Bu dosyada tek bir koordinat, tolerans ya da süre sabiti yoktur; hepsi
-config/cell.yaml içindedir. Somut sürücü sınıfı da geçmez — nesneler
-fabrikadan soyut tip olarak alınır. İkinci uygulamaya geçerken bu dosyanın
-değişmemesi hedeftir (PROJE.md §16).
+There is not a single constant coordinate, tolerance or duration in this file; all
+are in config/cell.yaml. No concrete driver class appears either: objects are taken
+from the factory as abstract types. The goal is that this file does not change when
+moving to the second implementation (PROJE.md §16).
 """
 
 from __future__ import annotations
@@ -18,8 +18,8 @@ from typing import Any
 
 import cv2
 
-# "python app/demo.py" biçiminde doğrudan çalıştırıldığında depo kökü içe
-# aktarma yolunda olmaz; buradan eklenir. "python -m app.demo" da çalışır.
+# Run directly as "python app/demo.py", the repository root is not on the import
+# path; it is added here. "python -m app.demo" works too.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from common import (  # noqa: E402
@@ -32,7 +32,7 @@ from driver.camera import Camera  # noqa: E402
 
 _logger = logging.getLogger("app.demo")
 
-# Tuş adı -> OpenCV kodu. Ayar değeri değil, isim tablosudur.
+# Key name -> OpenCV code. Not a setting value but a table of names.
 _SPECIAL_KEYS = {"esc": 27}
 
 _KIND_JOINT = "joint"
@@ -50,9 +50,9 @@ def main() -> int:
     camera = factory.make_camera(cell_cfg, arm)
     camera.connect()
 
-    # Simülasyonda parçayı sahneye biz koyarız; gerçek hücrede operatör koyar
-    # ve fabrika None döner. Parça her koşuda ayar dosyasındaki aralıklardan
-    # seçilen bir poza konur — fikstürsüz senaryonun ta kendisi.
+    # In simulation we put the part into the scene; in a real cell the operator
+    # does and the factory returns None. On every run the part is put at a pose
+    # chosen from the ranges in the settings file: the fixtureless scenario itself.
     part_scene = factory.make_part_scene(cell_cfg, arm)
     if part_scene is not None:
         part_scene.place()
@@ -96,9 +96,9 @@ def _go_to_pose(
     window_name: str,
     exit_codes: set[int],
 ) -> bool:
-    """Bir hedefe gider ve varana kadar kamerayı göstermeye devam eder.
+    """Goes to a target and keeps showing the camera until it arrives.
 
-    Kullanıcı çıkış tuşuna bastıysa False döner.
+    Returns False if the user pressed the exit key.
     """
     name = str(settings.get(pose_cfg, "name"))
     kind = str(settings.get(pose_cfg, "kind"))
@@ -145,7 +145,7 @@ def _wait(
     window_name: str,
     exit_codes: set[int],
 ) -> bool:
-    """Pozlar arasında bekler; bu sırada simülasyon ve görüntü akmaya devam eder."""
+    """Waits between poses; simulation and image keep flowing meanwhile."""
     start_s = arm.get_state().timestamp_s
     while arm.get_state().timestamp_s - start_s < duration_s:
         if not _show_frame(camera, window_name, exit_codes):
@@ -154,10 +154,10 @@ def _wait(
 
 
 def _show_frame(camera: Camera, window_name: str, exit_codes: set[int]) -> bool:
-    """Bir kare alıp gösterir. Çıkış tuşuna basıldıysa False döner."""
+    """Grabs one frame and shows it. Returns False if the exit key was pressed."""
     frame = camera.capture_frame()
     cv2.imshow(window_name, frame.color)
-    # waitKey olmadan pencere çizilmez; 1 ms bekleme olay döngüsünü çevirir.
+    # Without waitKey the window is not drawn; the 1 ms wait runs the event loop.
     button = cv2.waitKey(1) & 0xFF
     if button in exit_codes:
         log.event(_logger, "quit_by_user", button=button)

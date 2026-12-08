@@ -1,16 +1,18 @@
-"""Kalite kontrol ölçümü — kusurlu parçaları yakalıyor mu, sağlamı atıyor mu?
+"""Quality control measurement: does it catch defective parts without scrapping good
+ones?
 
-ÜRETİM KODU DEĞİŞMEZ. Simülasyon sahnesine bilerek kusur çizdirir
-(`ParcaSahnesi.kusur_ayarla`), dedektör + eşleştirici + kalite hükmü hattından
-geçirir ve sayar.
+Production code does not change. It makes the simulation scene draw defects on
+purpose (`PartScene.set_defects`), passes them through detector + matcher + quality
+verdict, and counts.
 
-Okunacak sayılar:
-  KALDI sütunu kusurlu senaryoda büyük olmalı (yakalama).
-  GECTI sütunu kusurlu senaryoda SIFIR olmalı: kusurlu parçayı salmak en
-  pahalı hatadır.
-  "saglam" satırında KALDI sıfır olmalı (yanlış alarm).
-  TEKRAR sütunu ikisine de sayılmaz; "emin değilim" demektir.
-  correct_findings: kusurlu delikte hükmün doğru ADI koyduğu tur sayısı.
+Numbers to read:
+  The FAIL column should be large in defective scenarios (catch rate).
+  The PASS column should be zero in defective scenarios: releasing a defective part
+  is the most expensive error.
+  In the healthy row FAIL should be zero (false alarm).
+  The RECHECK column counts for neither; it means "not sure".
+  correct_findings: rounds in which the verdict gave the defective hole the right
+  name.
 
     .venv/bin/python app/measure_quality.py
     .venv/bin/python app/measure_quality.py --rounds 10
@@ -49,7 +51,7 @@ SCENARIOS = defect_scenarios.SCENARIOS
 
 @dataclasses.dataclass
 class Result:
-    """Bir senaryonun bir koşuldaki sayıları."""
+    """Numbers of one scenario under one condition."""
 
     name: str
     expected: Optional[str]
@@ -62,7 +64,8 @@ class Result:
 
 
 def _grab_frame(camera, condition):
-    """Kareyi alır; koşul varsa bozar. Dedektöre verilecek iç parametreleri de döndürür."""
+    """Grabs the frame, degrading it under a condition. Also returns the detector intrinsics.
+    """
     frame = camera.capture_frame()
     intrinsics = camera.intrinsics_of()
     if condition is None:
@@ -84,7 +87,7 @@ def _run_scenarios(
     for name, filled, defects, expected in SCENARIOS:
         scene.set_defects([tuple(d) for d in filled], defects)
         result = Result(name, expected)
-        # Kusur deliği: pim senaryosunda pim, ötekilerde vida.
+        # The defective hole: a pin in the pin scenario, a screw in the others.
         defective_name = "pin_0_0" if name == "pin_missing" else "screw_1_1"
         for _ in range(trials):
             scene.place()
@@ -104,8 +107,8 @@ def _run_scenarios(
                 result.failed_parts += 1
             else:
                 result.recheck += 1
-            # Kusursuz bir deliğe kusur yazıldıysa o "masum işaret"tir;
-            # hüküm doğru olsa bile operatörü yanlış deliğe yöneltir.
+            # A defect written on a flawless hole is an "innocent mark": even with the
+            # right verdict it sends the operator to the wrong hole.
             result.innocent += sum(
                 1 for b in verdict.defects()
                 if b.name != defective_name and not (name == "screw_filled" and b.name == "pin_0_0")
@@ -142,7 +145,7 @@ def _write_detailed(results, healthy_residual, healthy_diameter) -> None:
 
 
 def _summary_line(condition_name: str, results) -> str:
-    """Koşul başına tek satır: sağlam parça ne oldu, kusurlular ne oldu."""
+    """One line per condition: what happened to the healthy part and to the defective ones."""
     healthy = next(s for s in results if s.expected is None)
     defective_ones = [s for s in results if s.expected is not None]
     total = sum(s.trials for s in defective_ones)

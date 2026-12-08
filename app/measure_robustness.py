@@ -1,20 +1,21 @@
-"""Dedektör nerede kopuyor — sentetik bozunum süpürmesi (PROJE.md §3, Faz 15).
+"""Where the detector breaks: synthetic degradation sweep (PROJE.md §3, phase 15).
 
-ÜRETİM KODU DEĞİŞMEZ. Bu araç, kamera ile dedektör ARASINA girip kareyi
-bozar ve şiddeti artırarak kopma noktasını arar. Dedektör bozunumdan
-habersizdir; ölçtüğümüz şey bugünkü hâlinin dayanıklılığıdır.
+Production code does not change. This tool steps in between camera and detector,
+degrades the frame and raises the severity looking for the breaking point. The
+detector knows nothing of the degradation; what is measured is the robustness of
+its current state.
 
-NEDEN ŞİMDİ: bugünkü bütün eşikler PyBullet'ın gürültüsüz, gölgesiz, tek
-parçalı sahnesine göre ayarlı. Gerçek kamera geldiğinde hangi sürprizin
-çıkacağını önceden bilmek, o gün "kalibrasyon mu yanlış, mercek mi kötü, kod
-mu eksik" sorusunu aynı anda sormaktan ucuzdur.
+Why now: all current thresholds are tuned to PyBullet's scene without noise, shadow
+or more than one part. Knowing in advance what surprises the real camera brings is
+cheaper than asking "is the calibration wrong, is the lens bad or is code missing"
+all at once on that day.
 
-ÇIKTI KAYITTIR, DÜZELTME DEĞİL. Hangi bozunumun düzeltileceği ayrı ve
-sonraki bir karardır — ölçmeden düzeltmek, simülasyonda kazanıp gerçekte
-kaybetmektir.
+The output is a record, not a fix. Which degradation to fix is a separate, later
+decision; fixing without measuring means winning in simulation and losing in
+reality.
 
     .venv/bin/python app/measure_robustness.py
-    .venv/bin/python app/measure_robustness.py --degradation gama parlama
+    .venv/bin/python app/measure_robustness.py --degradation gamma_darken glare
 """
 
 from __future__ import annotations
@@ -45,7 +46,7 @@ _logger = logging.getLogger("app.robustness")
 
 @dataclass
 class LevelResult:
-    """Bir bozunum şiddetinde toplanan sayılar."""
+    """Numbers collected at one degradation severity."""
 
     severity: float
     true_holes: int = 0
@@ -76,17 +77,18 @@ def is_breakdown(
     target_worst_mm: float,
     invisibility_expected: bool = False,
 ) -> str:
-    """Bu şiddet kopma sayılır mı; sayılıyorsa SEBEBİ döner, yoksa boş dize.
+    """Whether this severity counts as breaking; returns the reason if so, else an empty string.
 
-    Sebep döndürmek kasıtlı: "koptu" demek yetmez, ölçümü okuyan kişi neyin
-    koptuğunu bilmeli. Kaçırılan delik ile büyüyen sapma bambaşka iki
-    arızadır — biri kolu deliğe hiç göndermez, öteki yanlış yere gönderir.
+    Returning the reason is deliberate: saying "it broke" is not enough, the reader of
+    the measurement has to know what broke. A missed hole and a growing error are two
+    entirely different faults: one never sends the arm to the hole, the other sends it
+    to the wrong place.
 
-    `invisibility_expected`: örtüşme ve kadraj kaymasında delik KAYBI
-    beklenen sonuçtur, kusur değil — delik gerçekten görünmüyor ve
-    görünmeyeni bulmadı diye dedektöre "koptu" demek yanlış olur. O iki
-    bozunumda sorulan soru şudur: görünmeye devam eden delikler hâlâ doğru
-    okunuyor mu, ve olmayan delik uyduruluyor mu.
+    `invisibility_expected`: with occlusion and framing shift, losing holes is the
+    expected result and not a flaw; the hole really is not visible, and saying the
+    detector "broke" for not finding the invisible would be wrong. The question for
+    those two is: are the holes still visible still read correctly, and are
+    non existent holes made up.
     """
     if not invisibility_expected and level.missed > max_missed:
         return f"missed={level.missed}"
@@ -100,7 +102,7 @@ def is_breakdown(
 
 
 def _degraded_frame(frame: Frame, name: str, severity: float, intrinsics_of=None) -> Frame:
-    """Kareyi bozar. Kadraj kayması burada UYGULANMAZ — parça dünyada kayar."""
+    """Degrades the frame. Framing shift is not applied here: the part moves in the world."""
     if severity == 0.0 and name not in (
         degradation_module.GAMMA_DARKEN,
         degradation_module.GAMMA_BRIGHTEN,
@@ -127,8 +129,8 @@ def _measure_round(
     if name in degradation_module.IMAGE_DEGRADATIONS:
         frame = _degraded_frame(frame, name, level.severity, intrinsics_of)
     if name == degradation_module.LENS_DISTORTION_CALIBRATED:
-        # Kalibrasyon bükülmeyi BİLİYOR: dedektöre aynı k1 verilir. Bilmeyen
-        # durum (`mercek_bukulmesi`) iç parametrelere dokunmaz.
+        # The calibration knows the distortion: the detector gets the same k1. The case
+        # that does not know it (`lens_distortion`) leaves the intrinsics alone.
         intrinsics_of = dataclasses.replace(
             intrinsics_of, distortion=(-level.severity, 0.0, 0.0, 0.0, 0.0)
         )
@@ -163,11 +165,11 @@ def _horizontal_distance_m(left_side: Pose, right_side: Pose) -> float:
 
 
 def _placement_pose(part_scene, cell_cfg, part_cfg, shift_m: float) -> Optional[Pose]:
-    """Kadraj kayması için parçanın dünyadaki yeri — zarf merkezinden itilmiş.
+    """World position of the part for the framing shift: pushed from the envelope centre.
 
-    Görüntüyü ötelemek yerine parça kaydırılıyor: boşalan piksellere olmayan
-    bir içerik uydurmak ölçümü yalancı yapardı. Parçayı gerçekten kadrajın
-    dışına itmek ise kameranın göreceği şeyin ta kendisidir.
+    The part is moved instead of translating the image: inventing content for the
+    emptied pixels would make the measurement lie. Really pushing the part out of
+    the frame is exactly what the camera would see.
     """
     if shift_m == 0.0:
         return None
@@ -181,8 +183,8 @@ def _placement_pose(part_scene, cell_cfg, part_cfg, shift_m: float) -> Optional[
     z = float(settings.get(cell_cfg, "cell.work_surface_height_m")) + float(
         settings.get(part_cfg, "part.body.size_m")[2]
     ) / 2.0
-    # Kayma +y yönünde: tarama_merkez pozunda kamera oraya bakıyor ve parça
-    # o eksende kadrajdan çıkıyor.
+    # The shift is in +y: at the scan_center pose the camera looks there and the part
+    # leaves the frame along that axis.
     return Pose.from_rpy(
         [(x_low + x_high) / 2.0, (y_low + y_high) / 2.0 + shift_m, z],
         [0.0, 0.0, 0.0],
@@ -224,7 +226,7 @@ def _sweep_degradation(
             drops=reason or "-",
         )
         if reason:
-            # Kopma noktası bulundu; daha yüksek şiddet yeni bilgi vermez.
+            # The breaking point was found; higher severity gives no new information.
             break
     return lines
 
@@ -278,7 +280,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         "round_count": int(settings.get(recipes_path, "round_count")),
         "max_missed": int(settings.get(recipes_path, "max_missed")),
         "max_false_detections": int(settings.get(recipes_path, "max_false_detections")),
-        # Sapma sınırı §3'ün hedefinden gelir, burada tekrar yazılmaz.
+        # The error limit comes from the target of §3 and is not written again here.
         "target_mean_mm": float(settings.get(vision_cfg, "measurement.target_mean_error_mm")),
         "target_worst_mm": float(settings.get(vision_cfg, "measurement.target_worst_error_mm")),
         "match_factor": float(settings.get(vision_cfg, "measurement.match_radius_factor")),

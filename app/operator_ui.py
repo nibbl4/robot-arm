@@ -1,14 +1,14 @@
-"""Operatör ekranının giriş noktası — operatörün çalıştırdığı tek komut.
+"""Entry point of the operator screen: the only command the operator runs.
 
     .venv/bin/python app/operator_ui.py
 
-Tek pencere, alt çubukta sekmeler: Denetim (parçaya bak, hüküm göster),
-Parça tanıt (yeni plaka tipini ölç ve kaydet), Olaylar. Kol ve kamerayı aynı
-anda tek sekme tutar. Hiçbir bayrak almaz (app/teach_ui.py'nin kuralı).
-Denetim sekmesinde kol hareket etmez; Parça tanıt'ta ölçüm sırasında eder.
-Pencerenin kendisi `ui/inspection_window.py`'de.
+One window with tabs in the bottom bar: inspection (look at a part and show the
+verdict), teaching (measure and save a new plate type) and events. Only one tab
+holds the arm and camera at a time. It takes no flags (the rule of
+app/teach_ui.py). In the inspection tab the arm does not move; in teaching it does
+during measurement. The window itself is in `ui/inspection_window.py`.
 
-`app/teach_ui.py` mühendis için yalın öğretme penceresi olarak kalır.
+`app/teach_ui.py` stays as the plain teaching window for the engineer.
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ def main(argv: list[str] | None = None) -> int:
     vision_cfg = settings.load("vision.yaml")
     log.setup(settings.get(cell_cfg, "log"))
 
-    # PyBullet penceresi AÇILMAZ (app/teach_ui.py'deki gerekçe).
+    # No PyBullet window is opened (reason in app/teach_ui.py).
     cell_cfg["simulation"]["gui"] = False
     cell_cfg["simulation"]["real_time"] = False
 

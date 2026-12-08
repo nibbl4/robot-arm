@@ -1,83 +1,85 @@
-"""J2 doyumu ve bastırma — §5'in TORK ALT SINIRININ ölçüm aracı.
+"""J2 saturation and pressing: the measuring tool of the torque lower bound of §5.
 
---- NEDEN YAZILDI ---
+--- Why it was written ---
 
-PROJE.md §5 şunu yazıyor:
+PROJE.md §5 gives a measured lower bound of 3.5 Nm for the J2 drive: below it J2
+saturates throughout the descent and the arm cannot brake.
 
-    "Tahrik — J2 için ÖLÇÜLMÜŞ ALT SINIR: 3.5 Nm. Altında J2 iniş boyunca
-     doyuyor ve kol frenleyemiyor."
+That line is the number that will choose motor and gearing in phases 12/13. It has
+two problems:
 
-Bu satır Faz 12/13'te motor ve redüksiyon seçecek sayıdır. İki sorunu var:
+1. The sweep it rests on ran before the bolted contact fix. That fix (PROJE.md §3,
+   2026-09-06) brought the deepest press from 3.124 mm down to 0.810 mm. So "the
+   point where torque stops binding" may have been measured on top of an artefact
+   that no longer exists. The residue of the bolted contact scaled with flange
+   load, and the torque margin sat in the same constraint set of the solver that
+   fed that residue: all or part of the relation may have come from there.
 
-1. **Dayandığı süpürme, cıvatalı temas düzeltmesinden ÖNCE koşuldu.** O
-   düzeltme (PROJE.md §3, 2026-09-06) en derin bastırmayı 3.124 mm'den
-   0.810 mm'ye indirdi. Yani "torkun bağlayıcı olmaktan çıktığı nokta",
-   artık var olmayan bir artefaktın üstünde ölçülmüş olabilir. Cıvatalı
-   temasın artığı FLANŞ YÜKÜYLE ölçekleniyordu ve tork payı da o artığı
-   besleyen çözücünün aynı kısıt kümesindeydi — bağıntının tamamı ya da bir
-   kısmı oradan gelmiş olabilir.
+2. The tool that did the sweep never entered the repository. §5 had recorded the
+   same mistake once before: the measuring tool was not in the repository and there
+   was nothing repeatable to measure again with. app/measure_torque.py was written
+   for exactly that, but it measures static gravity torque (inverse dynamics, no
+   scene runs). Saturation and overshoot are dynamic quantities and had no
+   counterpart.
 
-2. **Süpürmeyi yapan araç depoya girmedi.** §5 aynı hatayı bir kez daha
-   kaydetmişti: *"ölçen araç depoya girmemişti ve yeniden ölçmek için elde
-   tekrarlanabilir hiçbir şey yoktu."* app/measure_torque.py tam bu yüzden
-   yazıldı — ama o STATİK yerçekimi torkunu ölçer (ters dinamik, sahne
-   koşmaz). Doyum ve aşma DİNAMİK büyüklüklerdir ve karşılıkları yazılmadı.
+This tool closes the second gap: the sweep is now in the repository and can be
+rerun with one command.
 
-Bu araç ikinci boşluğu kapatır: süpürme artık depoda, tek komutla yeniden
-koşulabiliyor.
+--- What it measures ---
 
---- NE ÖLÇER ---
+`limits.force_margin_ratio` is swept, and for each value three numbers are
+reported:
 
-`limits.force_margin_ratio` süpürülür ve her değer için üç sayı raporlanır:
+    J2 saturation ratio   share of samples during the descent in which the applied
+                          motor torque sits at the ceiling: the mechanism
+    transient overshoot   how far at most the tip dips below the commanded descent
+                          plane: the "overshoot" column of the old table in §3
+    settled error         vertical error measured when the descent ends
+                          (TouchResult), signed: negative = pressing
 
-    J2 doyum oranı     iniş boyunca uygulanan motor torkunun tavana dayandığı
-                       örneklerin payı — MEKANİZMA
-    geçici aşma        ucun komutlanan iniş düzleminin altına en çok ne kadar
-                       daldığı — §3'ün eski tablosundaki "Aşma" sütunu
-    oturmuş sapma      iniş bittiğinde ölçülen dikey sapma (DokunSonucu),
-                       işaretli: negatif = bastırıyor
+All three are needed. Saturation alone says "the arm is struggling" without saying
+the price; overshoot alone says the price but not the cause.
 
-Üçü birden gerekir. Doyum tek başına "kol zorlanıyor" der ama bedelini
-söylemez; aşma tek başına bedeli söyler ama sebebini değil.
+--- There are two sweep axes and their difference is physical (2026-09-07, phase 12 step 0c) ---
 
---- İKİ SÜPÜRME EKSENİ VAR VE FARKLARI FİZİKSELDİR (2026-09-07, Faz 12 adım 0c) ---
+`--margin`  changes `limits.force_margin_ratio`: raises torque independently of
+            speed. Physically it is "buying a bigger motor", and the price is
+            money, mass, current and heat, none of which shows in this tool.
 
-`--margin`  `limits.force_margin_ratio`'nı değiştirir: torku HIZDAN BAĞIMSIZ
-         artırır. Fiziksel karşılığı "daha büyük motor almak"tır ve bedeli
-         para, kütle, akım ve ısıdır — hiçbiri bu araçta görünmez.
+`--ratio`   changes `drive.gear_ratio`: raises torque while lowering speed in the
+            same proportion. Physically it is "driving the same motor with more
+            reduction", and the price is speed, which does show in this tool.
 
-`--ratio` `drive.gear_ratio`'u değiştirir: torku artırırken hızı AYNI ORANDA
-         düşürür. Fiziksel karşılığı "aynı motoru daha çok redüksiyonla
-         sürmek"tir ve bedeli hızdır — bu araçta GÖRÜNÜR.
+The §5 torque table of 2026-09-06 had been run with `--margin` only, so it priced
+torque as something that can be raised for free. Yet speed was measured to be able
+to bind: at 0.6 rad/s the arm could not reach the scan poses within the 15 s
+timeout. `--ratio` fills this gap and adds three columns to the report (joint speed
+ceiling, completed rounds, round time), because that is exactly where the price of
+reduction shows.
 
-**§5'in 2026-09-06 tork tablosu yalnız `--margin` ile koşulmuştu**, yani torku
-bedavaya artırılabilir bir şey gibi fiyatlıyordu. Oysa hızın bağlayıcı
-olabildiği ÖLÇÜLMÜŞTÜ: 0.6 rad/s'de kol tarama pozlarına 15 s'lik zaman
-aşımı içinde yetişemiyordu. `--ratio` bu eksiği kapatır ve rapora üç sütun
-daha ekler — eklem hız tavanı, tamamlanan tur, tur süresi — çünkü
-redüksiyonun bedeli tam olarak orada görünür.
+The ratio goes through the URDF's own generator (`kinematics/generate_urdf`):
+torque and speed are derived there from one formula, so this tool carries no second
+drive model.
 
-Oran, URDF'in KENDİ üreticisinden geçer (`kinematics/generate_urdf`): tork ve
-hız orada tek formülden türetiliyor, yani bu araç ikinci bir tahrik modeli
-taşımıyor.
+--- The measurement does not spoil what it measures ---
 
---- ÖLÇÜM ÖLÇTÜĞÜNÜ BOZMAZ ---
+Posture and torque are read from the production client without stepping
+(`getJointStates` does not advance the simulation). The driver's `get_state()`
+advances the simulation one step; had the sampler called it, two steps would be
+taken per poll and the measured trajectory spoiled. This is the artefact
+app/measure_collision.py found by measurement in step 0 (PROJE.md §3), and its
+reader is used from there.
 
-Duruş ve tork ÜRETİM istemcisinden, adım atmadan okunur (`getJointStates`
-simülasyonu ilerletmez). Sürücünün `durum_al()` metodu simülasyonu bir adım
-İLERLETİR; örnekleyici onu çağırsaydı her yoklamada iki adım atılır ve
-ölçülen yörünge bozulurdu. Bu, app/measure_collision.py'nin adım 0'da ölçerek
-bulduğu artefakttır (PROJE.md §3) ve okuyucusu buradan da kullanılıyor.
-
---- KOŞMA ---
+--- Running ---
 
     .venv/bin/python app/measure_dynamic_torque.py --rounds 5
     .venv/bin/python app/measure_dynamic_torque.py --rounds 20 --margin 0.80 --margin 3.00
     .venv/bin/python app/measure_dynamic_torque.py --rounds 20 --margin 0.80 \\
         --ratio 8 --ratio 12 --ratio 16 --ratio 20
 
-Ayar DOSYALARI değiştirilmez; pay yüklenmiş sözlükte ezilir. Motor kararı
-Faz 12/13'ün işidir (PROJE.md §14, 2026-09-06) — bu araç ölçer, seçmez.
+Settings files are not changed; the margin is overridden in the loaded dictionary.
+The motor decision is the job of phases 12/13 (PROJE.md §14, 2026-09-06): this
+tool measures and does not choose.
 """
 
 from __future__ import annotations
@@ -107,27 +109,28 @@ from skills.cell import Cell  # noqa: E402
 
 _logger = logging.getLogger("app.dynamic_torque")
 
-# Süpürmenin varsayılan noktaları §3'teki ESKİ tabloyla aynı seçildi
-# (0.40 / 0.80 / 1.00 / 1.40 / 2.00 / 3.00) — yeni sayılar eskisinin tam
-# karşısına konabilsin diye. 0.80 bugünkü ayardır.
+# The default points of the sweep were chosen to match the old table of §3
+# (0.40 / 0.80 / 1.00 / 1.40 / 2.00 / 3.00) so that new numbers can be put right
+# next to the old ones. 0.80 is today's setting.
 _DEFAULT_MARGINS = (0.40, 0.80, 1.00, 1.40, 2.00, 3.00)
 
 
 class TorqueReader(ProductionReader):
-    """Üretim sahnesinden uygulanan motor torkunu da okur — adım atmadan.
+    """Also reads the applied motor torque from the production scene, without stepping.
 
-    UretimOkuyucu'nun alt sınıfı çünkü okunacak yer, gövdenin bulunma yolu ve
-    "ilerletme" yasağı birebir aynı; değişen yalnız hangi alanın alındığı.
-    `getJointStates` her eklem için (konum, hız, tepki kuvvetleri, UYGULANAN
-    MOTOR TORKU) döndürür ve dördüncüsü POSITION_CONTROL'de tavana kırpılmış
-    hâldedir — doyum tam olarak o kırpmanın gerçekleştiği andır.
+    A subclass of ProductionReader because the place read, the way the body is found
+    and the ban on advancing are identical; only which field is taken changes.
+    `getJointStates` returns per joint (position, velocity, reaction forces, applied
+    motor torque), and in POSITION_CONTROL the fourth is already clipped to the
+    ceiling: saturation is exactly the moment that clipping happens.
 
-    TAVAN BURADA YENİDEN HESAPLANIR, sürücünün özel alanından okunmaz:
-    URDF'in eklem başına `effort` değeri (getJointInfo[10]) çarpı ayardaki
-    `force_margin_ratio`. Kural sim/pybullet_driver.py'deki ile aynı satırdır;
-    ikinci kez yazılmasının sebebi, ölçüm aracının sürücünün içine uzanmaması
-    (app/measure_collision.py'deki "gövde ADIYLA bulunur" ilkesi). Ayrışma
-    ihtimali _kendini_sina() ile kapatılır.
+    The ceiling is recomputed here, not read from a private field of the driver: the
+    `effort` value per joint in the URDF (getJointInfo[10]) times
+    `force_margin_ratio` from settings. The rule is the same line as in
+    sim/pybullet_driver.py; it is written twice so that the measuring tool does not
+    reach into the driver (the "body is found by name" principle of
+    app/measure_collision.py). The chance of divergence is closed by a check at
+    sampling time.
     """
 
     def __init__(
@@ -142,18 +145,19 @@ class TorqueReader(ProductionReader):
             float(client.getJointInfo(self._body, idx)[10]) * force_margin_ratio
             for idx in self._joint_indices
         )
-        # HIZ DA URDF'TEN OKUNUYOR (getJointInfo[11]) ve raporda torkun
-        # YANINDA duruyor. Reduksiyonla alinan her Nm ayni oranda rad/s
-        # odemesidir; tavani yazip hizi yazmamak torku bedava gostermek olur.
-        # PAY UYGULANMADAN yaziliyor: surucunun hiz_pay_orani'ni raporu okuyan
-        # kisi bilir ve iki farkli pay ayni sutunda karisirdi.
+        # Speed is read from the URDF too (getJointInfo[11]) and stands next to
+        # torque in the report. Every Nm gained by reduction is paid in rad/s in the
+        # same proportion; writing the ceiling without the speed would show torque as
+        # free. Written without the margin applied: the reader of the report knows
+        # the driver's speed_margin_ratio, and two different margins would mix in one
+        # column.
         self.speed_ceilings_rad_s = tuple(
             float(client.getJointInfo(self._body, idx)[11])
             for idx in self._joint_indices
         )
 
     def torque_and_configuration(self) -> tuple[tuple[float, ...], Any]:
-        """Uygulanan motor torkları ve flanşın DÜNYA pozu. İlerletmez."""
+        """Applied motor torques and the world pose of the flange. Does not advance."""
         states = self._client.getJointStates(self._body, self._joint_indices)
         torques = tuple(abs(float(state[3])) for state in states)
         link = self._client.getLinkState(
@@ -163,20 +167,21 @@ class TorqueReader(ProductionReader):
 
 
 class SaturationMeasurement:
-    """Her sim adımında bir örnek: doyum bayrakları ve TCP yüksekliği.
+    """One sample per sim step: saturation flags and TCP height.
 
-    AŞMA "DÜZLEM ALTI GEZİ" OLARAK GRUPLANIR, segmente göre değil. Bir iniş,
-    ucun komutlanan düzlemin altına indiği ve geri çıktığı KESİNTİSİZ bir
-    örnek dizisidir; hareket segmentine göre gruplanırsa aynı iniş ikiye
-    bölünür (iniş segmenti derin, kalkış segmenti oturmuş hatayı gösterir) ve
-    ortalama sulanır. Gezi başına tek bir en derin nokta alınır.
+    Overshoot is grouped as "excursions below the plane", not by segment. A descent
+    is an uninterrupted run of samples in which the tip goes below the commanded
+    plane and comes back; grouped by motion segment the same descent splits in two
+    (the descent segment shows the deep part, the lift segment the settled error)
+    and the mean is diluted. One deepest point is taken per excursion.
     """
 
-    # Tavan türetmesinin SINAVI. PyBullet POSITION_CONTROL'de uygulanan
-    # torku maxForce'a kırpar; tavan doğru türetildiyse hiçbir örnek onu
-    # aşamaz. Aşarsa türetme (URDF effort x kuvvet_pay_orani) sürücünün
-    # fiilen uyguladığından ayrışmış demektir ve doyum oranı sessizce yanlış
-    # çıkardı — bu yüzden ölçüm durur, uyarıyla geçilmez.
+    # The test of the ceiling derivation. PyBullet clips the applied torque to
+    # maxForce in POSITION_CONTROL; if the ceiling was derived right, no sample
+    # can exceed it. If one does, the derivation (URDF effort x
+    # force_margin_ratio) has diverged from what the driver actually applies and
+    # the saturation ratio would silently be wrong, so the measurement stops
+    # instead of passing with a warning.
     _CEILING_TOLERANCE = 1.001
 
     def __init__(
@@ -194,7 +199,7 @@ class SaturationMeasurement:
         self.sample = 0
         self.saturated_samples = [0] * len(ceilings_nm)
         self.peak_torque_nm = [0.0] * len(ceilings_nm)
-        # Düzlem altındaki her inişin en derin noktası (m, pozitif = girme).
+        # Deepest point of every descent below the plane (m, positive = penetration).
         self.excursions_m: list[float] = []
         self._excursion_deepest_m: Optional[float] = None
         self._excursion_xy_m: Optional[tuple[float, float]] = None
@@ -227,19 +232,17 @@ class SaturationMeasurement:
             self._close_excursion()
 
     def _close_excursion(self) -> None:
-        """AYNI HEDEFTEKİ ardışık dalışlar TEK iniş sayılır.
+        """Consecutive dips at the same target count as one descent.
 
-        Ölçüldü: kol hedefe dalıp düzlemin üstüne çıkıyor ve oturmadan önce
-        bir kez daha dalabiliyor. Ham gruplama bunu iki iniş sayıyordu
-        (20 turda 77 gezi / 60 iniş) ve her fazladan küçük gezi ortalamayı
-        aşağı çekiyordu — yani ölçüm, ölçtüğü şeyi olduğundan iyi
-        gösteriyordu.
+        Measured: the arm dips into the target, comes above the plane and may dip once
+        more before settling. Raw grouping counted this as two descents (77 excursions
+        for 60 descents in 20 rounds), and each extra small excursion pulled the mean
+        down: the measurement showed what it measured as better than it was.
 
-        Birleştirme ölçütü bir ZAMAN SABİTİ DEĞİL, fiziksel bir uzunluktur:
-        varış konum toleransı (`motion.position_tolerance_m`). İki dalışın yatay
-        yeri o toleransın içindeyse kol AYNI komutlanan noktadadır, yani aynı
-        iniştir. Ayrı deliklere ait dalışlar delik aralığı kadar uzaktır ve
-        hiçbir zaman birleşmez.
+        The merge criterion is not a time constant but a physical length: the arrival
+        position tolerance (`motion.position_tolerance_m`). If two dips are horizontally
+        within it, the arm is at the same commanded point, so it is the same descent.
+        Dips of different holes are a hole spacing apart and never merge.
         """
         depth_m = self._excursion_deepest_m
         xy_m = self._excursion_xy_m
@@ -268,7 +271,7 @@ class SaturationMeasurement:
         return ((left_side[0] - right_side[0]) ** 2 + (left_side[1] - right_side[1]) ** 2) ** 0.5
 
     def shut_down(self) -> None:
-        """Koşu bittiğinde açık kalan geziyi kaydeder (son iniş)."""
+        """Records the excursion left open when the run ends (the last descent)."""
         if self._excursion_deepest_m is not None:
             self._close_excursion()
 
@@ -277,13 +280,12 @@ class SaturationMeasurement:
 
 
 class TorqueSampledArm(SampledArm):
-    """OrneklenenKol'un tork kardeşi — aynı noktada, aynı anda örnekler.
+    """Torque sibling of SampledArm: samples at the same point and moment.
 
-    Alt sınıf olmasının sebebi örnekleme NOKTASININ aynı olması: `bitti_mi()`
-    hareket döngüsünün içinde her sim adımında tam bir kez çağrılır
-    (skills/motion.py). Sürücünün geri kalanını aynen aktarma işi de bir
-    kez yazılmış durumda. Değişen yalnız NE okunduğudur: geometri yerine
-    uygulanan motor torku ve TCP'nin yüksekliği.
+    It is a subclass because the sampling point is the same: `is_done()` is called
+    exactly once per sim step inside the motion loop (skills/motion.py). Passing the
+    rest of the driver through is already written once. Only what is read changes:
+    applied motor torque and TCP height instead of geometry.
     """
 
     def is_done(self) -> bool:
@@ -298,15 +300,15 @@ class TorqueSampledArm(SampledArm):
 def target_height_m(
     cell_cfg: dict[str, Any], part_cfg: dict[str, Any], scenario_cfg: dict[str, Any]
 ) -> float:
-    """Komutlanan iniş düzleminin dünya z'si — aşmanın ölçüldüğü sıfır noktası.
+    """World z of the commanded descent plane: the zero from which overshoot is measured.
 
-    Plaka çalışma yüzeyinin üstünde durur; delik ağzı plakanın ÜST yüzeyidir
-    (PROJE.md §3: dedektör pozu ağız düzleminde raporlar). İniş derinliği
-    tarifte 0.0 olduğu için düzlem tam olarak o yüzeydir — bulunan her girme
-    kolun KOMUTUNU AŞMASIDIR, komutun kendisi değil.
+    The plate sits on the work surface; the hole mouth is the top surface of the
+    plate (PROJE.md §3: the detector reports pose in the mouth plane). Since the
+    descent depth in the recipe is 0.0, the plane is exactly that surface, and any
+    penetration found is the arm overshooting its command, not the command itself.
 
-    Türetilen sayı koşu sonunda gerçek hedeflere karşı SINANIR
-    (`_hedefi_dogrula`); ayrışırsa ölçüm durur.
+    The derived number is checked against the real targets at the end of the run
+    (`_verify_target`); if they diverge, the measurement stops.
     """
     surface_m = float(settings.get(cell_cfg, "cell.work_surface_height_m"))
     thickness_m = float(settings.get(part_cfg, "part.body.size_m")[2])
@@ -316,7 +318,7 @@ def target_height_m(
 
 
 def _touch_setting(scenario_cfg: dict[str, Any]) -> dict[str, Any]:
-    """Tarifteki `dokun` adımının ayarı — app/measure_torque.py ile aynı arama."""
+    """Setting of the `touch` step in the recipe: the same lookup as app/measure_torque.py."""
     for step in settings.get(scenario_cfg, "scenario.steps"):
         at_each_target = settings.if_present(step, "at_each_target")
         if at_each_target and str(settings.get(at_each_target, "skill")) == "touch":
@@ -325,10 +327,10 @@ def _touch_setting(scenario_cfg: dict[str, Any]) -> dict[str, Any]:
 
 
 def _verify_target(touches: Sequence[Any], target_z_m: float, tolerance_m: float) -> None:
-    """Ayardan türetilen düzlem, kola FİİLEN verilen hedeflerle aynı mı.
+    """Whether the plane derived from settings equals the targets actually given to the arm.
 
-    Ayrışırsa aşma sessizce yanlış bir sıfır noktasına göre ölçülürdü ve sayı
-    "ölçülmüş" görünmesine rağmen anlamsız olurdu.
+    If they diverged, overshoot would silently be measured against the wrong zero, and
+    the number would be meaningless while looking measured.
     """
     for touch_record in touches:
         if touch_record.target_pose_in_world is None:
@@ -343,10 +345,11 @@ def _verify_target(touches: Sequence[Any], target_z_m: float, tolerance_m: float
 
 
 def _parse_ratios(text: str) -> tuple[str, dict[str, float]]:
-    """"16" -> bütün eklemler 16:1 · "j2=16,j3=12" -> yalnız adı geçenler.
+    """"16" -> all joints 16:1 · "j2=16,j3=12" -> only those named.
 
-    "ayardan" config'dekini kullanır. Etiket ham metnin kendisidir: raporu
-    okuyan kişi hangi oranın ölçüldüğünü tahmin etmemeli.
+    "from_settings" uses the config values. The label is the raw text
+    itself: the reader of the report should not have to guess which ratio was
+    measured.
     """
     raw = text.strip()
     if raw in ("", "from_settings"):
@@ -362,12 +365,12 @@ def _parse_ratios(text: str) -> tuple[str, dict[str, float]]:
 
 
 def _write_scaled_urdf(ratios: dict[str, float], label: str, folder: Path) -> str:
-    """Verilen redüksiyonla geçici URDF üretir — depodaki dosyaya DOKUNMAZ.
+    """Produces a temporary URDF with the given reduction; the repository file is not touched.
 
-    Oran, URDF'in KENDİ üreticisinden geçer (kinematics/generate_urdf): tork ve
-    hız orada tek bir formülden türetiliyor, yani bu araç ikinci bir tahrik
-    modeli taşımıyor. Aksi hâlde araç ile üretici ayrışabilir ve süpürme,
-    inşa edilmeyecek bir kolu ölçerdi.
+    The ratio goes through the URDF's own generator (kinematics/generate_urdf):
+    torque and speed are derived there from a single formula, so this tool carries
+    no second drive model. Otherwise tool and generator could diverge and the sweep
+    would measure an arm that will not be built.
     """
     cfg = settings.load("arm_design.yaml")
     if ratios:
@@ -383,26 +386,27 @@ def run_one_margin(
     ratio_label: str = "from_settings",
     urdf_path: Optional[str] = None,
 ) -> dict[str, Any]:
-    """Tek bir `force_margin_ratio` değeriyle koşar ve üç sayıyı döndürür.
+    """Runs with a single `force_margin_ratio` value and returns the three numbers.
 
-    SAHNE HER DEĞER İÇİN YENİDEN KURULUR. Zorunlu: eklem kuvvet tavanları
-    bağlanma anında bir kez okunuyor (sim/pybullet_driver.py, `_limitleri_oku`),
-    yani payı koşu ortasında değiştirmek hiçbir şeyi değiştirmezdi. Yeniden
-    kurmanın yan faydası var: parça yerleştirme üreteci de tarif dosyasındaki
-    tohumdan yeniden kuruluyor (sim/scene.py), yani her pay AYNI yerleşim
-    dizisini görüyor ve sayılar karşılaştırılabilir kalıyor.
+    The scene is rebuilt for every value. It has to be: joint force ceilings are
+    read once at connection (`_read_limits` in sim/pybullet_driver.py), so changing
+    the margin mid run would change nothing. Rebuilding has a side benefit: the part
+    placement generator is rebuilt from the seed in the recipe file too
+    (sim/scene.py), so every margin sees the same sequence of placements and the
+    numbers stay comparable.
     """
     robot_cfg = settings.load("robot.yaml")
     cell_cfg = settings.load("cell.yaml")
     vision_cfg = settings.load("vision.yaml")
     scenario_cfg = settings.load(options.scenario)
 
-    # Ayar DOSYASI değil, yüklenmiş sözlük ezilir — koşu bittiğinde depoda
-    # değişmiş bir dosya kalmaz (app/measure_collision.py'deki `--setting` ilkesi).
+    # The loaded dictionary is overridden, not the settings file: no changed file
+    # is left in the repository when the run ends (the `--setting` principle of
+    # app/measure_collision.py).
     robot_cfg["limits"]["force_margin_ratio"] = float(force_margin_ratio)
     if urdf_path is not None:
-        # Mutlak yol: sim/pybullet_driver._urdf_yolunu_coz DEPO_KOKU ile
-        # birleştiriyor ve mutlak yol birleştirmeyi kendiliğinden yutuyor.
+        # Absolute path: `_resolve_urdf_path` in sim/pybullet_driver joins with the
+        # repository root, and an absolute path swallows the join by itself.
         robot_cfg["robot"]["urdf"]["path"] = urdf_path
     cell_cfg["simulation"]["gui"] = False
     cell_cfg["simulation"]["real_time"] = False
@@ -432,8 +436,9 @@ def run_one_margin(
         target_z_m,
         reader.force_ceilings_nm,
         options.saturation_threshold,
-        # Aynı hedefteki ardışık dalışları birleştirme yarıçapı: kolun varış
-        # konum toleransı. Ayrı deliklere ait dalışlar bundan çok daha uzaktır.
+        # Radius for merging consecutive dips at the same target: the arrival
+        # position tolerance of the arm. Dips of different holes are much further
+        # apart than this.
         float(settings.get(robot_cfg, "motion.position_tolerance_m")),
     )
 
@@ -477,30 +482,32 @@ def _report(
     ratio_label: str = "from_settings",
     rounds: Sequence[Any] = (),
 ) -> dict[str, Any]:
-    """Bir payın üç sayısı — mekanizma, geçici bedel, oturmuş bedel.
+    """The three numbers of one margin: mechanism, transient price, settled price.
 
-    AŞMA, HİÇ İNİŞ TAMAMLANMADIYSA RAPORLANMAZ ve bu bir titizlik değil,
-    ölçülerek bulunmuş bir tuzaktır. Tavan çok düşükken (pay 0.40, yani
-    1.0 Nm) kol kendi ağırlığını tutamıyor: tarama pozuna gidemiyor, hedef
-    üretilmiyor, hiçbir iniş olmuyor — ama ÇÖKEN kol düzlemin altına
-    geçtiği için örnekleyici bunu bir "gezi" olarak görüyor ve 12.46 mm'lik
-    bir aşma raporluyordu. O sayı bir bastırma değil, kolun düşmesidir;
-    aşma sütununa yazılırsa torkun etkisi olduğundan büyük görünür.
+    Overshoot is not reported if no descent was ever completed, which is not
+    pedantry but a trap found by measurement. With the ceiling very low (margin
+    0.40, i.e. 1.0 Nm) the arm cannot hold its own weight: it cannot reach the scan
+    pose, no target is produced, no descent happens, but because the collapsing arm
+    goes below the plane the sampler sees it as an excursion and reported an
+    overshoot of 12.46 mm. That number is not a press but the arm falling; in the
+    overshoot column it would make the effect of torque look larger than it is.
 
-    §3'teki ESKİ tablonun `0.40 -> 25.703 mm` satırı aynı sınıftandır ve o
-    tabloda böyle bir uyarı yoktur.
+    The `0.40 -> 25.703 mm` row of the old table in §3 is of the same class, and that
+    table carries no such warning.
     """
     order = reader.joint_names.index(watched_joint)
     successful_ones = [d for d in touches if d.success]
-    # İşaret KORUNUR (skills/results.py): negatif = bastırıyor. Mutlak
-    # değer alınsaydı bastırma ile hedefe hiç değmemek aynı sayıya düşerdi.
+    # The sign is kept (skills/results.py): negative = pressing. With an
+    # absolute value, pressing and never touching the target would give the
+    # same number.
     settled_mm = [d.vertical_error_m * 1000.0 for d in successful_ones]
     excursions_mm = [excursion * 1000.0 for excursion in measurement.excursions_m]
     measurable = bool(successful_ones)
 
-    # HIZIN BEDELİ AYNI SATIRDA DURUYOR. Redüksiyonla alınan her Nm, aynı
-    # oranda rad/s ödemesidir; tavanı yazıp hızı yazmamak, torku bedava
-    # göstermek olurdu — §5'in 2026-09-07'de düzeltilen hatası tam buydu.
+    # The price in speed is on the same row. Every Nm gained by reduction is
+    # paid in rad/s in the same proportion; writing the ceiling without the
+    # speed would show torque as free, which is exactly the mistake of §5
+    # corrected on 2026-09-07.
     completed_count = [t for t in rounds if t.completed]
     report = {
         "gear_ratio": ratio_label,
@@ -521,31 +528,31 @@ def _report(
         "descent": len(touches),
         "successful_descents": len(successful_ones),
         "failed_descents": len(touches) - len(successful_ones),
-        # --- geçici aşma: düzlem altı gezilerin en derin noktaları ---
+        # --- transient overshoot: deepest points of the excursions below the plane ---
         "tour_count": len(excursions_mm) if measurable else None,
         "overshoot_mean_mm": _rounded(excursions_mm, statistics.mean) if measurable else None,
         "overshoot_deepest_mm": _rounded(excursions_mm, max) if measurable else None,
-        # --- oturmuş sapma: iniş bittiğinde okunan (işaretli) ---
+        # --- settled error: read when the descent ends (signed) ---
         "settled_mean_mm": _rounded(settled_mm, statistics.mean),
         "settled_deepest_mm": _rounded(settled_mm, min),
-        # "yalnız J2 doyuyor" iddiası her koşuda yeniden yazılır, varsayılmaz.
+        # The claim "only J2 saturates" is rewritten on every run, not assumed.
         "saturation_all_joints": _dependent_joints(reader, measurement),
     }
     if not measurable:
         report["not_measured"] = "no_descent_completed"
     elif len(excursions_mm) != len(successful_ones):
-        # Her başarılı iniş tam bir gezi üretmeli. Ayrışma, gruplamanın
-        # ya da yörüngenin beklenmedik olduğunu söyler; sayı yine yazılır
-        # ama işaretlenir — sessizce ortalamaya karışmaz.
+        # Every successful descent should produce exactly one excursion. A
+        # mismatch says that the grouping or the trajectory is unexpected; the
+        # number is still written but flagged, so it does not slip into the mean.
         report["tour_descent_mismatch"] = len(excursions_mm) - len(successful_ones)
     return report
 
 
 def _dependent_joints(reader: TorqueReader, measurement: SaturationMeasurement) -> dict[str, float]:
-    """Doyan BAŞKA eklem var mı — "yalnız J2 doyuyor" iddiasının sınavı.
+    """Whether another joint saturates: the test of the claim "only J2 saturates".
 
-    §3 bunu 2026-09-06'da ölçmüştü ("J3 en fazla %74, J4 %7, J1 ve J5 sıfır").
-    Düzeltmeden sonra hâlâ öyle mi, varsayılmaz: her koşuda yeniden yazılır.
+    §3 measured this on 2026-09-06 ("J3 at most 74%, J4 7%, J1 and J5 zero"). Whether
+    it still holds after the fix is not assumed: it is written again on every run.
     """
     return {
         name: round(measurement.saturation_ratio_value(order) or 0.0, 4)
@@ -586,10 +593,11 @@ def main(argv: Optional[list[str]] = None) -> int:
 
 
 def _series_report(reports: Sequence[dict[str, Any]], watched_joint: str) -> None:
-    """Süpürmenin kendisi — dizin nerede olduğu ancak yan yana görülür.
+    """The sweep itself: where the knee is only shows side by side.
 
-    "Diz" diye tek bir eşik ilan EDİLMEZ: doyumun sıfırlandığı ve aşmanın
-    doyduğu pay yazılır, yorumu §5'e insan yazar. Araç ölçer, karar vermez.
+    No single threshold is declared as "the knee": the margin where saturation drops
+    to zero and where overshoot levels off are written, and a person writes the
+    interpretation into §5. The tool measures and does not decide.
     """
     unsaturated = [r for r in reports if r[f"{watched_joint}_saturated_samples"] == 0]
     log.event(
@@ -607,7 +615,7 @@ def _series_report(reports: Sequence[dict[str, Any]], watched_joint: str) -> Non
 
 
 def _rounded(values: Sequence[float], function, digits: int = 4):
-    """Boş listede None — "ölçülmedi" ile "sıfır çıktı" karışmasın."""
+    """None for an empty list, so that "not measured" and "zero" do not mix."""
     return round(function(values), digits) if values else None
 
 

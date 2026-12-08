@@ -1,29 +1,28 @@
-"""Seans durum makinesi — PROJE.md §4'ün altı durumu.
+"""Session state machine: the six states of PROJE.md §4.
 
-**NEDEN SÜRÜCÜDE DEĞİL DE BURADA.** §4 bir durum makinesi tarif ediyor ve
-`driver/base.py`'deki `DurumKodu` uzun süre onun karşılığı sayıldı. Faz 11'de
-sayıldığında görüldü ki altı durumun **ikisi kodun hiçbir yerinde
-atanmıyor**: `KALIBRASYON` ve `ACIL_STOP`. Sürücü fiilen dört durumlu bir
-makine koşuyor (KAPALI, HAZIR, CALISIYOR, HATA) ve doğrusu da bu — kalibrasyon
-bir sürücü durumu değil, bir SEANS durumudur; sürücü kalibre edildiğini
-bilmez, bilmesi de gerekmez.
+Why it is here and not in the driver. §4 describes a state machine, and
+`StateCode` in `driver/base.py` was long taken to be it. Counting in phase 11
+showed that two of the six states are not assigned anywhere in the code:
+`CALIBRATION` and `EMERGENCY_STOP`. The driver actually runs a four state machine
+(OFF, READY, RUNNING, ERROR), and rightly so: calibration is not a driver state but
+a session state; the driver does not know it has been calibrated and need not.
 
-İkisi ayrıldı:
+The two were separated:
 
-    sürücü makinesi   donanım bağımsızlık sınırının ALTINDA, dört durum.
-                      Faz 14'te MCU firmware'inin uygulayacağı sözleşme budur
-                      ve ona yeni durum dayatmıyoruz.
-    seans makinesi    bu dosya. Operatörün gördüğü ve değiştirdiği şey.
+    driver machine    below the hardware independence boundary, four states. This
+                      is the contract the MCU firmware will implement in phase 14,
+                      and no new state is imposed on it.
+    session machine   this file. What the operator sees and changes.
 
-Panel ikisini de ayrı satırda gösterir (app/panel.py).
+The panel shows both on separate lines (app/panel.py).
 
-**ACIL_STOP burada tanımlıdır ama YAZILIMDAN ASLA ATANMAZ.** Acil stop
-donanımsaldır ve yazılımdan bağımsızdır (§5 elektronik şartnamesi, §13
-güvenlik). `driver/base.py`'nin `dur()` açıklaması da bunu söylüyor:
-"Acil stop değildir — acil stop donanımsaldır." Operatörün durdurma tuşu
-`DURDURULDU`'ya götürür, `ACIL_STOP`'a değil. Durumun tanımda durmasının
-sebebi, gerçek hücrede acil stop zincirinin bir geri besleme hattı olacak
-olması (Faz 13); o gün buraya DIŞARIDAN gelecek.
+EMERGENCY_STOP is defined here but is never assigned by software. The emergency
+stop is hardware and independent of software (§5 electronics specification, §13
+safety). The description of `stop()` in `driver/base.py` says the same: it is not
+an emergency stop. The operator's stop key leads to STOPPED, not to
+EMERGENCY_STOP. The state stays in the definition because in a real cell the
+emergency stop chain will have a feedback line (phase 13); on that day it will
+arrive here from outside.
 """
 
 from __future__ import annotations
@@ -47,27 +46,27 @@ class SessionState(Enum):
     EMERGENCY_STOP = "emergency_stop"
 
 
-# Geçiş tablosu: hangi durumdan hangilerine geçilebilir.
+# Transition table: which states can be reached from which.
 #
-# HATA'DAN ÇIKIŞ YALNIZ KAPALI'YA: §4 ölümcül hata için "dur ve kilitlen"
-# diyor. HATA'dan HAZIR'a bir tuşla dönülebilseydi "kilitlen" sözü tutulmamış
-# olurdu; operatör sebebi giderip seansı yeniden başlatır.
+# The only way out of ERROR is to OFF: §4 says "stop and lock" for a fatal error.
+# If one key could take ERROR back to READY, the promise of locking would not be
+# kept; the operator removes the cause and restarts the session.
 #
-# ACIL_STOP hiçbir geçişin HEDEFİ değildir (dosya başlığı). Kaynağı olması
-# ise gerekli: gerçek hücrede zincir çözüldüğünde oradan çıkılacak.
+# EMERGENCY_STOP is not the target of any transition (file header). Being a source
+# is necessary: in a real cell this is where one leaves from when the chain is
+# released.
 _TRANSITIONS: dict[SessionState, frozenset] = {
     SessionState.OFF: frozenset({SessionState.CALIBRATION}),
     SessionState.CALIBRATION: frozenset({SessionState.READY, SessionState.ERROR, SessionState.OFF}),
-    # HAZIR -> HATA 2026-09-21'de eklendi. Yokluğu ÖZGÜN HATAYI MASKELİYORDU:
-    # `app/panel.py` bir `SurucuHatasi` yakalayıp HATA'ya geçmeye çalıştığında,
-    # seans o sırada HAZIR ise `gec()` `GecersizGecis` fırlatıyor ve operatör
-    # gerçek sebep yerine durum makinesi hatası görüyordu. Somut yol: tur
-    # bittiğinde seans HAZIR'a geçer, sonra `_ekrani_sun` -> `_kaydet`
-    # "ekran yazilamadi" diye düşer.
+    # READY -> ERROR was added on 2026-09-21. Its absence masked the original error:
+    # when `app/panel.py` caught a `DriverError` and tried to go to ERROR while the
+    # session was READY, `transition()` raised `InvalidTransition` and the operator saw
+    # a state machine error instead of the real cause. A concrete path: when the round
+    # ends the session goes to READY, then `_present_screen` -> `_save` fails with
+    # "could not write the screen".
     #
-    # "Kilitlen" sözü HATA'dan ÇIKIŞIN kısıtlı olmasıyla tutulur (aşağıda
-    # yalnız KAPALI), HATA'ya GİRİŞİ kısıtlamakla değil: ölümcül hata her
-    # çalışma durumunda olabilir.
+    # The promise to lock is kept by restricting the way out of ERROR (only OFF
+    # below), not the way in: a fatal error can happen in any working state.
     SessionState.READY: frozenset(
         {SessionState.RUNNING, SessionState.CALIBRATION, SessionState.ERROR, SessionState.OFF}
     ),
@@ -83,14 +82,14 @@ _TRANSITIONS: dict[SessionState, frozenset] = {
 
 
 class InvalidTransition(Exception):
-    """Durum makinesinin izin vermediği geçiş denendi."""
+    """A transition the state machine does not allow was attempted."""
 
 
 class Session:
-    """Bir operatör seansının durumu. Her geçiş loglanır (PROJE.md §4).
+    """State of one operator session. Every transition is logged (PROJE.md §4).
 
-    Sebebi taşımak zorunlu: "HATA'ya geçildi" tek başına operatöre hiçbir şey
-    söylemez. Sebep ekranda durumun yanında görünür.
+    Carrying the reason is mandatory: "went to ERROR" alone tells the operator
+    nothing. The reason is shown on screen next to the state.
     """
 
     def __init__(self) -> None:
@@ -106,12 +105,12 @@ class Session:
         return self._reason
 
     def transition(self, target: SessionState, reason: str = "") -> None:
-        """Duruma geçer. İzinsiz geçişte GecersizGecis yükseltir.
+        """Moves to the state. Raises InvalidTransition if it is not allowed.
 
-        İstisna yutulmaz: izinsiz bir geçiş bir programlama hatasıdır, bir
-        çalışma zamanı olayı değil. Sessizce yok sayılsaydı panel gerçekte
-        olmayan bir durumu gösterirdi ve operatörün gördüğü ile kolun yaptığı
-        ayrışırdı — bu ekranın var oluş sebebine aykırı.
+        The exception is not swallowed: a forbidden transition is a programming error,
+        not a runtime event. If it were silently ignored, the panel would show a state
+        that does not exist and what the operator sees would diverge from what the arm
+        does, which defeats the purpose of this screen.
         """
         if target is self._state:
             self._reason = reason or self._reason
@@ -130,19 +129,19 @@ class Session:
         return target is self._state or target in _TRANSITIONS[self._state]
 
     def can_run(self) -> bool:
-        """Kola komut verilebilir mi."""
+        """Whether the arm can be commanded."""
         return self._state in (SessionState.READY, SessionState.RUNNING)
 
     def row(self) -> str:
-        """Panelde gösterilecek tek satırlık hâl."""
+        """One line form shown in the panel."""
         return self._state.value if not self._reason else f"{self._state.value} ({self._reason})"
 
 
 def driver_line(driver_state: Optional[object]) -> str:
-    """Sürücünün kendi durumu — seansınkinin YANINDA gösterilir, yerine değil.
+    """The driver's own state, shown beside the session's, not instead of it.
 
-    İkisi ayrı satır olmalı: seans DURDURULDU iken sürücü HAZIR'dır (kol
-    komut kabul eder ama operatör istemiyor) ve bu ayrım, "kol neden
-    kıpırdamıyor" sorusunun cevabıdır.
+    The two must be separate lines: with the session STOPPED the driver is READY
+    (the arm accepts commands but the operator does not want it to), and this
+    distinction is the answer to "why is the arm not moving".
     """
     return getattr(driver_state, "value", "-") if driver_state is not None else "-"

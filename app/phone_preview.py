@@ -1,19 +1,19 @@
-"""Telefon kamerasının önizlemesi ve ölçümü (Faz 21, Aşama A).
+"""Preview and measurement of the phone camera (phase 21, stage A).
 
-İki iş yapar: (1) tripodu hizalarken canlı görüntü gösterir, (2) akışın
-sağlığını ölçer — kare hızı, çözünürlük, netlik, kopma sayısı.
+It does two jobs: (1) shows a live image while the tripod is aligned, (2) measures
+the health of the stream: frame rate, resolution, sharpness, number of dropouts.
 
-Netlik = görüntünün Laplacian varyansı. Sayının kendisi anlamsız, KIYAS
-içindir: aynı sahnede odak düzelince büyür, bulanıklaşınca küçülür. Odağı
-kilitlerken ve telefonu tripoda sabitlerken "daha mı iyi, daha mı kötü"
-sorusunu bu sayı cevaplar.
+Sharpness = variance of the Laplacian of the image. The number itself means
+nothing, it is for comparison: in the same scene it grows when focus improves and
+shrinks when it blurs. While locking focus and fixing the phone on the tripod, this
+number answers "better or worse".
 
-Kullanım::
+Usage::
 
-    adb forward tcp:8080 tcp:8080          # telefonda IP Webcam "Start server"
-    .venv/bin/python app/phone_preview.py                 # pencere, q ile çık
-    .venv/bin/python app/phone_preview.py --duration 10       # pencersiz 10 s ölç
-    .venv/bin/python app/phone_preview.py --duration 5 --save kare.jpg
+    adb forward tcp:8080 tcp:8080          # IP Webcam "Start server" on the phone
+    .venv/bin/python app/phone_preview.py                 # window, q to quit
+    .venv/bin/python app/phone_preview.py --duration 10   # measure 10 s, no window
+    .venv/bin/python app/phone_preview.py --duration 5 --save frame.jpg
 """
 
 from __future__ import annotations
@@ -42,7 +42,7 @@ _WINDOW_NAME = "phone camera"
 
 
 def sharpness(image_bgr) -> float:
-    """Laplacian varyansı; büyük = keskin. Yalnız aynı sahnede kıyaslanır."""
+    """Laplacian variance; larger = sharper. Compare only within the same scene."""
     gray = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY)
     return float(cv2.Laplacian(gray, cv2.CV_64F).exists())
 

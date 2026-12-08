@@ -1,42 +1,44 @@
-"""Öğretme modu — operatör yeni bir parça tipini tanıtır.
+"""Teaching mode: the operator introduces a new part type.
 
-PROJE.md §2 madde 8: *"Operatör yeni bir plaka tipini 10 dakika içinde
-tanıtabilir."* Bu araç o maddenin komut satırı tarafıdır.
+PROJE.md §2 item 8: the operator can introduce a new plate type within 10 minutes.
+This tool is the command line side of that item.
 
-**Mantık burada DEĞİL, `skills/teaching.py`'dedir.** Bu dosya yalnız
-bayrakları okur, çekirdeği çağırır ve sonucu loglar. Ayrım Faz 17 içindir:
-öğretme ekrandan da yapılacak (PROJE.md §10, "Faz 17 neden ayrı bir faz") ve
-mantık argparse'a gömülü kalsaydı ikinci sunum onu kopyalamak zorunda
-kalırdı. `skills/summary.py`'nin operatör ekranı için yaptığı ayrımın aynısı.
+The logic is not here but in `skills/teaching.py`. This file only reads the flags,
+calls the core and logs the result. The split is for phase 17: teaching will be
+done from a screen too (PROJE.md §10), and if the logic stayed buried in argparse
+the second presentation would have to copy it. The same split `skills/summary.py`
+makes for the operator screen.
 
-**İş bölümü — ölçülen ile beyan edilen:**
+Division of labour, measured versus declared:
 
-    OPERATÖR BEYAN EDER (kumpasla ölçer, ürün bilgisinden bilir)
-      plaka boyu · delik çapı · delik derinliği · vida başı çıkıntısı
-      besleme yönü (yaw aralığı) · her deliğin TİPİ
+    The operator declares (measures with a caliper, knows from the product)
+      plate size · hole diameter · hole depth · screw head protrusion
+      feed direction (yaw range) · the type of every hole
 
-    SİSTEM ÖLÇER (kamera görür)
-      her deliğin plaka çerçevesindeki KONUMU
+    The system measures (the camera sees)
+      the position of every hole in the plate frame
 
-Neden bu ayrım: plaka boyu ve delik çapı tespitin ÖN KOŞULUDUR — dedektör
-alan filtrelerini onlardan türetir, bilinmeden hiçbir şey bulunamaz. Delik
-tipi ise optik olarak görünmez: pim deliği ile vida deliği aynıdır. Sistemin
-ölçemediği bir şeye sayı vermesi, altı ay sonra kimsenin nereden geldiğini
-bilemeyeceği bir sayı üretir.
+Why this split: plate size and hole diameter are preconditions of detection; the
+detector derives its area filters from them and without them nothing can be found.
+The hole type is optically invisible: a pin hole and a screw hole look the same.
+The system giving a number to something it cannot measure produces a number whose
+origin nobody will know six months later.
 
-Araç iki ortamda da AYNI kodu koşar (app/calibrate_intrinsics.py'nin kalıbı):
-simülasyonda parçayı sim/scene.py koyar, gerçek hücrede operatör masaya
-koyar. Değişen tek şey parçanın nereden geldiğidir.
+The tool runs the same code in both environments (the pattern of
+app/calibrate_intrinsics.py): in simulation sim/scene.py places the part, in a real
+cell the operator puts it on the table. The only thing that changes is where the
+part comes from.
 
-Örnek:
+Example:
 
-    .venv/bin/python app/teach.py --name plaka_v2 \\
+    .venv/bin/python app/teach.py --name plate_v2 \\
         --size 0.12 0.08 0.006 --diameter 0.012 --depth 0.004 \\
         --kind screw_0=pin --measure
 
-Örnekteki ölçüler HÜCREDEKİ parçanındır (config/cell.yaml, cell.part).
-Beyan sahnedeki plakayla uyuşmazsa dedektör yanlış ölçüde bir kontur arar,
-alan süzgecini geçemez ve öğretme "plaka_bulunamadi" der.
+The sizes in the example are those of the part in the cell (config/cell.yaml,
+cell.part). If the declaration does not match the plate in the scene, the detector
+looks for a contour of the wrong size, it does not pass the area filter, and
+teaching reports that the plate was not found.
 """
 
 from __future__ import annotations
@@ -75,18 +77,18 @@ def main(argv: Optional[list[str]] = None) -> int:
     declaration_dict = _build_declaration(options, vision_cfg)
     declaration = core.Declaration.from_dict(declaration_dict, name=options.name)
 
-    # ÜZERİNE YAZMA KONTROLÜ ÖLÇÜMDEN ÖNCE. Yedi saniye ölçüp sonunda
-    # "dosya zaten var" demek, operatörün zamanını harcamanın yanında
-    # hatayı ölçüme bağlı sanmasına yol açar. Arayüz aynı kuralı beyan
-    # doğrulamasında uyguluyor (ui/teaching_window._beyani_oku).
+    # The overwrite check comes before measuring. Measuring for seven seconds and
+    # then saying "the file already exists" wastes the operator's time and makes
+    # them think the error is tied to the measurement. The interface applies the
+    # same rule in declaration validation (ui/teaching_window._read_declaration).
     try:
         output_path = _output_path(options)
     except core.InvalidNameError as error_of:
-        # `--name ../cell` config/parts/../cell.yaml, yani config/cell.yaml
-        # demekti. PR 5'in üzerine yazma koruması bunu daralttı ama
-        # kapatmadı: `--overwrite` ile birlikte hücre ayarı gerçekten
-        # eziliyordu. Kapı artık çekirdekte (Faz 18 PR 6e); burada yalnız
-        # yığın izi yerine anlaşılır bir ret yazılıyor.
+        # `--name ../cell` meant config/parts/../cell.yaml, that is config/cell.yaml.
+        # The overwrite protection of PR 5 narrowed this but did not close it: with
+        # `--overwrite` the cell settings really were overwritten. The gate is now in
+        # the core (phase 18 PR 6e); here only a readable refusal is written instead of
+        # a traceback.
         log.error(
             _logger, "teaching_not_started", reason="invalid_name", message=str(error_of)
         )
@@ -108,9 +110,9 @@ def main(argv: Optional[list[str]] = None) -> int:
         _logger, "teaching_started", name=options.name, **_declaration_summary(declaration_dict)
     )
 
-    # Kurulum arayüzle ORTAK (skills/teaching.hucre_kur): ayrı yazılsalardı
-    # biri geçici tarifi ya da parçayı sahneye koymayı atlayabilir ve bu
-    # sessizce "plaka bulunamadi" olarak görünürdü.
+    # Setup is shared with the interface (skills/teaching.build_cell): written
+    # separately, one of them could skip placing the temporary recipe or the part
+    # in the scene, and that would silently look like "plate not found".
     try:
         with core.build_cell(declaration, robot_cfg, cell_cfg, vision_cfg) as (
             cell,
@@ -124,8 +126,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         return 1
 
     if not result.accepted:
-        # Eşik reddini çekirdek `ogretme_reddedildi` diye zaten yazdı; aynı
-        # olayı ikinci bir adla tekrarlamak günlüğü yanıltır.
+        # The core has already logged the threshold rejection as `teaching_rejected`;
+        # repeating the same event under a second name would mislead the log.
         if not result.rejected_by_threshold:
             log.error(
                 _logger,
@@ -149,15 +151,16 @@ def main(argv: Optional[list[str]] = None) -> int:
         rounds=result.round_count,
         rejected_clusters=result.teaching.rejected_clusters,
         max_spread_mm=round(result.max_spread_mm, 4),
-        # Kumpas beyanı ile ölçülen çapın en büyük farkı — çapraz kontrol.
+        # Cross check: largest difference between the caliper declaration and the measured diameter.
         max_diameter_difference_mm=round(result.max_diameter_difference_mm(declaration), 4),
-        # Simetrik örüntü + besleme yönü beyan edilmemiş: kimlik belirsiz
-        # kalır ve kol örüntünün 180° dönmüş hâline gidebilir. Kabulü
-        # etkilemez ama tarifle birlikte kayda geçmesi şart.
+        # Symmetric pattern with no declared feed direction: identity stays
+        # ambiguous and the arm could go to the 180° turned version of the pattern. It
+        # does not affect acceptance but has to be on record with the recipe.
         symmetry_warning=result.symmetry_warning,
-        # §2 madde 8'in kabul testi: "10 dakika" bir iddiadır, ölçülmeden
-        # yazılmaz. Bu süre sistemin payıdır; operatörün kumpasla ölçme
-        # süresi buna dahil DEĞİLDİR ve asıl darboğaz odur.
+        # Acceptance test of §2 item 8: "10 minutes" is a claim and is not written
+        # without measuring. This duration is the system's share; the time the
+        # operator spends measuring with a caliper is not included, and that is the
+        # real bottleneck.
         system_duration_s=round(elapsed_s, 2),
         output=str(output_path),
     )
@@ -168,13 +171,13 @@ def main(argv: Optional[list[str]] = None) -> int:
 
 
 def _measure(result: Any, part_scene: Any) -> int:
-    """Öğretilen konumları simülasyonun GERÇEK değerleriyle karşılaştırır.
+    """Compares the taught positions with the true values of the simulation.
 
-    **Arayüze GEÇMEZ, komut satırında kalır.** Simülasyonun bildiği gerçek
-    konumu okur ve gerçek hücrede öyle bir sayı yoktur — bilinseydi öğretmeye
-    gerek olmazdı. `skills/summary.py`'nin baştan beri uyguladığı kural budur:
-    operatörün gördüğü ekranda yalnız gerçek hücrede de elde edilebilen sayı
-    durur. Bu bir mühendis aracıdır.
+    It does not move into the interface but stays on the command line. It reads the
+    true position the simulation knows, and a real cell has no such number: if it
+    were known there would be no need to teach. This is the rule `skills/summary.py`
+    has applied from the start: the screen the operator sees holds only numbers that
+    are obtainable in a real cell too. This is an engineering tool.
     """
     if part_scene is None:
         log.warning(_logger, "measurement_skipped", reason="no_true_position_on_a_real_cell")
@@ -218,14 +221,14 @@ def _measure(result: Any, part_scene: Any) -> int:
     return 0
 
 
-# --- beyan ---------------------------------------------------------------
+# --- declaration ---------------------------------------------------------
 
 
 def _build_declaration(options: argparse.Namespace, vision_cfg: dict) -> dict[str, Any]:
-    """Operatörün beyan ettiği her şey tek sözlükte toplanır.
+    """Everything the operator declares is gathered into one dictionary.
 
-    Tip atamaları `--kind ad=tip` biçiminde gelir ve BEYANDIR: kamera bir
-    deliğin pim mi vida mı olduğunu göremez.
+    Type assignments come as `--kind name=type` and are declarations: the camera
+    cannot see whether a hole is a pin hole or a screw hole.
     """
     kind_assignments: dict[str, str] = {}
     for record in options.kind or []:
@@ -234,9 +237,9 @@ def _build_declaration(options: argparse.Namespace, vision_cfg: dict) -> dict[st
         name, kind = record.split("=", 1)
         kind_assignments[name.strip()] = kind.strip()
 
-    # Katalog ayardan gelir, burada sabit durmaz: arayüz de aynı listeyi
-    # gösteriyor ve iki kopya ayrışırsa aynı tip adı bir yerde geçerli, bir
-    # yerde tanımsız olur.
+    # The catalogue comes from settings, not from a constant here: the interface
+    # shows the same list, and if two copies diverge, a type name is valid in one
+    # place and undefined in another.
     kinds = core.hole_kinds(vision_cfg)
     unknown = set(kind_assignments.values()) - set(kinds)
     if unknown:
@@ -269,11 +272,12 @@ def _output_path(options: argparse.Namespace) -> Path:
     return core.output_path(options.name)
 
 
-# --- çekirdeğe köprü -----------------------------------------------------
+# --- bridge to the core ---------------------------------------------------
 #
-# Aşağıdaki üç sarmalayıcı çekirdeğin düz sözlük biçimindeki karşılığıdır.
-# Komut satırı bayrakları sözlük üretir (`_beyani_kur`); çekirdek ise tipli
-# `Beyan` ister. Dönüşümün tek yerde durması için köprü burada.
+# The three wrappers below are the plain dictionary counterparts of the core.
+# Command line flags produce a dictionary (`_build_declaration`), while the core
+# wants a typed `Declaration`. The bridge is here so the conversion lives in one
+# place.
 
 
 def _temporary_recipe(declaration: dict[str, Any]) -> dict[str, Any]:
@@ -304,8 +308,9 @@ def _collect_rounds(
 def _write_recipe(
     path: Path, recipe: dict, result: Any, declaration: dict, overwrite: bool = False
 ) -> None:
-    # `beyan` kullanılmıyor: başlıktaki bütün sayılar ölçümden gelir. İmzada
-    # duruyor çünkü çağıranların elinde zaten var ve çıkarmak onları bozar.
+    # `declaration` is not used: all numbers in the header come from the
+    # measurement. It stays in the signature because callers already have it and
+    # removing it would break them.
     core.write(path, recipe, result, overwrite=overwrite)
 
 
@@ -334,8 +339,8 @@ def _read_options(argv: Optional[list[str]]) -> argparse.Namespace:
         help="height of the screw head above the surface in metres",
     )
     parser.add_argument(
-        # Varsayılan ayardan gelir: arayüz de aynı değeri kullanıyor ve
-        # ayrışsalardı aynı parça iki yoldan farklı öğretilirdi.
+        # The default comes from settings: the interface uses the same value, and if
+        # they diverged the same part would be taught differently by two routes.
         "--default-kind",
         default=None,
         help="type of holes with no type assigned (default: vision.yaml)",

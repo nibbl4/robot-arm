@@ -78,9 +78,9 @@ class EventPage(Page):
 
         vertical.addWidget(self._empty_label, 1)
         vertical.addWidget(t, 1)
-        layout_math = QVBoxLayout(self)
-        layout_math.setContentsMargins(6, 6, 6, 6)
-        layout_math.addWidget(panel, 1)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(6, 6, 6, 6)
+        layout.addWidget(panel, 1)
         self._meta.setText("0 records")
 
     def add(self, row: view.EventRow) -> None:

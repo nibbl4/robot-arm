@@ -1,15 +1,14 @@
-"""Öğretme arayüzünün giriş noktası — operatörün çalıştırdığı tek komut.
+"""Entry point of the teaching interface: the only command the operator runs.
 
     .venv/bin/python app/teach_ui.py
 
-PROJE.md §2 madde 8'in kapatılmamış yarısı buradan kapanıyor: bugüne kadar
-yeni parça tanıtmak 12 bayraklı bir komut satırı yazmayı gerektiriyordu
-(§10). Bu betik hiçbir bayrak almaz ve almamalı — bayrak alsaydı kapatmaya
-çalıştığı sorunu yeniden üretirdi.
+This closes the open half of PROJE.md §2 item 8: until now introducing a new part
+required writing a command line with 12 flags (§10). This script takes no flags and
+should not: with flags it would recreate the problem it is meant to close.
 
-Pencerenin kendisi `ui/teaching_window.py`'de; burada yalnız ayarlar
-okunur ve QApplication kurulur. `app/panel.py`'nin kalıbı: uygulama betiği
-ince, mantık aşağıda.
+The window itself is in `ui/teaching_window.py`; here only the settings are read
+and the QApplication built. The pattern of `app/panel.py`: the application script
+is thin, the logic is below.
 """
 
 from __future__ import annotations
@@ -34,9 +33,9 @@ def main(argv: list[str] | None = None) -> int:
     vision_cfg = settings.load("vision.yaml")
     log.setup(settings.get(cell_cfg, "log"))
 
-    # PyBullet penceresi AÇILMAZ: ölçüm arka planda koşuyor ve macOS'ta iki
-    # ayrı pencere sistemi (Qt + PyBullet GUI) aynı süreçte olay döngüsü için
-    # yarışır. Operatörün göreceği tek pencere Qt'nin penceresidir.
+    # No PyBullet window is opened: the measurement runs in the background, and on
+    # macOS two window systems (Qt + PyBullet GUI) in the same process compete for the
+    # event loop. The only window the operator sees is the Qt one.
     cell_cfg["simulation"]["gui"] = False
     cell_cfg["simulation"]["real_time"] = False
 

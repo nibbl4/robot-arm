@@ -1,33 +1,37 @@
-"""FK/IK doğrulaması — PROJE.md §8 adım 2'yi sayıya çevirir.
+"""FK/IK verification: turns PROJE.md §8 step 2 into numbers.
 
-Sorulan soru: **erişilebilir olduğu bilinen** bir poz verildiğinde çözücü onu
-ne kadar tutturuyor, ne sıklıkla pes ediyor ve hangi duruşla cevap veriyor?
+The question: given a pose known to be reachable, how closely does the solver hit
+it, how often does it give up and with which posture does it answer?
 
-Yöntem, tur başına:
+Method, per round:
 
-1. Eklem limitleri içinde rastgele bir duruş üretilir.
-2. O duruşun TCP pozu ileri kinematikle hesaplanır — **hedef budur.**
-   Hedefin erişilebilir olduğu böylece garanti edilir. Rastgele kartezyen poz
-   üretmek çoğunlukla çalışma alanı dışına düşer; ölçülen şey çözücünün hatası
-   değil "hedef zaten erişilemezdi" olur.
-3. Ters kinematik o pozu çözer.
-4. Çözüm ileri kinematikle geri hesaplanır, hedefle karşılaştırılır.
+1. A random posture is drawn within the joint limits.
+2. The TCP pose of that posture is computed by forward kinematics: this is the
+   target. That guarantees the target is reachable. Drawing a random cartesian pose
+   mostly falls outside the workspace, and what is measured then is not the
+   solver's error but "the target was unreachable anyway".
+3. Inverse kinematics solves that pose.
+4. The solution is computed back with forward kinematics and compared with the
+   target.
 
-İki tohumlama ilkesi AYNI hedefler üzerinde ölçülür, çünkü çözücünün hatası
-tek bir sayı değildir — nereden başladığına bağlıdır:
+Two seeding policies are measured on the same targets, because the solver's error
+is not a single number: it depends on where it starts.
 
-- **uzak tohum:** kol başlangıç duruşundadır, hedefle ilgisi yoktur. Kolun
-  çalışma alanının öbür ucundaki bir poza ilk gidişidir; zor durum.
-- **yakın tohum:** kol hedef duruşun yakınındadır (ayardaki gürültü kadar).
-  İnce yaklaşma anıdır — §3'teki 0.073 mm'lik "kol bileşeni" buradan gelir.
+- far seed: the arm is in the start posture, unrelated to the target. This is the
+  first trip to a pose at the other end of the workspace; the hard case.
+- near seed: the arm is near the target posture (within the noise in settings). This
+  is the moment of fine approach; the 0.073 mm "arm component" of §3 comes from
+  here.
 
-Hedef duruşun kendisiyle tohumlamak ölçülmez: o, cevabı çözücüye söylemektir.
+Seeding with the target posture itself is not measured: that would be telling the
+solver the answer.
 
-BU SAYI SİMÜLASYONDANDIR. PyBullet çözücüsünün kendi tutarlılığını ölçer.
-Gerçek koldaki kinematik hata buradan çıkmaz — o, kalibre edilmiş uzuv
-uzunluklarıyla Faz 7'de ölçülür (PROJE.md §9). Buradaki sayı alt sınırdır.
+This number is from simulation. It measures the self consistency of the PyBullet
+solver. The kinematic error of the real arm does not come out of this; it is
+measured in phase 7 with calibrated link lengths (PROJE.md §9). The number here is
+a lower bound.
 
-Kol hareket etmez: bütün hesap kinematik ikiz üzerinde yapılır.
+The arm does not move: all computation is done on the kinematic twin.
 """
 
 from __future__ import annotations
@@ -51,25 +55,25 @@ from driver.base import DriverError, IKUnsolvable, Pose, RobotDriver  # noqa: E4
 
 _logger = logging.getLogger("app.measure_kinematics")
 
-# Tohumlama ilkelerinin adları. Rapor anahtarlarında da bunlar kullanılır.
+# Names of the seeding policies. The report keys use them too.
 FAR_SEED = "far_seed"
 NEAR_SEED = "near_seed"
 
-# Çalışma alanı kırılımında kaç kuşak olacağı. Kuşak SINIRLARI sabit değildir:
-# örneklenen yarıçapların dilimlerinden türetilir, böylece kuşaklar bu kola ve
-# bu limitlere göre kendiliğinden oluşur.
+# How many bands in the workspace breakdown. The band limits are not constants: they
+# are derived from quantiles of the sampled radii, so the bands form by themselves
+# for this arm and these limits.
 BAND_COUNT = 3
 
 
 class Strategy:
-    """Bir tohumlama ilkesinin biriktirilmiş sonuçları."""
+    """Accumulated results of one seeding policy."""
 
     def __init__(self, name: str) -> None:
         self.name = name
         self.position_errors_mm: list[float] = []
         self.orientation_errors_mrad: list[float] = []
         self.configuration_jumps_rad: list[float] = []
-        # Hedefin yarıçapı — kırılım için sapmalarla aynı sırada tutulur.
+        # Radius of the target, kept in the same order as the errors for the breakdown.
         self.radii_m: list[float] = []
         self.unsolved = 0
         self.trials = 0
@@ -106,16 +110,16 @@ class Strategy:
         return report
 
     def bands(self) -> list[dict[str, Any]]:
-        """Sapmayı hedefin yarıçapına göre kuşaklara böler.
+        """Splits the error into bands by target radius.
 
-        Tek ortalama, çözücünün nerede bozulduğunu gizler: çalışma alanının
-        sınırındaki birkaç kötü poz binlerce iyi pozun içinde kaybolur.
+        A single mean hides where the solver degrades: a few bad poses at the edge of
+        the workspace vanish among thousands of good ones.
         """
         if len(self.radii_m) < BAND_COUNT:
             return []
 
         ordered = sorted(self.radii_m)
-        # Kuşak sınırları örneklenen veriden gelir; kodda sabit mesafe yoktur.
+        # The band limits come from the sampled data; there are no constant distances in code.
         bounds = [
             ordered[len(ordered) * (order + 1) // BAND_COUNT - 1]
             for order in range(BAND_COUNT)
@@ -146,11 +150,11 @@ class Strategy:
 
 
 def _distribution(prefix: str, values: Sequence[float]) -> dict[str, float]:
-    """Ortalama / p95 / en kötü. Tek başına ortalama yanıltıcıdır."""
+    """Mean / p95 / worst. The mean alone is misleading."""
     if not values:
         return {}
     ordered = sorted(values)
-    # p95 için indeks: en az bir eleman kalacak biçimde kırpılır.
+    # Index for p95: clipped so that at least one element remains.
     p95_index = min(len(ordered) - 1, int(len(ordered) * 0.95))
     return {
         f"{prefix}_mean": round(statistics.fmean(ordered), 5),
@@ -162,7 +166,7 @@ def _distribution(prefix: str, values: Sequence[float]) -> dict[str, float]:
 def _random_configuration(
     limits: Sequence[tuple[float, float]], maker: random.Random
 ) -> list[float]:
-    """Eklem limitleri içinde düzgün dağılımlı rastgele duruş."""
+    """Random posture, uniform within the joint limits."""
     return [maker.uniform(lower, upper) for lower, upper in limits]
 
 
@@ -172,7 +176,7 @@ def _near_seed(
     noise_rad: float,
     maker: random.Random,
 ) -> list[float]:
-    """Hedef duruşun yakınındaki bir tohum. Limit dışına taşmaz."""
+    """A seed near the target posture. Does not leave the limits."""
     return [
         min(upper, max(lower, angle + maker.uniform(-noise_rad, noise_rad)))
         for angle, (lower, upper) in zip(configuration, limits)
@@ -180,17 +184,17 @@ def _near_seed(
 
 
 def _configuration_jump_rad(solution: Sequence[float], generated: Sequence[float]) -> float:
-    """Çözümün, hedefi üreten duruştan eklem başına en büyük farkı.
+    """Largest per joint difference of the solution from the posture that produced the target.
 
-    Hata DEĞİLDİR: aynı poza birden çok duruş çözüm olabilir ve çözücünün
-    başka bir duruş bulması yanlış değildir. Ama gerçek kolda önemlidir —
-    kol beklenmedik bir duruşa geçerek çevresine çarpabilir.
+    It is not an error: several postures can solve the same pose, and the solver
+    finding another one is not wrong. But it matters on the real arm, which could
+    move into an unexpected posture and hit its surroundings.
     """
     return max(abs(a - b) for a, b in zip(solution, generated))
 
 
 def _radius_m(pose: Pose) -> float:
-    """Robot tabanı ekseninden yatay uzaklık."""
+    """Horizontal distance from the robot base axis."""
     x, y, _ = pose.position_m
     return (x * x + y * y) ** 0.5
 
@@ -202,12 +206,12 @@ def _measure_round(
     seed: Sequence[float],
     strategy: Strategy,
 ) -> None:
-    """Tek hedefi tek tohumlama ilkesiyle çözer ve sonucu biriktirir."""
+    """Solves one target with one seeding policy and accumulates the result."""
     try:
         solution = arm.inverse_kinematics(target, seed_angles_rad=seed)
     except IKUnsolvable:
-        # Hedefin erişilebilir olduğu KESİN — onu bir duruştan ürettik.
-        # Buradaki her sayım çözücünün kendi başarısızlığıdır.
+        # The target is certainly reachable, we produced it from a posture. Every
+        # count here is the solver's own failure.
         strategy.record_unsolved()
         return
 
@@ -226,10 +230,10 @@ def perform_scan(
     round_count: int,
     random_seed: int,
 ) -> dict[str, Strategy]:
-    """Taramayı koşar ve ilke adına göre sonuçları döndürür.
+    """Runs the sweep and returns the results by policy name.
 
-    Testten de çağrılabilsin diye main()'den ayrıdır: aynı ölçüm hem araçta
-    hem regresyon testinde koşar, iki ayrı uygulama olmaz.
+    Separate from main() so that a test can call it too: the same measurement runs
+    in the tool and in the regression test, not two implementations.
     """
     limits = arm.joint_limits_rad()
     start_configuration = list(settings.get(robot_cfg, "robot.start_joint_angles_rad"))
@@ -242,7 +246,7 @@ def perform_scan(
         generated_configuration = _random_configuration(limits, maker)
         target = arm.forward_kinematics(generated_configuration)
 
-        # İki ilke AYNI hedef üzerinde ölçülür; aradaki fark yalnız tohumdur.
+        # Both policies are measured on the same target; only the seed differs.
         _measure_round(
             arm, target, generated_configuration, start_configuration, strategies[FAR_SEED]
         )
@@ -258,13 +262,13 @@ def perform_scan(
 
 
 def evaluate_thresholds(strategies: dict[str, Strategy], robot_cfg: dict[str, Any]) -> list[str]:
-    """Eşiği aşan ölçüleri döndürür. Boş liste = geçti.
+    """Returns the measures exceeding the threshold. An empty list means passed.
 
-    Eşikler ilke başına ayrıdır: uzak ve yakın tohumun çözümsüz oranları
-    beş kat farklıdır, ortak bir eşik ikisinden birini işe yaramaz kılar.
+    Thresholds are separate per policy: the unsolved rates of far and near seed
+    differ fivefold, and a shared threshold would make one of them useless.
 
-    Eşik tanımlı değilse ölçüm yine raporlanır ve geçmiş sayılır — eşikler
-    ilk kez ÖLÇTÜKTEN sonra yazılır.
+    If no threshold is defined the measurement is still reported and counts as
+    passed: thresholds are written after measuring for the first time.
     """
     thresholds = settings.if_present(robot_cfg, "ik.verification.thresholds", None)
     if not thresholds:
@@ -311,7 +315,7 @@ def main() -> int:
     cell_cfg = settings.load("cell.yaml")
     log.setup(settings.get(cell_cfg, "log"))
 
-    # Ölçüm penceresiz ve gerçek zamansız koşar; kol zaten hiç hareket etmiyor.
+    # The measurement runs without window or real time; the arm never moves anyway.
     cell_cfg["simulation"]["gui"] = False
     cell_cfg["simulation"]["real_time"] = False
 

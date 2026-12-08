@@ -90,10 +90,10 @@ def test_reach_is_an_output(design_cfg: dict, derived: dict) -> None:
     # Erişim, tasarımın erişim bandı kuralını da sağlamalı: hiçbir hedef
     # omuzdan iki uzuv boyunun ust_oran'ından uzakta olamaz.
     band = settings.get(design_cfg, "design.reach_band")
-    layout_math = derived["placement"]
-    usage = layout_math["farthest_m"] / layout_math["two_links_m"]
+    placement = derived["placement"]
+    usage = placement["farthest_m"] / placement["two_links_m"]
     assert usage <= float(settings.get(band, "upper_ratio")) + 1e-9
-    assert layout_math["nearest_m"] / layout_math["two_links_m"] >= float(
+    assert placement["nearest_m"] / placement["two_links_m"] >= float(
         settings.get(band, "lower_ratio")
     ) - 1e-9
 

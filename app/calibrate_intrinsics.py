@@ -1,22 +1,22 @@
-"""Kameranın iç parametre kalibrasyonu — PROJE.md §9, kalibrasyonun 3. işi.
+"""Intrinsic calibration of the camera: PROJE.md §9, the third calibration job.
 
-Kol, satranç tahtasını birçok poz ve eğimden görür; her karede iç köşeler
-bulunur ve cv2.calibrateCamera odak uzaklığını, asal noktayı ve **distorsiyon
-katsayılarını** çözer. Çıktı `config/calib/camera_intrinsics.yaml` dosyasıdır.
+The arm views a chessboard from many poses and tilts; the inner corners are found
+in each frame, and cv2.calibrateCamera solves the focal length, principal point
+and distortion coefficients. The output is `config/calib/camera_intrinsics.yaml`.
 
-NEDEN ŞİMDİ, DONANIM YOKKEN: bu aracın doğru olup olmadığı simülasyonda
-ispatlanabilir. Sanal kameranın gerçek iç parametreleri ayar dosyasındaki
-görüş açısından türetilir ve TAM OLARAK bilinir; kalibrasyonun geri kazandığı
-değer onunla karşılaştırılır. Gerçek kamera geldiğinde kodun sınanmış olması,
-"kalibrasyon mu yanlış, mercek mi kötü" sorusunu ortadan kaldırır.
+Why now, with no hardware: whether this tool is right can be proven in simulation.
+The true intrinsics of the virtual camera are derived from the field of view in
+settings and are known exactly; the value the calibration recovers is compared
+with them. Having the code tested when the real camera arrives removes the question
+"is the calibration wrong or the lens bad".
 
-Simülasyonda distorsiyon sıfırdır, dolayısıyla geri kazanılan katsayıların da
-sıfıra yakın çıkması beklenir. Bu bir zayıflık değil kontroldür: araç, olmayan
-bir bozulmayı uydurmamalıdır.
+In simulation the distortion is zero, so the recovered coefficients are expected
+to be near zero too. That is a check, not a weakness: the tool must not invent a
+distortion that is not there.
 
-POZ ÇEŞİTLİLİĞİ KRİTİKTİR. Kalibrasyon kötü şartlanmış bir problemdir: bütün
-kareler aynı mesafeden ve dik alınırsa odak uzaklığı ile mesafe birbirine
-karışır ve çözüm ayrışmaz. Bu yüzden hem yükseklik hem eğim değiştirilir.
+Variety of poses is critical. Calibration is an ill conditioned problem: if all
+frames are taken from the same distance and head on, focal length and distance get
+mixed up and the solution does not separate. So both height and tilt are varied.
 """
 
 from __future__ import annotations
@@ -45,9 +45,9 @@ from kinematics import frames  # noqa: E402
 
 _logger = logging.getLogger("app.calibrate_intrinsics")
 
-# Alt piksel iyileştirmesinin arama penceresi ve durma ölçütü. Köşe konumu
-# kalibrasyonun ham verisidir; tam sayı piksele yuvarlanmış köşelerle
-# yapılan kalibrasyon sistematik olarak yanlıştır.
+# Search window and stopping criterion of the subpixel refinement. Corner positions
+# are the raw data of calibration; calibrating with corners rounded to whole pixels
+# is systematically wrong.
 _SUBPIXEL_WINDOW = (5, 5)
 _SUBPIXEL_CRITERIA = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 30, 0.001)
 
@@ -62,45 +62,44 @@ def _ry(angle: float) -> np.ndarray:
     return np.array([[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]])
 
 
-# Flanştaki sabit Rz(pi). kinematics/analytic.py'deki _FLANS_DONMESI ile AYNI
-# olmak zorundadır: buradaki poz üretimi kolun kinematiğini taklit ediyor.
+# The fixed Rz(pi) at the flange. It must be the same as _FLANGE_ROTATION in
+# kinematics/analytic.py: the pose generation here imitates the arm's kinematics.
 _FLANGE_ROTATION = _rz(math.pi)
 
 
 def wrist_turn_rad(
     board_center_in_base: np.ndarray, camera_offset_m: np.ndarray, q1_rad: float
 ) -> Optional[float]:
-    """5 eksenin kısıtını sağlayan bilek dönüşü (q5); yoksa None.
+    """Wrist turn (q5) satisfying the constraint of 5 axes; None if there is none.
 
-    KISITIN KENDİSİ. Alet ekseni daima kol düzleminin içindedir (J1'in
-    belirlediği düşey düzlem) ve FLANŞ da o düzlemde durmak zorundadır
-    (kinematics/analytic.py, "5 EKSENİN YAPISAL SINIRI"). Kamera flanşın
-    YANINA monte olduğu için — ofset [0.07, 0, 0] — kameranın tahtaya
-    bakması ile flanşın düzlemde kalması BİRBİRİNE BAĞLI iki şart değil,
-    tek bir denklemdir:
+    The constraint itself. The tool axis is always inside the arm plane (the vertical
+    plane set by J1), and the flange has to lie in that plane too (the structural limit
+    of 5 axes, kinematics/analytic.py). Because the camera is mounted beside the
+    flange, offset [0.07, 0, 0], the camera looking at the board and the flange staying
+    in the plane are not two separate conditions but a single equation:
 
         -Cx*sin(q1) + Cy*cos(q1) = -ox*sin(q5) - oy*cos(q5)
 
-    Sol taraf tahta merkezinin kol düzlemine olan dik uzaklığı, sağ taraf
-    kamera braketinin aynı yöndeki bileşeni. Bilek dönüşü braketi düzleme
-    geri getirir; getiremiyorsa (|sol| > braket yarıçapı) O AZİMUTTA ÇÖZÜM
-    YOKTUR ve bu bir arıza değil, kolun tanımıdır.
+    The left side is the perpendicular distance of the board centre from the arm plane,
+    the right side the component of the camera bracket in the same direction. The
+    wrist turn brings the bracket back to the plane; if it cannot (|left| > bracket
+    radius), there is no solution at that azimuth, which is not a fault but the
+    definition of the arm.
 
-    Bu geometri ile q1 ancak +-22.6 derece arasında çözülebiliyor
-    (ölçüldü: 0.182 m tahta uzaklığı, 0.07 m braket yarıçapı,
-    asin(0.07/0.182) = 22.6 derece). Eski araç bu kısıtı hiç bilmiyordu:
-    kamerayı tahtaya bakan rastgele bir küre parçası üzerine koyuyor ve
-    rolü keyfi bırakıyordu. 7 eksenli KUKA iiwa'da işe yarıyordu; kendi
-    kolumuzda 24 pozun 24'ü de erişilemez çıktı ve kalibrasyon SIFIR kare
-    topladı.
+    With this geometry q1 can only be solved within ±22.6 degrees (measured: board
+    distance 0.182 m, bracket radius 0.07 m, asin(0.07/0.182) = 22.6 degrees). The old
+    tool did not know this constraint at all: it put the camera on a random patch of a
+    sphere looking at the board and left the roll free. It worked on the 7 axis KUKA
+    iiwa; on our own arm 24 of 24 poses were unreachable and the calibration collected
+    zero frames.
 
-    İki dal vardır (asin'in iki çözümü); tohuma en yakın olan seçilir ki
-    bilek aralığının ortasında kalsın.
+    There are two branches (the two solutions of asin); the one closest to the seed is
+    chosen so that the wrist stays in the middle of its range.
     """
     radius = float(np.hypot(camera_offset_m[0], camera_offset_m[1]))
     if radius < 1e-12:
-        # Kamera alet ekseninin üstünde: kısıt kendiliğinden sağlanır ama
-        # ancak tahta da düzlemdeyse. Bu montaj bugün kullanılmıyor.
+        # Camera on the tool axis: the constraint holds by itself, but only if the
+        # board is in the plane too. This mounting is not used today.
         return 0.0
 
     left_side = -float(board_center_in_base[0]) * math.sin(q1_rad) + float(
@@ -120,25 +119,25 @@ def camera_poses(
     board_pose_in_world: Pose,
     cell_cfg: dict[str, Any],
 ) -> list[Pose]:
-    """Tahtaya bakan, KOLUN ULAŞABİLECEĞİ kalibrasyon pozları (dünya çerçevesi).
+    """Calibration poses looking at the board that the arm can reach (world frame).
 
-    Kalibrasyon kötü şartlanmış bir problemdir: bütün kareler aynı mesafeden
-    ve dik alınırsa odak uzaklığı ile mesafe birbirine karışır ve çözüm
-    ayrışmaz. Bu yüzden hem mesafe hem eğim hem de azimut değiştirilir.
+    Calibration is an ill conditioned problem: with all frames from one distance and
+    head on, focal length and distance get mixed up and the solution does not
+    separate. So distance, tilt and azimuth are all varied.
 
-    POZLAR 5 EKSENİN KISITINA GÖRE KURULUR, sonradan elenmez. Üç serbest
-    parametre kolun kendi parametreleridir:
+    The poses are built according to the 5 axis constraint rather than filtered later.
+    The three free parameters are the arm's own:
 
-        q1     kol düzleminin azimutu   (azimuth_range_rad)
-        egim   alet ekseninin düşeyden sapması — aralığı MESAFEYE
-               bağlıdır (near_tilt_range_rad / _uzak_rad)
-        h      kameranın tahtaya uzaklığı (height_range_m)
+        q1      azimuth of the arm plane      (azimuth_range_rad)
+        tilt    tool axis away from vertical; its range depends on the distance
+                (near_tilt_range_rad / far_tilt_range_rad)
+        h       distance of the camera from the board (height_range_m)
 
-    Bilek dönüşü q5 SERBEST DEĞİLDİR; kısıttan çözülür (bilek_donusu_rad).
-    Çözülemeyen azimutlar atlanır ve sayılır — sessizce yutulmaz.
+    The wrist turn q5 is not free; it is solved from the constraint (wrist_turn_rad).
+    Azimuths that cannot be solved are skipped and counted, not swallowed silently.
 
-    Dönen poz KAMERANIN pozudur, kolun değil; kola verilecek TCP hedefine
-    çeviren yer _uc_pozu_tabanda'dır.
+    The returned pose is that of the camera, not the arm; `_tip_pose_in_base` turns it
+    into the TCP target given to the arm.
     """
     pose_cfg = settings.get(calib_cfg, "poses")
     count = int(settings.get(pose_cfg, "count"))
@@ -160,15 +159,15 @@ def camera_poses(
     poses: list[Pose] = []
     out_of_bounds = 0
     for order in range(count):
-        # Mesafe ve eğim DÜZENLİ taranır (bütün aralığın kapsandığı garanti
-        # olsun), azimut RASTGELE seçilir (pozlar tek bir düzlemde
-        # hizalanmasın). Eski araçtaki bölüşümün aynısı; değişen yalnız
-        # rastgele bırakılan eksenin hangisi olduğu.
+        # Distance and tilt are swept regularly (so the whole range is guaranteed to
+        # be covered), azimuth is chosen at random (so that poses do not line up in
+        # one plane). The same division as in the old tool; only which axis is left
+        # random changed.
         margin = order / max(1, count - 1)
         height = float(height_low + margin * (height_high - height_low))
-        # EĞİM ARALIĞI MESAFEYE BAĞLIDIR — dikdörtgen bir tarama kolun
-        # erişebildiği bölgeye sığmıyor. Ayrıntı ve harita: config/cell.yaml,
-        # kalibrasyon.ic.pozlar.
+        # The tilt range depends on the distance: a rectangular sweep does not fit
+        # into the region the arm can reach. Details and map: config/cell.yaml,
+        # calibration.intrinsics.poses.
         tilt_low = float(near_tilt[0] + margin * (far_tilt[0] - near_tilt[0]))
         tilt_high = float(near_tilt[1] + margin * (far_tilt[1] - near_tilt[1]))
         slope = float(tilt_low + (tilt_high - tilt_low) * ((order % 4) / 3.0))
@@ -179,8 +178,8 @@ def camera_poses(
             out_of_bounds += 1
             continue
 
-        # t4 = alet ekseninin toplam eğimi. pi = dik aşağı; egim kadar
-        # geri alınca kamera tahtaya eğik bakar.
+        # t4 = total tilt of the tool axis. pi = straight down; taking back by the
+        # tilt makes the camera look at the board at an angle.
         t4 = math.pi - slope
         rotation_matrix = _rz(q1) @ _ry(t4) @ _rz(q5) @ _FLANGE_ROTATION
         view_direction = rotation_matrix[:, 2]
@@ -202,20 +201,21 @@ def camera_poses(
 def _tip_pose_in_base(
     camera_pose_in_world: Pose, cell_cfg: dict[str, Any]
 ) -> Pose:
-    """İstenen kamera pozunu, kola verilebilecek TCP pozuna çevirir.
+    """Turns the desired camera pose into the TCP pose to give to the arm.
 
-    ZİNCİR ÜÇ HALKADIR ve ortadaki bir süre eksikti (2026-09-05'te bulundu):
+    The chain has three links, and the middle one was missing for a while (found
+    2026-09-05):
 
-        kamera = FLANŞ * kamera_ofseti      (braket flanşa cıvatalı)
-        TCP    = FLANŞ * alet_ofseti        (alet flanşa takılı)
+        camera = flange * camera_offset     (bracket bolted to the flange)
+        TCP    = flange * tool_offset       (tool mounted on the flange)
 
-    yani  TCP = kamera * kamera_ofseti^-1 * alet_ofseti.
+    so TCP = camera * camera_offset^-1 * tool_offset.
 
-    Ofset anahtarı `offset_in_flange_frame` adını Faz 8'de aldı — o güne
-    kadar TCP'ye göreydi. Bu araç yeni adı okuyor ama eski zinciri
-    kuruyordu: kameradan flanşa iniyor, sonucu TCP hedefiymiş gibi kola
-    veriyordu. Fark tam olarak alet boyudur (60 mm) ve hiçbir yerde hata
-    vermez — kamera sessizce 60 mm yanlış yerden bakar.
+    The offset key got the name `offset_in_flange_frame` in phase 8; until then it was
+    relative to the TCP. This tool read the new name but built the old chain: it went
+    from camera to flange and gave the result to the arm as if it were the TCP target.
+    The difference is exactly the tool length (60 mm), and nothing raises an error:
+    the camera silently looks from 60 mm off.
     """
     camera_offset = _pose_from_settings(
         settings.get(cell_cfg, "camera.on_tip.offset_in_flange_frame")
@@ -237,15 +237,15 @@ def _collect_corners(
     cell_cfg: dict[str, Any],
     poses: list[Pose],
 ) -> tuple[list[np.ndarray], list[np.ndarray], list[Pose], tuple[int, int]]:
-    """Her poza gidip kareyi alır, iç köşeleri ve FLANŞ POZUNU kaydeder.
+    """Goes to each pose, grabs the frame and records inner corners and the flange pose.
 
-    Flanş pozu iç parametre kalibrasyonu için gereksizdir ama el-göz
-    kalibrasyonunun ham verisidir; iki araç aynı taramayı iki kez
-    koşmasın diye burada toplanır.
+    The flange pose is not needed for intrinsic calibration but is the raw data of
+    hand-eye calibration; it is collected here so the two tools do not run the same
+    scan twice.
 
-    Erişilemeyen ya da tahtanın görünmediği pozlar sessizce atlanmaz —
-    sayılır ve raporlanır. Kalibrasyonun kaç kareye dayandığı, sonucun
-    ne kadar güvenilir olduğunun ilk göstergesidir.
+    Poses that cannot be reached or where the board is not visible are not skipped
+    silently; they are counted and reported. How many frames the calibration rests on
+    is the first indicator of how reliable the result is.
     """
     inner_corners = target.inner_corners()
     object_template = target.object_points()
@@ -266,15 +266,15 @@ def _collect_corners(
         while not arm.is_done():
             pass
 
-        # Poz ve görüntü aynı andan alınır; kol sükûnete erdiği için
-        # aralarında kayma yoktur.
+        # Pose and image are taken at the same moment; since the arm has settled
+        # there is no drift between them.
         #
-        # KAYDEDİLEN FLANŞTIR, TCP DEĞİL. Kamera braketi flanşa cıvatalıdır
-        # (driver/base.py, RobotDurumu). El-göz çözücüsü bu zincirden
-        # kameranın ÇÖZÜCÜYE VERİLEN çerçevedeki pozunu çıkarır; TCP
-        # verilseydi sonuç kameranın TCP'ye göre pozu olurdu ve
-        # cell.yaml'daki flanş çerçevesindeki tasarım değeriyle
-        # karşılaştırılamazdı — aradaki fark alet boyudur (60 mm).
+        # What is recorded is the flange, not the TCP. The camera bracket is
+        # bolted to the flange (RobotState in driver/base.py). The hand-eye solver
+        # extracts from this chain the camera pose in the frame given to it; with
+        # the TCP, the result would be the camera relative to the TCP and could
+        # not be compared with the design value in the flange frame in cell.yaml,
+        # the difference being the tool length (60 mm).
         state = arm.get_state()
         gray = cv2.cvtColor(camera.capture_frame().color, cv2.COLOR_BGR2GRAY)
         resolution = (gray.shape[1], gray.shape[0])
@@ -298,10 +298,10 @@ def _collect_corners(
         not_visible=not_visible,
     )
     if resolution is None:
-        # Hiçbir poza gidilemedi: çözünürlük ayardan okunur. Eskiden burada
-        # son karenin boyutuna bakılıyordu ve tek kare bile alınamayınca
-        # UnboundLocalError ile patlıyordu — asıl arıza (hiçbir poz
-        # erişilemiyor) yukarıdaki logda yazılıyken.
+        # No pose could be reached: the resolution is read from settings. This
+        # used to look at the size of the last frame and crashed with
+        # UnboundLocalError when not even one frame was taken, while the real
+        # fault (no pose reachable) was written in the log above.
         resolution = (
             int(settings.get(cell_cfg, "camera.resolution.width")),
             int(settings.get(cell_cfg, "camera.resolution.height")),
@@ -315,11 +315,11 @@ def perform_scan(
     target,
     cell_cfg: dict[str, Any],
 ) -> tuple[list[np.ndarray], list[np.ndarray], list[Pose], tuple[int, int]]:
-    """Tahtayı koyar, pozları dolaşır ve ham veriyi toplar.
+    """Places the board, visits the poses and collects the raw data.
 
-    Çözmeden AYRI durur: iç parametre ve el-göz kalibrasyonları aynı taramayı
-    kullanır. Testlerde bir kez koşulup iki çözüme birden verilir; aksi hâlde
-    test takımı aynı 24 pozu iki kez dolaşırdı.
+    Separate from solving: intrinsic and hand-eye calibration use the same scan. In
+    tests it runs once and feeds both solutions; otherwise the suite would visit the
+    same 24 poses twice.
     """
     calib_cfg = settings.get(cell_cfg, "calibration.intrinsics")
     board_pose = _pose_from_settings(settings.get(calib_cfg, "pose_in_world"))
@@ -337,15 +337,16 @@ def calibrate(
     cell_cfg: dict[str, Any],
     collected: Optional[tuple] = None,
 ) -> Optional[dict[str, Any]]:
-    """İç parametreleri çözer. Yeterli kare yoksa None.
+    """Solves the intrinsics. None if there are not enough frames.
 
-    toplanan verilirse tarama tekrarlanmaz — tarama_yap()'ın çıktısı beklenir.
+    If `collected` is given, the scan is not repeated; the output of `perform_scan()`
+    is expected.
     """
     calib_cfg = settings.get(cell_cfg, "calibration.intrinsics")
     obj, image, _, resolution = collected or perform_scan(arm, camera, target, cell_cfg)
 
-    # Beş kare altında çözüm sayısal olarak anlamsızdır: dokuz bilinmeyen
-    # (fx, fy, cx, cy, beş distorsiyon) ve kare başına altı serbestlik.
+    # Below five frames the solution is numerically meaningless: nine unknowns
+    # (fx, fy, cx, cy, five distortion) and six degrees of freedom per frame.
     if len(obj) < 5:
         log.error(_logger, "calibration_not_possible", frame=len(obj), minimum_value=5)
         return None
@@ -367,11 +368,11 @@ def calibrate(
 
 
 def _model_flags(calib_cfg: dict[str, Any]) -> int:
-    """Distorsiyon modelinin hangi terimlerinin serbest olduğunu ayardan okur.
+    """Reads from settings which terms of the distortion model are free.
 
-    Serbestlik fazlaysa çözücü köşe gürültüsünü distorsiyon sanıp emer:
-    ölçüldü, k3 serbestken simülasyonda (gerçek distorsiyon sıfır) |k|max
-    0.29 çıkıyor, k3 sabitken 0.028.
+    With too much freedom the solver absorbs corner noise as distortion: measured, with
+    k3 free, in simulation (true distortion zero) |k|max comes out 0.29, with k3 fixed
+    0.028.
     """
     model = settings.if_present(calib_cfg, "model", {}) or {}
     flags_value = 0
@@ -383,10 +384,10 @@ def _model_flags(calib_cfg: dict[str, Any]) -> int:
 
 
 def compare_with_truth(result: dict[str, Any], camera: Camera) -> dict[str, float]:
-    """Geri kazanılan değerleri simülasyonun bildiği gerçekle karşılaştırır.
+    """Compares the recovered values with the truth the simulation knows.
 
-    Yalnız simülasyonda anlamlıdır; gerçek kamerada karşılaştırılacak bir
-    doğru yoktur — orada güven ölçütü artık hatasıdır.
+    Only meaningful in simulation; with a real camera there is no truth to compare
+    with, and the confidence measure is the residual error.
     """
     actual = camera.intrinsics_of()
     return {
@@ -401,11 +402,11 @@ def compare_with_truth(result: dict[str, Any], camera: Camera) -> dict[str, floa
 def evaluate_thresholds(
     result: dict[str, Any], camera: Camera, cell_cfg: dict[str, Any]
 ) -> list[str]:
-    """Eşiği aşan ölçüleri döndürür. Boş liste = geçti.
+    """Returns the measures exceeding the threshold. An empty list means passed.
 
-    Simülasyonda kalibrasyonun DOĞRULUĞU sınanabilir çünkü gerçek değerler
-    biliniyor. Gerçek kamerada karşılaştırılacak bir doğru yoktur; orada
-    yalnız artık hata ve kare sayısı anlamlıdır.
+    In simulation the correctness of calibration can be tested because the true values
+    are known. With a real camera there is no truth to compare with; there only the
+    residual error and the frame count are meaningful.
     """
     thresholds = settings.if_present(cell_cfg, "calibration.intrinsics.thresholds", None)
     if not thresholds:
@@ -424,8 +425,8 @@ def evaluate_thresholds(
          float(settings.get(thresholds, "max_principal_point_error_px"))),
         ("cy_error_px", comparison["cy_error_px"],
          float(settings.get(thresholds, "max_principal_point_error_px"))),
-        # Simülasyonda gerçek distorsiyon sıfır; buradaki her katsayı
-        # çözücünün gürültüden uydurduğu kadardır.
+        # In simulation the true distortion is zero; every coefficient here is what
+        # the solver made up from noise.
         ("phantom_distortion", comparison["max_distortion"],
          float(settings.get(thresholds, "max_phantom_distortion"))),
         ("residual_px", result["residual_px"],

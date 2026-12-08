@@ -1,29 +1,30 @@
-"""Operatör ekranının ÇİZİMİ — PROJE.md §2 madde 7.
+"""Drawing of the operator screen: PROJE.md §2 item 7.
 
-    "Ekranda gösterir: bulunan delik sayısı, işlenen, atlanan ve sebebi,
-     ortalama sapma, çevrim süresi."
+    The screen shows: number of holes found, processed, skipped and why, mean
+    error, cycle time.
 
-Solda kameranın gördüğü kare ve üstüne çizilmiş tespitler, sağda sayılar.
+On the left the frame the camera saw with the detections drawn on it, on the right
+the numbers.
 
-**BU DOSYA BİR BETİK DEĞİL, BİR MODÜLDÜR** (Faz 11). Eskiden kendi `main()`'i
-vardı ve çevrimi kendisi koşuyordu; operatörün tek kapısı `app/panel.py`
-olunca çizim ile akış ayrıldı. Ayrımın kazancı panel değil TEST edilebilirlik:
-buradaki her fonksiyon saf — sonuç nesnesi alır, dizi döndürür; pencere
-açmaz, kola komut vermez.
+This file is not a script but a module (phase 11). It used to have its own `main()`
+and run the cycle itself; once the operator's single door became `app/panel.py`,
+drawing and flow were separated. The gain of the split is not for the panel but for
+testability: every function here is pure, takes a result object and returns an
+array; it opens no window and commands no arm.
 
-Ekrandaki sapma komutlanan hedef ile ucun fiilen vardığı yer arasındaki
-farktır (kol bileşeni) ve gerçek kolda da eklem geri beslemesiyle elde edilir.
-GERÇEK delik konumlarından hesaplanan toplam sapma burada YOKTUR ve olamaz:
-o sayı sim/scene.py'den gelir, gerçek hücrede karşılığı yoktur
-(app/scenario.py onu ölçer, ekran değil).
+The error on the screen is the difference between the commanded target and where
+the tip actually arrived (arm component), and on the real arm it is obtained from
+joint feedback too. The total error computed from the true hole positions is not
+here and cannot be: that number comes from sim/scene.py and has no counterpart in a
+real cell (app/scenario.py measures it, not the screen).
 
-DOSYA ADI NEDEN `operator.py` DEĞİL: bir betik doğrudan çalıştırıldığında
-kendi klasörü `sys.path`'in BAŞINA geçer; `app/operator.py` o an standart
-kütüphanenin `operator` modülünü gölgeler ve yorumlayıcı daha `argparse`
-yüklenirken çöker (`re` → `enum` → `operator` zinciri). Bu dosya artık betik
-olmasa da adı korundu: `app/panel.py` onu içe aktarıyor ve panel bir betik.
-Ayar dosyasındaki bölüm adı `operator` olarak kaldı, çünkü orada böyle bir
-çakışma yok ve PROJE.md §2'nin dili odur.
+Why the file is not named `operator.py`: when a script is run directly its own
+folder goes to the front of `sys.path`; `app/operator.py` would then shadow the
+standard library module `operator` and the interpreter would crash while loading
+`argparse` (the `re` → `enum` → `operator` chain). The file is no longer a script
+but kept its name: `app/panel.py` imports it and the panel is a script. The section
+name in the settings file stayed `operator`, since there is no such clash there and
+it is the language of PROJE.md §2.
 """
 
 
@@ -41,7 +42,7 @@ from skills.targets import REASON_NOT_FOUND, hole_pose  # noqa: E402
 from vision import drawing  # noqa: E402
 from vision.detector import STATE_EMPTY  # noqa: E402
 
-# --- ekran ---------------------------------------------------------------
+# --- screen ---------------------------------------------------------------
 
 
 def draw_screen(
@@ -54,12 +55,11 @@ def draw_screen(
     round_count: int,
     extra_lines: Optional[list[tuple[str, str]]] = None,
 ):
-    """Görüntü + panel. Kare yoksa None döner (tarama poza hiç gidemedi).
+    """Image + panel. Returns None if there is no frame (the scan never reached its pose).
 
-    `ek_satirlar` panelin BAŞINA konur ve pratikte durum makinesini taşır
-    (app/panel.py). En üstte durması bilinçli: §4'ün istediği "durum
-    makinesini göster" maddesi, operatörün gözünün ilk gittiği yerde
-    olmadıkça karşılanmış sayılmaz.
+    `extra_lines` go at the top of the panel and in practice carry the state machine
+    (app/panel.py). Being at the very top is deliberate: the §4 requirement to show
+    the state machine is not met unless it is where the operator's eye goes first.
     """
     scan = scan_to_show(outcome)
     view = draw_frame(scan, model, intrinsics_of, operator_cfg)
@@ -70,9 +70,10 @@ def draw_screen(
     if lines:
         lines.append(("", ""))
     lines += panel_lines(summary, scan, round_number, round_count)
-    # Panel satır sayısına göre BÜYÜR, satır gizlemez. Görüntü yüksekliğine
-    # sabitlenseydi taşan satırlar düşerdi ve düşen ilk şey uyarılar olurdu
-    # (listenin sonundalar). yan_yana kısa olan tuvali altta doldurur.
+    # The panel grows with the number of lines and hides none. If it were fixed to
+    # the image height, overflowing lines would be dropped and the first to go
+    # would be the warnings (they are at the end of the list). side_by_side pads
+    # the shorter canvas at the bottom.
     panel = drawing.draw_panel(
         max(view.shape[0], drawing.needed_height(lines, operator_cfg, model.name)),
         lines, operator_cfg, title_text=model.name,
@@ -81,12 +82,13 @@ def draw_screen(
 
 
 def scan_to_show(outcome: cycle.RoundResult) -> Any:
-    """Operatöre gösterilecek tarama: turu bozan, o yoksa en son başarılı olan.
+    """The scan to show the operator: the one that broke the round, else the last successful one.
 
-    Bir SATIR ama bir KARAR, ve ayrı durmasının sebebi ikinci bir tüketicisi
-    olması (`ui/cell_process.py`): çevrim ayrı süreçte koşarken kare orada
-    çizilir, çünkü pencere o süreçte yoktur. İki yerde ayrı yazılsaydı
-    pencerenin gösterdiği kare ile çocuğun çizdiği kare sessizce ayrışabilirdi.
+    One line but a decision, and it stands apart because it has a second consumer
+    (`ui/cell_process.py`): while the cycle runs in a separate process the frame is
+    drawn there, since the window is not in that process. Written separately in two
+    places, the frame the window shows and the one the child draws could silently
+    diverge.
     """
     last = outcome.last_record()
     return outcome.failed_scan or (last.scan if last is not None else None)
@@ -95,20 +97,20 @@ def scan_to_show(outcome: cycle.RoundResult) -> Any:
 def draw_frame(
     scan: Any, model: Any, intrinsics_of: Any, operator_cfg: dict
 ):
-    """Tarama karesine tespitleri çizer. Kare yoksa None döner.
+    """Draws the detections onto the scan frame. Returns None if there is no frame.
 
-    Kare yokluğu OLAĞAN bir durumdur: kol tarama pozuna hiç gidemediğinde
-    (sürücü hatası ya da operatörün o anda durdurması) tarama kare almadan
-    biter. Çağıran o zaman yalnız panel çizer.
+    Having no frame is an ordinary case: when the arm never reached the scan pose
+    (driver error, or the operator stopping it right then) the scan ends without a
+    frame. The caller then draws the panel only.
     """
     if scan is None or scan.frame is None or scan.camera_pose_in_world is None:
         return None
     return drawing.draw_marks(
         scan.frame.color,
         intrinsics_of,
-        # Poz, kareyle AYNI ANDA alınmış olandır (skills/scan.py'deki
-        # kural). Kameraya şimdi sorulsaydı kol çoktan başka yerde olurdu ve
-        # bütün işaretler kayardı.
+        # The pose is the one taken at the same moment as the frame (the rule in
+        # skills/scan.py). If the camera were asked now, the arm would already be
+        # elsewhere and all the marks would shift.
         scan.camera_pose_in_world,
         marks(scan, model),
         operator_cfg,
@@ -116,10 +118,10 @@ def draw_frame(
 
 
 def marks(scan: Any, model: Any) -> list[drawing.Mark]:
-    """Tarama sonucunu çizilecek işaretlere çevirir.
+    """Turns the scan result into marks to draw.
 
-    Çeviri UYGULAMA katmanında yapılır: vision/drawing.py yetenek tiplerini
-    tanımaz, yetenek katmanı da cv2 bilmez. Aradaki köprü burasıdır.
+    The translation is done in the application layer: vision/drawing.py does not
+    know skill types, and the skill layer does not know cv2. This is the bridge.
     """
     marks: list[drawing.Mark] = []
     pose_fit = scan.pose_fit
@@ -135,8 +137,8 @@ def marks(scan: Any, model: Any) -> list[drawing.Mark]:
     top_surface_z = model.body_size_m[2] / 2.0
 
     for skipped in scan.skipped_items:
-        # Bulunamayan delik görüntüde yok; yeri modelden hesaplanır ve
-        # "baktık, göremedik" anlamında çarpıyla çizilir.
+        # A hole that was not found is not in the image; its place is computed from
+        # the model and drawn with a cross meaning "we looked and did not see it".
         matched = pose_fit.hole(skipped.model_name)
         if skipped.reason == REASON_NOT_FOUND or matched is None:
             position = hole_pose(
@@ -162,23 +164,24 @@ def marks(scan: Any, model: Any) -> list[drawing.Mark]:
 def panel_lines(
     summary: summary_module.OperatorSummary, scan: Any, round_number: int, round_count: int
 ) -> list[tuple[str, str]]:
-    """§2 madde 7'nin istediği sayılar, artı kalite göstergeleri.
+    """The numbers §2 item 7 asks for, plus the quality indicators.
 
-    Etiketi '!' ile başlayan satır uyarı rengiyle çizilir — operatörün gözü
-    ilk oraya gitsin.
+    A line whose label starts with '!' is drawn in the warning colour, so that the
+    operator's eye goes there first.
     """
-    # TARAMA SATIRI `tarama` YOKKEN DE ÇİZİLİR — ölçülmüş bir çökmenin
-    # düzeltmesi (2026-10-22). `app/panel.py:_yalniz_panel` buraya bilerek
-    # `None` geçiyor (kare üretilemediğinde panel YİNE çizilsin diye, oranın
-    # yorumu bunu söylüyor) ama bu satır tarama pozunu koşulsuz okuyordu:
+    # The scan line is drawn without a `scan` too: the fix of a measured crash
+    # (2026-10-22). `app/panel.py:_panel_only` passes `None` here on purpose (so
+    # that the panel is still drawn when no frame could be produced, as the comment
+    # there says), but this line read the scan pose unconditionally:
     #
     #     AttributeError: 'NoneType' object has no attribute
-    #     'kullanilan_tarama_pozu'
+    #     'used_scan_pose'
     #
-    # Yani kol tarama pozuna giderken durduran operatöre panel, durdurmanın
-    # sebebini göstermek yerine traceback veriyordu — kare o turda hiç
-    # alınmamış olur. Satır KALDIRILMIYOR, yalnız poz adı düşüyor: süre
-    # `ozet`ten geliyor ve kaybolan bir satır operatörün bilgi kaybıdır.
+    # So an operator who stopped the arm on its way to the scan pose got a
+    # traceback instead of a panel showing why it stopped; no frame has been taken
+    # in that round. The line is not removed, only the pose name drops: the
+    # duration comes from `summary`, and a vanishing line is lost information for
+    # the operator.
     scan_line = f"{summary.scan_duration_s:.2f} s"
     if scan is not None:
         scan_line += f" · {scan.used_scan_pose}"
@@ -203,11 +206,11 @@ def panel_lines(
         lines.append(("skipped holes", ""))
         lines.extend((f"  {name}", reason) for name, reason in summary.skipped_items)
 
-    # Sebep histogramı. `OperatorOzeti.sebepler` 2026-10-20'ye kadar HİÇ
-    # gösterilmiyordu (yalnız app/panel.py:599'da loglanıyordu) — oysa
-    # atlanan ve başarısız inişlerin İKİSİNİ birlikte sayan tek alan bu.
-    # 6 delikte tek tek liste okunur, 20 delikte okunmaz; histogram
-    # "neyin baskın olduğu" sorusunu bir bakışta cevaplar.
+    # Histogram of reasons. `OperatorSummary.reasons` was not shown at all until
+    # 2026-10-20 (it was only logged in app/panel.py), yet it is the only field
+    # counting skipped and failed descents together. With 6 holes a list can be
+    # read one by one, with 20 it cannot; the histogram answers "what dominates" at
+    # a glance.
     if summary.reasons:
         lines.append(("", ""))
         lines.append(("reasons", ""))
@@ -215,21 +218,19 @@ def panel_lines(
             (f"  {reason}", str(count)) for reason, count in _reason_order(summary.reasons)
         )
 
-    # KAMERANIN GÖRDÜĞÜ — tanı satırı. Bu sayılar PR 4'te öğretme
-    # penceresine çıkmıştı ama ÇEVRİM ekranına hiç gelmiyordu, çünkü
-    # `skills/scan.py` sade `bul()` çağırıyordu ve tanı özete hiç
-    # ulaşmıyordu. Operatörün "neden bulamadı" sorusu burada cevaplanıyor.
+    # What the camera sees: a diagnostics block. These numbers had reached the
+    # teaching window in PR 4 but never the cycle screen, because skills/scan.py
+    # called the plain `find()` and the diagnostics never reached the summary. The
+    # operator's question "why could it not find it" is answered here.
     #
-    # DOYGUNLUK UYARI DEĞİL: eşiği PR 3 ÖLÇECEK. "%" işaretinin yanına
-    # uydurulmuş bir sınır koymak, tam da kaçındığımız şey olurdu
-    # (config/vision.yaml:103-108: bu blok hiçbir karara girmez).
+    # Saturation is not a warning: its threshold is to be measured by PR 3. Putting
+    # a made up limit next to the "%" sign would be exactly what is being avoided
+    # (config/vision.yaml: this block enters no decision).
     if summary.surface_brightness is not None or summary.scale_mm is not None:
         lines.append(("", ""))
-        # ASCII, çevredeki bütün etiketlerle TUTARLI olsun diye — cv2'nin
-        # sınırı olduğu için değil. "cv2 Türkçe basamaz" gerekçesi ölçülüp
-        # yanlışlandı (tests/test_screen.py:test_cv2_TURKCE_BASABILIYOR);
-        # etiketleri Türkçeye çevirmek artık yapılabilir ama bütün
-        # `--save` görüntülerini oynatır, yani ayrı bir işin konusu.
+        # ASCII, to be consistent with all the labels around it, not because of a
+        # cv2 limitation. The claim that cv2 cannot print non ASCII letters was
+        # measured and disproved (tests/test_screen.py).
         lines.append(("what the camera sees", ""))
         if summary.surface_brightness is not None:
             lines.append(("  surface brightness", f"{summary.surface_brightness:.0f}"))
@@ -238,23 +239,25 @@ def panel_lines(
         if summary.scale_mm is not None:
             lines.append(("  scale", f"{summary.scale_mm:.3f} mm/px"))
 
-    # Eleme hunisi: kontur girer, kapılardan geçer, kabul çıkar. Dört kapı
-    # 2026-09-25'e kadar SESSİZDİ (üçü hiç loglanmıyordu, dördüncüsü DEBUG
-    # seviyesindeydi); PR 6 onları loga aldı, buraya hiç gelmemişlerdi.
+    # The elimination funnel: contours go in, pass the gates, accepted ones come
+    # out. Four gates were silent until 2026-09-25 (three were never logged and
+    # the fourth was at DEBUG level); PR 6 put them in the log, but they had
+    # never reached this screen.
     if summary.hole_filtering:
         lines.append(("", ""))
         lines.append(("hole filtering", ""))
         lines.extend((f"  {name}", str(count)) for name, count in summary.hole_filtering)
 
-    # Çarpışma koruması — 2026-10-20'ye kadar operatör ekranında "koruma"
-    # kelimesi HİÇ geçmiyordu. `carpisma:` bloğu silinmiş ya da adı yanlış
-    # yazılmış bir hücrede her hareket korumasız koşuyor ve panel BİREBİR
-    # aynı görünüyordu (skills/cell.py:41-44). Sayılar `skills/guard.py`
-    # `bosluk_raporu`nun logladıklarının aynısı: tek kaynak.
+    # Collision guard. Until 2026-10-20 the word "guard" never appeared on the
+    # operator screen. In a cell whose `collision:` block was deleted or
+    # misnamed every motion ran unguarded and the panel looked exactly the same
+    # (skills/cell.py). The numbers are the same ones `clearance_report` in
+    # skills/guard.py logs: a single source.
     if summary.guard is not None and summary.guard.installed:
         lines.append(("", ""))
-        # "seans" ETİKETTE: sayaçlar tur başına sıfırlanmıyor, pay seçilecek
-        # sayı seans boyunca görülen en dar boşluktur.
+        # "session" is in the label: the counters are not reset per round, and the
+        # number the margin is chosen from is the narrowest clearance seen over the
+        # session.
         lines.append(
             ("guard (session)", f"{summary.guard.checked_moves} checked")
         )
@@ -268,22 +271,22 @@ def panel_lines(
             )
 
     warnings: list[tuple[str, str]] = []
-    # Korumanın SESSİZCE kapalı olması, olmamasından kötüdür
-    # (tests/test_guard.py:226). Bu yüzden uyarı bloğunun BAŞINDA.
+    # The guard being silently off is worse than not having it
+    # (tests/test_guard.py). That is why it is at the head of the warning block.
     if summary.guard is not None and not summary.guard.installed:
         warnings.append(("!collision guard", "NOT SET UP"))
     if summary.guard is not None and summary.guard.rejected_moves:
         warnings.append(("!guard rejected", str(summary.guard.rejected_moves)))
     if summary.identity_ambiguous:
-        # Sapma ölçüsünde HİÇ görünmeyen ama üretimde parçayı bozan hata.
+        # An error that never shows in the error figure but ruins the part in production.
         warnings.append(("!ambiguous identity", "a rival solution exists"))
     if summary.failed:
         warnings.append(("!failed descent", str(summary.failed)))
     if summary.missing_holes:
-        # ADLARI da basılıyor. Sayı tek başına "hangi delik" sorusunu
-        # cevaplamıyordu ve cevabı `ozet.eksik_delikler`de hazır duruyordu;
-        # operatör masadaki parçaya bakacaksa hangi deliğe bakacağını
-        # bilmesi gerekir. Ad listesi sıralı geliyor (oturtmadan).
+        # The names are printed too. The count alone did not answer "which hole",
+        # and the answer sat ready in `summary.missing_holes`; an operator about to
+        # look at the part on the table needs to know which hole to look at. The
+        # list of names arrives sorted (from the fit).
         warnings.append(("!hole not found", str(len(summary.missing_holes))))
         warnings.extend((f"  {name}", "") for name in summary.missing_holes)
     if summary.unmatched_detection_count:
@@ -297,16 +300,16 @@ def panel_lines(
     return lines
 
 
-# --- küçük yardımcılar ---------------------------------------------------
+# --- small helpers ---------------------------------------------------
 
 
 def _reason_order(reasons: Any) -> list[tuple[str, int]]:
-    """Histogramın satır sırası: ÇOK OLAN ÜSTTE, eşitlikte ada göre.
+    """Row order of the histogram: most frequent first, ties by name.
 
-    Sıra BELİRLENİMCİ olmak zorunda. `Counter.most_common()` eşit sayıları
-    ekleme sırasında bırakır; o sıra tarama sonucunun geliş sırasına bağlı
-    olduğu için aynı sahne iki koşuda iki farklı ekran üretebilirdi ve
-    `--save` görüntüleri ile satır testleri sebepsiz oynardı.
+    The order has to be deterministic. `Counter.most_common()` leaves equal counts
+    in insertion order; since that order depends on the order the scan result
+    arrives in, the same scene could produce two different screens in two runs, and
+    the `--save` images and line tests would move for no reason.
     """
     return sorted(reasons.items(), key=lambda binary: (-binary[1], binary[0]))
 

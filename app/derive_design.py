@@ -1,21 +1,21 @@
-"""Görev zarfından kol geometrisini türetir — Faz 8 adım 8.3.
+"""Derives the arm geometry from the task envelope: phase 8 step 8.3.
 
-**Erişim bir girdi değil, bu betiğin çıktısıdır.** Sabitlenen şey görevdir:
-parçanın delik örüntüsü, operatörün elle koyma toleransı, kameranın görüş
-açısı ve kenar payı, gövdenin plakaya çarpmama şartı. Uzuv uzunlukları ve
-eklem aralıkları bunlardan geriye doğru çözülür.
+Reach is not an input but the output of this script. What is fixed is the task: the
+hole pattern of the part, the operator's hand placement tolerance, the field of
+view and edge margin of the camera, and the condition that the body does not hit
+the plate. Link lengths and joint ranges are solved backwards from these.
 
-NEDEN BÖYLE: 0.34 m rakamı daha önce hücre yerleşiminden türetilmişti ve o
-yerleşim (robot zeminde, masa 30 cm yüksekte) kolu gereksiz uzun istiyordu.
-Aynı görev, taban doğru yerleştirilince çok daha kısa bir kolla yapılıyor —
-bu betik ikisini yan yana ölçer.
+Why: the figure 0.34 m had earlier been derived from the cell layout, and that
+layout (robot on the floor, table 30 cm up) wanted a needlessly long arm. The same
+task is done with a much shorter arm once the base is placed right; this script
+measures both side by side.
 
-Çıktısı config/arm_design.yaml'ın `kol:` bölümüne yazılır. tests/test_design.py
-oradaki sayıların bu betiğin bugün ürettikleriyle aynı olduğunu doğrular, yani
-elle düzenlenip sürüklenemezler.
+Its output is written into the `arm:` section of config/arm_design.yaml.
+tests/test_design.py verifies that the numbers there equal what this script
+produces today, so they cannot be edited by hand and drift.
 
-Koşumu:  .venv/bin/python app/derive_design.py
-         .venv/bin/python app/derive_design.py --part parts/plate.yaml
+Run:  .venv/bin/python app/derive_design.py
+      .venv/bin/python app/derive_design.py --part parts/plate.yaml
 """
 
 from __future__ import annotations
@@ -36,20 +36,21 @@ JOINT_NAMES = ("j1", "j2", "j3", "j4", "j5")
 
 
 def _angle_difference(left_side: float, right_side: float) -> float:
-    """İki açı arasındaki en kısa fark, (-pi, pi]."""
+    """Shortest difference between two angles, (-pi, pi]."""
     return (left_side - right_side + math.pi) % (2.0 * math.pi) - math.pi
 
 
-# --- görev zarfı ----------------------------------------------------------
+# --- task envelope --------------------------------------------------------
 
 
 def hole_envelope_m(part_cfg: dict[str, Any]) -> tuple[float, float]:
-    """Delik MERKEZLERİNİN kaplayabildiği alanın yarı-ölçüleri (x, y).
+    """Half sizes (x, y) of the area the hole centres can cover.
 
-    Plakanın dış konturu değil delik örüntüsü ölçülür: kameranın görmesi
-    gereken şey deliklerdir. Bu ayrım ölçülmüş bir farktır — bugünkü
-    scan_center pozunda dış kontura göre hesap kareye SIĞMIYOR görünürken
-    delik örüntüsüne göre 59.9 px pay çıkıyor ve ölçülen değer 59.0 px.
+    The hole pattern is measured, not the outer contour of the plate: what the camera
+    has to see is the holes. The distinction is a measured difference: for today's
+    scan_center pose, computed from the outer contour it seems not to fit the frame,
+    while from the hole pattern there is 59.9 px of margin and the measured value is
+    59.0 px.
     """
     grid = settings.get(part_cfg, "part.holes.grid")
     pattern_x = float(settings.get(grid, "col_spacing_m")) * (
@@ -68,10 +69,10 @@ def hole_envelope_m(part_cfg: dict[str, Any]) -> tuple[float, float]:
 
 
 def plate_envelope_half_x_m(part_cfg: dict[str, Any]) -> float:
-    """Plakanın DIŞ KONTURUNUN x yönünde kapladığı yarı-ölçü.
+    """Half size in x covered by the outer contour of the plate.
 
-    Gövdenin nereye konamayacağını bu belirler: kamera delikleri görür ama
-    taban sütunu plakanın kendisine çarpar.
+    This decides where the body cannot go: the camera sees holes, but the base column
+    would hit the plate itself.
     """
     bx, by, _ = settings.get(part_cfg, "part.body.size_m")
     yaw = max(abs(a) for a in settings.get(part_cfg, "part.orientation_prior.yaw_range_rad"))
@@ -80,10 +81,10 @@ def plate_envelope_half_x_m(part_cfg: dict[str, Any]) -> float:
 
 
 def placement_widths_m(part_cfg: dict[str, Any]) -> tuple[float, float]:
-    """Operatörün elle koyma toleransı — aralığın GENİŞLİĞİ, yeri değil.
+    """The operator's hand placement tolerance: the width of the range, not its place.
 
-    Yeri hücrenin bilgisidir ve bu betiğin çıktısından gelir; genişliği
-    parçanın/işin bilgisidir ve girdidir.
+    The place is the cell's knowledge and comes from the output of this script; the
+    width is knowledge of the part/job and is an input.
     """
     rand = settings.get(part_cfg, "simulation.placement.random")
     x0, x1 = settings.get(rand, "x_range_m")
@@ -91,16 +92,17 @@ def placement_widths_m(part_cfg: dict[str, Any]) -> tuple[float, float]:
     return (abs(float(x1) - float(x0)), abs(float(y1) - float(y0)))
 
 
-# --- kamera ---------------------------------------------------------------
+# --- camera ---------------------------------------------------------------
 
 
 def camera_distance_m(
     half_x: float, half_y: float, cell_cfg: dict[str, Any], margin_px: float
 ) -> float:
-    """Zarfın tamamı kenar payıyla kareye sığsın diye gereken bakış mesafesi.
+    """Viewing distance needed for the whole envelope to fit in the frame with margin.
 
-    Kısıt kamera yaw'ından bağımsız uygulanır: zarfın ÇEVREL YARIÇAPI her iki
-    görüntü ekseninde de paya sığmalı. Gerekçesi arm_design.yaml'da.
+    The constraint is applied independently of camera yaw: the circumscribed radius of
+    the envelope has to fit within the margin in both image axes. Reason in
+    arm_design.yaml.
     """
     height = int(settings.get(cell_cfg, "camera.resolution.height"))
     fov_vertical = math.radians(float(settings.get(cell_cfg, "camera.vertical_fov_deg")))
@@ -115,7 +117,7 @@ def scale_mm_px(distance_m: float, cell_cfg: dict[str, Any]) -> float:
     return 2.0 * distance_m * math.tan(fov_vertical / 2.0) / height * 1000.0
 
 
-# --- kolun ulaşması gereken nokta bulutu ----------------------------------
+# --- point cloud the arm has to reach -------------------------------------
 
 
 def tcp_cloud(
@@ -125,13 +127,14 @@ def tcp_cloud(
     design: dict[str, Any],
     approach_m: float,
 ) -> list[tuple[float, float, float]]:
-    """TCP'nin gitmesi gereken noktalar, ZARF MERKEZİNE göre. z=0 plaka yüzeyi.
+    """Points the TCP has to go to, relative to the envelope centre. z=0 is the plate
+    surface.
 
-    Üç küme: iniş (yüzeyde), yaklaşma (yüzeyin üstünde) ve tarama. Tarama
-    noktaları bir ÇEMBERDİR, tek nokta değil: kamera braketi alet ekseninin
-    yanındadır, dolayısıyla kamera zarf merkezinde dururken TCP braket
-    yarıçapı kadar yanda olur ve nerede olduğu alet yaw'ına bağlıdır. Yaw
-    henüz seçilmediği için bütün çember istenir.
+    Three sets: descent (on the surface), approach (above it) and scan. The scan points
+    are a circle, not one point: the camera bracket is beside the tool axis, so with
+    the camera at the envelope centre the TCP is a bracket radius to the side, and where
+    depends on the tool yaw. Since the yaw is not chosen yet, the whole circle is
+    required.
     """
     r_lateral = float(settings.get(design, "camera_bracket.lateral_radius_m"))
     setback_m = float(settings.get(design, "camera_bracket.axial_setback_m"))
@@ -152,18 +155,19 @@ def solve_placement(
     plate_half_x: float,
     design: dict[str, Any],
 ) -> dict[str, float] | None:
-    """Tabanı tarayıp en KISA kolu veren yerleşimi bulur.
+    """Sweeps the base and finds the placement giving the shortest arm.
 
-    Değişkenler: tabanın zarf merkezine yatay uzaklığı (Rc) ve omuz yüksekliği.
-    Kısıtlar fizikseldir: taban sütunu plakaya çarpamaz, hiçbir hedef ölü
-    silindirin içinde olamaz, her hedef omuzdan erişim bandında durmalı.
+    Variables: horizontal distance of the base from the envelope centre (Rc) and the
+    shoulder height. The constraints are physical: the base column cannot hit the
+    plate, no target may be inside the dead cylinder, and every target must be within
+    the reach band from the shoulder.
 
-    DİKKAT — ÖLÇÜLEN NOKTA TCP DEĞİL BİLEKTİR. İki uzuvlu bölümün (üst kol +
-    ön kol) ulaşması gereken yer J4 eksenidir; bilek uzuvu oradan TCP'ye
-    uzanır. Alet dik aşağı baktığı için bilek noktası TCP'nin bilek uzunluğu
-    kadar ÜSTÜNDEDİR, yani omuza TCP'den daha UZAKTIR. İlk sürüm bunu
-    atlamıştı ve türetilen kol iki noktaya yetişemiyordu; hata betiğin kendi
-    tutarlılık kontrolünde yakalandı.
+    Note that the point measured is not the TCP but the wrist. What the two link part
+    (upper arm + forearm) has to reach is the J4 axis; the wrist link extends from there
+    to the TCP. With the tool pointing straight down, the wrist point is a wrist length
+    above the TCP, so further from the shoulder than the TCP. The first version missed
+    this and the derived arm could not reach two points; the error was caught by the
+    script's own consistency check.
     """
     r_body = float(settings.get(design, "placement.body_radius_m"))
     clearance = float(settings.get(design, "placement.body_plate_clearance_m"))
@@ -172,7 +176,7 @@ def solve_placement(
     lower = float(settings.get(design, "reach_band.lower_ratio"))
     upper = float(settings.get(design, "reach_band.upper_ratio"))
 
-    # Alet dik aşağı: bilek noktası TCP'nin bilek uzunluğu kadar üstünde.
+    # Tool straight down: the wrist point is a wrist length above the TCP.
     wrists = [(p[0], p[1], p[2] + wrist) for p in points]
 
     rc_min = plate_half_x + r_body + clearance
@@ -201,7 +205,7 @@ def solve_placement(
     return best
 
 
-# --- uzuvlara bölme ve eklem aralıkları -----------------------------------
+# --- splitting into links and joint ranges --------------------------------
 
 
 def split_into_links(
@@ -232,32 +236,32 @@ def joint_ranges(
     design: dict[str, Any],
     position_margin_ratio: float = 1.0,
 ) -> list[tuple[float, float]]:
-    """Bulutun tamamına ulaşmak için gereken eklem aralıklarını ÖLÇER.
+    """Measures the joint ranges needed to reach the whole cloud.
 
-    Her nokta için hedef poz kurulur (alet dik aşağı, yaw kolun uzanma
-    yönünde — skills/motion.py'nin kullandığı sözleşmenin aynısı), kapalı
-    form çözülür ve kolun fiilen kullanacağı dal seçilir. Limitler bu ölçülen
-    aralığın üstüne pay konarak yazılır; ters yönde, önce limit yazıp sonra
-    ölçüme uydurmak sayı uydurmak olurdu.
+    For each point a target pose is built (tool straight down, yaw along the reach
+    direction, the same convention skills/motion.py uses), the closed form is solved and
+    the branch the arm will actually use is chosen. The limits are written with margin
+    on top of this measured range; writing the limit first and fitting the measurement
+    to it would be making numbers up.
     """
     margin = float(settings.get(design, "joint_margin.angle_margin_rad"))
     j5_min = float(settings.get(design, "joint_margin.j5_min_rad"))
 
-    # DAL POLİTİKASI — ölçüm ancak tek bir dal üzerinden anlamlıdır.
-    # Kapalı form her hedef için dört dal döndürür (2 taban yönü x 2 dirsek).
-    # Noktadan noktaya dal değiştirilirse ölçülen "aralık" iki ayrı duruş
-    # ailesinin birleşimi olur ve gereğinden çok geniş çıkar (ölçüldü: j3
-    # 86 derece yerine 289 derece).
+    # Branch policy: the measurement only means something on a single branch.
+    # The closed form returns four branches per target (2 base directions x 2
+    # elbows). Switching branch from point to point would make the measured
+    # "range" the union of two posture families and far too wide (measured: j3
+    # 289 degrees instead of 86).
     #
-    # Seçilen: kol ÖNE uzanır (q1 = hedefin azimutu) ve dirsek TEK YÖNE
-    # kırılır (q3 >= 0). Ötekinde (q3 <= 0) j2 [99.5, 188.9] derece çıkıyor,
-    # yani üst kol tabanın arkasına devriliyor — aynı noktalara ulaşır ama
-    # gövdeyi süpürür.
+    # Chosen: the arm reaches forward (q1 = azimuth of the target) and the elbow
+    # bends one way (q3 >= 0). In the other (q3 <= 0) j2 comes out [99.5, 188.9]
+    # degrees, meaning the upper arm tips behind the base: it reaches the same
+    # points but sweeps the body.
     at_least = [math.inf] * AXIS_COUNT
     most = [-math.inf] * AXIS_COUNT
     unreachable_count = 0
     for px, py, pz in points:
-        # Zarf merkezi tabandan +x yönünde taban_uzakligi_m kadar uzakta.
+        # The envelope centre is base_distance_m from the base in +x.
         x = px + base_distance_m
         y = py
         yaw = math.atan2(y, x)
@@ -282,15 +286,16 @@ def joint_ranges(
             "placement are inconsistent."
         )
 
-    # SÜRÜCÜNÜN PAYI GERİ ALINIR. config/robot.yaml'daki limitler.konum_pay_orani
-    # (0.98) URDF limitlerini sıfıra doğru daraltır; yani URDF'e yazılan sayı
-    # fiilen kullanılabilen sayı DEĞİLDİR. Bölmezsek türetilmiş limit sessizce
-    # %2 kırpılır ve ölçülen çalışma aralığının kenarı dışarıda kalır.
+    # The driver's margin is taken back. position_margin_ratio (0.98) in
+    # config/robot.yaml narrows the URDF limits towards zero, so the number written
+    # into the URDF is not the number actually usable. Without dividing, the
+    # derived limit is silently clipped by 2% and the edge of the measured working
+    # range stays outside.
     #
-    # ÖLÇÜLDÜ, teorik değil: `tarama_yan` pozu j4'ten 105.1 derece istiyor;
-    # türetilen URDF limiti 105.5 dereceydi ve 0.98 ile 103.4'e inince poz
-    # çözümsüz kaldı. Test "tarama basarisiz: varilamadi" diyordu ve sebebi
-    # ayar dosyasının hiçbir yerinde görünmüyordu.
+    # Measured, not theoretical: the `scan_side` pose wants 105.1 degrees from j4;
+    # the derived URDF limit was 105.5 degrees, and clipped by 0.98 to 103.4 the
+    # pose became unsolvable. The test said "scan failed: not reached" and the
+    # cause appeared nowhere in the settings file.
     limits = []
     for idx in range(AXIS_COUNT):
         lower, upper = at_least[idx] - margin, most[idx] + margin
@@ -302,7 +307,7 @@ def joint_ranges(
     return limits
 
 
-# --- rapor ----------------------------------------------------------------
+# --- report ---------------------------------------------------------------
 
 
 def derive(
@@ -321,22 +326,22 @@ def derive(
     half_x, half_y = hole_envelope_m(part_cfg)
     camera_d = camera_distance_m(half_x, half_y, cell_cfg, margin_px)
     points = tcp_cloud(half_x, half_y, camera_d, design, approach)
-    layout_math = solve_placement(points, plate_envelope_half_x_m(part_cfg), design)
-    if layout_math is None:
+    placement = solve_placement(points, plate_envelope_half_x_m(part_cfg), design)
+    if placement is None:
         raise SystemExit("ERROR: no placement satisfies the constraints.")
 
-    geom = split_into_links(layout_math["two_links_m"], layout_math["shoulder_height_m"], design)
+    geom = split_into_links(placement["two_links_m"], placement["shoulder_height_m"], design)
     margin_ratio = (
         float(settings.get(robot_cfg, "limits.position_margin_ratio")) if robot_cfg else 1.0
     )
     limits = joint_ranges(
-        geom, points, layout_math["base_distance_m"], design, margin_ratio
+        geom, points, placement["base_distance_m"], design, margin_ratio
     )
     return {
         "envelope_half_m": (half_x, half_y),
         "camera_distance_m": camera_d,
         "scale_mm_px": scale_mm_px(camera_d, cell_cfg),
-        "placement": layout_math,
+        "placement": placement,
         "geometry": geom,
         "limits_rad": limits,
         "approach_m": approach,

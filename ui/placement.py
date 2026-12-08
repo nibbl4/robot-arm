@@ -78,7 +78,7 @@ def build_placement(
 
 
 def point_to_screen(
-    layout_math: Placement, x_m: float, y_m: float
+    placement: Placement, x_m: float, y_m: float
 ) -> tuple[float, float]:
     """Converts a point in the part frame to pixels.
 
@@ -88,23 +88,23 @@ def point_to_screen(
     operator would say "the holes are reversed" and think the measurement was wrong.
     """
     return (
-        layout_math.left_px + layout_math.width_px / 2.0 + x_m * layout_math.scale_px_per_m,
-        layout_math.top_px + layout_math.height_px / 2.0 - y_m * layout_math.scale_px_per_m,
+        placement.left_px + placement.width_px / 2.0 + x_m * placement.scale_px_per_m,
+        placement.top_px + placement.height_px / 2.0 - y_m * placement.scale_px_per_m,
     )
 
 
 def point_to_part(
-    layout_math: Placement, x_px: float, y_px: float
+    placement: Placement, x_px: float, y_px: float
 ) -> tuple[float, float]:
     """The inverse of `point_to_screen`: the part coordinate a click falls on."""
     return (
-        (x_px - layout_math.left_px - layout_math.width_px / 2.0) / layout_math.scale_px_per_m,
-        (layout_math.top_px + layout_math.height_px / 2.0 - y_px) / layout_math.scale_px_per_m,
+        (x_px - placement.left_px - placement.width_px / 2.0) / placement.scale_px_per_m,
+        (placement.top_px + placement.height_px / 2.0 - y_px) / placement.scale_px_per_m,
     )
 
 
 def nearest_hole(
-    layout_math: Placement,
+    placement: Placement,
     holes: Sequence,
     x_px: float,
     y_px: float,
@@ -124,7 +124,7 @@ def nearest_hole(
 
     for hole in holes:
         hole_x_px, hole_y_px = point_to_screen(
-            layout_math, hole.center_xy_in_part_m[0], hole.center_xy_in_part_m[1]
+            placement, hole.center_xy_in_part_m[0], hole.center_xy_in_part_m[1]
         )
         dist_value = math.hypot(hole_x_px - x_px, hole_y_px - y_px)
         # Strictly smaller: on a tie the first hole in the list wins.

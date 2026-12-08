@@ -1,17 +1,17 @@
-"""Dedektör sapma ölçümü — PROJE.md §3'ün birincil ölçütünü sayıya çevirir.
+"""Detector error measurement: turns the primary criterion of PROJE.md §3 into
+numbers.
 
-Kol bir tarama pozuna gider, kamera bakar, dedektör çalışır ve bulunan delik
-merkezleri gerçek delik merkezleriyle karşılaştırılır. Çıktı milimetredir:
-"simülasyonda güzel çalışıyor" değil, "100 turda ortalama 0.09 mm, en kötü
-0.28 mm".
+The arm goes to a scan pose, the camera looks, the detector runs, and the hole
+centres found are compared with the true ones. The output is millimetres: not
+"works nicely in simulation" but "over 100 rounds mean 0.09 mm, worst 0.28 mm".
 
-HIZ NOTU: kol her turda hareket ettirilmez. Bir kez tarama pozuna gider, sonra
-parça ışınlanarak yeni yerleşimlere konur. Yüz tur böylece dakikalar yerine
-saniyeler sürer. Bakış geometrisine körleşmemek için ayardaki bütün tarama
-pozları sırayla dolaşılır.
+Speed note: the arm is not moved every round. It goes to the scan pose once and
+then the part is teleported to new placements, so a hundred rounds take seconds
+instead of minutes. So as not to be blinded by one viewing geometry, all scan
+poses in settings are visited in turn.
 
-Ölçüm yalnızca simülasyonda yapılabilir: gerçek delik konumlarını bilmek
-gerekir. Gerçek hücrede bu sayı komparatörle üretilir (PROJE.md §9).
+The measurement can only be done in simulation: it needs the true hole positions.
+In a real cell this number is produced with a dial indicator (PROJE.md §9).
 """
 
 from __future__ import annotations
@@ -44,17 +44,17 @@ _logger = logging.getLogger("app.measure_detection")
 
 
 class Result:
-    """Bir ölçüm koşusunun biriktirilmiş sonuçları."""
+    """Accumulated results of one measurement run."""
 
     def __init__(self) -> None:
         self.errors_mm: list[float] = []
         self.off_axis_distances_mm: list[float] = []
-        # Plaka sapması YATAY ölçülür. Eskiden 3B mesafe alınıyordu ve
-        # ölçülen 3.0 mm'nin tamamı z farkından geliyordu: dedektör plaka
-        # pozunu delik ağzının bulunduğu ÜST YÜZEYDE raporlar, gerçek değer
-        # ise parça MERKEZİDİR — arada tam yarım kalınlık (3 mm) vardır.
-        # Yani ölçülen şey dedektörün hatası değil, iki farklı noktanın
-        # karşılaştırılmasıydı. Yatay bileşen 0.008 mm çıkıyor.
+        # Plate error is measured horizontally. A 3D distance used to be taken
+        # and all of the measured 3.0 mm came from the z difference: the detector
+        # reports the plate pose on the top surface, where the hole mouths are,
+        # while the true value is the part centre, exactly half a thickness (3 mm)
+        # away. What was measured was not the detector's error but a comparison of
+        # two different points. The horizontal component is 0.008 mm.
         self.plate_horizontal_errors_mm: list[float] = []
         self.plate_angle_errors_deg: list[float] = []
         self.missed = 0
@@ -62,7 +62,7 @@ class Result:
         self.misclassified = 0
         self.true_holes = 0
 
-        # --- model eşleştirme metrikleri ---
+        # --- model matching metrics ---
         self.fit_count = 0
         self.invalid_fits = 0
         self.ambiguous_fits = 0
@@ -95,7 +95,7 @@ class Result:
             "plate_worst_angle_error_deg": _rounded(
                 self.plate_angle_errors_deg, max
             ),
-            # --- model eşleştirme ---
+            # --- model matching ---
             "fit": self.fit_count,
             "invalid_fit": self.invalid_fits,
             "ambiguous_fit": self.ambiguous_fits,
@@ -125,7 +125,7 @@ class Result:
 
 
 def _rounded(values: list[float], function, digits: int = 4):
-    """Boş listede None döner — "ölçülmedi" ile "sıfır çıktı" karışmasın."""
+    """Returns None for an empty list, so that "not measured" and "zero" do not mix."""
     return round(function(values), digits) if values else None
 
 
@@ -137,15 +137,15 @@ def main(argv: Optional[list[str]] = None) -> int:
     vision_cfg = settings.load("vision.yaml")
     log.setup(settings.get(cell_cfg, "log"))
 
-    # --part SAHNENİN parçasını değiştirir, yalnız modeli değil: dedektör,
-    # eşleştirici ve sahne aynı tarifi görmek zorunda. Yalnız model
-    # değiştirilseydi dedektör yanlış ölçüde plaka arar ve bütün tespit
-    # sessizce boşa düşerdi.
+    # --part changes the part of the scene, not only the model: detector,
+    # matcher and scene have to see the same recipe. Changing only the model, the
+    # detector would look for a plate of the wrong size and all detection would
+    # silently come to nothing.
     if options.part:
         cell_cfg["cell"]["part"]["definition_file"] = options.part
 
-    # Ölçüm penceresiz ve gerçek zamansız koşar: yüz turu duvar saatine
-    # yaslanarak beklemenin bir anlamı yok.
+    # The measurement runs without window or real time: there is no point in
+    # waiting for a hundred rounds by the wall clock.
     cell_cfg["simulation"]["gui"] = False
     cell_cfg["simulation"]["real_time"] = False
 
@@ -163,22 +163,24 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     part_cfg = settings.load(settings.get(cell_cfg, "cell.part.definition_file"))
     detector = factory.make_detector(vision_cfg, part_cfg, cell_cfg)
-    # Eşleştiricinin oturtacağı model. Sahne de aynı modeli okur; tarif tek
-    # yerden geldiği için ölçüm ile sahne asla ayrışmaz.
+    # The model the matcher will fit. The scene reads the same model; since the
+    # recipe comes from one place, measurement and scene never diverge.
     model = part_model.load(part_cfg)
 
-    # ÖLÇÜM SEÇENEĞİ, üretim davranışı değil: yönelim öncelini kaldırıp
-    # kimlik belirsizliğinin ne sıklıkla kalktığını ölçmek için. Simetrik
-    # bir parçada öncel yoksa eşleştirici belirsizliği RAPORLAR, uydurmaz
-    # (vision/matcher.py, _yaw_kabul) — ölçülen şey o raporun sıklığıdır.
+    # A measurement option, not production behaviour: removing the orientation
+    # prior to measure how often identity ambiguity then arises. With a
+    # symmetric part and no prior the matcher reports the ambiguity instead of
+    # making it up (`_yaw_allowed` in vision/matcher.py); what is measured is
+    # how often that report appears.
     if options.no_yaw_prior:
         model = dataclasses.replace(model, yaw_range_rad=None)
         log.event(_logger, "yaw_prior_removed", part=model.name)
 
-    # Tur sayısı ayardan gelir (§3 koşusu 100 tur). `--rounds` yalnız onu EZER
-    # ve varsayılanı yoktur: CI'ın bu aracı kısa modda kapı olarak koşması
-    # için var. Kısa koşu §3 rakamı ÜRETMEZ — ölçüm günlüğüne yazılacak sayı
-    # her zaman tam koşudan gelir; buradaki iş bozulmayı yakalamaktır.
+    # The round count comes from settings (the §3 run is 100 rounds). `--rounds`
+    # only overrides it and has no default: it exists so that CI can run this tool
+    # in a short mode as a gate. A short run does not produce a §3 number; what
+    # goes into the measurement log always comes from a full run. The job here is
+    # to catch breakage.
     round_count = int(
         options.rounds
         if options.rounds is not None
@@ -193,10 +195,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     log.event(_logger, "measurement_started", rounds=round_count, scan_pose=len(scan_poses))
 
     try:
-        # Dış döngü tarama pozu, iç döngü tur. Bu sıralama kasıtlı: kol her
-        # tarama pozuna BİR kez gider, turlar parça ışınlanarak dönülür.
-        # Ters sıralama (her turda kolu yeniden götürmek) aynı ölçümü onlarca
-        # kat yavaş yapıyor, üstelik hiçbir şey kazandırmıyor.
+        # The outer loop is the scan pose, the inner the round. The order is
+        # deliberate: the arm goes to each scan pose once and rounds are done by
+        # teleporting the part. The reverse order (moving the arm back every round)
+        # makes the same measurement tens of times slower and gains nothing.
         for pose_number, scan in enumerate(scan_poses):
             round_margin = _round_margin(round_count, len(scan_poses), pose_number)
             if round_margin == 0:
@@ -226,7 +228,7 @@ def main(argv: Optional[list[str]] = None) -> int:
 
 
 def _round_margin(round_count: int, pose_count: int, pose_number: int) -> int:
-    """Turları tarama pozlarına eşit böler; artan turlar ilk pozlara dağıtılır."""
+    """Splits the rounds evenly over scan poses; leftovers go to the first poses."""
     return round_count // pose_count + (1 if pose_number < round_count % pose_count else 0)
 
 
@@ -236,12 +238,12 @@ def _go_to_scan_pose(
     scan: dict,
     wait_s: float,
 ) -> bool:
-    """Kolu tarama pozuna götürür.
+    """Takes the arm to a scan pose.
 
-    Önce başlangıç duruşuna dönülür. Ters kinematik yerel bir çözücüdür ve
-    mevcut eklem durumundan tohumlanır; bir tarama pozundan diğerine doğrudan
-    geçildiğinde bilek limite dayanıp çözüm bulunamayabiliyor (ölçüldü).
-    Bilinen bir duruştan gitmek diziyi belirlenimci kılar.
+    It returns to the start posture first. Inverse kinematics is a local solver
+    seeded from the current joint state; moving straight from one scan pose to
+    another, the wrist can hit its limit and find no solution (measured). Going
+    from a known posture makes the sequence deterministic.
     """
     arm.move_joints(settings.get(robot_cfg, "robot.start_joint_angles_rad"))
     while not arm.is_done():
@@ -272,8 +274,8 @@ def _measure_round(
     model: PartModel,
     vision_cfg: dict,
 ) -> None:
-    """Tek bir turu ölçer ve sonuçları biriktirir."""
-    # Poz ve kare aynı anda alınır; arası açılırsa dünya koordinatları kayar.
+    """Measures one round and accumulates the results."""
+    # Pose and frame are taken at the same moment; with a gap world coordinates shift.
     camera_pose_in_world = camera.get_pose_in_world()
     frame = camera.capture_frame()
     detections = detector.find(frame, camera.intrinsics_of(), camera_pose_in_world)
@@ -284,8 +286,8 @@ def _measure_round(
     for detection in detections:
         if detection.kind == KIND_PART:
             true_part = part_scene.part_pose_in_world()
-            # Yatay ölçülür: z karşılaştırması iki farklı noktayı (üst yüzey
-            # ile parça merkezi) kıyaslamak olurdu, dosya başındaki nota bak.
+            # Measured horizontally: comparing z would compare two different points
+            # (top surface and part centre), see the note at the top of the file.
             result.plate_horizontal_errors_mm.append(
                 _horizontal_distance_m(detection.pose_in_world, true_part) * 1000.0
             )
@@ -302,8 +304,9 @@ def _measure_round(
             result.false_detections += 1
             continue
 
-        # Eşleme yarıçapı bir KALİTE ölçütü değil, "bu tespit hangi deliğe ait"
-        # sorusunun cevabıdır. Gevşek olması kasıtlı; kalite ayrı raporlanıyor.
+        # The matching radius is not a quality criterion but the answer to "which
+        # hole does this detection belong to". It is loose on purpose; quality is
+        # reported separately.
         if dist_m > (nearest.diameter_m / 2.0) * match_factor:
             result.false_detections += 1
             continue
@@ -329,11 +332,11 @@ def _measure_fit(
     model: PartModel,
     vision_cfg: dict,
 ) -> None:
-    """Model eşleştirmesini ölçer: kimlik, poz, sqrt(n) kazancı, eksik delik.
+    """Measures model matching: identity, pose, sqrt(n) gain, missing holes.
 
-    Ham tespit metrikleri (yukarıda) KORUNUR. İkisi yan yana durmalı ki
-    eşleştirmenin ne kattığı görülebilsin ve dedektörde bir gerileme
-    olduğunda oturtmanın arkasına saklanmasın.
+    The raw detection metrics (above) are kept. The two have to stand side by side
+    so that what matching adds is visible and a regression in the detector does not
+    hide behind the fit.
     """
     pose_fit = matcher.fit_pose(detections, model, vision_cfg)
     result.fit_count += 1
@@ -364,9 +367,10 @@ def _measure_fit(
         if actual is None:
             continue
 
-        # Kimlik doğru mu: eşleştiricinin dediği delik, tespite fiilen en
-        # yakın gerçek delikle aynı mı. Yanlış kimlik, kolu komşu deliğe
-        # gönderir ve bu sapma ölçüsünde görünmez — ayrı sayılması şart.
+        # Is the identity right: is the hole the matcher names the same as the true
+        # hole actually closest to the detection. A wrong identity sends the arm to
+        # the neighbouring hole and does not show in the error measure, so it has to
+        # be counted separately.
         nearest, _ = _nearest_truth(matched.detection, true_hole_list)
         if nearest is not None and nearest.name == matched.model.name:
             result.identity_correct += 1
@@ -392,11 +396,11 @@ def _measure_targets(
     model: PartModel,
     vision_cfg: dict,
 ) -> None:
-    """Hedef listesi doğru mu: hedef olmayan bir deliğe gidilecek mi.
+    """Is the target list right: will a hole that is not a target be visited.
 
-    "wrong_targets" sıfırdan farklıysa kol pim deliğine ya da dolu deliğe
-    gidiyor demektir — sapma ölçüsünde asla görünmeyecek, ama üretimde
-    parçayı bozacak bir hata.
+    A non zero `wrong_targets` means the arm goes to a pin hole or a filled hole: a
+    fault that never shows in the error measure but would spoil the part in
+    production.
     """
     items_list = target_selector.select(pose_fit, model, vision_cfg)
     if not items_list.valid:
@@ -420,11 +424,11 @@ def _nearest_truth(detection: Detection, true_hole_list: Sequence[Any]):
 
 
 def _horizontal_distance_m(left_side: Pose, right_side: Pose) -> float:
-    """Yalnız x-y düzlemindeki uzaklık.
+    """Distance in the x-y plane only.
 
-    Dikey bileşen kasıtlı olarak dışarıda: delik ağzının z'si zaten bilinen
-    yüzey yüksekliğidir, ölçülen bir büyüklük değildir. Onu sapmaya katmak
-    dedektörü ölçmeyi bırakıp ayar dosyasını ölçmek olurdu.
+    The vertical component is left out on purpose: the z of the hole mouth is the
+    known surface height, not a measured quantity. Adding it would stop measuring
+    the detector and start measuring the settings file.
     """
     return (
         (left_side.position_m[0] - right_side.position_m[0]) ** 2
@@ -433,10 +437,10 @@ def _horizontal_distance_m(left_side: Pose, right_side: Pose) -> float:
 
 
 def _off_axis_distance_mm(hole: Any, camera_pose_in_world: Pose) -> float:
-    """Deliğin, kameranın tam altındaki noktadan uzaklığı.
+    """Distance of the hole from the point directly below the camera.
 
-    Sapmanın bu uzaklıkla büyüyüp büyümediği, geometrik bir sistematiğin
-    kaldığını gösterir.
+    Whether the error grows with this distance shows that a geometric systematic
+    remains.
     """
     return (
         (hole.center_pose_in_world.position_m[0] - camera_pose_in_world.position_m[0]) ** 2
@@ -451,21 +455,22 @@ def _yaw_difference_deg(left_side: Pose, right_side: Pose) -> float:
         x, y, z, w = pose.orientation_quat
         return math.atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z))
 
-    # Dikdörtgen plaka yarım turda simetriktir.
+    # A rectangular plate is symmetric under half a turn.
     difference = (yaw(left_side) - yaw(right_side) + math.pi / 2.0) % math.pi - math.pi / 2.0
     return math.degrees(difference)
 
 
 def _evaluate_target(report: dict[str, Any], vision_cfg: dict) -> int:
-    """Hedefe ulaşıldı mı — çıkış kodu bunu bildirir."""
+    """Whether the target was met; the exit code reports it."""
     if "mean_error_mm" not in report:
         return 1
 
     target_avg = float(settings.get(vision_cfg, "measurement.target_mean_error_mm"))
     target_worst = float(settings.get(vision_cfg, "measurement.target_worst_error_mm"))
-    # Kimlik ve hedef doğruluğu da kabul ölçütüdür: yanlış kimlik sapma
-    # ölçüsünde GÖRÜNMEZ (kol komşu deliğe gider, tespit yine "yakın" çıkar),
-    # o yüzden ayrıca şart koşulur.
+    # Identity and target correctness are acceptance criteria too: a wrong
+    # identity does not show in the error measure (the arm goes to the neighbour
+    # hole and the detection still comes out "close"), so it is required
+    # separately.
     held = (
         report["mean_error_mm"] <= target_avg
         and report["worst_error_mm"] <= target_worst

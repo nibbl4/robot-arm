@@ -1,21 +1,21 @@
-"""Senaryo koşucusu — tarifteki yetenekleri dizer ve sapmayı ölçer.
+"""Scenario runner: strings together the skills in the recipe and measures the error.
 
-Bu dosyada **tek bir koordinat sayısı yoktur**. Nereye gidileceği görüntüden,
-nasıl gidileceği tariften gelir. PROJE.md §4'ün "uygulama kodunda sabit
-koordinat" yasağının sınavı budur: `git(0.3, 0.2, 0.1)` yazıldığı an ikinci
-müşteride kod forklanmış olur.
+There is not a single coordinate number in this file. Where to go comes from the
+image, how to go from the recipe. This is the test of the PROJE.md §4 ban on fixed
+coordinates in application code: the moment `go(0.3, 0.2, 0.1)` is written, the
+code gets forked for the second customer.
 
-Ölçtüğü şey §3'ün BİRİNCİL ölçütüdür: uç indiğinde delik merkezinden sapma.
-Sayı tek başına yetmez, bileşenlerine ayrılır:
+What it measures is the primary criterion of §3: the offset from the hole centre
+when the tip is down. The number alone is not enough, it is split into components:
 
-    toplam  = uç TCP'si (fiili)  ↔ gerçek delik merkezi
-    ├─ hedef bileşeni = hedef poz ↔ gerçek delik merkezi   (görüntü hatası)
-    └─ kol bileşeni   = uç TCP'si ↔ hedef poz              (kinematik+kontrol)
+    total   = actual tip TCP  ↔ true hole centre
+    ├─ target component = target pose ↔ true hole centre   (vision error)
+    └─ arm component    = tip TCP     ↔ target pose        (kinematics+control)
 
-Ayrım olmazsa sapma büyüdüğünde nereye bakılacağı bilinmez.
+Without the split there is no knowing where to look when the error grows.
 
-Gerçek delik konumları YALNIZCA ölçüm içindir; senaryonun kendisi onları
-görmez (sim/scene.py dosya başındaki nota bakınız).
+The true hole positions are for measurement only; the scenario itself does not see
+them (see the note at the top of sim/scene.py).
 """
 
 from __future__ import annotations
@@ -47,24 +47,24 @@ _logger = logging.getLogger("app.scenario")
 
 
 class Result:
-    """Bir senaryo koşusunun biriktirilmiş ölçümleri."""
+    """Accumulated measurements of one scenario run."""
 
     def __init__(self) -> None:
         self.rounds_run = 0
         self.completed_rounds = 0
         self.failed_scans = 0
 
-        # §3 birincil ölçüt ve bileşenleri (mm) — hepsi YATAY
+        # Primary criterion of §3 and its components (mm), all horizontal
         self.total_errors: list[float] = []
         self.target_components: list[float] = []
         self.arm_components: list[float] = []
 
-        # DİKEY bileşen (mm), İŞARETLİ: negatif = plakaya bastırıyor,
-        # pozitif = hedefe değmemiş. Yatay ölçütün yerine değil YANINA
-        # tutulur — §3'teki bütün geçmiş sayılar yatay ve ölçüt
-        # değiştirilirse hiçbiri eskisiyle karşılaştırılamaz.
-        # İşaret korunur: ortalaması alınırken bastırma ile değmeme
-        # birbirini götürmesin diye en derin ve en yüksek AYRI raporlanır.
+        # Vertical component (mm), signed: negative = pressing into the plate,
+        # positive = not reaching the target. It is kept beside the horizontal
+        # criterion, not instead of it: all past numbers in §3 are horizontal, and
+        # changing the criterion would make none of them comparable with before.
+        # The sign is kept: so that pressing and not touching do not cancel in a
+        # mean, the deepest and the highest are reported separately.
         self.vertical_errors: list[float] = []
 
         self.hole_durations_s: list[float] = []
@@ -72,12 +72,12 @@ class Result:
         self.touch_record = 0
         self.failed_touches = 0
         self.reasons: Counter = Counter()
-        # Hedef olmaması gereken bir deliğe gidildi mi — sapma ölçüsünde
-        # ASLA görünmeyecek, ama üretimde parçayı bozacak hata.
+        # Was a hole visited that should not have been a target: it never shows in
+        # the error figure, but it is the error that ruins a part in production.
         self.wrong_hole_visits = 0
-        # Uç indi ama yakınında gerçek bir delik yok: tarif hayalet delik
-        # içeriyor olabilir. Sapma ortalamasında GÖRÜNMEZ (o iniş hiç
-        # sayılmaz), o yüzden ayrıca sayılır.
+        # The tip went down but there is no true hole nearby: the recipe may contain
+        # a phantom hole. It does not show in the mean error (that descent is not
+        # counted at all), so it is counted separately.
         self.unmatched_touches = 0
 
     def report(self) -> dict[str, Any]:
@@ -92,16 +92,16 @@ class Result:
             "went_to_wrong_hole": self.wrong_hole_visits,
             "unmatched_touches": self.unmatched_touches,
             "reasons": dict(self.reasons),
-            # --- §3 birincil ölçüt ---
+            # --- primary criterion of §3 ---
             "total_mean_error_mm": _rounded(self.total_errors, statistics.mean),
             "total_median_error_mm": _rounded(self.total_errors, statistics.median),
             "total_worst_error_mm": _rounded(self.total_errors, max),
-            # --- bileşenler ---
+            # --- components ---
             "target_mean_mm": _rounded(self.target_components, statistics.mean),
             "target_worst_mm": _rounded(self.target_components, max),
             "arm_mean_mm": _rounded(self.arm_components, statistics.mean),
             "arm_worst_mm": _rounded(self.arm_components, max),
-            # --- DİKEY bileşen (işaretli; negatif = bastırma) ---
+            # --- vertical component (signed; negative = pressing) ---
             "vertical_mean_mm": _rounded(self.vertical_errors, statistics.mean),
             "vertical_deepest_mm": _rounded(self.vertical_errors, min),
             "vertical_highest_mm": _rounded(self.vertical_errors, max),
@@ -109,10 +109,10 @@ class Result:
                 [abs(value) for value in self.vertical_errors], max
             ),
             "pressing_descents": sum(1 for value in self.vertical_errors if value < 0.0),
-            # --- ikincil ölçütler (§3) ---
+            # --- secondary criteria (§3) ---
             "time_per_hole_s": _rounded(self.hole_durations_s, statistics.mean, 2),
             "round_time_s": _rounded(self.round_durations_s, statistics.mean, 2),
-            # Dağılım: --fixed-part ile koşulduğunda tekrarlanabilirliktir.
+            # Spread: when run with --fixed-part this is repeatability.
             "error_std_mm": round(statistics.pstdev(self.total_errors), 4)
             if len(self.total_errors) > 1
             else None,
@@ -128,8 +128,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     scenario_cfg = settings.load(options.scenario)
     log.setup(settings.get(cell_cfg, "log"))
 
-    # Senaryo penceresiz koşar; GUI istenirse ayardan değil bayraktan gelir
-    # çünkü bu bir ölçüm koşusudur, gösteri değil.
+    # The scenario runs without a window; a GUI comes from the flag, not from
+    # settings, because this is a measurement run and not a show.
     cell_cfg["simulation"]["gui"] = options.gui
     cell_cfg["simulation"]["real_time"] = options.gui
 
@@ -142,11 +142,11 @@ def main(argv: Optional[list[str]] = None) -> int:
         log.error(_logger, "measurement_not_possible", reason="no_true_position_on_a_real_cell")
         return 1
 
-    # Parça tarifi normalde senaryodan gelir; --part onu geçersiz kılar.
-    # Öğretme modunun ürettiği tarifi sınamanın yolu budur (Faz B, B3):
-    # SAHNE gerçek plakayı koyar (cell.yaml'dan), SİSTEM öğretilmiş tarifle
-    # onu bulmaya çalışır. İkisinin ayrı olması testin bütün anlamı —
-    # aynı dosya olsaydı sistem kendi kendini doğrulamış olurdu.
+    # The part recipe normally comes from the scenario; --part overrides it.
+    # This is how the recipe produced by teaching mode is tested (phase B, B3):
+    # the scene places the real plate (from cell.yaml) and the system tries to
+    # find it with the taught recipe. Keeping the two apart is the whole point:
+    # with the same file the system would be verifying itself.
     part_cfg = settings.load(
         options.part or settings.get(scenario_cfg, "scenario.part")
     )
@@ -158,8 +158,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         robot_cfg=robot_cfg,
         cell_cfg=cell_cfg,
         vision_cfg=vision_cfg,
-        # Kapı TARİFTEN kurulur: müdahale sınıfı bir hatada operatörsüz
-        # koşunun ne yapacağını senaryo söyler (senaryo.otomatik_cevap).
+        # The gate is built from the recipe: the scenario says what an unattended
+        # run does on an intervention class error (scenario.auto_answer).
         gate=gate_module.from_settings(scenario_cfg),
     )
 
@@ -172,11 +172,11 @@ def main(argv: Optional[list[str]] = None) -> int:
     )
 
     try:
-        # Tekrarlanabilirlik ölçümünde parça SABİT durur. Doğruluk ile
-        # tekrarlanabilirlik farklı şeylerdir (PROJE.md §15): kamera
-        # doğruluğu düzeltir, tekrarlanabilirliği DÜZELTEMEZ. Parça
-        # oynarken ölçülen dağılım ikisinin toplamıdır; ayırmak için
-        # fikstürsüzlüğü kapatmak gerekir.
+        # For the repeatability measurement the part stays fixed. Accuracy and
+        # repeatability are different things (PROJE.md §15): the camera corrects
+        # accuracy, it cannot correct repeatability. The spread measured while the
+        # part moves is the sum of the two; separating them requires turning off
+        # free placement.
         fixed_pose = part_scene.place() if options.fixed_part else None
         for _ in range(options.rounds):
             result.rounds_run += 1
@@ -198,12 +198,12 @@ def main(argv: Optional[list[str]] = None) -> int:
 
 
 def _run_round(cell: Cell, scenario_cfg: dict, part_scene: Any, result: Result) -> None:
-    """Bir tur koşar ve ÖLÇÜMÜ ekler.
+    """Runs one round and adds the measurement.
 
-    Çevrimin kendisi skills/cycle.py'dedir ve gerçek delik konumlarını
-    görmez; ölçüm burada, sonucun üstüne eklenir. Ayrım sayesinde operatör
-    ekranı (app/panel.py) aynı çevrimi ölçüm olmadan koşabiliyor — gerçek
-    hücrede ölçülecek bir "gerçek konum" yoktur.
+    The cycle itself is in skills/cycle.py and does not see the true hole positions;
+    measurement is added here, on top of the result. Thanks to that split the
+    operator screen (app/panel.py) can run the same cycle without measuring: in a
+    real cell there is no "true position" to measure against.
     """
     outcome = cycle.run_one_round(cell, scenario_cfg)
 
@@ -225,19 +225,19 @@ def _run_round(cell: Cell, scenario_cfg: dict, part_scene: Any, result: Result) 
 def _measure_touches(
     tour: Any, scan_result: Any, part_scene: Any, result: Result, vision_cfg: dict
 ) -> None:
-    """Her inişi §3'ün birincil ölçütüne çevirir.
+    """Turns every descent into the primary criterion of §3.
 
-    Gerçek delik konumları buradan okunur — senaryonun kendisi onları
-    görmez. Bu ayrım şart: ölçüm için gereken bilgiyi karar yoluna sokmak,
-    simülasyonda çalışıp gerçekte çalışmayan bir sistem üretir.
+    The true hole positions are read here; the scenario itself does not see them.
+    This split is essential: feeding the information needed for measurement into the
+    decision path produces a system that works in simulation and not in reality.
 
-    Gerçek delik ADA göre değil KONUMA göre bulunur. Ad tabanlı eşleme,
-    tarifin sahneyle aynı delik adlarını kullanmasını şart koşar; öğretme
-    modunun ürettiği tarifte (Faz B) adlar `hole_0`, `hole_1`... olur ve
-    sahnenin `vida_0_0` adlarını tutmaz — tutması da BEKLENMEZ, öğretme
-    sahnenin iç adlarını bilmez ve bilmemelidir. Ad eşlemesi kullanıldığında
-    bu sessizce "hiçbir deliğe inilmedi" olarak görünüyordu: kol aslında üç
-    deliğe de inmişti, ölçüm onları tanıyamadı (ölçüldü).
+    The true hole is found by position, not by name. Matching by name requires the
+    recipe to use the same hole names as the scene; in a recipe produced by teaching
+    mode (phase B) the names are `hole_0`, `hole_1`... and do not match the scene's
+    names, nor are they expected to: teaching does not and should not know the
+    scene's internal names. With name matching this showed up silently as "no hole
+    was visited": the arm had gone down into all three holes and the measurement did
+    not recognise them (measured).
     """
     truths = part_scene.holes()
     target_poses = {target.model_name: target.pose_in_world for target in scan_result.targets}
@@ -255,7 +255,7 @@ def _measure_touches(
             result.unmatched_touches += 1
             continue
 
-        # Hedef olmaması gereken bir deliğe gidildi mi.
+        # Was a hole visited that should not have been a target.
         if actual.state != "empty" or actual.kind != "screw":
             result.wrong_hole_visits += 1
 
@@ -274,12 +274,13 @@ def _measure_touches(
 
 
 def _find_true_hole(touch_record: Any, truths: Any, match_factor: float) -> Any:
-    """Ucun indiği noktaya en yakın gerçek deliği bulur.
+    """Finds the true hole closest to the point the tip went down to.
 
-    Eşik delik yarıçapının katıdır (config/vision.yaml: measurement.match_radius_factor).
-    Bu bir KALİTE ölçütü değil EŞLEME ölçütüdür: "bu iniş hangi deliğe aitti"
-    sorusunu cevaplar, "iyi mi" sorusunu değil. Kalite ayrıca ölçülür — ikisi
-    karıştırılırsa kötü bir sistem her inişi bir deliğe eşleyip iyi görünür.
+    The threshold is a multiple of the hole radius (config/vision.yaml:
+    measurement.match_radius_factor). It is not a quality criterion but a matching
+    one: it answers "which hole did this descent belong to", not "was it good".
+    Quality is measured separately; mixing the two makes a bad system look good by
+    matching every descent to some hole.
     """
     tip_xy = touch_record.tip_pose_in_world.position_m[:2]
     nearest, nearest_dist = None, float("inf")
@@ -296,17 +297,17 @@ def _find_true_hole(touch_record: Any, truths: Any, match_factor: float) -> Any:
 def cycle_time_exceeded(
     report: dict[str, Any], scenario_cfg: dict
 ) -> Optional[float]:
-    """Çevrim süresi regresyon sınırını aştı mı; aştıysa SINIRI döner.
+    """Whether the cycle time went over the regression limit; returns the limit if so.
 
-    Sınır bir HEDEF DEĞİL (§3'ün hedef alanı boş ve öyle kalıyor — onu ilk
-    gerçek işin şartnamesi belirleyecek). Yaptığı iş BOZULMAYI yakalamak:
-    doğrusal hızı düşüren, yaklaşma yüksekliğini artıran ya da yola bir adım
-    ekleyen bir değişiklik çevrim süresini uzatır ve bu bugüne kadar hiçbir
-    yerde görünmüyordu — araç sayıyı basıyor, kimse bakmıyordu.
+    The limit is not a target (the target field of §3 is empty and stays so; the
+    specification of the first real job will set it). Its job is to catch
+    degradation: a change that lowers linear speed, raises the approach height or
+    adds a step to the path lengthens the cycle, and until now that showed nowhere:
+    the tool printed the number and nobody looked.
 
-    Süre DUVAR SAATİ DEĞİL, sürücünün kendi zaman damgasından geliyor
-    (skills/tour.py), yani simülasyonda adım sayısı x dt. Makineden ve
-    CI yükünden bağımsız; iki ayrı koşu birebir aynı sayıyı veriyor.
+    The duration is not wall clock but comes from the driver's own timestamps
+    (skills/tour.py), so in simulation it is step count x dt. It is independent of
+    machine and CI load; two separate runs give exactly the same number.
     """
     limit = settings.if_present(scenario_cfg, "scenario.max_time_per_hole_s")
     measured = report.get("time_per_hole_s")
@@ -318,7 +319,7 @@ def cycle_time_exceeded(
 def _evaluate_target(
     report: dict[str, Any], vision_cfg: dict, scenario_cfg: dict
 ) -> int:
-    """Hedefe ulaşıldı mı — çıkış kodu bunu bildirir."""
+    """Whether the target was met; the exit code reports it."""
     if "total_mean_error_mm" not in report:
         return 1
 
@@ -346,7 +347,7 @@ def _evaluate_target(
 
 
 def _rounded(values: list[float], function, digits: int = 4):
-    """Boş listede None — "ölçülmedi" ile "sıfır çıktı" karışmasın."""
+    """None for an empty list, so "not measured" is not confused with "came out zero"."""
     return round(function(values), digits) if values else None
 
 

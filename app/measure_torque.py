@@ -1,87 +1,90 @@
-"""J2 yerçekimi torku — §5'in "yük" satırının ölçüm aracı (Faz 10, adım 1c).
+"""J2 gravity torque: the measuring tool of the "load" row of §5 (phase 10, step 1c).
 
-NEDEN VAR. §5'teki yük tablosu (0.00 / 0.09 / 0.20 kg) ölçülerek yazıldı ama
-**ölçen araç depoya girmedi**. Kamera braketi URDF'e girince o tablonun
-yeniden ölçülmesi gerekti ve elde tekrarlanabilir hiçbir şey yoktu. Ölçümün
-kendisi kadar, ölçümü tekrarlayabilmek de sonucun parçasıdır.
+Why it exists. The load table of §5 (0.00 / 0.09 / 0.20 kg) was written from
+measurement, but the measuring tool never entered the repository. When the camera
+bracket went into the URDF, the table had to be measured again and there was
+nothing repeatable. Being able to repeat a measurement is as much part of the
+result as the measurement itself.
 
---- BİLEŞİK YÜK: İKİ KÜTLE, İKİ AYRI MOMENT KOLU ---
+--- Composite load: two masses, two different moment arms ---
 
-Flanşta iki şey var ve **ağırlık merkezleri farklı yerlerde**:
+There are two things on the flange, and their centres of mass are in different
+places:
 
-  kamera braketi   URDF'in uzvu (2026-09-06'dan beri). Alet ekseninden 70 mm
-                   RADYAL uzakta; moment kolu bilek açısıyla DÖNER.
-  tornavida ucu    URDF'te YOK ve bilinçli olarak yok: alet geometrisi robotun
-                   tarifinde bulunmaz (config/tools/*.yaml). Ağırlık merkezi
-                   alet ekseni boyunca flanştan boy/2 kadar ileridedir.
+  camera bracket   a link of the URDF (since 2026-09-06). 70 mm radially off the
+                   tool axis; its moment arm turns with the wrist angle.
+  screwdriver tip  not in the URDF, deliberately: tool geometry is not part of the
+                   robot description (config/tools/*.yaml). Its centre of mass is
+                   half its length ahead of the flange along the tool axis.
 
-Braketin katkısını PyBullet'in ters dinamiği kendiliğinden hesaplar. Aletinki
-buraya AÇIK bir nokta kütle terimi olarak eklenir:
+PyBullet's inverse dynamics computes the bracket's contribution by itself. The
+tool's is added here as an explicit point mass term:
 
-    tau_j2 = ((r_yuk - r_j2) x m*g) . j2_ekseni
+    tau_j2 = ((r_load - r_j2) x m*g) . j2_axis
 
-**Bu terim uydurulmuş değil, SINANIYOR** (`--kendini-sina`): braketin torka
-katkısı iki bağımsız yoldan hesaplanır — (a) URDF'te kütlesi varken ve
-yokken alınan ters dinamik farkı, (b) yukarıdaki analitik formül braketin
-kendi pozunda. İkisi tutmuyorsa aletin terimi de yanlıştır ve araç durur.
+This term is not made up, it is tested (`_self_test`): the contribution of the
+bracket to the torque is computed in two independent ways, (a) the difference of
+inverse dynamics with and without its mass in the URDF, (b) the analytic formula
+above at the bracket's own pose. If the two disagree, the tool term is wrong too
+and the tool stops.
 
---- İKİ PYBULLET TUZAĞI (ikisi de ölçülerek bulundu) ---
+--- Two PyBullet traps (both found by measurement) ---
 
-1. `changeDynamics` ile kütle değiştirmek, YENİDEN YÜKLEME OLMADAN
-   `calculateInverseDynamics`e yansımıyor. Bu yüzden her kütle için taze bir
-   istemci ve taze bir URDF kurulur.
-2. `setGravity` çağrılmazsa yerçekimi torku SIFIR çıkar — ve sıfır, "yük yok"
-   diye okunabilecek kadar makul görünür.
+1. Changing mass with `changeDynamics` does not reach
+   `calculateInverseDynamics` without reloading. So a fresh client and a fresh
+   URDF are built for every mass.
+2. Without calling `setGravity` the gravity torque comes out zero, and zero looks
+   reasonable enough to be read as "no load".
 
---- DURUŞLAR NEREDEN GELİYOR ---
+--- Where the postures come from ---
 
-İki küme, ikisi de kolun fiilen gittiği yerler:
+Two sets, both places the arm actually goes:
 
-  tarama pozları    config/cell.yaml (her turda gidilir)
-  iniş/yaklaşma     plakanın yerleşim zarfı taranır, her yerleşimde modelin
-                    HEDEF delikleri alınır; uç yönelimi çevrimin kendi
-                    kuralıyla hesaplanır (skills.motion.uc_yonelimi) —
-                    ikinci bir kopya yazılsaydı ölçüm bir duruşu, çevrim
-                    başkasını kullanırdı ve yaw braketin moment kolunu
-                    doğrudan döndürdüğü için fark torka geçerdi.
+  scan poses          config/cell.yaml (visited every round)
+  descent/approach    the placement envelope of the plate is swept, and at each
+                      placement the target holes of the model are taken; tip
+                      orientation is computed by the cycle's own rule
+                      (skills.motion.tip_orientation). A second copy would make the
+                      measurement use one posture and the cycle another, and since
+                      yaw turns the bracket's moment arm directly, the difference
+                      would go into the torque.
 
-Kuramsal en kötü duruş AYRICA aranır: görev zarfı kolun en zorlandığı yeri
-kullanmak zorunda değildir, tahrik seçimi ise ona göre yapılır.
+The theoretical worst posture is searched for separately: the task envelope need not
+use the place where the arm struggles most, while the drive is chosen for it.
 
---- IZGARA SIKLIĞI YAKINSAMAYA GÖRE SEÇİLDİ (2026-09-07) ---
+--- Grid density was chosen by convergence (2026-09-07) ---
 
-En kötü duruş bir IZGARA taramasıyla aranıyor, yani sonuç ızgaranın
-sıklığına bağlı: seyrek ızgara en kötü duruşu ıskalayıp torku olduğundan
-KÜÇÜK raporlar. Varsayılan 9'du ve yakınsamamıştı — §5'in kayıtlı sayısını
-(2.252 Nm, marj 0.888) üretmiyordu:
+The worst posture is searched on a grid, so the result depends on grid density: a
+coarse grid misses the worst posture and reports less torque than there is. The
+default was 9 and had not converged: it did not produce the number recorded in §5
+(2.252 Nm, margin 0.888):
 
-    izgara  9 -> 2.2432 Nm   marj 0.892   <- eski varsayilan, YAKINSAMAMIS
-    izgara 13 -> 2.2534 Nm   marj 0.888   <- secilen
-    izgara 17 -> 2.2512 Nm   marj 0.888
-    izgara 21 -> 2.2522 Nm   marj 0.888
+    grid  9 -> 2.2432 Nm   margin 0.892   <- old default, not converged
+    grid 13 -> 2.2534 Nm   margin 0.888   <- chosen
+    grid 17 -> 2.2512 Nm   margin 0.888
+    grid 21 -> 2.2522 Nm   margin 0.888
 
-13'ten sonra sayı 0.002 Nm'lik bir bantta duruyor (arama bir ızgara
-MAKSİMUMU olduğu için tek yönlü yakınsamaz, farklı noktalar örneklenir).
-Sonuç bir kalite iyileştirmesi değil: aracı, belgenin ondan üretildiğini
-söylediği sayıyla yeniden buluşturuyor. Eski varsayılanla koşan biri
-2.2432 görür ve §5'e bakıp "bir şey kaymış" derdi — oysa kayan yalnızca
-aramanın çözünürlüğüydü.
+From 13 on the number stays within a 0.002 Nm band (the search is a grid maximum,
+so it does not converge from one side; different points are sampled). The result is
+not a quality improvement: it brings the tool back to the number the document says
+was produced with it. Someone running the old default would see 2.2432, look at §5
+and say "something drifted", when only the resolution of the search had.
 
-Koşumu:
+Running:
     .venv/bin/python app/measure_torque.py
     .venv/bin/python app/measure_torque.py --bracket-mass-kg 0.04 \\
         --bracket-mass-kg 0.08 --bracket-mass-kg 0.12
-    .venv/bin/python app/measure_torque.py --motor-placement ayardan \\
+    .venv/bin/python app/measure_torque.py --motor-placement from_settings \\
         --motor-placement j3=j2 --motor-placement j3=j2,j4=j2
 
---- MOTORUN DURDUĞU YER (Faz 12 adım 0a) ---
+--- Where the motor sits (phase 12 step 0a) ---
 
-`--motor-placement` motorları geriye alıp J2'nin ne kazandığını ölçer.
-PROJE.md §5 "motorlar mümkün olduğunca tabana yakın, kayış redüksiyonla
-sürülür" diyor; model 2026-09-07'ye kadar her motoru kendi ekleminin
-merkezine koyuyordu, yani **şartnamenin yasakladığı montajı** ölçüyordu.
-Yerleşim URDF'in kendi üreticisinden geçer (config/arm_design.yaml,
-design.drive.motor_placement); burada ikinci bir kütle modeli yoktur.
+`--motor-placement` moves motors back and measures what J2 gains. PROJE.md §5 says
+motors as close to the base as possible, driven through belt reduction; until
+2026-09-07 the model put every motor at the centre of its own joint, so it measured
+the mounting the specification forbids. The placement goes through the URDF's own
+generator (config/arm_design.yaml, design.drive.motor_placement); there is no
+second mass model here.
 """
 
 from __future__ import annotations
@@ -114,18 +117,18 @@ from skills.motion import tip_orientation  # noqa: E402
 
 _logger = logging.getLogger("app.measure_torque")
 
-# Analitik alet terimi ile PyBullet'in ters dinamiği arasında kabul edilen
-# fark. ÖLÇÜLEN büyüklük 1e-16 mertebesinde (aynı fizik, aynı çift duyarlık);
-# eşik onun çok üstünde ama fiziksel olarak anlamsız kalacak kadar küçük —
-# 1e-9 Nm, ölçülen torkların milyarda biri.
+# Accepted difference between the analytic tool term and PyBullet's inverse dynamics.
+# The measured quantity is of order 1e-16 (same physics, same double precision); the
+# threshold is far above it but small enough to be physically meaningless: 1e-9 Nm, a
+# billionth of the measured torques.
 _SELF_TEST_NM = 1e-9
 
 
 def _build_client(urdf_path: str, cell_cfg: dict[str, Any], robot_cfg: dict[str, Any]):
-    """Taze DIRECT istemci + robot. Her kütle için yeniden çağrılır.
+    """Fresh DIRECT client + robot. Called again for every mass.
 
-    `setGravity` burada, robot yüklendikten SONRA değil önce çağrılıyor;
-    sırası önemsiz ama ÇAĞRILMASI şart (dosya başlığı, tuzak 2).
+    `setGravity` is called here before the robot is loaded; the order does not matter
+    but calling it does (file header, trap 2).
     """
     client = bullet_client.BulletClient(pb.DIRECT)
     client.setAdditionalSearchPath(pybullet_data.getDataPath())
@@ -150,49 +153,49 @@ def _write_urdf(
     design_cfg: dict[str, Any],
     bracket_mass_kg: float,
     folder: Path,
-    layout_math: Optional[dict[str, str]] = None,
+    placement: Optional[dict[str, str]] = None,
     label: str = "from_settings",
 ) -> str:
-    """Verilen braket kütlesi ve motor yerleşimiyle URDF üretir.
+    """Produces a URDF with the given bracket mass and motor placement.
 
-    Depodaki dosyaya DOKUNMAZ: ölçüm aracı ölçtüğü şeyi değiştirmez,
-    `urdf/arm.urdf` yerinde kalır ve taramanın her adımı geçici bir dosyaya
-    yazılır. Ayar diskten taze okunuyor, çünkü tarama adımları birbirinin
-    sözlüğünü kirletmemeli.
+    The file in the repository is not touched: a measuring tool does not change what
+    it measures; `urdf/arm.urdf` stays and every step of the sweep writes to a
+    temporary file. Settings are read fresh from disk so that sweep steps do not
+    pollute each other's dictionaries.
     """
     cfg = settings.load("arm_design.yaml")
     cfg["design"]["camera_bracket"]["mass_kg"] = float(bracket_mass_kg)
-    if layout_math:
-        cfg["design"]["drive"]["motor_placement"].update(layout_math)
+    if placement:
+        cfg["design"]["drive"]["motor_placement"].update(placement)
     path = folder / f"arm_bracket_{bracket_mass_kg:.3f}_{label}.urdf"
     path.write_text(generate_urdf.generate(cfg), encoding="utf-8")
     return str(path)
 
 
 def _parse_placement(text: str) -> tuple[str, dict[str, str]]:
-    """"j3=j2,j4=j2" -> (etiket, {"j3": "j2", "j4": "j2"}).
+    """"j3=j2,j4=j2" -> (label, {"j3": "j2", "j4": "j2"}).
 
-    Etiket dosya adında ve log satırında kullanılır; ham metnin kendisidir,
-    çünkü raporu okuyan kişi hangi yerleşimin ölçüldüğünü tahmin etmemeli.
-    Doğrulama BURADA YAPILMAZ: eklem adlarının geçerliliğini urdf_uret
-    zaten sınıyor ve kural iki yerde durursa ayrışır.
+    The label is used in file names and log lines; it is the raw text itself, because
+    the reader of the report should not have to guess which placement was measured.
+    No validation here: the URDF generator already checks the joint names, and a rule
+    kept in two places diverges.
     """
     if text.strip() in ("", "from_settings"):
         return ("from_settings", {})
-    layout_math: dict[str, str] = {}
+    placement: dict[str, str] = {}
     for part in text.split(","):
         if "=" not in part:
             raise ValueError(f"motor placement must be written as 'driven=seated': {part!r}")
         driven, seated = (p.strip() for p in part.split("=", 1))
-        layout_math[driven] = seated
-    return (text.strip().replace(",", "_").replace("=", "-"), layout_math)
+        placement[driven] = seated
+    return (text.strip().replace(",", "_").replace("=", "-"), placement)
 
 
 def _j2_torque_nm(client, robot, joints: Sequence[int], angles: Sequence[float]) -> float:
-    """Duruşu tutmak için J2'nin vermesi gereken tork (yalnız yerçekimi).
+    """Torque J2 has to give to hold the posture (gravity only).
 
-    Hız ve ivme sıfır verilir: aranan şey statik yerçekimi torkudur, dinamik
-    değil. §5'in tablosu da öyle ölçülmüştü.
+    Velocity and acceleration are given as zero: what is sought is static gravity
+    torque, not dynamic. The table of §5 was measured that way too.
     """
     zero = [0.0] * len(joints)
     torque = client.calculateInverseDynamics(robot, list(map(float, angles)), zero, zero)
@@ -206,11 +209,11 @@ def _point_mass_torque_nm(
     j2_axis_in_world: Sequence[float],
     gravity_m_s2: Sequence[float],
 ) -> float:
-    """Bir nokta kütlenin J2 eksenine uyguladığı yerçekimi torku.
+    """Gravity torque a point mass applies about the J2 axis.
 
-    İşaret PyBullet'in ters dinamiğiyle AYNI yöndedir: ikisi de "bu duruşu
-    tutmak için gereken eklem torku"dur, yükün uyguladığı tork değil — bu
-    yüzden formülde eksi vardır.
+    The sign is the same as PyBullet's inverse dynamics: both are "the joint torque
+    needed to hold this posture", not the torque applied by the load, hence the minus
+    in the formula.
     """
     arm = np.asarray(position_in_world, dtype=float) - np.asarray(j2_center_in_world, dtype=float)
     effort = float(mass_kg) * np.asarray(gravity_m_s2, dtype=float)
@@ -220,10 +223,10 @@ def _point_mass_torque_nm(
 def _j2_axis(
     geom: analytic.ArmGeometry, base_pose: Pose, q1: float
 ) -> tuple[np.ndarray, np.ndarray]:
-    """J2 ekseninin dünya çerçevesindeki merkezi ve birim yönü.
+    """Centre and unit direction of the J2 axis in the world frame.
 
-    J2, kaide sütununun tepesindedir ve ekseni j1 ile döner (URDF: eksen
-    [0, 1, 0], ebeveyn link_1).
+    J2 is at the top of the base column and its axis turns with j1 (URDF: axis
+    [0, 1, 0], parent link_1).
     """
     center_in_base = np.array([0.0, 0.0, geom.pedestal_m])
     center = np.asarray(frames.transform_point(base_pose, center_in_base), dtype=float)
@@ -233,7 +236,7 @@ def _j2_axis(
 
 
 class TorqueMeter:
-    """Tek bir braket kütlesi için kurulmuş ölçüm düzeneği."""
+    """Measurement rig built for a single bracket mass."""
 
     def __init__(
         self,
@@ -255,10 +258,10 @@ class TorqueMeter:
         self._extra_load_kg = extra_load_kg
 
     def force_ceiling_nm(self, joint_name: str) -> float:
-        """URDF'in o eklem için yazdığı ham `effort` (ayar payı UYGULANMADAN).
+        """The raw `effort` the URDF gives for that joint (without the settings margin).
 
-        `getJointInfo[10]` URDF'teki değeri birebir döndürür; sürücünün
-        `force_margin_ratio` ile daralttığı sayı çağıranın işidir.
+        `getJointInfo[10]` returns the URDF value as is; the number the driver narrows
+        with `force_margin_ratio` is the caller's business.
         """
         for idx in self._joints:
             if self._client.getJointInfo(self._robot, idx)[1].decode() == joint_name:
@@ -269,7 +272,7 @@ class TorqueMeter:
         self._client.disconnect()
 
     def torque_nm(self, angles: Sequence[float]) -> float:
-        """Kolun + braketin (URDF'ten) + aletin (analitik) toplam J2 torku."""
+        """Total J2 torque of arm + bracket (from URDF) + tool (analytic)."""
         total = _j2_torque_nm(self._client, self._robot, self._joints, angles)
         load_kg = self._tool_mass_kg + self._extra_load_kg
         if load_kg <= 0.0 or self._tool_com is None:
@@ -287,7 +290,7 @@ class TorqueMeter:
         return _j2_axis(self._geom, self._base, q1)
 
     def bracket_contribution_nm(self, angles: Sequence[float]) -> float:
-        """Yalnız URDF'ten gelen braket katkısı — kendini sınama için."""
+        """Bracket contribution from the URDF alone, for the self test."""
         return _j2_torque_nm(self._client, self._robot, self._joints, angles)
 
     def bracket_pose_in_world(self, angles: Sequence[float], radius_m: float) -> Pose:
@@ -303,7 +306,7 @@ class TorqueMeter:
         return _point_mass_torque_nm(mass_kg, pose.position_m, center, axis, self._gravity)
 
 
-# --- duruşlar -------------------------------------------------------------
+# --- postures -------------------------------------------------------------
 
 
 def task_configurations(
@@ -313,18 +316,20 @@ def task_configurations(
     scenario_cfg: dict[str, Any],
     grid: int,
 ) -> list[tuple[str, tuple[float, ...]]]:
-    """Kolun görevde fiilen aldığı duruşlar.
+    """Postures the arm actually takes in the task.
 
-    İki küme: tarama pozları (her turda gidilir) ve iniş/yaklaşma pozları
-    (plakanın yerleşim zarfı taranır, her yerleşimde modelin HEDEF delikleri).
+    Two sets: scan poses (visited every round) and descent/approach poses (the
+    placement envelope of the plate is swept, the target holes of the model at each
+    placement).
 
-    IK sürücüden istenir, elle çözülmez: sürücü eklem limitlerini
-    `position_margin_ratio` ile daraltıyor ve TCP -> flanş dönüşümünü yapıyor.
-    Burada ikinci bir çözücü kurmak, ölçümün çevrimin gitmediği duruşları
-    ölçmesi demek olurdu.
+    IK is asked from the driver, not solved by hand: the driver narrows the joint
+    limits with `position_margin_ratio` and does the TCP -> flange transform.
+    Building a second solver here would mean measuring postures the cycle never goes
+    to.
 
-    Çözülemeyen hedefler ATLANIR ve sayılır: zarfın köşeleri kolun erişiminin
-    dışında olabilir ve bu bir hata değildir (PROJE.md §3, çözümsüz bölge).
+    Targets that cannot be solved are skipped and counted: the corners of the
+    envelope may be outside the arm's reach, which is not an error (PROJE.md §3,
+    unsolvable region).
     """
     configurations: list[tuple[str, tuple[float, ...]]] = []
 
@@ -339,7 +344,7 @@ def task_configurations(
                     tuple(arm.inverse_kinematics(target)),
                 )
             )
-        except Exception:  # noqa: BLE001 - cozumsuz poz olcumu durdurmaz
+        except Exception:  # noqa: BLE001 - an unsolvable pose does not stop the measurement
             log.warning(_logger, "scan_pose_not_solved", pose=settings.get(pose_record, "name"))
 
     model = part_model.load(part_cfg)
@@ -352,9 +357,9 @@ def task_configurations(
         settings.get(base_record, "position_m"), settings.get(base_record, "rpy_rad")
     )
 
-    layout_math = settings.get(part_cfg, "simulation.placement.random")
-    x_range = [float(v) for v in settings.get(layout_math, "x_range_m")]
-    y_range = [float(v) for v in settings.get(layout_math, "y_range_m")]
+    placement = settings.get(part_cfg, "simulation.placement.random")
+    x_range = [float(v) for v in settings.get(placement, "x_range_m")]
+    y_range = [float(v) for v in settings.get(placement, "y_range_m")]
     yaw_range = [float(v) for v in settings.get(part_cfg, "part.orientation_prior.yaw_range_rad")]
 
     unsolved = 0
@@ -399,7 +404,7 @@ def task_configurations(
 
 
 def _touch_setting(scenario_cfg: dict[str, Any]) -> dict[str, Any]:
-    """Senaryodaki `dokun` yeteneğinin ayarı — elle yazılmaz, tariften okunur."""
+    """Setting of the `touch` skill in the scenario: read from the recipe, not typed."""
     for step in settings.get(scenario_cfg, "scenario.steps"):
         at_each_target = settings.if_present(step, "at_each_target")
         if at_each_target is not None and str(settings.get(at_each_target, "skill")) == "touch":
@@ -412,15 +417,15 @@ def _touch_setting(scenario_cfg: dict[str, Any]) -> dict[str, Any]:
 def theoretical_worst(
     meter: TorqueMeter, limits: Sequence[tuple[float, float]], grid: int
 ) -> tuple[float, tuple[float, ...]]:
-    """Eklem limitleri içinde J2'yi en çok zorlayan duruş — aranır, varsayılmaz.
+    """The posture within joint limits that strains J2 most: searched, not assumed.
 
-    "Kol tam yatay" bir SEZGİDİR ve kamera braketiyle birlikte artık yetmez:
-    braketin 70 mm'lik kolu bilek açısıyla döndüğü için en kötü duruş bileğin
-    de nerede olduğuna bağlıdır. Bu yüzden bütün eklemler taranır.
+    "The arm fully horizontal" is an intuition and with the camera bracket no longer
+    enough: since the bracket's 70 mm arm turns with the wrist angle, the worst
+    posture depends on where the wrist is too. So all joints are swept.
 
-    j1 taranmaz ve bu bir varsayım değil: yerçekimi z eksenindedir ve J2
-    ekseni j1 ile birlikte döner, yani tork j1'den bağımsızdır. `main`
-    bunu ölçerek doğrular (j1_etkisi_nm).
+    j1 is not swept, and that is not an assumption: gravity is along z and the J2
+    axis turns with j1, so the torque is independent of j1. `main` verifies this by
+    measurement (`_j1_effect_nm`).
     """
     grids = [
         np.linspace(lower, upper, grid) for lower, upper in limits[1:]
@@ -435,7 +440,7 @@ def theoretical_worst(
     return largest, worst
 
 
-# --- koşum ----------------------------------------------------------------
+# --- run ------------------------------------------------------------------
 
 
 def _self_test(
@@ -445,12 +450,13 @@ def _self_test(
     folder: Path,
     configurations: Sequence[tuple[str, tuple[float, ...]]],
 ) -> None:
-    """Analitik nokta kütle terimini PyBullet'e karşı sınar.
+    """Tests the analytic point mass term against PyBullet.
 
-    Braketin katkısı iki bağımsız yoldan hesaplanır: (a) URDF'te kütlesi
-    varken ve yokken alınan ters dinamik FARKI, (b) aletin torkunu hesaplayan
-    formül, braketin kendi pozunda. Tutmuyorsa aletin terimi de yanlıştır —
-    ve alet URDF'te olmadığı için o yanlışlık başka hiçbir yerde görünmezdi.
+    The bracket contribution is computed in two independent ways: (a) the difference
+    of inverse dynamics with and without its mass in the URDF, (b) the formula that
+    computes the tool torque, at the bracket's own pose. If they disagree, the tool
+    term is wrong too, and since the tool is not in the URDF that error would show
+    nowhere else.
     """
     bracket = settings.get(design_cfg, "design.camera_bracket")
     mass = float(settings.get(bracket, "mass_kg"))
@@ -526,22 +532,23 @@ def main(argv: Optional[list[str]] = None) -> int:
         _self_test(design_cfg, robot_cfg, cell_cfg, folder, configurations)
 
         placements = [_parse_placement(y) for y in options.motor_placement]
-        for bracket_kg, (label, layout_math) in itertools.product(
+        for bracket_kg, (label, placement) in itertools.product(
             options.bracket_mass_kg, placements
         ):
-            urdf_path = _write_urdf(design_cfg, bracket_kg, folder, layout_math, label)
+            urdf_path = _write_urdf(design_cfg, bracket_kg, folder, placement, label)
             meter = TorqueMeter(
                 urdf_path, robot_cfg, cell_cfg, design_cfg,
                 tool_mass, tool_com, options.extra_load_kg,
             )
-            # TAVAN URDF'TEN OKUNUYOR, AYARDAN DEGIL (2026-09-07). Tahrik artik
-            # eklem basina TURETILIYOR (kinematics/generate_urdf._tahrik_limitleri),
-            # yani "tasarim.tahrik.azami_kuvvet_nm" diye tek bir sayi yok.
-            # URDF'ten okumak ayrica dogru olani: olculen kol, URDF'ten kurulan
-            # koldur — app/measure_dynamic_torque.py da tavani oradan turetiyor.
-            # "j2" burada sabit cunku ARACIN TAMAMI J2'ye ozeldir
-            # (_j2_torku_nm, _j2_ekseni); baska eklem secenegi vermek,
-            # olcmedigi bir eklemin tavanini raporlamak olurdu.
+            # The ceiling is read from the URDF, not from settings (2026-09-07). The
+            # drive is now derived per joint (`_drive_limits` in
+            # kinematics/generate_urdf), so there is no single maximum force number in
+            # the design settings. Reading from the URDF is also the right thing: the
+            # arm measured is the arm built from the URDF, and
+            # app/measure_dynamic_torque.py derives the ceiling from there too.
+            # "j2" is fixed here because the whole tool is specific to J2
+            # (`_j2_torque_nm`, `_j2_axis`); offering another joint would report the
+            # ceiling of a joint it does not measure.
             ceiling_nm = meter.force_ceiling_nm("j2") * force_margin_ratio
             try:
                 torques = [abs(meter.torque_nm(angles)) for _, angles in configurations]
@@ -571,11 +578,12 @@ def main(argv: Optional[list[str]] = None) -> int:
 
 
 def _tool_load(cell_cfg: dict[str, Any]) -> tuple[float, Optional[Pose]]:
-    """Aletin kütlesi ve FLANŞ çerçevesindeki ağırlık merkezi.
+    """Mass of the tool and its centre of mass in the flange frame.
 
-    Ağırlık merkezi silindirin ortasıdır (flanştan `boy_m/2` ileride), TCP
-    değil: TCP ucun UCUDUR ve oraya kütle koymak moment kolunu iki katına
-    çıkarırdı. Bu ayrım §5'in eski sayısında kontrol edilmeli.
+    The centre of mass is the middle of the cylinder (half its length ahead of the
+    flange), not the TCP: the TCP is the end of the tip, and putting the mass there
+    would double the moment arm. This distinction should be checked in the old
+    number of §5.
     """
     tool_path = settings.if_present(cell_cfg, "tool.definition_file")
     if tool_path is None:
@@ -590,11 +598,12 @@ def _tool_load(cell_cfg: dict[str, Any]) -> tuple[float, Optional[Pose]]:
 
 
 def _j1_effect_nm(meter: TorqueMeter, angles: Sequence[float]) -> float:
-    """j1 döndürülünce J2 torku değişiyor mu — ÖLÇÜLÜR, varsayılmaz.
+    """Whether J2 torque changes when j1 turns: measured, not assumed.
 
-    Kuramsal en kötü araması j1'i taramıyor; gerekçesi "yerçekimi z'de, J2
-    ekseni j1 ile döner, tork j1'den bağımsız". Bu doğru ama kanıtı burada
-    duruyor: aynı duruş üç farklı j1'de ölçülür, fark raporlanır.
+    The theoretical worst search does not sweep j1, on the grounds that "gravity is
+    along z, the J2 axis turns with j1, the torque is independent of j1". That is
+    true, but its proof is here: the same posture is measured at three different j1
+    and the difference reported.
     """
     values = []
     for q1 in (-1.0, 0.0, 1.0):
