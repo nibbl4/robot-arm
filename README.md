@@ -116,8 +116,8 @@ Built with Python, OpenCV, NumPy, PyBullet and PySide6.
 - The tool presses into the plate more than allowed because one joint lacks
   torque. The fix is a gear ratio change, quantified in
   [docs/RESULTS.md](docs/RESULTS.md).
-- Code identifiers and the interface are in Turkish. Translation to English is
-  planned.
+- Documentation is in English. Code, comments and the operator interface are in
+  Turkish.
 
 ## Further reading
 

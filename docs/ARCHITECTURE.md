@@ -1,7 +1,7 @@
 # Architecture
 
-Module and identifier names are currently in Turkish. This page gives the
-English meaning next to each one.
+Module and identifier names are in Turkish. This page gives the English meaning
+next to them.
 
 ## Layers
 

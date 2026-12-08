@@ -34,9 +34,9 @@ Structured logging instead of `print`.
 
 ## Language
 
-The existing modules are written in Turkish. They will be translated module by
-module, so that no module is ever left half in one language. New files are
-written in English.
+Identifiers and comments in the code are Turkish, and new code follows the same
+convention so that the codebase stays consistent. Documentation is written in
+English.
 
 Keep prose plain: state the measurement and the reason, without decorative
 emphasis.
