@@ -44,12 +44,12 @@ _logger = logging.getLogger("ui.worker")
 # gelir.
 _POLL_S = 0.1
 
-CANCEL_MESSAGE = "olcum iptal edildi"
+CANCEL_MESSAGE = "measurement cancelled"
 # Yumuşak durdurma cevapsız kaldı ve süreç zorla sonlandırıldı. İPTALDEN AYRI
 # bir metin: operatör "Durdur"a bastı ve kol durdu sanıyor olabilir — zorlama
 # bağlantıyı da öldürdüğü için bir sonraki istek kurulumu yeniden öder ve
 # bunun ekranda görünmesi gerekir.
-FORCE_STOPPED_MESSAGE = "olcum zorla sonlandirildi (durdurma cevapsiz kaldi)"
+FORCE_STOPPED_MESSAGE = "measurement terminated (stop request got no reply)"
 
 # Hangi isteğin cevabı bekleniyor. Zaman aşımı bütçesi buna göre seçilir:
 # ölçüm üç poz gezip 12 kare alıyor, önizleme tek poz tek kare. 60 saniyelik
@@ -178,7 +178,7 @@ class MeasurementWorker(QThread):
         Cevap `max_stop_duration_s` içinde gelmezse pompa `iptal_et()`'e
         yükselir. Yükselme sistemin işidir, operatörün değil.
         """
-        log.event(_logger, "olcum_durduruluyor", pending=str(self._pending))
+        log.event(_logger, "measurement_stopping", pending=str(self._pending))
         # SON TARİH MONOTONİK SAATTEN. Durdurma bütçesi düğmeye basıldığı
         # andan itibaren GERÇEK süredir ve ilerleme mesajları onu uzatamaz
         # — uzatsaydı ilerleme üreten takılmış bir ölçüm zorlamaya hiç
@@ -258,8 +258,7 @@ class MeasurementWorker(QThread):
                     # çökme. Sessiz kalınsaydı pencere sonsuza kadar
                     # "ölçülüyor" derdi.
                     self.failed.emit(
-                        f"olcum sureci beklenmedik sekilde sonlandi "
-                        f"(cikis {self._process.exitcode})",
+                        f"measurement process ended unexpectedly (exit {self._process.exitcode})",
                         None,
                     )
                     return
@@ -267,7 +266,7 @@ class MeasurementWorker(QThread):
                 if self._should_force_stop():
                     log.warning(
                         _logger,
-                        "ogretme_durdurma_zorlandi",
+                        "teaching_stop_forced",
                         pending=str(self._pending),
                         max_stop_s=self._max_stop_s,
                     )
@@ -298,7 +297,7 @@ class MeasurementWorker(QThread):
             return False
 
         if round_no == measurement_process.MESSAGE_READY:
-            log.event(_logger, "olcum_sureci_hazir", setup_s=message[1])
+            log.event(_logger, "measurement_process_ready", setup_s=message[1])
             self.ready.emit(float(message[1]))
             return False
 
@@ -306,7 +305,7 @@ class MeasurementWorker(QThread):
             self._clear_pending()
             preview = message[1]
             log.event(
-                _logger, "onizleme_hazir",
+                _logger, "preview_ready",
                 pose=preview.pose_name,
                 plate=preview.plate_found,
                 hole_candidates=preview.hole_candidates,
@@ -325,7 +324,7 @@ class MeasurementWorker(QThread):
             self._clear_pending()
             log.error(
                 _logger,
-                "ogretme_arayuz_olcum_kesildi",
+                "teaching_ui_measurement_interrupted",
                 reason="measurement_process",
                 message=str(message[1]),
             )
@@ -336,7 +335,7 @@ class MeasurementWorker(QThread):
         # `else` dalıydı ve yeni bir mesaj tipi eklenip dağıtımı unutulursa
         # ölçümü SESSİZCE hata sayıp sonlandırırdı. Artık pompa ayakta
         # kalıyor ve sorun kendi adıyla loglanıyor.
-        log.warning(_logger, "bilinmeyen_olcum_mesaji", round_no=str(round_no))
+        log.warning(_logger, "unknown_measurement_message", round_no=str(round_no))
         return False
 
     def _expired(self) -> bool:
@@ -362,11 +361,11 @@ class MeasurementWorker(QThread):
 
         max_s = self._max_s(pending)
         log.warning(
-            _logger, "olcum_suresi_doldu", pending=str(pending), max_s=max_s
+            _logger, "measurement_time_expired", pending=str(pending), max_s=max_s
         )
         self.abort()
         self.failed.emit(
-            f"{pending} toplam {max_s:.0f} saniyede bitmedi", None
+            f"{pending} did not finish within {max_s:.0f} seconds in total", None
         )
         return True
 

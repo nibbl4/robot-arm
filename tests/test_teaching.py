@@ -241,7 +241,7 @@ def _sample_result() -> teaching.TeachingResult:
 def test_recipe_has_explicit_list_not_grid() -> None:
     """Konumlar ÖLÇÜLDÜ, ızgaradan türetilmedi — biçim bunu göstermeli."""
     recipe = teaching.to_recipe(
-        "plaka_v2", _sample_result(), _declaration(), _declaration()["kinds"]
+        "plate_v2", _sample_result(), _declaration(), _declaration()["kinds"]
     )
     holes = recipe["part"]["holes"]
 
@@ -253,14 +253,14 @@ def test_recipe_has_explicit_list_not_grid() -> None:
 def test_declared_kind_carried_into_recipe() -> None:
     """Tip operatörden gelir; sistem onu ölçemez (pim ile vida optik olarak aynı)."""
     declaration = _declaration({"hole_0": "pin", "hole_4": "through"})
-    recipe = teaching.to_recipe("plaka_v2", _sample_result(), declaration, declaration["kinds"])
+    recipe = teaching.to_recipe("plate_v2", _sample_result(), declaration, declaration["kinds"])
 
     kinds = {
         hole["name"]: hole["kind"] for hole in recipe["part"]["holes"]["extra_holes"]
     }
     assert kinds["hole_0"] == "pin"
     assert kinds["hole_4"] == "through"
-    assert kinds["hole_1"] == "screw", "atanmayan delik varsayilan tipi almali"
+    assert kinds["hole_1"] == "screw", "an unassigned hole should get the default type"
 
 
 def test_name_unchanged_when_kind_changes() -> None:
@@ -288,7 +288,7 @@ def test_recipe_has_no_simulation_section() -> None:
     ve operatörün kumpasla ölçebileceği şeyler değildir.
     """
     recipe = teaching.to_recipe(
-        "plaka_v2", _sample_result(), _declaration(), _declaration()["kinds"]
+        "plate_v2", _sample_result(), _declaration(), _declaration()["kinds"]
     )
     assert "simulation" not in recipe
 
@@ -312,9 +312,9 @@ def test_recipe_without_sim_section_can_be_scene_part(cell_cfg) -> None:
     from sim.scene import PartScene
 
     recipe = teaching.to_recipe(
-        "plaka_v2", _sample_result(), _declaration(), _declaration()["kinds"]
+        "plate_v2", _sample_result(), _declaration(), _declaration()["kinds"]
     )
-    assert "simulation" not in recipe, "on kosul: tarifte sahne suslemesi yok"
+    assert "simulation" not in recipe, "precondition: the recipe has no scene decoration"
 
     arm = factory.make_robot_driver(settings.load("robot.yaml"), cell_cfg)
     arm.connect()
@@ -349,7 +349,7 @@ def test_recipe_sim_section_beats_cell_default(cell_cfg) -> None:
         cell_cfg, "cell.part.simulation_defaults.placement.random.x_range_m"
     )
     recipe_x = settings.get(part_cfg, "simulation.placement.random.x_range_m")
-    assert list(recipe_x) != list(default_x), "test anlamsiz: iki aralik ayni"
+    assert list(recipe_x) != list(default_x), "the test is meaningless: the two ranges are equal"
 
     arm = factory.make_robot_driver(settings.load("robot.yaml"), cell_cfg)
     arm.connect()
@@ -360,7 +360,7 @@ def test_recipe_sim_section_beats_cell_default(cell_cfg) -> None:
         arm.disconnect()
 
     assert min(poses) >= float(recipe_x[0]) and max(poses) <= float(recipe_x[1])
-    assert len(set(poses)) > 1, "tarifin zarfi yok sayildi; parca tek noktada"
+    assert len(set(poses)) > 1, "the recipe envelope was ignored; the part is at a single point"
 
 
 def test_written_recipe_can_be_read_back(tmp_path) -> None:
@@ -370,15 +370,15 @@ def test_written_recipe_can_be_read_back(tmp_path) -> None:
     dosya üretmiş ama sistem onu kullanamıyor demektir.
     """
     declaration = _declaration({"hole_0": "pin"})
-    recipe = teaching.to_recipe("plaka_v2", _sample_result(), declaration, declaration["kinds"])
+    recipe = teaching.to_recipe("plate_v2", _sample_result(), declaration, declaration["kinds"])
 
-    file = tmp_path / "plaka_v2.yaml"
+    file = tmp_path / "plate_v2.yaml"
     file.write_text(yaml.safe_dump(recipe, allow_unicode=True), encoding="utf-8")
     back_pose = yaml.safe_load(file.read_text(encoding="utf-8"))
 
     model = part_model.load(back_pose)
 
-    assert model.name == "plaka_v2"
+    assert model.name == "plate_v2"
     assert len(model.holes) == 6
     # Izgarasız tarifte satır/sütun yoktur; eşleştirici zaten onlara bakmaz.
     assert all(hole.row is None and hole.col is None for hole in model.holes)
@@ -410,9 +410,9 @@ def test_clustering_independent_of_measurement_order() -> None:
         rounds = [[measurements[idx]] for idx in order]
         result = teaching.merge(rounds, _MAX_RESIDUAL_M, 0.8)
 
-        assert result.valid, f"sira {order} ogretmeyi bozdu"
+        assert result.valid, f"order {order} broke teaching"
         assert len(result.holes) == 1, (
-            f"sira {order}: tek delik {len(result.holes)} kumeye bolundu"
+            f"order {order}: a single hole was split into {len(result.holes)} clusters"
         )
         assert result.holes[0].sightings == 4
 
@@ -440,8 +440,8 @@ def test_clustering_may_split_near_spread_threshold() -> None:
         cluster_counts.add(len(result.holes))
 
     assert len(cluster_counts) > 1, (
-        "sacilma esigi asarken kumeleme siraya bagimli olmali; "
-        "bagimsiz cikiyorsa bu testin dayandigi sinir degismis demektir"
+        "while the spread exceeds the threshold, clustering should depend on order; if it does "
+        "not, the limit this test relies on has changed"
     )
 
 
@@ -516,17 +516,17 @@ def teaching_run(robot_cfg, cell_cfg):
     )
     yield {
         "result": result,
-        "beyan": declaration,
-        "plaka_pozlari": plate_poses,
-        "gercek_delikler": part_scene.holes(),
+        "declaration": declaration,
+        "plate_poses": plate_poses,
+        "true_holes": part_scene.holes(),
     }
 
 
 def test_tool_finds_all_scene_holes(teaching_run) -> None:
     result = teaching_run["result"]
     assert result.valid, result.reason
-    assert len(result.holes) == len(teaching_run["gercek_delikler"])
-    assert result.rejected_clusters == 0, "hayalet leke kume kurdu"
+    assert len(result.holes) == len(teaching_run["true_holes"])
+    assert result.rejected_clusters == 0, "a phantom blob formed a cluster"
 
 
 def test_taught_positions_close_to_truth(teaching_run) -> None:
@@ -539,7 +539,7 @@ def test_taught_positions_close_to_truth(teaching_run) -> None:
     result = teaching_run["result"]
     truths = [
         hole.center_pose_in_part.position_m[:2]
-        for hole in teaching_run["gercek_delikler"]
+        for hole in teaching_run["true_holes"]
     ]
 
     errors_mm = []
@@ -557,7 +557,7 @@ def test_taught_positions_close_to_truth(teaching_run) -> None:
     mean_limit = float(_settings.get(_reg, "teaching.max_mean_error_mm"))
 
     assert max(errors_mm) < worst_limit, (
-        f"en kotu sapma {max(errors_mm):.4f} mm, sinir {worst_limit} mm"
+        f"worst error {max(errors_mm):.4f} mm, limit {worst_limit} mm"
     )
     assert sum(errors_mm) / len(errors_mm) < mean_limit
 
@@ -580,28 +580,28 @@ def test_tool_output_passes_pipeline(teaching_run, tmp_path) -> None:
     """
     from app import teach as teach_tool
 
-    declaration = teaching_run["beyan"]
+    declaration = teaching_run["declaration"]
     recipe = teaching.to_recipe(
-        "plaka_arac", teaching_run["result"], declaration, declaration["kinds"]
+        "plate_tool", teaching_run["result"], declaration, declaration["kinds"]
     )
-    file = tmp_path / "plaka_arac.yaml"
+    file = tmp_path / "plate_tool.yaml"
     teach_tool._write_recipe(file, recipe, teaching_run["result"], declaration)
 
     back_pose = yaml.safe_load(file.read_text(encoding="utf-8"))
     model = part_model.load(back_pose)
 
     assert len(model.holes) == len(teaching_run["result"].holes)
-    assert not model.hole("hole_0").target, "beyan edilen pim hedef olmamali"
+    assert not model.hole("hole_0").target, "a declared pin must not be a target"
     # Başlıkta hangi sayının ölçüldüğü, hangisinin beyan olduğu yazmalı.
     text = file.read_text(encoding="utf-8")
-    assert "ÖLÇÜLDÜ" in text and "BEYAN" in text
+    assert "Measured" in text and "Declared" in text
 
 
 def test_tool_finds_plate_within_yaw_range(teaching_run) -> None:
     """Sahne parçayı beyan edilen besleme yönünde koyar; öğretme onu görmeli."""
-    interval = teaching_run["beyan"]["yaw_range_rad"]
-    assert teaching_run["plaka_pozlari"]
-    assert all(teaching.yaw_accepted(pose, interval) for pose in teaching_run["plaka_pozlari"])
+    interval = teaching_run["declaration"]["yaw_range_rad"]
+    assert teaching_run["plate_poses"]
+    assert all(teaching.yaw_accepted(pose, interval) for pose in teaching_run["plate_poses"])
 
 
 # --- simetri uyarısı (Faz 17, kimlik/simetri) ----------------------------

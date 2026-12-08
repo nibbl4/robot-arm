@@ -150,9 +150,9 @@ class Guard:
             # "korumanın sessizce devre dışı kalması, olmamasından kötüdür".
             log.warning(
                 _logger,
-                "koruma_kurulamadi",
+                "guard_setup_failed",
                 reason="no_collision_section",
-                effect="hareketler korumasiz kosacak",
+                effect="moves will run unguarded",
             )
             return None
         if not bool(settings.if_present(collision_cfg, "enabled", True)):
@@ -160,9 +160,9 @@ class Guard:
             # alındığı sonradan sorulacak bir sorudur.
             log.warning(
                 _logger,
-                "koruma_kapali",
+                "guard_disabled",
                 reason="collision.enabled=false",
-                effect="hareketler korumasiz kosacak",
+                effect="moves will run unguarded",
             )
             return None
 
@@ -238,7 +238,7 @@ class Guard:
         `joint_waypoint_spacing_rad`'dan fazla dönmez.
         """
         if target_angles is None:
-            raise DriverError("koruma cozumsuz bir hedefe yol kuramaz")
+            raise DriverError("the guard cannot build a path to an unsolvable target")
         start = np.asarray(start_angles, dtype=float)
         target = np.asarray(target_angles, dtype=float)
         largest = float(np.max(np.abs(target - start))) if target.size else 0.0
@@ -427,7 +427,7 @@ def clearance_report(guard: Optional[Guard]) -> None:
     report = summary(guard)
     log.event(
         _logger,
-        "koruma_ozeti",
+        "guard_summary",
         checked_moves=report.checked_moves,
         rejected_moves=report.rejected_moves,
         observed_tightest_mm=report.observed_tightest_mm,

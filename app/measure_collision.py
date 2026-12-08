@@ -232,7 +232,7 @@ class Twin:
         for idx, link_name in self._link_names.items():
             if link_name == name:
                 return idx
-        raise DriverError(f"link ikizde bulunamadi: {name}")
+        raise DriverError(f"link not found in the twin: {name}")
 
     def _load_obstacles(self) -> dict[str, int]:
         """Zemin ve mobilya — üretim sahnesindekiyle aynı ayarlardan."""
@@ -475,8 +475,9 @@ class Measurement:
         error_m = twin_flange.position_distance_m(flange_pose_in_world)
         if error_m > _TWIN_CONSISTENCY_M:
             raise DriverError(
-                f"ikiz uretim sahnesinden ayristi: flans sapmasi {error_m:.3e} m "
-                f"(sinir {_TWIN_CONSISTENCY_M:.0e}). Olculen sahne yanlis."
+                f"the twin diverged from the generated scene: flange error {error_m:.3e} m (limit "
+                f"{_TWIN_CONSISTENCY_M:.0e}). The "
+                "measured scene is wrong."
             )
 
         for name, clearance_m in self._twin.clearances(self._scan_distance_m):
@@ -567,7 +568,7 @@ class Measurement:
 
     def report(self) -> dict[str, Any]:
         if not self.pairs:
-            return {"status": "hicbir cift tarama mesafesine girmedi", "sample": self.sample}
+            return {"status": "no pair came within the scan distance", "sample": self.sample}
         ordered = sorted(self.pairs.values(), key=lambda record: record.tightest_m)
         tightest = ordered[0]
         return {
@@ -616,13 +617,13 @@ class ProductionReader:
             identity = self._client.getBodyUniqueId(order)
             if self._client.getBodyInfo(identity)[1].decode() == robot_name:
                 return identity
-        raise DriverError(f"robot govdesi uretim sahnesinde bulunamadi: {robot_name}")
+        raise DriverError(f"robot body not found in the generated scene: {robot_name}")
 
     def _link_index(self, name: str) -> int:
         for idx in range(self._client.getNumJoints(self._body)):
             if self._client.getJointInfo(self._body, idx)[12].decode() == name:
                 return idx
-        raise DriverError(f"link uretim sahnesinde bulunamadi: {name}")
+        raise DriverError(f"link not found in the generated scene: {name}")
 
     def configuration(self) -> tuple[tuple[float, ...], Pose]:
         """Eklem açıları ve flanşın DÜNYA pozu. Simülasyonu ilerletmez."""
@@ -820,7 +821,7 @@ def validate_model(
                 false_clear.append((name, pybullet_m, model_m))
 
     log.event(
-        _logger, "model_dogrulamasi",
+        _logger, "model_validation",
         configuration=options.model_sample,
         compared_pairs=compared,
         false_clear=len(false_clear),
@@ -837,7 +838,7 @@ def validate_model(
     )
     for name, pybullet_m, model_m in false_clear[:10]:
         log.error(
-            _logger, "yanlis_temiz",
+            _logger, "false_clear",
             pair=name,
             pybullet_mm=round(pybullet_m * 1000.0, 3),
             model_mm=round(model_m * 1000.0, 3),
@@ -861,7 +862,7 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     for assignment in options.setting:
         _override_setting(robot_cfg, assignment)
-        log.event(_logger, "ayar_ezildi", assignment=assignment)
+        log.event(_logger, "setting_overridden", assignment=assignment)
 
     arm = factory.make_robot_driver(robot_cfg, cell_cfg)
     arm.connect()
@@ -869,7 +870,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     camera.connect()
     part_scene = factory.make_part_scene(cell_cfg, arm)
     if part_scene is None:
-        log.error(_logger, "olcum_yapilamaz", reason="gercek_hucrede_ikiz_kurulamaz")
+        log.error(_logger, "measurement_not_possible", reason="no_twin_on_a_real_cell")
         return 1
 
     part_cfg = settings.load(
@@ -927,17 +928,17 @@ def main(argv: Optional[list[str]] = None) -> int:
         arm.joint_limits_rad(), options.structural_samples, options.seed
     )
     log.event(
-        _logger, "yapisal_ciftler_elendi",
+        _logger, "structural_pairs_removed",
         count=len(structural), sample=options.structural_samples, seed=options.seed,
     )
     for name, widest_m in sorted(structural.items(), key=lambda item: -item[1]):
         log.event(
-            _logger, "yapisal_cift",
+            _logger, "structural_pair",
             pair=name, widest_clearance_mm=round(widest_m * 1000.0, 3),
         )
 
     log.event(
-        _logger, "carpisma_olcumu_basladi",
+        _logger, "collision_measurement_started",
         round_no=options.rounds, sampling=options.sampling,
         scan_distance_mm=options.scan_distance * 1000.0,
         measured_pair=len(twin.pairs()) - len(structural),
@@ -950,12 +951,12 @@ def main(argv: Optional[list[str]] = None) -> int:
             round_no = cycle.run_one_round(cell, scenario_cfg)
             if round_no.failed_scan is not None:
                 log.warning(
-                    _logger, "tur_yarida_kaldi",
+                    _logger, "round_left_unfinished",
                     round_no=round_index + 1, reason=round_no.failed_scan.reason,
                 )
     except DriverError as error_of:
         log.error(
-            _logger, "olcum_kesildi",
+            _logger, "measurement_interrupted",
             reason=type(error_of).__name__, message=str(error_of),
         )
         return 1
@@ -965,10 +966,10 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     guard_module.clearance_report(cell.guard)
     report = measurement.report()
-    log.event(_logger, "carpisma_olcumu_bitti", **report)
+    log.event(_logger, "collision_measurement_done", **report)
     _write_pairs(measurement, options.pair_count)
     log.event(
-        _logger, "dikey_profil", pair=options.watched_pair, **measurement.vertical_report()
+        _logger, "vertical_profile", pair=options.watched_pair, **measurement.vertical_report()
     )
     return 0
 
@@ -977,7 +978,7 @@ def _write_pairs(measurement: Measurement, how_many: int) -> None:
     """En dar çiftleri tek tek yazar — hangi geometri hangi duruşta dar."""
     for record in measurement.ordered_pairs()[:how_many]:
         log.event(
-            _logger, "en_dar_cift",
+            _logger, "closest_pair_report",
             pair=record.name,
             clearance_mm=round(record.tightest_m * 1000.0, 3),
             joint_rad=[round(angle, 4) for angle in record.joint_angles_rad],
@@ -986,7 +987,7 @@ def _write_pairs(measurement: Measurement, how_many: int) -> None:
 
 
 def _override_setting(source: dict[str, Any], assignment: str) -> None:
-    """`a.b.c=deger` biçiminde tek bir ayarı geçersiz kılar.
+    """`a.b.c=value` biçiminde tek bir ayarı geçersiz kılar.
 
     NEDEN VAR — sebep süzgeci için (PROJE.md §3, dikey sapma): "aşma mı, yay
     sagittası mı, tork mu" sorusu ancak HER SEFERİNDE TEK DEĞİŞKEN
@@ -998,16 +999,16 @@ def _override_setting(source: dict[str, Any], assignment: str) -> None:
     """
     key, _, raw_value = assignment.partition("=")
     if not _:
-        raise DriverError(f"ayar ezmesi 'a.b.c=deger' bicimde olmali: {assignment!r}")
+        raise DriverError(f"a setting override must be written as 'a.b.c=value': {assignment!r}")
 
     pieces = key.split(".")
     node: Any = source
     for name in pieces[:-1]:
         if not isinstance(node, dict) or name not in node:
-            raise DriverError(f"ezilecek ayar anahtari yok: {key}")
+            raise DriverError(f"no setting key to override: {key}")
         node = node[name]
     if not isinstance(node, dict) or pieces[-1] not in node:
-        raise DriverError(f"ezilecek ayar anahtari yok: {key}")
+        raise DriverError(f"no setting key to override: {key}")
 
     # Tip mevcut değerden alınır: ayarın kendisi neyse o. Böylece "1" yazınca
     # int, "1.0" yazınca float olma sürprizi olmaz.
@@ -1028,61 +1029,71 @@ def _urdf_path(source: str, path: str) -> str:
 
 def _read_options(argv: Optional[list[str]]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Çarpışma boşluğu ölçümü (Faz 10 adım 0) — hiçbir şeyi düzeltmez"
+        description="Collision clearance measurement (phase 10, step 0); fixes nothing"
     )
     parser.add_argument(
-        "--rounds", type=int, default=5, help="kaç tur koşulacak",
+        "--rounds", type=int, default=5, help="number of rounds",
     )
     parser.add_argument(
-        "--scenario", default="scenarios/hole_tour.yaml", help="senaryo tarif dosyası",
+        "--scenario", default="scenarios/hole_tour.yaml", help="scenario recipe file",
     )
-    parser.add_argument("--part", help="parça tarifini buradan al")
+    parser.add_argument("--part", help="take the part recipe from here")
     parser.add_argument(
         "--sampling", type=int, default=1,
-        help="kaç sim adımında bir tam tarama yapılsın (1 = her adım)",
+        help="do a full scan every this many sim steps (1 = every step)",
     )
     parser.add_argument(
         "--scan-distance", type=float, default=0.05,
-        help="bu mesafeden uzak çiftler hiç raporlanmaz (m). Ölçümün sınırıdır, "
-             "fiziksel bir eşik DEĞİLDİR: büyütmek yalnız yavaşlatır",
+        help=(
+            "pairs farther apart than this are not reported (m). This limits the measurement and "
+            "is not a physical threshold; increasing it only slows the run"
+        ),
     )
     parser.add_argument(
         "--pair-count", type=int, default=12,
-        help="raporda kaç çift tek tek yazılsın",
+        help="how many pairs to list individually in the report",
     )
     parser.add_argument(
-        "--setting", action="append", default=[], metavar="a.b.c=deger",
-        help="robot.yaml'daki tek bir ayari ezer (sebep suzgeci icin). "
-             "Birden cok kez verilebilir",
+        "--setting", action="append", default=[], metavar="a.b.c=value",
+        help=(
+            "override a single setting from robot.yaml (for the reason filter); may be given "
+            "more than once"
+        ),
     )
     parser.add_argument(
         "--watched-pair", default="tool <-> part",
-        help="dikey profili cikarilacak cift; bu ciftin boslugu, ucun "
-             "komutlanan duzleme gore isaretli konumudur",
+        help=(
+            "pair to take the vertical profile of; its clearance is the signed position of the "
+            "tip relative to the commanded plane"
+        ),
     )
     parser.add_argument(
         "--validate-model", action="store_true",
-        help="kinematics/collision.py'yi PyBullet'e karsi sinar (Faz 10 adim 2). "
-             "Cevrim kosmaz; kabul olcutu YANLIS-TEMIZ SIFIR",
+        help=(
+            "test kinematics/collision.py against PyBullet (phase 10, step 2). No cycle is run; "
+            "the acceptance criterion is zero false clears"
+        ),
     )
     parser.add_argument(
         "--model-sample", type=int, default=500,
-        help="dogrulamada kac rastgele durus taransin",
+        help="number of random poses used for validation",
     )
     parser.add_argument(
         "--model-step", type=float, default=0.002,
-        help="kapsul-kutu mesafesinde dogru parcasi ornekleme araligi (m). "
-             "Yarisi sonuctan pay olarak DUSULUR; kucultmek modeli "
-             "keskinlestirir, buyutmek karamsarlastirir",
+        help=(
+            "segment sampling step for the capsule-box distance (m). Half of it is subtracted "
+            "from the result as margin; smaller sharpens the model, larger makes it more "
+            "pessimistic"
+        ),
     )
     parser.add_argument(
         "--structural-samples", type=int, default=200,
-        help="yapısal çiftleri elemek için kaç rastgele duruş taransın",
+        help="number of random poses used to remove structural pairs",
     )
     parser.add_argument(
         "--seed", type=int,
         default=int(settings.get(settings.load("robot.yaml"), "ik.verification.random_seed")),
-        help="yapısal tarama rastgele tohumu (varsayılan robot.yaml'daki ölçüm tohumu)",
+        help="random seed of the structural scan (default: the measurement seed in robot.yaml)",
     )
     return parser.parse_args(argv)
 

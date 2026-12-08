@@ -54,4 +54,4 @@ def find(name: str) -> tuple[str, list, list, Optional[str]]:
     for scenario in SCENARIOS:
         if scenario[0] == name:
             return scenario
-    raise KeyError(f"bilinmeyen kusur senaryosu: {name}")
+    raise KeyError(f"unknown defect scenario: {name}")

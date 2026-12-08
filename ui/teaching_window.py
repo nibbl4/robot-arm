@@ -83,7 +83,7 @@ from ui import form, placement
 from ui.worker import MeasurementWorker
 from vision import teaching as teaching_logic
 
-_logger = logging.getLogger("ui.ogretme")
+_logger = logging.getLogger("ui.teaching")
 
 PAGE_DECLARATION = 0
 PAGE_MEASUREMENT = 1
@@ -100,16 +100,19 @@ PAGE_PREVIEW = 3
 # sözleşmesidir (vision/teaching.py SEBEP_*); cümleye çevirmek sunumun işidir
 # — `skills/gate.py`'nin "soru metni burada üretilmez" kuralının aynısı.
 _REASON_TEXTS = {
-    "no_plate": "Plaka görülemedi. Parçayı kameranın altına, düz koyun.",
-    "no_holes": "Hiç delik bulunamadı. Aydınlatmayı ve parçayı kontrol edin.",
-    "yaw_out_of_range": "Parça beyan edilen besleme yönünün dışında duruyor.",
-    "too_few_rounds": "Yeterli sayıda delik ölçülemedi.",
-    "spread_too_large": "Ölçümler tutarsız (saçılma büyük). Titreşim ya da "
-    "kayan parça olabilir.",
+    "no_plate": "The plate was not seen. Put the part flat under the camera.",
+    "no_holes": "No holes found. Check the lighting and the part.",
+    "yaw_out_of_range": "The part lies outside the declared feed direction.",
+    "too_few_rounds": "Not enough holes could be measured.",
+    "spread_too_large": (
+        "The measurements are inconsistent (large spread). The part may be vibrating or sliding."
+    ),
     # Bir ARIZA değil, operatörün KARARI. Metin bunu söylemeli ve en önemli
     # kısmı son cümle: bağlantı yaşadığı için yeniden denemek ucuz.
-    "stopped_by_operator": "Ölçüm durduruldu. Kol durdu ve bağlantı açık "
-    "kaldı — beyanı düzeltip hemen yeniden ölçebilirsiniz.",
+    "stopped_by_operator": (
+        "Measurement stopped. The arm is still and the connection stays open; you can correct "
+        "the entries and measure again right away."
+    ),
 }
 
 
@@ -321,7 +324,7 @@ class PlateDrawing(QWidget):
                 int(setup_state.left_px),
                 int(setup_state.top_px + setup_state.height_px + 20),
                 QFontMetrics(fill_color.font()).elidedText(
-                    "kesikli halka: 180° dönmüş örüntü",
+                    "dashed ring: pattern rotated 180°",
                     Qt.ElideRight,
                     int(self.width() - setup_state.left_px - 4),
                 ),
@@ -401,7 +404,7 @@ class TeachingWindow(QWidget):
         # ölçme süresi buna DAHİL DEĞİLDİR ve asıl darboğaz odur.
         self._opened_s = time.monotonic()
 
-        self.setWindowTitle("Parça öğretme")
+        self.setWindowTitle("Part teaching")
         self.setMinimumSize(880, 620)
         self._colors = settings.get(cell_cfg, "operator.teaching.colors")
         self._last_preview: Optional[Any] = None
@@ -415,7 +418,7 @@ class TeachingWindow(QWidget):
         layout_box = QVBoxLayout(self)
         layout_box.setContentsMargins(0, 0, 0, 0)
         layout_box.addWidget(self._pages)
-        self.setStyleSheet(_FORMAT)
+        self.setStyleSheet(_STYLE_SHEET)
 
     # --- sayfa 1: beyan ---------------------------------------------------
 
@@ -425,13 +428,13 @@ class TeachingWindow(QWidget):
         layout_box.setContentsMargins(28, 24, 28, 24)
         layout_box.setSpacing(16)
 
-        title_text = QLabel("Yeni parça tanıt")
+        title_text = QLabel("Teach a new part")
         title_text.setObjectName("title")
         layout_box.addWidget(title_text)
 
         description_text = QLabel(
-            "Kumpasla ölçtüğünüz değerleri girin. Delik KONUMLARINI sistem "
-            "kendisi ölçecek."
+            "Enter the values you measured with a caliper. The system measures the hole "
+            "positions itself."
         )
         description_text.setObjectName("description")
         description_text.setWordWrap(True)
@@ -440,13 +443,13 @@ class TeachingWindow(QWidget):
         self._boxes: dict[str, QLineEdit] = {}
         self._error_labels: dict[str, QLabel] = {}
 
-        identity = QGroupBox("Parça")
+        identity = QGroupBox("Part")
         identity_layout = QFormLayout(identity)
-        identity_layout.addRow(*self._row(form.NAME, "Parça adı", ""))
+        identity_layout.addRow(*self._row(form.NAME, "Part name", ""))
         self._default_kind = QComboBox()
         self._default_kind.addItems(self._kind_order)
         self._default_kind.setCurrentText(self._default)
-        identity_layout.addRow("Deliklerin varsayılan tipi", self._default_kind)
+        identity_layout.addRow("Default hole type", self._default_kind)
         # ÜZERİNE YAZMA, KAYDETTEN ÖNCE SÖYLENİYOR. Yanlış seçimi ÖNLEME
         # yarısı bu: operatör ölçümü koşup onay ekranına geldikten sonra
         # "bu ad zaten var" demek, on dakikayı harcadıktan sonra ad
@@ -459,17 +462,17 @@ class TeachingWindow(QWidget):
         self._boxes[form.NAME].textChanged.connect(self._refresh_name_note)
         layout_box.addWidget(identity)
 
-        dimensions = QGroupBox("Kumpasla ölçülenler")
+        dimensions = QGroupBox("Measured with a caliper")
         dimension_layout = QFormLayout(dimensions)
         for area in form.DIMENSION_FIELDS:
             dimension_layout.addRow(*self._row(area.key, area.label, area.unit))
         layout_box.addWidget(dimensions)
 
-        direction = QGroupBox("Besleme yönü")
+        direction = QGroupBox("Feed direction")
         direction_layout = QFormLayout(direction)
         self._yaw_known = QCheckBox(
-            "Parçanın hattaki yönü biliniyor (simetrik parçada kimlik "
-            "belirsizliğini bu kırar)"
+            "The orientation of the part on the line is known (this resolves the ambiguity of a "
+            "symmetric part)"
         )
         self._yaw_known.setChecked(True)
         self._yaw_known.toggled.connect(self._refresh_yaw_fields)
@@ -485,10 +488,10 @@ class TeachingWindow(QWidget):
         layout_box.addWidget(self._form_error)
 
         buttons = QHBoxLayout()
-        self.preview_button = QPushButton("Önizle")
+        self.preview_button = QPushButton("Preview")
         self.preview_button.clicked.connect(self.start_preview)
         buttons.addWidget(self.preview_button)
-        self.measure_button = QPushButton("Ölç")
+        self.measure_button = QPushButton("Measure")
         self.measure_button.setObjectName("primary")
         self.measure_button.clicked.connect(self.start_measurement)
         buttons.addWidget(self.measure_button)
@@ -522,11 +525,11 @@ class TeachingWindow(QWidget):
         layout_box.setContentsMargins(28, 24, 28, 24)
         layout_box.addStretch(1)
 
-        title_text = QLabel("Ölçülüyor")
+        title_text = QLabel("Measuring")
         title_text.setObjectName("title")
         layout_box.addWidget(title_text)
 
-        self._progress_label = QLabel("Kol tarama pozuna gidiyor…")
+        self._progress_label = QLabel("Arm is moving to the scan pose…")
         layout_box.addWidget(self._progress_label)
 
         self._progress = QProgressBar()
@@ -534,7 +537,7 @@ class TeachingWindow(QWidget):
         layout_box.addWidget(self._progress)
 
         warning = QLabel(
-            "Kol hareket ediyor. Çalışma alanına girmeyin."
+            "The arm is moving. Stay out of the work area."
         )
         warning.setObjectName("warning")
         layout_box.addWidget(warning)
@@ -545,7 +548,7 @@ class TeachingWindow(QWidget):
         # zorla sonlandırır. Operatöre iki düğme vermek, ona kendi
         # bilemeyeceği bir soruyu sormak olurdu — kolun o anda kamera
         # render'ının mı hareketin mi ortasında olduğunu bilemez.
-        self.stop_button = QPushButton("Durdur")
+        self.stop_button = QPushButton("Stop")
         self.stop_button.clicked.connect(self.stop_measurement)
         layout_box.addWidget(self.stop_button)
         layout_box.addStretch(2)
@@ -559,7 +562,7 @@ class TeachingWindow(QWidget):
         layout_box.setContentsMargins(28, 24, 28, 24)
         layout_box.setSpacing(12)
 
-        title_text = QLabel("Ölçülenleri onaylayın")
+        title_text = QLabel("Confirm the measured holes")
         title_text.setObjectName("title")
         layout_box.addWidget(title_text)
 
@@ -573,7 +576,7 @@ class TeachingWindow(QWidget):
 
         self.table = QTableWidget(0, 6)
         self.table.setHorizontalHeaderLabels(
-            ["Delik", "X (mm)", "Y (mm)", "Görülme", "Saçılma (mm)", "Tip"]
+            ["Hole", "X (mm)", "Y (mm)", "Seen", "Spread (mm)", "Type"]
         )
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.table.verticalHeader().setVisible(False)
@@ -592,10 +595,10 @@ class TeachingWindow(QWidget):
         layout_box.addWidget(self.warning_label)
 
         buttons = QHBoxLayout()
-        self.restart_button = QPushButton("Baştan")
+        self.restart_button = QPushButton("Start over")
         self.restart_button.clicked.connect(self.start_over)
         buttons.addWidget(self.restart_button)
-        self.close_button = QPushButton("Kapat")
+        self.close_button = QPushButton("Close")
         self.close_button.clicked.connect(self.close)
         buttons.addWidget(self.close_button)
         buttons.addStretch(1)
@@ -605,12 +608,12 @@ class TeachingWindow(QWidget):
         #
         # QMessageBox kullanılmadı: depoda hiç modal diyalog yok ve sayfa
         # durumu olarak kurmak pencere açmadan sınanabiliyor.
-        self.overwrite_button = QPushButton("Üzerine yaz")
+        self.overwrite_button = QPushButton("Overwrite")
         self.overwrite_button.setObjectName("warning")
         self.overwrite_button.clicked.connect(self._overwrite)
         self.overwrite_button.setVisible(False)
         buttons.addWidget(self.overwrite_button)
-        self.save_button = QPushButton("Kaydet")
+        self.save_button = QPushButton("Save")
         self.save_button.setObjectName("primary")
         self.save_button.clicked.connect(self.save)
         buttons.addWidget(self.save_button)
@@ -625,17 +628,17 @@ class TeachingWindow(QWidget):
         geçmiyor, önüne geçiyor.
         """
         row = QHBoxLayout()
-        row.addWidget(QLabel("Tip:"))
+        row.addWidget(QLabel("Type:"))
         self._bulk_kind = QComboBox()
         self._bulk_kind.addItems(self._kind_order)
         self._bulk_kind.setCurrentText(self._default)
         row.addWidget(self._bulk_kind)
 
-        self.apply_all_button = QPushButton("Hepsine uygula")
+        self.apply_all_button = QPushButton("Apply to all")
         self.apply_all_button.clicked.connect(self.apply_to_all)
         row.addWidget(self.apply_all_button)
 
-        self.apply_selected_button = QPushButton("Seçili satırlara uygula")
+        self.apply_selected_button = QPushButton("Apply to selected rows")
         self.apply_selected_button.clicked.connect(self.apply_to_selected)
         row.addWidget(self.apply_selected_button)
         row.addStretch(1)
@@ -699,7 +702,7 @@ class TeachingWindow(QWidget):
         layout_box.setContentsMargins(28, 24, 28, 24)
         layout_box.setSpacing(12)
 
-        title_text = QLabel("Kameranın gördüğü")
+        title_text = QLabel("Camera view")
         title_text.setObjectName("title")
         layout_box.addWidget(title_text)
 
@@ -739,16 +742,16 @@ class TeachingWindow(QWidget):
         layout_box.addWidget(self._diagnostics_label)
 
         buttons = QHBoxLayout()
-        self.preview_back_button = QPushButton("Beyana dön")
+        self.preview_back_button = QPushButton("Back to entries")
         self.preview_back_button.clicked.connect(
             lambda: self._pages.setCurrentIndex(PAGE_DECLARATION)
         )
         buttons.addWidget(self.preview_back_button)
-        self.preview_again_button = QPushButton("Yeniden önizle")
+        self.preview_again_button = QPushButton("Preview again")
         self.preview_again_button.clicked.connect(self.start_preview)
         buttons.addWidget(self.preview_again_button)
         buttons.addStretch(1)
-        self.measure_from_preview_button = QPushButton("Ölç")
+        self.measure_from_preview_button = QPushButton("Measure")
         self.measure_from_preview_button.setObjectName("primary")
         self.measure_from_preview_button.clicked.connect(self.start_measurement)
         buttons.addWidget(self.measure_from_preview_button)
@@ -779,18 +782,18 @@ class TeachingWindow(QWidget):
             # ve burada patlamak, geçerli bir uyarı yerine çöken bir pencere
             # üretirdi. Mesaj formunkiyle AYNI sabitten geliyor: aynı kural
             # iki farklı cümleyle anlatılmamalı.
-            return f"'{name}' dosya adı olamaz — {form.ERROR_NAME_FORMAT}."
+            return f"'{name}' cannot be a file name: {form.ERROR_NAME_FORMAT}."
         state = core.recipe_status(path)
         if state == core.RECIPE_TAUGHT:
             return (
-                f"'{name}' zaten öğretilmiş — kaydederken onay istenecek, "
-                "eski hâli yedeklenecek."
+                f"'{name}' has already been taught; you will be asked to confirm when saving, and "
+                "the old file is backed up."
             )
         if state == core.RECIPE_HAND_WRITTEN:
             return (
-                f"DİKKAT: '{name}' ELLE YAZILMIŞ bir tarif. Öğretmenin "
-                "üretmediği bölümler (ör. 'simulation') içerebilir ve "
-                "üzerine yazılırsa o bölümler kaybolur."
+                f"Warning: '{name}' is a hand-written recipe. It may contain sections the teaching "
+                "tool does not produce (such as 'simulation'), and they are lost if it is "
+                "overwritten."
             )
         return ""
 
@@ -853,7 +856,7 @@ class TeachingWindow(QWidget):
             return False
 
         self._declaration = declaration
-        self._preview_status.setText("Kare alınıyor — kol tarama pozuna gidiyor…")
+        self._preview_status.setText("Capturing a frame; the arm is moving to the scan pose…")
         self._diagnostics_label.setText("")
         self._pages.setCurrentIndex(PAGE_PREVIEW)
         self._set_busy(True)
@@ -871,7 +874,7 @@ class TeachingWindow(QWidget):
 
         self._declaration = declaration
         self.stop_button.setEnabled(True)
-        self._progress_label.setText("Kol tarama pozuna gidiyor…")
+        self._progress_label.setText("Arm is moving to the scan pose…")
         self._pages.setCurrentIndex(PAGE_MEASUREMENT)
         self._set_busy(True)
         self._get_worker().measure(declaration)
@@ -893,7 +896,7 @@ class TeachingWindow(QWidget):
             return
         self._result = None
         self.stop_button.setEnabled(False)
-        self._progress_label.setText("Durduruluyor — kol güvenli şekilde duruyor…")
+        self._progress_label.setText("Stopping; the arm is coming to a safe stop…")
         self._worker.halt()
 
     # --- önizleme sunumu --------------------------------------------------
@@ -917,19 +920,18 @@ class TeachingWindow(QWidget):
         """
         if preview.plate_found:
             return (
-                f"Plaka bulundu · {preview.hole_candidates} delik adayı "
-                f"({preview.pose_name})"
+                f"Plate found · {preview.hole_candidates} hole candidates ({preview.pose_name})"
             )
 
         edges = preview.largest_candidate_edges_m
         if edges is None:
             return (
-                "Plaka BULUNAMADI — kadrajda plakaya benzer bir kontur hiç yok. "
-                "Parça görüş alanında mı, ışık yeterli mi?"
+                "Plate not found: there is no plate-like contour in the frame. Is the part in "
+                "view and is there enough light?"
             )
 
         found = (
-            "Plaka BULUNAMADI — bulduğum en büyük kontur "
+            "Plate not found: the largest contour is "
             f"{edges[0] * 1000.0:.0f}x{edges[1] * 1000.0:.0f} mm."
         )
         # ÇAPRAZ KONTROL KARARI ÇEKİRDEKTEN GELİYOR (Faz 18 PR 5); burası
@@ -938,30 +940,30 @@ class TeachingWindow(QWidget):
         # anlatılmaz."
         warning = preview.size_warning
         if warning is None:
-            return f"{found} Beyan ettiğiniz plaka boyu bununla uyuşuyor mu?"
+            return f"{found} Does the plate size you entered match this?"
 
         if warning.state == core.SIZE_DECIMAL_SLIP:
             # `oran` = ölçülen / beyan. 10 ise operatör ondalığı SOLA
             # kaydırmış (120 yerine 12), 0.1 ise sağa (12 yerine 120).
-            direction = "küçüğü" if warning.ratio >= 1.0 else "büyüğü"
+            direction = "smaller" if warning.ratio >= 1.0 else "larger"
             return (
-                f"{found}\nONDALIK KAYMASI — beyan ettiğiniz ölçü "
-                f"{warning.declared_mm[0]:.0f}x{warning.declared_mm[1]:.0f} mm, "
-                f"yani bulduğumun tam on katı {direction}. Ölçüleri MİLİMETRE "
-                "girdiğinizden emin misiniz?"
+                f"{found}\nDecimal slip: you entered "
+                f"{warning.declared_mm[0]:.0f}x{warning.declared_mm[1]:.0f} mm, which is ten "
+                "times what was found "
+                f"{direction}. Did you enter the dimensions in millimetres?"
             )
 
         if warning.state == core.SIZE_MATCHES:
             return (
-                f"{found}\nBeyan ettiğiniz ölçü bununla UYUŞUYOR — sorun "
-                "ölçüde değil. Parça kadraja tam giriyor mu, ışık yeterli mi, "
-                "plaka düz mü duruyor?"
+                f"{found}\nThe size you entered matches this, so the problem is not the "
+                "dimensions. Is "
+                "the whole part in the frame, is there enough light, and is the plate lying flat?"
             )
 
         return (
-            f"{found}\nBeyan ettiğiniz ölçü "
-            f"{warning.declared_mm[0]:.0f}x{warning.declared_mm[1]:.0f} mm — uyuşmuyor. "
-            "Masadaki parça beyan ettiğiniz parça mı?"
+            f"{found}\nYou entered {warning.declared_mm[0]:.0f}x{warning.declared_mm[1]:.0f} mm, "
+            "which does not match. Is the part on the table the one "
+            "you described?"
         )
 
     @staticmethod
@@ -975,36 +977,35 @@ class TeachingWindow(QWidget):
         yazar.
         """
         if preview.surface_brightness is None:
-            return "tanı yok: bu dedektör teşhis sayısı üretmiyor"
+            return "no diagnostics: this detector does not report them"
 
         return (
-            f"yüzey parlaklığı {preview.surface_brightness:.0f}  ·  "
-            f"doygunluk %{preview.saturation_ratio * 100.0:.1f}  ·  "
-            f"ölçek {preview.scale_m * 1000.0:.3f} mm/piksel\n"
-            "doygunluk: plakanın parlak kısmı kırpılıyorsa bu sayı büyür"
+            f"surface brightness {preview.surface_brightness:.0f}  ·  saturation "
+            f"{preview.saturation_ratio * 100.0:.1f}%  ·  scale {preview.scale_m * 1000.0:.3f} "
+            "mm/px\nsaturation grows "
+            "when the bright part of the plate is clipped"
         )
 
     def _show_errors(self, errors: Mapping[str, str]) -> None:
         for key, label in self._error_labels.items():
             label.setText(errors.get(key, ""))
         self._form_error.setText(
-            "Eksik ya da geçersiz alanlar var." if errors else ""
+            "Some fields are missing or invalid." if errors else ""
         )
 
     def _show_progress(self, stage: str, order: int, total: int) -> None:
         if stage == core.STAGE_POSE:
-            self._progress_label.setText(f"Tarama pozu {order}/{total}")
+            self._progress_label.setText(f"Scan pose {order}/{total}")
             self._progress.setRange(0, total)
             self._progress.setValue(order)
         else:
             self._progress_label.setText(
-                f"{self._progress_label.text().split(' — ')[0]} — "
-                f"kare {order}/{total}"
+                f"{self._progress_label.text().split(' — ')[0]}: frame {order}/{total}"
             )
 
     def _show_error(self, message: str, preview: Any = None) -> None:
         """Süreçten gelen HATA mesajını gösterir (bir arıza ya da iptal)."""
-        self._show_failure(f"Ölçüm yapılamadı: {message}", preview)
+        self._show_failure(f"Measurement failed: {message}", preview)
 
     def _show_failure(self, title_text: str, preview: Any = None) -> None:
         """Başarısızlığı gösterir — ve varsa SON KAREYİ de.
@@ -1056,7 +1057,7 @@ class TeachingWindow(QWidget):
         if not result.accepted and not result.holes:
             self._result = None
             self._show_failure(
-                _REASON_TEXTS.get(result.reason, f"Ölçüm yapılamadı: {result.reason}"),
+                _REASON_TEXTS.get(result.reason, f"Measurement failed: {result.reason}"),
                 preview,
             )
             return
@@ -1126,28 +1127,27 @@ class TeachingWindow(QWidget):
             # olur — kol yanlış deliğe gitmiştir ve sapma ölçüsü bunu
             # göstermez.
             lines.append(
-                "SİMETRİ UYARISI — delik örüntüsü 180° döndürülünce kendisiyle "
-                "aynı görünüyor ve besleme yönü beyan edilmedi. Kamera parçanın "
-                "hangi ucunun ileri baktığını GÖREMEZ; kol her turda örüntünün "
-                "dönmüş hâline gidebilir. Biliyorsanız besleme yönünü girip "
-                "yeniden ölçün."
+                "Symmetry warning: the hole pattern looks the same rotated by 180° and no feed "
+                "direction was given. The camera cannot tell which end of the part faces "
+                "forward, so the arm may go to the rotated pattern on any cycle. If you know the "
+                "feed direction, enter it and measure again."
             )
         if not result.accepted:
             lines.append(
-                "REDDEDİLDİ — "
+                "Rejected:"
                 + _REASON_TEXTS.get(result.reason, result.reason)
             )
         for warning in result.diameter_warnings:
             lines.append(
-                f"{warning.hole}: ölçülen çap {warning.measured_mm:.2f} mm, "
-                f"beyan {warning.declared_mm:.2f} mm (sınır {warning.limit_mm:.2f} mm). "
-                "Tarife sizin değeriniz yazılır; yine de masadaki parçayı "
-                "kontrol edin."
+                f"{warning.hole}: measured diameter {warning.measured_mm:.2f} mm, entered "
+                f"{warning.declared_mm:.2f} mm (limit {warning.limit_mm:.2f} mm). Your value is "
+                "written to the recipe; still, check the part on the table."
             )
         if result.teaching.rejected_clusters:
             lines.append(
-                f"{result.teaching.rejected_clusters} leke turların çoğunda "
-                "görülmediği için atıldı (yansıma ya da gölge olabilir)."
+                f"{result.teaching.rejected_clusters} blob(s) were dropped because they were not "
+                "seen in most rounds (possibly a "
+                "reflection or shadow)."
             )
         return "\n".join(lines)
 
@@ -1178,14 +1178,14 @@ class TeachingWindow(QWidget):
         path = core.output_path(name)
         if state == core.RECIPE_HAND_WRITTEN:
             return (
-                f"DİKKAT — {path} ELLE YAZILMIŞ bir tarif ve öğretmenin "
-                "üretmediği bölümler (ör. 'simulation') içerebilir; üzerine "
-                "yazılırsa o bölümler KAYBOLUR. Devam ederseniz eski hâli "
-                f"{core.backup_path(path).name} olarak saklanacak."
+                f"Warning: {path} is a hand-written recipe and may contain sections the teaching "
+                "tool does not produce (such as 'simulation'); they are lost if it is "
+                "overwritten. If you continue, the old file is kept as "
+                f"{core.backup_path(path).name}."
             )
         return (
-            f"{path} zaten var ve üzerine yazılacak. Eski hâli "
-            f"{core.backup_path(path).name} olarak saklanacak."
+            f"{path} already exists and will be overwritten. The old file is kept as "
+            f"{core.backup_path(path).name}."
         )
 
     def _write(self, overwrite: bool) -> Optional[Path]:
@@ -1207,15 +1207,15 @@ class TeachingWindow(QWidget):
             # Dosya iki tıklama arasında belirmiş ya da disk yazılamıyor.
             # Sessiz kalınsaydı operatör kaydettiğini sanırdı.
             log.error(
-                _logger, "ogretme_arayuz_yazamadi",
+                _logger, "teaching_ui_write_failed",
                 name=declaration.name, message=f"{type(error).__name__}: {error}",
             )
-            self.warning_label.setText(f"Kaydedilemedi: {error}")
+            self.warning_label.setText(f"Could not save: {error}")
             return None
         self.written_path = path
         log.event(
             _logger,
-            "ogretme_arayuz_kaydetti",
+            "teaching_ui_saved",
             name=declaration.name,
             hole=len(self._result.holes),
             # §2 madde 8: "operatör 10 dakikada tanıtır". Bu sayı o iddianın
@@ -1226,8 +1226,8 @@ class TeachingWindow(QWidget):
         )
         backup = core.backup_path(path)
         self.warning_label.setText(
-            f"Kaydedildi: {path}"
-            + (f"\nEski hâli: {backup}" if overwrite else "")
+            f"Saved: {path}"
+            + (f"\nOld file: {backup}" if overwrite else "")
         )
         self.save_button.setEnabled(False)
         self.overwrite_button.setVisible(False)
@@ -1275,7 +1275,7 @@ class TeachingWindow(QWidget):
         self._set_busy(False)
 
 
-_FORMAT = """
+_STYLE_SHEET = """
 QWidget { background: #14181d; color: #e6e9ee; font-size: 14px; }
 QLabel#title { font-size: 24px; font-weight: 600; }
 QLabel#description { color: #9aa4b2; }
@@ -1294,8 +1294,8 @@ QPushButton#primary { background: #1f6feb; border-color: #1f6feb;
                        font-weight: 600; }
 QPushButton#primary:disabled { background: #2b323b; color: #6b7280;
                                 border-color: #2b323b; }
-/* Geri alınamaz bir işlemin düğmesi birincil MAVİ olamaz: mavi bu ekranda
-   "istenen yol" demek. Sarı çerçeve, uyarı etiketinin rengiyle aynı. */
+/* The button of an irreversible action cannot be primary blue: blue means
+   "the expected path" here. The yellow border matches the warning label. */
 QPushButton#warning { border-color: #ffcc66; color: #ffcc66; }
 QTableWidget { background: #1b2027; gridline-color: #2b323b; }
 QHeaderView::section { background: #232a33; border: 0; padding: 7px; }

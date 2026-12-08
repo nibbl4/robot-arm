@@ -73,7 +73,7 @@ def _step(scenario_cfg: dict, skill_name: str) -> dict:
     for step in settings.get(scenario_cfg, "scenario.steps"):
         if settings.get(step, "skill") == skill_name:
             return step
-    raise AssertionError(f"tarifte {skill_name} adimi yok")
+    raise AssertionError(f"the recipe has no {skill_name} step")
 
 
 @pytest.fixture(scope="module")
@@ -83,7 +83,7 @@ def round_no(cell_and_scene, scenario_cfg: dict):
     part_scene.place()
 
     scan_result = scan_skill.scan_part(cell, _step(scenario_cfg, "scan_part"))
-    assert scan_result.success, f"tarama basarisiz: {scan_result.reason}"
+    assert scan_result.success, f"scan failed: {scan_result.reason}"
 
     tour = tour_targets(
         cell,
@@ -97,7 +97,7 @@ def test_arm_actually_reaches_every_target(round_no) -> None:
     _, _, scan_result, tour = round_no
 
     assert len(tour.touches) == len(scan_result.targets)
-    assert tour.failed_count == 0, f"basarisiz dokunus: {tour.reason}"
+    assert tour.failed_count == 0, f"failed touch: {tour.reason}"
     for touch_record in tour.touches:
         assert touch_record.success
         assert touch_record.tip_pose_in_world is not None
@@ -112,16 +112,18 @@ def test_pin_and_filled_holes_not_visited(round_no) -> None:
     _, part_scene, _, tour = round_no
     truths = list(part_scene.holes())
     off_target = [d for d in truths if d.kind != "screw" or d.state != "empty"]
-    assert off_target, "tarif dosyasinda hedef disi delik yok; test anlamsiz"
+    assert off_target, "the recipe has no non-target hole; the test is meaningless"
 
     for touch_record in tour.touches:
         tip_xy = touch_record.tip_pose_in_world.position_m[:2]
         nearest = min(
             truths, key=lambda d: math.dist(d.center_pose_in_world.position_m[:2], tip_xy)
         )
-        assert nearest.kind == "screw", f"kol {nearest.kind} deligine indi: {nearest.name}"
-        assert nearest.state == "empty", f"kol dolu delige indi: {nearest.name}"
-        assert nearest.name == touch_record.model_name, "kimlik ile fiili konum uyusmuyor"
+        assert nearest.kind == "screw", (
+            f"the arm descended into hole {nearest.kind}: {nearest.name}"
+        )
+        assert nearest.state == "empty", f"the arm descended into a filled hole: {nearest.name}"
+        assert nearest.name == touch_record.model_name, "identity and actual position disagree"
 
 
 def test_tip_stops_over_hole_center(round_no) -> None:
@@ -156,8 +158,8 @@ def test_tip_stops_over_hole_center(round_no) -> None:
             * 1000.0
         )
         assert error_mm < _TIP_ERROR_THRESHOLD_MM, (
-            f"{touch_record.model_name}: sapma {error_mm:.3f} mm, "
-            f"sinir {_TIP_ERROR_THRESHOLD_MM} mm"
+            f"{touch_record.model_name}: error {error_mm:.3f} mm, limit {_TIP_ERROR_THRESHOLD_MM} "
+            "mm"
         )
 
 
@@ -188,7 +190,7 @@ def test_scan_skips_non_target_holes_with_reason(round_no) -> None:
     _, _, scan_result, _ = round_no
     reasons = {skipped.reason for skipped in scan_result.skipped_items}
 
-    assert scan_result.skipped_items, "hicbir delik atlanmadi; test anlamsiz"
+    assert scan_result.skipped_items, "no hole was skipped; the test is meaningless"
     assert "kind_not_target" in reasons
 
 
@@ -248,7 +250,6 @@ def test_real_cycle_time_below_limit() -> None:
     # (cevrim_suresi_siniri_s alanı doluysa süre aşılmış demektir).
     exit_code = scenario_tool.main(["--rounds", "1"])
     assert exit_code == 0, (
-        f"senaryo tek turda olcutlerden birini tutturamadi "
-        f"(cevrim suresi siniri {limit} s/delik); "
-        "sebebi hedef_degerlendirmesi olayinda"
+        f"the scenario missed one of the criteria in a single round (cycle time limit {limit} "
+        "s/hole); the reason is in the target_evaluation event"
     )

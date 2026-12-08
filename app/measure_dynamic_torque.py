@@ -105,7 +105,7 @@ from kinematics import frames, generate_urdf  # noqa: E402
 from skills import cycle  # noqa: E402
 from skills.cell import Cell  # noqa: E402
 
-_logger = logging.getLogger("app.tork_dinamik")
+_logger = logging.getLogger("app.dynamic_torque")
 
 # Süpürmenin varsayılan noktaları §3'teki ESKİ tabloyla aynı seçildi
 # (0.40 / 0.80 / 1.00 / 1.40 / 2.00 / 3.00) — yeni sayılar eskisinin tam
@@ -210,8 +210,8 @@ class SaturationMeasurement:
         for order, torque in enumerate(torques_nm):
             if torque > self._ceilings_nm[order] * self._CEILING_TOLERANCE:
                 raise DriverError(
-                    f"uygulanan tork turetilen tavani asti (eklem {order}): "
-                    f"{torque:.4f} > {self._ceilings_nm[order]:.4f} Nm"
+                    f"applied torque exceeded the derived ceiling (joint {order}): {torque:.4f} > "
+                    f"{self._ceilings_nm[order]:.4f} Nm"
                 )
             if torque >= self._saturation_limits_nm[order]:
                 self.saturated_samples[order] += 1
@@ -321,7 +321,7 @@ def _touch_setting(scenario_cfg: dict[str, Any]) -> dict[str, Any]:
         at_each_target = settings.if_present(step, "at_each_target")
         if at_each_target and str(settings.get(at_each_target, "skill")) == "touch":
             return at_each_target
-    raise DriverError("tarifte 'dokun' adimi yok; asma olculemez")
+    raise DriverError("the recipe has no 'touch' step; overshoot cannot be measured")
 
 
 def _verify_target(touches: Sequence[Any], target_z_m: float, tolerance_m: float) -> None:
@@ -336,8 +336,9 @@ def _verify_target(touches: Sequence[Any], target_z_m: float, tolerance_m: float
         difference_m = abs(touch_record.target_pose_in_world.position_m[2] - target_z_m)
         if difference_m > tolerance_m:
             raise DriverError(
-                "turetilen inis duzlemi komutlanan hedefle uyusmuyor: "
-                f"fark {difference_m * 1000.0:.3f} mm > {tolerance_m * 1000.0:.3f} mm"
+                "the derived descent plane does not match the commanded target: difference "
+                f"{difference_m * 1000.0:.3f} "
+                f"mm > {tolerance_m * 1000.0:.3f} mm"
             )
 
 
@@ -352,7 +353,7 @@ def _parse_ratios(text: str) -> tuple[str, dict[str, float]]:
         return ("from_settings", {})
     if "=" not in raw:
         ratio = float(raw)
-        return (f"hepsi-{raw}", {name: ratio for name in ("j1", "j2", "j3", "j4", "j5", "j6")})
+        return (f"all-{raw}", {name: ratio for name in ("j1", "j2", "j3", "j4", "j5", "j6")})
     ratios: dict[str, float] = {}
     for part in raw.split(","):
         joint, value = (p.strip() for p in part.split("=", 1))
@@ -371,7 +372,7 @@ def _write_scaled_urdf(ratios: dict[str, float], label: str, folder: Path) -> st
     cfg = settings.load("arm_design.yaml")
     if ratios:
         cfg["design"]["drive"]["gear_ratio"].update(ratios)
-    path = folder / f"kol_oran_{label}.urdf"
+    path = folder / f"arm_ratio_{label}.urdf"
     path.write_text(generate_urdf.generate(cfg), encoding="utf-8")
     return str(path)
 
@@ -419,7 +420,7 @@ def run_one_margin(
     if part_scene is None:
         camera.disconnect()
         arm.disconnect()
-        raise DriverError("gercek hucrede bu olcum yapilamaz: parca sahnesi yok")
+        raise DriverError("this measurement is not possible on a real cell: there is no part scene")
 
     reader = TorqueReader(
         arm.client(),
@@ -504,8 +505,8 @@ def _report(
     report = {
         "gear_ratio": ratio_label,
         "force_margin_ratio": round(force_margin_ratio, 3),
-        f"{watched_joint}_tavani_nm": round(reader.force_ceilings_nm[order], 4),
-        f"{watched_joint}_hizi_rad_s": round(reader.speed_ceilings_rad_s[order], 4),
+        f"{watched_joint}_ceiling_nm": round(reader.force_ceilings_nm[order], 4),
+        f"{watched_joint}_speed_rad_s": round(reader.speed_ceilings_rad_s[order], 4),
         "round": len(rounds),
         "completed_rounds": len(completed_count),
         "failed_scans": sum(1 for t in rounds if t.failed_scan is not None),
@@ -513,9 +514,9 @@ def _report(
             round(statistics.mean([t.round_duration_s for t in completed_count]), 2)
             if completed_count else None
         ),
-        f"{watched_joint}_en_buyuk_tork_nm": round(measurement.peak_torque_nm[order], 4),
-        f"{watched_joint}_doyum_ornegi": measurement.saturated_samples[order],
-        f"{watched_joint}_doyum_orani": _round_one(measurement.saturation_ratio_value(order)),
+        f"{watched_joint}_max_torque_nm": round(measurement.peak_torque_nm[order], 4),
+        f"{watched_joint}_saturated_samples": measurement.saturated_samples[order],
+        f"{watched_joint}_saturation_ratio": _round_one(measurement.saturation_ratio_value(order)),
         "sample": measurement.sample,
         "descent": len(touches),
         "successful_descents": len(successful_ones),
@@ -557,14 +558,14 @@ def main(argv: Optional[list[str]] = None) -> int:
     log.setup(settings.get(settings.load("cell.yaml"), "log"))
 
     log.event(
-        _logger, "tork_supurmesi_basladi",
+        _logger, "torque_sweep_started",
         margin=list(options.margin), ratio=list(options.ratio), round_no=options.rounds,
         watched_joint=options.watched_joint,
     )
 
     reports: list[dict[str, Any]] = []
     ratios = [_parse_ratios(o) for o in options.ratio]
-    with tempfile.TemporaryDirectory(prefix="tork_dinamik_") as temporary:
+    with tempfile.TemporaryDirectory(prefix="dynamic_torque_") as temporary:
         folder = Path(temporary)
         for margin, (ratio_label, ratio) in itertools.product(options.margin, ratios):
             urdf_path = _write_scaled_urdf(ratio, ratio_label, folder) if ratio else None
@@ -572,13 +573,13 @@ def main(argv: Optional[list[str]] = None) -> int:
                 report = run_one_margin(margin, options, ratio_label, urdf_path)
             except DriverError as error_of:
                 log.error(
-                    _logger, "pay_olculemedi",
+                    _logger, "margin_not_measured",
                     force_margin_ratio=margin, gear_ratio=ratio_label,
                     reason=type(error_of).__name__, message=str(error_of),
                 )
                 return 1
             reports.append(report)
-            log.event(_logger, "pay_olculdu", **report)
+            log.event(_logger, "margin_measured", **report)
 
     _series_report(reports, options.watched_joint)
     return 0
@@ -590,13 +591,13 @@ def _series_report(reports: Sequence[dict[str, Any]], watched_joint: str) -> Non
     "Diz" diye tek bir eşik ilan EDİLMEZ: doyumun sıfırlandığı ve aşmanın
     doyduğu pay yazılır, yorumu §5'e insan yazar. Araç ölçer, karar vermez.
     """
-    unsaturated = [r for r in reports if r[f"{watched_joint}_doyum_ornegi"] == 0]
+    unsaturated = [r for r in reports if r[f"{watched_joint}_saturated_samples"] == 0]
     log.event(
-        _logger, "supurme_bitti",
+        _logger, "sweep_done",
         measured_margin=len(reports),
         first_unsaturated_margin=unsaturated[0]["force_margin_ratio"] if unsaturated else None,
         first_unsaturated_ceiling_nm=(
-            unsaturated[0][f"{watched_joint}_tavani_nm"] if unsaturated else None
+            unsaturated[0][f"{watched_joint}_ceiling_nm"] if unsaturated else None
         ),
         min_overshoot_mm=min(
             (r["overshoot_deepest_mm"] for r in reports if r["overshoot_deepest_mm"] is not None),
@@ -616,39 +617,46 @@ def _round_one(value: Optional[float], digits: int = 4):
 
 def _read_options(argv: Optional[list[str]]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="J2 doyumu ve bastirma — §5'in tork alt sinirinin olcum araci"
+        description="J2 saturation and press-down; measures the lower torque bound of §5"
     )
     parser.add_argument(
-        "--margin", type=float, action="append",
-        help="taranacak force_margin_ratio; birden cok kez verilebilir "
-             f"(varsayilan: {' '.join(str(p) for p in _DEFAULT_MARGINS)})",
+        "--margin",
+        type=float,
+        action="append",
+        help=(
+            "force_margin_ratio values to sweep; may be given more than once (default: "
+            f"{' '.join(str(p) for p in _DEFAULT_MARGINS)})"
+        ),
     )
     parser.add_argument(
         "--ratio", action="append",
-        help="taranacak REDUKSIYON: '16' (butun eklemler) ya da 'j2=16,j3=12'; "
-             "birden cok kez verilebilir. 'ayardan' config'dekini kullanir "
-             "(varsayilan). --margin'den farki fizikseldir: oran torku VE hizi "
-             "birlikte degistirir, --margin yalniz torku",
+        help=(
+            "gear ratios to sweep: '16' (all joints) or 'j2=16,j3=12'; may be given more than "
+            "once. 'from_settings' uses the configured value (default). Unlike --margin this is "
+            "physical: the ratio changes torque and speed together, --margin changes torque only"
+        ),
     )
     parser.add_argument(
-        "--rounds", type=int, default=5, help="her pay/oran icin kac tur kosulacak",
+        "--rounds", type=int, default=5, help="number of rounds for each margin or ratio",
     )
     parser.add_argument(
-        "--scenario", default="scenarios/hole_tour.yaml", help="senaryo tarif dosyasi",
+        "--scenario", default="scenarios/hole_tour.yaml", help="scenario recipe file",
     )
-    parser.add_argument("--part", help="parca tarifini buradan al")
+    parser.add_argument("--part", help="take the part recipe from here")
     parser.add_argument(
         "--watched-joint", default="j2",
-        help="doyumu raporlanan eklem (URDF'teki ad)",
+        help="joint whose saturation is reported (name in the URDF)",
     )
     parser.add_argument(
         "--saturation-threshold", type=float, default=0.999,
-        help="uygulanan tork tavanin bu katini gecerse doyum sayilir",
+        help="applied torque above this fraction of the ceiling counts as saturation",
     )
     parser.add_argument(
         "--target-tolerance-m", type=float, default=0.001,
-        help="ayardan turetilen inis duzleminin komutlanan hedeften "
-             "ayrilabilecegi azami fark",
+        help=(
+            "largest allowed difference between the descent plane derived from the settings and "
+            "the commanded target"
+        ),
     )
     options = parser.parse_args(argv)
     if not options.ratio:

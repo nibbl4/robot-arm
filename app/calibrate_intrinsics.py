@@ -191,7 +191,7 @@ def camera_poses(
 
     log.event(
         _logger,
-        "kalibrasyon_pozlari_uretildi",
+        "calibration_poses_generated",
         requested=count,
         generated=len(poses),
         out_of_bounds_azimuth=out_of_bounds,
@@ -291,7 +291,7 @@ def _collect_corners(
 
     log.event(
         _logger,
-        "kose_toplama_bitti",
+        "corner_collection_done",
         requested_pose=len(poses),
         used=len(object_points),
         unreachable=unreachable,
@@ -347,7 +347,7 @@ def calibrate(
     # Beş kare altında çözüm sayısal olarak anlamsızdır: dokuz bilinmeyen
     # (fx, fy, cx, cy, beş distorsiyon) ve kare başına altı serbestlik.
     if len(obj) < 5:
-        log.error(_logger, "kalibrasyon_yapilamadi", frame=len(obj), minimum_value=5)
+        log.error(_logger, "calibration_not_possible", frame=len(obj), minimum_value=5)
         return None
 
     residual, matrix, distortion, _, _ = cv2.calibrateCamera(
@@ -409,7 +409,9 @@ def evaluate_thresholds(
     """
     thresholds = settings.if_present(cell_cfg, "calibration.intrinsics.thresholds", None)
     if not thresholds:
-        log.warning(_logger, "esik_tanimsiz", reason="calibration.intrinsics.thresholds bos")
+        log.warning(
+            _logger, "threshold_undefined", reason="calibration.intrinsics.thresholds is empty"
+        )
         return []
 
     comparison = compare_with_truth(result, camera)
@@ -440,14 +442,16 @@ def evaluate_thresholds(
         exceeding.append(f"frame_count: {result['frame_count']} < {min_frames}")
 
     for message in exceeding:
-        log.error(_logger, "esik_asildi", details=message)
+        log.error(_logger, "threshold_exceeded", details=message)
     return exceeding
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="İç parametre kalibrasyonu (§9)")
+    parser = argparse.ArgumentParser(description="Intrinsic calibration (§9)")
     parser.add_argument(
-        "--write", action="store_true", help="sonucu config/calib/camera_intrinsics.yaml'a yaz"
+        "--write", action="store_true", help=(
+            "write the result to config/calib/camera_intrinsics.yaml"
+        )
     )
     options = parser.parse_args()
 
@@ -465,7 +469,7 @@ def main() -> int:
 
     if target is None:
         log.error(
-            _logger, "hedef_yok", reason="gercek_hucrede_tahtayi_operator_koyar"
+            _logger, "no_target", reason="on_a_real_cell_the_operator_places_the_board"
         )
         camera.disconnect()
         arm.disconnect()
@@ -480,11 +484,11 @@ def main() -> int:
     if result is None:
         return 1
 
-    log.event(_logger, "kalibrasyon_bitti", **{
+    log.event(_logger, "calibration_done", **{
         key: value for key, value in result.items() if key != "distortion"
     })
-    log.event(_logger, "distorsiyon", coefficients=result["distortion"])
-    log.event(_logger, "gercekle_karsilastirma", **compare_with_truth(result, camera))
+    log.event(_logger, "distortion", coefficients=result["distortion"])
+    log.event(_logger, "compared_with_truth", **compare_with_truth(result, camera))
 
     if options.write:
         written = calibration.write_intrinsics(
@@ -496,7 +500,7 @@ def main() -> int:
             residual_px=result["residual_px"],
             frame_count=result["frame_count"],
         )
-        log.event(_logger, "yazildi", path=str(written))
+        log.event(_logger, "written", path=str(written))
 
     return 1 if evaluate_thresholds(result, camera, cell_cfg) else 0
 

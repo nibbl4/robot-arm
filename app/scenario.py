@@ -82,7 +82,7 @@ class Result:
 
     def report(self) -> dict[str, Any]:
         if not self.total_errors:
-            return {"status": "hicbir delige inilmedi", "round": self.round_no}
+            return {"status": "no hole was approached", "round": self.round_no}
         return {
             "round": self.round_no,
             "completed_rounds": self.completed_rounds,
@@ -139,7 +139,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     camera.connect()
     part_scene = factory.make_part_scene(cell_cfg, arm)
     if part_scene is None:
-        log.error(_logger, "olcum_yapilamaz", reason="gercek_hucrede_gercek_konum_yok")
+        log.error(_logger, "measurement_not_possible", reason="no_true_position_on_a_real_cell")
         return 1
 
     # Parça tarifi normalde senaryodan gelir; --part onu geçersiz kılar.
@@ -166,7 +166,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     result = Result()
     log.event(
         _logger,
-        "senaryo_basladi",
+        "scenario_started",
         name=settings.get(scenario_cfg, "scenario.name"),
         round_no=options.rounds,
     )
@@ -184,7 +184,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             _run_round(cell, scenario_cfg, part_scene, result)
     except DriverError as error_of:
         log.error(
-            _logger, "senaryo_kesildi", reason=type(error_of).__name__, message=str(error_of)
+            _logger, "scenario_interrupted", reason=type(error_of).__name__, message=str(error_of)
         )
         return 1
     finally:
@@ -193,7 +193,7 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     report = result.report()
     guard_module.clearance_report(cell.guard)
-    log.event(_logger, "senaryo_bitti", **report)
+    log.event(_logger, "scenario_done", **report)
     return _evaluate_target(report, vision_cfg, scenario_cfg)
 
 
@@ -336,7 +336,7 @@ def _evaluate_target(
     )
     log.event(
         _logger,
-        "hedef_degerlendirmesi",
+        "target_evaluation",
         held=held,
         target_mean_mm=target_avg,
         target_worst_mm=target_worst,
@@ -351,25 +351,27 @@ def _rounded(values: list[float], function, digits: int = 4):
 
 
 def _read_options(argv: Optional[list[str]]) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Senaryo koşucusu ve sapma ölçümü")
+    parser = argparse.ArgumentParser(description="Scenario runner and error measurement")
     parser.add_argument(
         "--rounds", type=int, default=5,
-        help="kaç tur koşulacak (her tur parçayı yeni bir poza koyar)",
+        help="number of rounds (each round puts the part in a new pose)",
     )
     parser.add_argument(
-        "--scenario", default="scenarios/hole_tour.yaml", help="senaryo tarif dosyası",
+        "--scenario", default="scenarios/hole_tour.yaml", help="scenario recipe file",
     )
     parser.add_argument(
         "--part",
-        help="parça tarifini senaryodakinin yerine buradan al (ör. öğretilmiş tarif)",
+        help="take the part recipe from here instead of the scenario (e.g. a taught recipe)",
     )
     parser.add_argument(
-        "--gui", action="store_true", help="pencere aç ve gerçek zamanlı koş (gösteri)",
+        "--gui", action="store_true", help="open a window and run in real time (demonstration)",
     )
     parser.add_argument(
         "--fixed-part", action="store_true",
-        help="parçayı her turda aynı poza koy (TEKRARLANABİLİRLİK ölçümü: "
-             "fikstürsüzlük kapatılır, yalnız kol ölçülür)",
+        help=(
+            "put the part in the same pose every round (repeatability measurement: removes the "
+            "fixtureless placement and measures the arm alone)"
+        ),
     )
     return parser.parse_args(argv)
 

@@ -71,7 +71,7 @@ class PartModel:
         for hole in self.holes:
             if hole.name == name:
                 return hole
-        raise PartModelError(f"modelde boyle bir delik yok: {name}")
+        raise PartModelError(f"no such hole in the model: {name}")
 
     def target_holes(self) -> tuple[HoleModel, ...]:
         """Kolun gitmesi ÖNGÖRÜLEN delikler — durum henüz hesaba katılmamıştır.
@@ -142,8 +142,7 @@ def _build_hole(
 ) -> HoleModel:
     if kind not in kinds:
         raise PartModelError(
-            f"{name}: tanimsiz delik tipi {kind!r}; "
-            f"part.holes.kinds icinde yok ({sorted(kinds)})"
+            f"{name}: unknown hole type {kind!r}; not in part.holes.kinds ({sorted(kinds)})"
         )
     return HoleModel(
         name=name,
@@ -193,7 +192,7 @@ def _yaw_range(part_cfg: dict[str, Any]) -> Optional[tuple[float, float]]:
     lower, upper = float(interval[0]), float(interval[1])
     if lower > upper:
         raise PartModelError(
-            f"yonelim onceli ters: alt {lower} > ust {upper}"
+            f"orientation prior is reversed: low {lower} > high {upper}"
         )
     return (lower, upper)
 
@@ -211,7 +210,7 @@ def _validate(model: PartModel) -> None:
          eşleştirici çalışamaz. Erken söylenir.
     """
     if not model.holes:
-        raise PartModelError(f"{model.name}: modelde hic delik yok")
+        raise PartModelError(f"{model.name}: the model has no holes")
 
     half_x = model.body_size_m[0] / 2.0
     half_y = model.body_size_m[1] / 2.0
@@ -222,10 +221,10 @@ def _validate(model: PartModel) -> None:
         radius = hole.diameter_m / 2.0
         if abs(x) + radius > half_x or abs(y) + radius > half_y:
             raise PartModelError(
-                f"delik plakaya sigmiyor: {hole.name} merkez ({x:.3f}, {y:.3f}) m, "
-                f"yaricap {radius:.3f} m, plaka "
+                f"hole does not fit on the plate: {hole.name} centre ({x:.3f}, {y:.3f}) m, radius "
+                f"{radius:.3f} m, plate "
                 f"{model.body_size_m[0]:.3f}x{model.body_size_m[1]:.3f} m"
             )
         if hole.name in seen:
-            raise PartModelError(f"delik adi iki kez kullanilmis: {hole.name}")
+            raise PartModelError(f"hole name used twice: {hole.name}")
         seen.add(hole.name)

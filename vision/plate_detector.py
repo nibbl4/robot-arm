@@ -108,7 +108,7 @@ class PlateDetector(Detector):
         )
         if self._projection_plane not in (_PLANE_BOTTOM, _PLANE_MOUTH):
             raise DetectorError(
-                f"bilinmeyen delik izdusum duzlemi: {self._projection_plane}"
+                f"unknown hole projection plane: {self._projection_plane}"
             )
 
         # Eşikleme yöntemi tek seçenekli ama ayardan DOĞRULANIR. Okunmasaydı
@@ -117,7 +117,7 @@ class PlateDetector(Detector):
         self._thresholding = str(settings.get(vision_cfg, "detector.plate.thresholding"))
         if self._thresholding != _THRESHOLD_OTSU:
             raise DetectorError(
-                f"bilinmeyen plaka esikleme yontemi: {self._thresholding}"
+                f"unknown plate thresholding method: {self._thresholding}"
             )
 
     # --- arayüz ----------------------------------------------------------
@@ -149,7 +149,7 @@ class PlateDetector(Detector):
         düzeyinde kıpırdamamasının da sebebidir.
         """
         if frame.color is None or frame.color.size == 0:
-            raise DetectorError("bos kare")
+            raise DetectorError("empty frame")
 
         gray = cv2.cvtColor(frame.color, cv2.COLOR_BGR2GRAY)
         top_surface_z = self._top_surface_height_m()
@@ -201,7 +201,7 @@ class PlateDetector(Detector):
         # hangi KAPIDA yoğunlaştığını tek bakışta söylüyor.
         filtering = hole_search.filtering
         log.event(
-            _logger, "delik_elemesi",
+            _logger, "hole_filtering",
             contour=filtering.contour,
             out_of_area=filtering.out_of_area,
             clipped=filtering.clipped,
@@ -245,7 +245,7 @@ class PlateDetector(Detector):
 
         suitable = [k for k in contours if minimum_value <= cv2.contourArea(k) <= maximum_value]
         if not suitable:
-            _logger.debug("plaka konturu bulunamadi (aday %d)", len(contours))
+            _logger.debug("plate contour not found (candidates %d)", len(contours))
             rejected = max(contours, key=cv2.contourArea)
             return _PlateSearch(
                 None, 0, cv2.boxPoints(cv2.minAreaRect(rejected))
@@ -313,7 +313,7 @@ class PlateDetector(Detector):
                 ),
                 # Plaka pozu bilgilendirme içindir; delik konumları buradan
                 # türetilmez (dosya başındaki tasarım notu).
-                "delik_hesabinda_kullanilmaz": True,
+                "not_used_in_hole_computation": True,
             },
         )
 

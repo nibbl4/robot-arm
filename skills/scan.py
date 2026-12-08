@@ -63,8 +63,7 @@ def scan_part(cell: Cell, scan_cfg: dict[str, Any]) -> ScanResult:
     for name in pose_names:
         if name not in defined:
             raise DriverError(
-                f"senaryoda tanimsiz tarama pozu: {name!r} "
-                f"(cell.yaml'da olanlar: {sorted(defined)})"
+                f"scan pose not defined: {name!r} (cell.yaml has: {sorted(defined)})"
             )
         tried += 1
         result = _scan_at_one_pose(cell, defined[name], name, tried, start_s)
@@ -130,7 +129,7 @@ def _scan_at_one_pose(
 
     log.event(
         _logger,
-        "tarama_tamam",
+        "scan_done",
         pose=name,
         target=len(items_list.targets),
         skipped=len(items_list.skipped_items),
@@ -229,11 +228,11 @@ def return_to_start(cell: Cell) -> str:
             # denetimine gerek yok, çünkü hedef duruş sabit ve bilinen
             # noktadır — git() ile aradaki fark budur.
             if decision is Decision.STOP or cell.gate.wait_to_resume() is Decision.STOP:
-                log.warning(_logger, "baslangica_donus_durduruldu")
+                log.warning(_logger, "return_to_start_stopped")
                 return REASON_OPERATOR_STOPPED
     except DriverError as error_of:
         log.warning(
-            _logger, "baslangic_durusuna_donulemedi", reason=type(error_of).__name__
+            _logger, "return_to_start_failed", reason=type(error_of).__name__
         )
         return REASON_DRIVER_ERROR
     return REASON_OK

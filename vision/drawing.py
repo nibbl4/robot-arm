@@ -131,7 +131,7 @@ def draw_marks(
                 intrinsics_of, camera_pose_in_world, mark.position_in_world
             )
         except projection.ProjectionError:
-            _logger.debug("isaret kadraj disinda: %s", mark.label)
+            _logger.debug("mark outside the frame: %s", mark.label)
             continue
 
         center = (int(round(pixel[0])), int(round(pixel[1])))
@@ -338,7 +338,7 @@ def draw_panel(
             # Çağıran taraf gereken_yukseklik() ile paneli büyütebilir;
             # büyütemiyorsa kaybın kendisi yazılır.
             cv2.putText(
-                canvas, f"+{len(lines) - order} satir gizlendi",
+                canvas, f"+{len(lines) - order} rows hidden",
                 (clearance, height_px - clearance), cv2.FONT_HERSHEY_SIMPLEX,
                 scale, _color(drawing_cfg, "warning"), thickness_px, lineType=cv2.LINE_AA,
             )
@@ -405,7 +405,7 @@ def _draw_polygon(
                 intrinsics_of, camera_pose_in_world, point
             )
         except projection.ProjectionError:
-            _logger.debug("cokgen kadraj disinda: %s", polygon.label)
+            _logger.debug("polygon outside the frame: %s", polygon.label)
             return
         points.append((int(round(pixel[0])), int(round(pixel[1]))))
 

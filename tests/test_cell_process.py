@@ -57,14 +57,14 @@ def test_waiting_and_question_written_to_reply_queue() -> None:
     channel, reply_queue, gate_queue = _channel()
 
     channel.send_waiting(7, ("resume", "stop"))
-    channel.send_question(8, "ulasilamaz", "d3", ("skip", "stop"))
+    channel.send_question(8, "unreachable", "d3", ("skip", "stop"))
     channel.waiting_done(8, "skip")
 
     assert reply_queue.get_nowait() == (
         cell_process.MESSAGE_WAITING, 7, ("resume", "stop"),
     )
     assert reply_queue.get_nowait() == (
-        cell_process.MESSAGE_QUESTION, 8, "ulasilamaz", "d3", ("skip", "stop"),
+        cell_process.MESSAGE_QUESTION, 8, "unreachable", "d3", ("skip", "stop"),
     )
     assert reply_queue.get_nowait() == (cell_process.MESSAGE_ANSWERED, 8, "skip")
     # Sorular EBEVEYNE gider; cevap kuyruğu ters yöndedir ve kirlenmemeli.
@@ -95,12 +95,12 @@ def test_unexpected_gate_message_not_swallowed(caplog) -> None:
     görünür ve kapı sonsuza kadar beklerdi — teşhis edilemez bir donma.
     """
     channel, _, gate_queue = _channel()
-    gate_queue.put(("bambaska_bir_mesaj", 1, "resume"))
+    gate_queue.put(("a_completely_different_message", 1, "resume"))
 
     with caplog.at_level("WARNING"):
         assert channel.receive_answer(0.1) is None
 
-    assert "beklenmeyen_kapi_mesaji" in caplog.text
+    assert "unexpected_gate_message" in caplog.text
 
 
 def test_gate_receives_answer_over_two_queues() -> None:
@@ -118,7 +118,7 @@ def test_gate_receives_answer_over_two_queues() -> None:
     # Cevap ÖNCE konuyor: kapı `sor()` içinde bloklar ve testte ikinci bir iş
     # parçacığı açmak, sınanan şeyi (jeton eşleşmesi) gürültüye boğardı.
     gate_queue.put((cell_process.REQUEST_ANSWER, 1, "skip"))
-    answer = gate.ask(Question(reason="ulasilamaz", model_name="d3", options=("skip",)))
+    answer = gate.ask(Question(reason="unreachable", model_name="d3", options=("skip",)))
 
     assert answer.choice == "skip"
     assert reply_queue.get_nowait()[0] == cell_process.MESSAGE_QUESTION
@@ -147,9 +147,9 @@ def test_stale_answer_rejected_by_token() -> None:
             return self.count > 2
 
     gate = ChannelGate(channel, is_stopped=_StopsAtOnce(), poll_interval_s=0.001)
-    answer = gate.ask(Question(reason="ulasilamaz", model_name="d3", options=("skip",)))
+    answer = gate.ask(Question(reason="unreachable", model_name="d3", options=("skip",)))
 
-    assert answer.choice == ANSWER_STOP, "bayat cevap soruyu yedi"
+    assert answer.choice == ANSWER_STOP, "a stale answer consumed the question"
 
 
 # --- paketin turşulanabilirliği ------------------------------------------
@@ -215,7 +215,7 @@ def test_broken_config_error_travels_through_queue() -> None:
 
     message = reply_queue.get_nowait()
     assert message[0] == cell_process.MESSAGE_ERROR
-    assert reply_queue.empty(), "hatadan sonra baska mesaj konmamali"
+    assert reply_queue.empty(), "no other message should be queued after an error"
 
 
 def test_child_overrides_window_setting_at_its_boundary() -> None:
@@ -239,7 +239,7 @@ def test_child_overrides_window_setting_at_its_boundary() -> None:
         part_cfg={},
     )
 
-    assert cell_cfg["simulation"]["gui"] is True, "cagiranin ayari kirlendi"
+    assert cell_cfg["simulation"]["gui"] is True, "the caller's settings were modified"
 
 
 # --- ASIL KABUL ÖLÇÜTÜ: sayılar yer değiştirmeyle oynamaz ----------------
@@ -257,7 +257,7 @@ def _settings():
         "robot_cfg": settings.load("robot.yaml"),
         "cell_cfg": cell_cfg,
         "vision_cfg": settings.load("vision.yaml"),
-        "senaryo_cfg": scenario_cfg,
+        "scenario_cfg": scenario_cfg,
         "part_cfg": settings.load(settings.get(scenario_cfg, "scenario.part")),
     }
 
@@ -292,7 +292,7 @@ def _in_process_round(cfgs):
             # Tekrarlanabilirlik buna dayanıyor, varsayıma değil.
             if part_scene is not None:
                 part_scene.place()
-            round_no = cycle.run_one_round(cell, cfgs["senaryo_cfg"])
+            round_no = cycle.run_one_round(cell, cfgs["scenario_cfg"])
             return (
                 summary_module.summarize(round_no, guard_module.summary(cell.guard)),
                 screen.scan_to_show(round_no),
@@ -322,7 +322,7 @@ def _packet_from_child(cfgs) -> cell_process.RoundPacket:
         args=(
             request_queue, gate_queue, reply_queue, stop_signal, pause_signal,
             dict(cfgs["robot_cfg"]), dict(cfgs["cell_cfg"]),
-            dict(cfgs["vision_cfg"]), dict(cfgs["senaryo_cfg"]),
+            dict(cfgs["vision_cfg"]), dict(cfgs["scenario_cfg"]),
             dict(cfgs["part_cfg"]),
         ),
         daemon=True,
@@ -334,12 +334,12 @@ def _packet_from_child(cfgs) -> cell_process.RoundPacket:
         while True:
             message = reply_queue.get(timeout=300)
             if message[0] == cell_process.MESSAGE_ERROR:
-                raise AssertionError(f"cocuk surec hata verdi: {message[1]}")
+                raise AssertionError(f"the child process failed: {message[1]}")
             if message[0] == cell_process.MESSAGE_ROUND:
                 packet = message[1]
             if message[0] == cell_process.MESSAGE_FINISHED:
                 break
-        assert packet is not None, "tur paketi hic gelmedi"
+        assert packet is not None, "the round packet never arrived"
         request_queue.put((cell_process.REQUEST_SHUTDOWN,))
         return packet
     finally:
@@ -397,16 +397,16 @@ def test_child_round_matches_in_process_round() -> None:
     packet = _packet_from_child(cfgs)
 
     assert packet.panel_lines == expected_lines, (
-        "cocukta kosan turun satirlari surec ici turdan FARKLI -- tasima bir "
-        "duzeltme degil yer degistirmedir, sayi oynarsa tasima yanlistir"
+        "the lines of a round run in the child differ from those run in process; moving it is a "
+        "relocation, not a fix, so a changed number means the move is wrong"
     )
     assert packet.completed == expected_summary.completed
     assert packet.reason == expected_summary.reason
     assert packet.fatal is False
     assert packet.round_number == 1
     assert packet.round_count == _ROUND_COUNT
-    assert packet.annotated_frame_bgr is not None, "cocuk kareyi cizmedi"
+    assert packet.annotated_frame_bgr is not None, "the child did not draw the frame"
     assert packet.annotated_frame_bgr.shape == expected_scan.frame.color.shape
     # Sürücü durumu YALNIZ çocuğun bilebileceği satır: kol bağlantısının
     # sahibi o süreç (Faz 19 PR 6c-1).
-    assert dict(packet.status_lines)["driver"], "surucu durumu satiri bos"
+    assert dict(packet.status_lines)["driver"], "driver status line is empty"

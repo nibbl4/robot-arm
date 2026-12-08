@@ -79,7 +79,7 @@ def git(
         obstacle = _guard_check(cell, target_in_base, linear, allowed_hole)
         if obstacle is not None:
             log.warning(
-                _logger, "koruma_hareketi_reddetti",
+                _logger, "guard_rejected_move",
                 pair=obstacle.pair,
                 clearance_mm=round(obstacle.clearance_m * 1000.0, 3),
                 waypoint=obstacle.waypoint,
@@ -109,7 +109,7 @@ def git(
         if decision is Decision.STOP or cell.gate.wait_to_resume() is Decision.STOP:
             return _failure(cell, REASON_OPERATOR_STOPPED, start_s)
 
-        log.event(_logger, "hareket_yeniden_komutlaniyor", linear=linear)
+        log.event(_logger, "move_reissued", linear=linear)
 
     state = cell.arm.get_state()
     if state.state is not StatusCode.READY:
@@ -175,7 +175,7 @@ def touch(
     budget_m = _press_budget_m(cell)
     if budget_m is not None and vertical_error_m < -budget_m:
         log.warning(
-            _logger, "bastirma_butcesi_asildi",
+            _logger, "press_budget_exceeded",
             hole=model_name,
             press_mm=round(-vertical_error_m * 1000.0, 3),
             budget_mm=round(budget_m * 1000.0, 3),
@@ -417,13 +417,13 @@ def _retract_to_safe_height(cell: Cell, safe_pose: Pose) -> None:
     try:
         result = git(cell, safe_pose)
         if not result.success:
-            log.warning(_logger, "guvenli_yukseklige_cekilemedi", reason=result.reason)
+            log.warning(_logger, "safe_height_not_reached", reason=result.reason)
     except DriverError as error_of:
-        log.warning(_logger, "guvenli_yukseklige_cekilemedi", reason=type(error_of).__name__)
+        log.warning(_logger, "safe_height_not_reached", reason=type(error_of).__name__)
 
 
 def _failure(cell: Cell, reason: str, start_s: float) -> MoveResult:
-    log.warning(_logger, "git_basarisiz", reason=reason)
+    log.warning(_logger, "move_failed", reason=reason)
     return MoveResult(
         success=False,
         reason=reason,
@@ -435,7 +435,7 @@ def _failure(cell: Cell, reason: str, start_s: float) -> MoveResult:
 def _touch_failed(
     cell: Cell, model_name: str, target: Pose, reason: str, start_s: float
 ) -> TouchResult:
-    log.warning(_logger, "dokun_basarisiz", hole=model_name, reason=reason)
+    log.warning(_logger, "touch_failed", hole=model_name, reason=reason)
     return TouchResult(
         success=False,
         reason=reason,

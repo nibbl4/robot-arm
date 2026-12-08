@@ -164,7 +164,7 @@ def _write_urdf(
     cfg["design"]["camera_bracket"]["mass_kg"] = float(bracket_mass_kg)
     if layout_math:
         cfg["design"]["drive"]["motor_placement"].update(layout_math)
-    path = folder / f"kol_braket_{bracket_mass_kg:.3f}_{label}.urdf"
+    path = folder / f"arm_bracket_{bracket_mass_kg:.3f}_{label}.urdf"
     path.write_text(generate_urdf.generate(cfg), encoding="utf-8")
     return str(path)
 
@@ -182,7 +182,7 @@ def _parse_placement(text: str) -> tuple[str, dict[str, str]]:
     layout_math: dict[str, str] = {}
     for part in text.split(","):
         if "=" not in part:
-            raise ValueError(f"motor yerlesimi 'surulen=oturan' biciminde olmali: {part!r}")
+            raise ValueError(f"motor placement must be written as 'driven=seated': {part!r}")
         driven, seated = (p.strip() for p in part.split("=", 1))
         layout_math[driven] = seated
     return (text.strip().replace(",", "_").replace("=", "-"), layout_math)
@@ -263,7 +263,7 @@ class TorqueMeter:
         for idx in self._joints:
             if self._client.getJointInfo(self._robot, idx)[1].decode() == joint_name:
                 return float(self._client.getJointInfo(self._robot, idx)[10])
-        raise KeyError(f"URDF'te {joint_name!r} adli doner eklem yok")
+        raise KeyError(f"no revolute joint named {joint_name!r} in the URDF")
 
     def disconnect(self) -> None:
         self._client.disconnect()
@@ -335,12 +335,12 @@ def task_configurations(
         try:
             configurations.append(
                 (
-                    f"tarama:{settings.get(pose_record, 'name')}",
+                    f"scan:{settings.get(pose_record, 'name')}",
                     tuple(arm.inverse_kinematics(target)),
                 )
             )
         except Exception:  # noqa: BLE001 - cozumsuz poz olcumu durdurmaz
-            log.warning(_logger, "tarama_pozu_cozulemedi", pose=settings.get(pose_record, "name"))
+            log.warning(_logger, "scan_pose_not_solved", pose=settings.get(pose_record, "name"))
 
     model = part_model.load(part_cfg)
     touch_cfg = _touch_setting(scenario_cfg)
@@ -392,7 +392,7 @@ def task_configurations(
                     unsolved += 1
 
     log.event(
-        _logger, "gorev_duruslari_toplandi",
+        _logger, "task_poses_collected",
         configuration=len(configurations), unsolved=unsolved, grid=grid,
     )
     return configurations
@@ -404,7 +404,9 @@ def _touch_setting(scenario_cfg: dict[str, Any]) -> dict[str, Any]:
         at_each_target = settings.if_present(step, "at_each_target")
         if at_each_target is not None and str(settings.get(at_each_target, "skill")) == "touch":
             return at_each_target
-    raise SystemExit("senaryoda 'dokun' adimi yok; tork olcumu gorev duruslarini kuramaz")
+    raise SystemExit((
+        "the scenario has no 'touch' step; the torque measurement cannot build the task poses"
+    ))
 
 
 def theoretical_worst(
@@ -454,7 +456,7 @@ def _self_test(
     mass = float(settings.get(bracket, "mass_kg"))
     radius = float(settings.get(bracket, "lateral_radius_m"))
     if mass <= 0.0:
-        log.warning(_logger, "kendini_sinama_atlandi", reason="bracket_mass_zero")
+        log.warning(_logger, "self_check_skipped", reason="bracket_mass_zero")
         return
 
     loaded_value = TorqueMeter(
@@ -474,15 +476,15 @@ def _self_test(
             )
             max_difference = max(max_difference, abs(pybullet_difference - analytic_term))
         log.event(
-            _logger, "kendini_sinama",
+            _logger, "self_check",
             max_difference_nm=f"{max_difference:.3e}", limit_nm=f"{_SELF_TEST_NM:.0e}",
             sample=min(len(configurations), 50),
         )
         if max_difference > _SELF_TEST_NM:
             raise SystemExit(
-                f"analitik nokta kutle terimi PyBullet ile tutmuyor: "
-                f"{max_difference:.3e} Nm > {_SELF_TEST_NM:.0e}. "
-                "Aletin tork katkisi guvenilmez, olcum durduruldu."
+                f"the analytic point-mass term does not agree with PyBullet: {max_difference:.3e} "
+                f"Nm > {_SELF_TEST_NM:.0e}. The "
+                "torque contribution of the tool cannot be trusted; measurement stopped."
             )
     finally:
         loaded_value.disconnect()
@@ -513,13 +515,13 @@ def main(argv: Optional[list[str]] = None) -> int:
         arm.disconnect()
 
     if not configurations:
-        log.error(_logger, "olcum_yapilamaz", reason="hicbir_gorev_durusu_cozulemedi")
+        log.error(_logger, "measurement_not_possible", reason="no_task_pose_solved")
         return 1
 
     tool_mass, tool_com = _tool_load(cell_cfg)
     force_margin_ratio = float(settings.get(robot_cfg, "limits.force_margin_ratio"))
 
-    with tempfile.TemporaryDirectory(prefix="tork_olcum_") as temporary:
+    with tempfile.TemporaryDirectory(prefix="torque_measurement_") as temporary:
         folder = Path(temporary)
         _self_test(design_cfg, robot_cfg, cell_cfg, folder, configurations)
 
@@ -548,7 +550,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 )
                 j1_effect = _j1_effect_nm(meter, configurations[0][1])
                 log.event(
-                    _logger, "j2_torku",
+                    _logger, "j2_torque",
                     bracket_kg=bracket_kg,
                     motor_placement=label,
                     tool_kg=tool_mass,
@@ -602,33 +604,37 @@ def _j1_effect_nm(meter: TorqueMeter, angles: Sequence[float]) -> float:
 
 def _read_options(argv: Optional[list[str]]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="J2 yercekimi torku — §5'in yuk satirinin olcum araci"
+        description="J2 gravity torque; measures the load line of §5"
     )
     parser.add_argument(
         "--bracket-mass-kg", type=float, action="append",
-        help="taranacak braket kutlesi; birden cok kez verilebilir "
-             "(varsayilan: config/arm_design.yaml'daki deger)",
+        help=(
+            "bracket masses to sweep; may be given more than once (default: the value in "
+            "config/arm_design.yaml)"
+        ),
     )
     parser.add_argument(
         "--extra-load-kg", type=float, default=0.0,
-        help="flansta tasinan EK yuk (aletin ustune)",
+        help="extra load carried on the flange (on top of the tool)",
     )
     parser.add_argument(
         "--motor-placement", action="append",
-        help="taranacak motor yerlesimi, 'j3=j2,j4=j2' biciminde; birden cok "
-             "kez verilebilir. 'ayardan' config'dekini kullanir (varsayilan)",
+        help=(
+            "motor placements to sweep, as 'j3=j2,j4=j2'; may be given more than once. "
+            "'from_settings' uses the configured value (default)"
+        ),
     )
     parser.add_argument(
         "--scenario", default="scenarios/hole_tour.yaml",
-        help="gorev duruslarinin turetildigi senaryo tarifi",
+        help="scenario recipe the task poses are derived from",
     )
     parser.add_argument(
         "--grid", type=int, default=3,
-        help="plaka yerlesim zarfi kac adima bolunsun (x, y ve yaw icin ayni)",
+        help="number of steps the plate placement envelope is split into (same for x, y and yaw)",
     )
     parser.add_argument(
         "--worst-grid", type=int, default=13,
-        help="kuramsal en kotu duruş aramasinda eklem basina adim sayisi",
+        help="steps per joint in the search for the theoretical worst pose",
     )
     options = parser.parse_args(argv)
     if not options.motor_placement:

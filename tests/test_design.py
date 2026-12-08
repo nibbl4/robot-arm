@@ -66,8 +66,9 @@ def test_link_lengths_have_not_drifted(design_cfg: dict, derived: dict) -> None:
         assert float(settings.get(written_text, key)) == pytest.approx(
             computed, abs=_LINK_TOLERANCE_M
         ), (
-            f"{key} surukelenmis: yazili {settings.get(written_text, key)}, "
-            f"turetilen {computed:.6f}. Cozum: .venv/bin/python app/derive_design.py"
+            f"{key} has drifted: written {settings.get(written_text, key)}, derived "
+            f"{computed:.6f}. Fix: .venv/bin/python "
+            "app/derive_design.py"
         )
 
 
@@ -115,13 +116,13 @@ def test_joint_limits_have_not_drifted(design_cfg: dict, derived: dict) -> None:
     }
 
     for name, (lower, upper) in zip(JOINT_NAMES, derived["limits_rad"]):
-        assert name in written_text, f"{name} arm_design.yaml'da yok"
+        assert name in written_text, f"{name} is missing from arm_design.yaml"
         assert float(settings.get(written_text[name], "lower_limit_rad")) == pytest.approx(
             lower, abs=_LIMIT_TOLERANCE_RAD
-        ), f"{name} alt limiti surukelenmis"
+        ), f"the lower limit of {name} has drifted"
         assert float(settings.get(written_text[name], "upper_limit_rad")) == pytest.approx(
             upper, abs=_LIMIT_TOLERANCE_RAD
-        ), f"{name} ust limiti surukelenmis"
+        ), f"the upper limit of {name} has drifted"
 
 
 def test_derivation_is_deterministic(design_cfg: dict, derived: dict) -> None:
@@ -169,8 +170,8 @@ def test_scale_consistent_with_scan_poses(derived: dict) -> None:
     derived_m = derived["camera_distance_m"]
     for distance in distances:
         assert distance == pytest.approx(derived_m, rel=0.20), (
-            f"tarama pozu kamerayi {distance:.3f} m'ye koyuyor ama kol "
-            f"{derived_m:.3f} m icin boyutlandirildi"
+            f"the scan pose puts the camera at {distance:.3f} m but the arm was sized for "
+            f"{derived_m:.3f} m"
         )
 
 
@@ -197,6 +198,6 @@ def test_j5_range_covers_scan_yaws(design_cfg: dict) -> None:
         settings.get(j5, "lower_limit_rad")
     )
     assert interval >= requested_rad, (
-        f"j5 araligi {math.degrees(interval):.1f} derece ama tarama pozlari "
-        f"{math.degrees(requested_rad):.1f} derece istiyor"
+        f"j5 range is {math.degrees(interval):.1f} deg but the scan poses need "
+        f"{math.degrees(requested_rad):.1f} deg"
     )

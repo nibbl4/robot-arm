@@ -126,7 +126,7 @@ def run_one_round(cell: Cell, scenario_cfg: dict[str, Any]) -> RoundResult:
         elif skill_name == _SKILL_TOUR:
             if scan_result is None:
                 raise DriverError(
-                    f"tarifte {_SKILL_TOUR!r} oncesinde {_SKILL_SCAN!r} yok"
+                    f"the recipe has no {_SKILL_SCAN!r} before {_SKILL_TOUR!r}"
                 )
             tour_result = tour_targets(
                 cell,
@@ -168,7 +168,7 @@ def run_one_round(cell: Cell, scenario_cfg: dict[str, Any]) -> RoundResult:
                 )
                 log.error(
                     _logger,
-                    "tur_olumcul_hatayla_kesildi",
+                    "round_interrupted_by_fatal_error",
                     reason=tour_result.reason,
                     hole=last_touch.model_name if last_touch else "-",
                     failed=tour_result.failed_count,
@@ -182,7 +182,7 @@ def run_one_round(cell: Cell, scenario_cfg: dict[str, Any]) -> RoundResult:
                 )
 
         else:
-            raise DriverError(f"tarifte bilinmeyen yetenek: {skill_name!r}")
+            raise DriverError(f"unknown skill in the recipe: {skill_name!r}")
 
     return_reason = REASON_OK
     if bool(settings.if_present(scenario_cfg, "scenario.return_to_start_after_round", True)):

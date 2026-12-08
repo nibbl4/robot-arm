@@ -96,13 +96,13 @@ def project_to_plane(
 
     if abs(direction[2]) < _MIN_SLOPE:
         raise ProjectionError(
-            "isin duzleme paralel; bu pikselden duzlem uzerinde nokta bulunamaz"
+            "the ray is parallel to the plane; no point on the plane for this pixel"
         )
 
     distance = (plane_height_m - start[2]) / direction[2]
     if distance <= 0.0:
         raise ProjectionError(
-            f"duzlem (z={plane_height_m:.3f} m) kameranin arkasinda kaliyor"
+            f"the plane (z={plane_height_m:.3f} m) is behind the camera"
         )
 
     point = start + distance * direction
@@ -124,7 +124,7 @@ def project_to_pixel(
     )
     depth = point_in_camera[2]
     if depth <= _MIN_SLOPE:
-        raise ProjectionError("nokta kameranin arkasinda ya da tam merceginde")
+        raise ProjectionError("the point is behind the camera or exactly at the lens")
 
     # Normalize düzlem koordinatları, sonra merceğin bozması UYGULANIR:
     # bu fonksiyon "nokta görüntüde nerede görünür" sorusunu cevaplıyor ve
@@ -178,7 +178,7 @@ def metres_per_pixel(
     _, _, view_direction = frames.axes(camera_pose_in_world)
     slope = abs(float(view_direction[2]))
     if slope < _MIN_SLOPE:
-        raise ProjectionError("kamera duzleme paralel bakiyor; olcek tanimsiz")
+        raise ProjectionError("the camera looks parallel to the plane; scale undefined")
 
     distance = height_difference / slope
     return distance / intrinsics_of.fy

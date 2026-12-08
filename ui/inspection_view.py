@@ -37,31 +37,31 @@ TONE = {
 
 
 def count(value: Optional[float], digits: int) -> str:
-    """Ekrandaki sayı: Türkçe ondalık virgülü; bilinmiyorsa uzun çizgi."""
+    """Number as shown on screen; a long dash if unknown."""
     if value is None:
         return "—"
-    return f"{value:.{digits}f}".replace(".", ",")
+    return f"{value:.{digits}f}"
 
 _RECHECK_REASON = {
     quality.REASON_SATURATION: (
-        "Görüntü fazla parlak; parlayan yüzeyde boş delik dolu görünebilir. "
-        "Işığı ya da parçanın açısını değiştirip tekrar bakın."
+        "The image is too bright; on a glaring surface an empty hole can look filled. Change the "
+        "light or the angle of the part and inspect again."
     ),
     quality.REASON_GLOBAL_ERROR: (
-        "Deliklerin çoğu aynı anda yanlış görünüyor; bu parçadan çok kameradan "
-        "geliyor olabilir. Odağı, kameranın yerini ve kalibrasyonu kontrol edin."
+        "Most holes look wrong at once; the cause is more likely the camera than the part. Check "
+        "the focus, the camera position and the calibration."
     ),
     quality.REASON_INVALID_FIT: (
-        "Parça bulunamadı ya da tarife uymuyor. Doğru parçanın kameranın "
-        "önünde olduğundan emin olun."
+        "The part was not found or does not match the recipe. Make sure the right part is in "
+        "front of the camera."
     ),
     quality.REASON_AMBIGUOUS_IDENTITY: (
-        "Parça simetrik durduğu için hangi deliğin hangisi olduğu anlaşılamadı. "
-        "Parçayı besleme yönüne göre koyup tekrar bakın."
+        "The part is symmetric in this position, so the holes cannot be told apart. Place it "
+        "according to the feed direction and inspect again."
     ),
     quality.FINDING_UNCERTAIN: (
-        "Bir ya da daha çok delik net okunamadı. Odağı ve ışığı kontrol edip "
-        "tekrar bakın."
+        "One or more holes could not be read clearly. Check the focus and the light and inspect "
+        "again."
     ),
 }
 
@@ -74,23 +74,25 @@ class VerdictView:
 
 
 def pending() -> VerdictView:
-    return VerdictView("HAZIR", "Parçayı kameranın önüne koyup Denetle'ye basın.", COLOR_PENDING)
+    return VerdictView("READY", (
+        "Place the part in front of the camera and press Inspect."
+    ), COLOR_PENDING)
 
 
 def verdict_view(packet: InspectionPacket) -> VerdictView:
     if packet.verdict == quality.VERDICT_PASS:
-        return VerdictView("GEÇTİ", "Bütün delikler yerinde ve beklenen gibi.", COLOR_PASS)
+        return VerdictView("PASS", "All holes are in place and as expected.", COLOR_PASS)
     if packet.verdict == quality.VERDICT_FAIL:
         quantity = sum(1 for b in packet.findings if b.finding in _DEFECTS)
         return VerdictView(
-            "KALDI",
-            f"{quantity} delikte kusur var; aşağıda hangileri olduğu yazıyor.",
+            "FAIL",
+            f"Defects in {quantity} hole(s); they are listed below.",
             COLOR_FAIL,
         )
     return VerdictView(
-        "TEKRAR BAK",
+        "RECHECK",
         _RECHECK_REASON.get(
-            packet.reason, "Görüntü karar vermeye yetmiyor. Tekrar bakın."
+            packet.reason, "The image is not good enough to decide. Inspect again."
         ),
         COLOR_RECHECK,
     )
@@ -107,19 +109,19 @@ _DEFECTS = (
 def defect_sentence(finding: FindingRow) -> Optional[str]:
     """Kusurlu deliğin tek cümlesi; kusuru olmayan delik için None."""
     if finding.finding == quality.FINDING_NOT_DRILLED:
-        return f"{finding.name}: tarifteki yerde delik yok (açılmamış)."
+        return f"{finding.name}: no hole at the recipe position (not drilled)."
     if finding.finding == quality.FINDING_SHIFTED:
         mm = count(finding.error_mm, 2) if finding.error_mm is not None else "?"
-        return f"{finding.name}: yerinden {mm} mm kaymış."
+        return f"{finding.name}: shifted {mm} mm from its position."
     if finding.finding == quality.FINDING_BAD_DIAMETER:
         mm = count(finding.diameter_mm, 1) if finding.diameter_mm is not None else "?"
-        return f"{finding.name}: çapı komşu deliklerden farklı ({mm} mm ölçüldü)."
+        return f"{finding.name}: diameter differs from neighbouring holes (measured {mm} mm)."
     if finding.finding == quality.FINDING_WRONG_CONTENT:
         if finding.kind == "pin":
-            return f"{finding.name}: pim takılı görünmüyor."
-        return f"{finding.name}: içi boş olmalıydı ama dolu görünüyor."
+            return f"{finding.name}: the pin does not appear to be fitted."
+        return f"{finding.name}: should be empty but looks filled."
     if finding.finding == quality.FINDING_UNCERTAIN:
-        return f"{finding.name}: net okunamadı."
+        return f"{finding.name}: could not be read clearly."
     return None
 
 
@@ -129,12 +131,12 @@ def defect_sentences(packet: InspectionPacket) -> list[str]:
 
 # Delik tablosunun "Sonuç" sütunu: bulgu -> (kısa metin, ton).
 _FINDING_LABEL = {
-    quality.FINDING_OK: ("Uygun", "good"),
-    quality.FINDING_NOT_DRILLED: ("Açılmamış", "bad"),
-    quality.FINDING_SHIFTED: ("Kaymış", "bad"),
-    quality.FINDING_BAD_DIAMETER: ("Çap hatalı", "bad"),
-    quality.FINDING_WRONG_CONTENT: ("İçi yanlış", "bad"),
-    quality.FINDING_UNCERTAIN: ("Belirsiz", "caution"),
+    quality.FINDING_OK: ("Good", "good"),
+    quality.FINDING_NOT_DRILLED: ("Not drilled", "bad"),
+    quality.FINDING_SHIFTED: ("Shifted", "bad"),
+    quality.FINDING_BAD_DIAMETER: ("Wrong size", "bad"),
+    quality.FINDING_WRONG_CONTENT: ("Wrong fill", "bad"),
+    quality.FINDING_UNCERTAIN: ("Unclear", "caution"),
 }
 
 
@@ -213,33 +215,33 @@ def machine_status(
     uzaktan okuduğu tek yer.
     """
     if stage == "connecting":
-        return MachineStatus("BAĞLANIYOR", "Kamera ve kol hazırlanıyor", "idle")
+        return MachineStatus("CONNECTING", "Preparing camera and arm", "idle")
     if stage == "ready":
-        return MachineStatus("HAZIR", "Parça bekleniyor", "idle")
+        return MachineStatus("READY", "Waiting for a part", "idle")
     if stage == "inspecting":
-        return MachineStatus("DENETLENİYOR", "Kamera parçaya bakıyor", "running")
+        return MachineStatus("INSPECTING", "Camera is looking at the part", "running")
     if stage == "error":
-        return MachineStatus("HATA", "Denetim tamamlanamadı", "bad")
+        return MachineStatus("ERROR", "Inspection did not complete", "bad")
     if stage == "teaching":
-        return MachineStatus("PARÇA TANITMA", "Kol sabit, beyan bekleniyor", "idle")
+        return MachineStatus("PART TEACHING", "Arm still, waiting for input", "idle")
     if stage == "teaching_measuring":
-        return MachineStatus("ÖLÇÜYOR", "Kol hareket ediyor", "running")
+        return MachineStatus("MEASURING", "Arm is moving", "running")
     if stage == "result" and packet is not None:
         # Süre burada YOK: kalite panelinin başlığında duruyor; aynı bilgiyi
         # iki yerde yazmak ekranı kalabalıklaştırıyordu.
         if packet.verdict == quality.VERDICT_PASS:
-            return MachineStatus("GEÇTİ", "Parça uygun", "good")
+            return MachineStatus("PASS", "Part is good", "good")
         if packet.verdict == quality.VERDICT_FAIL:
-            return MachineStatus("KALDI", "Parça kusurlu", "bad")
-        return MachineStatus("TEKRAR BAK", "Görüntü yetersiz", "caution")
-    raise ValueError(f"bilinmeyen asama: {stage!r}")
+            return MachineStatus("FAIL", "Part is defective", "bad")
+        return MachineStatus("RECHECK", "Image not good enough", "caution")
+    raise ValueError(f"unknown stage: {stage!r}")
 
 
 _DEFECT_NAME = {
-    quality.FINDING_NOT_DRILLED: "açılmamış delik",
-    quality.FINDING_SHIFTED: "kaymış delik",
-    quality.FINDING_BAD_DIAMETER: "yanlış çaplı delik",
-    quality.FINDING_WRONG_CONTENT: "içi yanlış (pim/vida)",
+    quality.FINDING_NOT_DRILLED: "hole not drilled",
+    quality.FINDING_SHIFTED: "shifted hole",
+    quality.FINDING_BAD_DIAMETER: "wrong hole size",
+    quality.FINDING_WRONG_CONTENT: "wrong fill (pin/screw)",
 }
 
 
@@ -279,22 +281,22 @@ class InspectionCounter:
         """Sayaç şeridinin alanları: (etiket, değer, ton). Ton boşsa nötr."""
         most = self.most_common_defect()
         return [
-            ("Bakılan", str(self.total), ""),
-            ("Geçti", str(self.passed), "good" if self.passed else ""),
-            ("Kaldı", str(self.failed_parts), "bad" if self.failed_parts else ""),
-            ("Tekrar bakılacak", str(self.recheck), "caution" if self.recheck else ""),
-            ("En sık kusur", most if most else "—", ""),
+            ("Inspected", str(self.total), ""),
+            ("Passed", str(self.passed), "good" if self.passed else ""),
+            ("Failed", str(self.failed_parts), "bad" if self.failed_parts else ""),
+            ("To recheck", str(self.recheck), "caution" if self.recheck else ""),
+            ("Top defect", most if most else "—", ""),
         ]
 
     def lines(self) -> list[str]:
         """Panelde alt alta gösterilecek sayaç satırları."""
         most = self.most_common_defect()
         return [
-            f"Bakılan parça: {self.total}",
-            f"Geçti: {self.passed}",
-            f"Kaldı: {self.failed_parts}",
-            f"Tekrar bakılacak: {self.recheck}",
-            f"En sık kusur: {most if most else '—'}",
+            f"Parts inspected: {self.total}",
+            f"Passed: {self.passed}",
+            f"Failed: {self.failed_parts}",
+            f"To recheck: {self.recheck}",
+            f"Top defect: {most if most else '—'}",
         ]
 
 
@@ -306,12 +308,12 @@ def dimensions(packet: Optional[InspectionPacket]) -> list[tuple[str, str, str]]
     uzun çizgi. "Kusurlu delik" kusur sayılan bulguların adedidir.
     """
     if packet is None:
-        return [("En büyük sapma", "—", "mm"), ("Kusurlu delik", "—", "adet")]
+        return [("Largest error", "—", "mm"), ("Defective holes", "—", "pcs")]
     errors = [abs(b.error_mm) for b in packet.findings if b.error_mm is not None]
     defective = sum(1 for b in packet.findings if b.finding in _DEFECTS)
     return [
-        ("En büyük sapma", count(max(errors), 2) if errors else "—", "mm"),
-        ("Kusurlu delik", str(defective), "adet"),
+        ("Largest error", count(max(errors), 2) if errors else "—", "mm"),
+        ("Defective holes", str(defective), "pcs"),
     ]
 
 
@@ -328,20 +330,20 @@ def event_row(packet: InspectionPacket) -> EventRow:
     """Bir denetimin olay kaydındaki tek satırı."""
     g = verdict_view(packet)
     if packet.verdict == quality.VERDICT_PASS:
-        text = f"{g.title_text} · {len(packet.findings)} delik de uygun"
+        text = f"{g.title_text} · all {len(packet.findings)} holes good"
     elif packet.verdict == quality.VERDICT_FAIL:
         text = f"{g.title_text} · " + " ".join(defect_sentences(packet))
     else:
         text = f"{g.title_text} · {g.description_text}"
-    return EventRow("Hüküm", TONE[g.color], text)
+    return EventRow("Verdict", TONE[g.color], text)
 
 
 def recipe_event(name: str, hole_quantity: int) -> EventRow:
-    return EventRow("Bilgi", "idle", f"Denetim tarifi: {name} ({hole_quantity} delik).")
+    return EventRow("Info", "idle", f"Inspection recipe: {name} ({hole_quantity} holes).")
 
 
 def saved_event(name: str) -> EventRow:
-    return EventRow("Bilgi", "good", f"Yeni parça kaydedildi: {name}.")
+    return EventRow("Info", "good", f"New part saved: {name}.")
 
 
 def recipe_list(directory: Path) -> list[tuple[str, str]]:
@@ -354,12 +356,12 @@ def recipe_list(directory: Path) -> list[tuple[str, str]]:
 
 
 def error_event(message: str) -> EventRow:
-    return EventRow("Hata", "bad", message)
+    return EventRow("Error", "bad", message)
 
 
 def connection_event(setup_s: float) -> EventRow:
     return EventRow(
-        "Bilgi", "idle", f"Kamera ve kol hazır, bağlantı {count(setup_s, 1)} s sürdü."
+        "Info", "idle", f"Camera and arm ready; connecting took {count(setup_s, 1)} s."
     )
 
 

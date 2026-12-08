@@ -128,10 +128,10 @@ class CvGate(OperatorGate):
         bu yüzden çeviri artık "karar yok" diyebiliyor (`None`) ve kararı
         bağlam veriyor.
         """
-        log.event(_logger, "operator_bekleniyor")
-        option = "devam / cik" + (" / ogret" if self._teach is not None else "")
+        log.event(_logger, "waiting_for_operator")
+        option = "resume / quit" + (" / teach" if self._teach is not None else "")
         while True:
-            self._draw(("DURDURULDU", option))
+            self._draw(("STOPPED", option))
             button = cv2.waitKey(30) & 0xFF
             if self._teach is not None and button in self._buttons["teach"]:
                 # Pencere açılırken cv2 penceresi kapatılır: iki pencere
@@ -155,17 +155,17 @@ class CvGate(OperatorGate):
         aynı yerde durur.
         """
         self.last_question = question
-        log.event(_logger, "operatore_soruluyor", reason=question.reason, hole=question.model_name)
+        log.event(_logger, "asking_operator", reason=question.reason, hole=question.model_name)
         while True:
             self._draw(
-                (f"MUDAHALE: {question.reason}", question.model_name or "-"), question.options
+                (f"INTERVENTION: {question.reason}", question.model_name or "-"), question.options
             )
             button = cv2.waitKey(30) & 0xFF
             if ord("1") <= button <= ord("9"):
                 order = button - ord("1")
                 if order < len(question.options):
                     self.last_answer = question.options[order]
-                    log.event(_logger, "operator_cevapladi", answer=self.last_answer)
+                    log.event(_logger, "operator_answered", answer=self.last_answer)
                     return Answer(self.last_answer)
 
     # --- tuş çevirisi ----------------------------------------------------
@@ -265,7 +265,7 @@ class Panel:
         except DriverError as error_of:
             self._session.transition(SessionState.ERROR, type(error_of).__name__)
             log.error(
-                _logger, "panel_kesildi",
+                _logger, "panel_interrupted",
                 reason=type(error_of).__name__, message=str(error_of),
             )
             return 1
@@ -296,7 +296,7 @@ class Panel:
         )
         self._part_scene = factory.make_part_scene(self._cell_cfg, self._arm)
         log.event(
-            _logger, "panel_basladi",
+            _logger, "panel_started",
             part=self._cell.model.name, round_no=self._options.rounds,
             gate=type(self._gate).__name__,
         )
@@ -314,7 +314,7 @@ class Panel:
         """
         if self._options.save:
             return
-        self._draw_status_strip(("BASLIYOR", ""))
+        self._draw_status_strip(("STARTING", ""))
         cv2.waitKey(1)
 
     def _build_gate(self):
@@ -356,21 +356,21 @@ class Panel:
         # yüklemek 318 MB'lık bir kütüphaneyi boşuna açmak olurdu.
         from ui.teaching_window import run_window
 
-        log.event(_logger, "ogretme_penceresi_aciliyor")
+        log.event(_logger, "teaching_window_opening")
         try:
             path = run_window(self._robot_cfg, self._cell_cfg, self._vision_cfg)
         except Exception as error_of:  # noqa: BLE001
             # Arayüzün çökmesi SEANSI düşürmemeli: kol durmuş hâlde bekliyor
             # ve operatör devam edebilmeli.
             log.error(
-                _logger, "ogretme_penceresi_dustu",
+                _logger, "teaching_window_crashed",
                 reason=type(error_of).__name__, message=str(error_of),
             )
             path = None
 
         self._open_window()
         if path is None:
-            log.event(_logger, "ogretme_penceresi_kapandi", part_changed=False)
+            log.event(_logger, "teaching_window_closed", part_changed=False)
             return
         self._switch_to_part(Path(path))
 
@@ -398,7 +398,7 @@ class Panel:
                 self._cell_cfg, self._arm
             )
         log.event(
-            _logger, "panel_parca_degisti",
+            _logger, "panel_part_changed",
             part=self._cell.model.name, hole=len(self._cell.model.holes),
             recipe=str(path),
         )
@@ -421,8 +421,8 @@ class Panel:
             # Kontrolü ATLAMAK bir seçenektir ama sessiz değildir: loga
             # yazılır ve panelde satırı "atlandi" der. Gerçek hücrede bu
             # bayrak, kalibrasyonu bozuk bir hücreyle çalışmak demektir.
-            log.warning(_logger, "kalibrasyon_kontrolu_atlandi", reason="--unchecked")
-            self._session.transition(SessionState.READY, "kontrol atlandi")
+            log.warning(_logger, "calibration_check_skipped", reason="--unchecked")
+            self._session.transition(SessionState.READY, "check skipped")
             return True
 
         # Kapı GEÇİLİR: kontrol sırasında da kol durdurulabilmeli. Kapısız
@@ -467,7 +467,7 @@ class Panel:
             if round_no.fatal:
                 self._session.transition(SessionState.ERROR, summary.reason)
                 log.error(
-                    _logger, "panel_olumcul_hatada_kilitlendi",
+                    _logger, "panel_locked_after_fatal_error",
                     round_no=round_number, reason=summary.reason,
                 )
                 self._present_screen(round_no, summary, round_number)
@@ -480,19 +480,19 @@ class Panel:
                 summary.reason if not summary.completed else "",
             )
             log.event(
-                _logger, "tur_bitti", round_no=round_number, **_log_fields(summary)
+                _logger, "round_done", round_no=round_number, **_log_fields(summary)
             )
 
             self._present_screen(round_no, summary, round_number)
             if self._has_exited():
                 break
 
-        log.event(_logger, "panel_bitti", state=self._session.state.value)
+        log.event(_logger, "panel_done", state=self._session.state.value)
         return 0
 
     def _has_exited(self) -> bool:
         if getattr(self._gate, "exit_requested", False):
-            log.event(_logger, "kullanici_cikisi")
+            log.event(_logger, "quit_by_user")
             return True
         return False
 
@@ -541,7 +541,7 @@ class Panel:
         """
         prefix = "!" if self._session.state in (SessionState.ERROR, SessionState.STOPPED) else ""
         lines = [
-            (f"{prefix}seans", self._session.row()),
+            (f"{prefix}session", self._session.row()),
             ("driver", driver_line(
                 self._arm.get_state().state if self._arm is not None else None
             )),
@@ -549,12 +549,12 @@ class Panel:
         if self._check_result is not None:
             lines += [("", "")] + self._check_result.lines()
         elif self._options.unchecked:
-            lines.append(("!kalibrasyon kontrolu", "skipped"))
+            lines.append(("!calibration check", "skipped"))
         if getattr(self._gate, "last_question", None) is not None:
             lines += [
                 ("", ""),
-                ("son mudahale", self._gate.last_question.reason),
-                ("  cevap", self._gate.last_answer or "-"),
+                ("last intervention", self._gate.last_question.reason),
+                ("  answer", self._gate.last_answer or "-"),
             ]
         return lines
 
@@ -612,7 +612,7 @@ def _log_fields(summary) -> dict:
         "processed": summary.processed,
         "skipped": summary.skipped_count(),
         "mean_error_mm": summary.mean_error_mm,
-        "sure_s": round(summary.round_duration_s, 2),
+        "duration_s": round(summary.round_duration_s, 2),
         "reasons": dict(summary.reasons),
     }
 
@@ -624,8 +624,8 @@ def _save(view, path: Path, round_number: int, round_count: int) -> None:
     )
     target.parent.mkdir(parents=True, exist_ok=True)
     if not cv2.imwrite(str(target), view):
-        raise DriverError(f"ekran yazilamadi: {target}")
-    log.event(_logger, "ekran_kaydedildi", path=str(target))
+        raise DriverError(f"could not write the screen: {target}")
+    log.event(_logger, "screen_saved", path=str(target))
 
 
 def _key_codes(key_names) -> set:
@@ -634,24 +634,24 @@ def _key_codes(key_names) -> set:
 
 def _read_options(argv: Optional[list[str]]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Operatör paneli: seans başı kontrol, çevrim, durdur/devam, müdahale"
+        description="Operator panel: start-of-session check, cycle, stop/resume, intervention"
     )
-    parser.add_argument("--rounds", type=int, default=5, help="kaç çevrim koşulacak")
+    parser.add_argument("--rounds", type=int, default=5, help="number of cycles to run")
     parser.add_argument(
-        "--scenario", default="scenarios/hole_tour.yaml", help="senaryo tarif dosyası"
-    )
-    parser.add_argument(
-        "--part", help="parça tarifini senaryodakinin yerine buradan al"
+        "--scenario", default="scenarios/hole_tour.yaml", help="scenario recipe file"
     )
     parser.add_argument(
-        "--gui", action="store_true", help="simülasyon penceresini de aç"
+        "--part", help="take the part recipe from here instead of the scenario"
     )
     parser.add_argument(
-        "--save", help="pencere açma, ekranı bu PNG yoluna yaz (başsız ortam / CI)"
+        "--gui", action="store_true", help="also open the simulation window"
+    )
+    parser.add_argument(
+        "--save", help="open no window; write the screen to this PNG path (headless / CI)"
     )
     parser.add_argument(
         "--unchecked", action="store_true",
-        help="seans başı kalibrasyon kontrolünü ATLA (§9 rutini koşulmaz)",
+        help="skip the start-of-session calibration check (the §9 routine is not run)",
     )
     return parser.parse_args(argv)
 

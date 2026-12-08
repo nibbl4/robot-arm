@@ -111,13 +111,14 @@ def _motor_point_masses(
         seated = str(settings.get(placement_cfg, driven))
         if seated not in order:
             raise UrdfError(
-                f"motor_placement.{driven}: bilinmeyen eklem {seated!r} "
-                f"(secenekler: {', '.join(expected)})"
+                f"motor_placement.{driven}: unknown joint {seated!r} (options: "
+                f"{', '.join(expected)})"
             )
         if order[seated] > order[driven]:
             raise UrdfError(
-                f"motor_placement.{driven}: motor {seated} cercevesinde duramaz, "
-                f"surdugu eklemin OTESINDE kalir"
+                f"motor_placement.{driven}: the motor cannot sit in the frame of {seated}, which "
+                "is beyond "
+                "the joint it drives"
             )
         # Bilek eksenleri daha hafif tahrik edilir (govde.bilek_motor_kutlesi_kg);
         # hangi motorun takildigi SURULEN eklemin isidir, motorun nerede
@@ -158,13 +159,14 @@ def _drive_limits(
     for name in expected:
         ratio = float(settings.get(gear_ratio, name))
         if ratio <= 0.0:
-            raise UrdfError(f"drive.gear_ratio.{name}: oran pozitif olmali, {ratio} verildi")
+            raise UrdfError(f"drive.gear_ratio.{name}: the ratio must be positive, got {ratio}")
         effort = round_to(motor_nm * ratio, step_nm)
         speed = min(round_to(2.0 * math.pi * turn_s / ratio, step_rad_s), speed_limit)
         if effort <= 0.0 or speed <= 0.0:
             raise UrdfError(
-                f"{name}: turetilen tahrik sifira yuvarlandi "
-                f"(kuvvet {effort} Nm, hiz {speed} rad/s); yuvarlama adimi cok kaba"
+                f"{name}: derived drive rounded to zero (force {effort} Nm, speed {speed} rad/s); "
+                "the "
+                "rounding step is too coarse"
             )
         limits[name] = (speed, effort)
     return limits
@@ -299,19 +301,16 @@ def _camera_bracket(bracket_cfg: dict[str, Any]) -> str:
     radius = float(settings.get(bracket_cfg, "lateral_radius_m"))
     shape = f'<box size="{_triple(size)}"/>'
     return (
-        "  <!-- KAMERA BRAKETI - govdesi ve kutlesi. GORSEL YOK; sebebi\n"
-        "       kinematics/generate_urdf.py _kamera_braketi aciklamasinda:\n"
-        "       kamera tam bu kutunun MERKEZINDE oturuyor ve gorsel govde\n"
-        "       konsa kendi mesh'inin icinde kalirdi. -->\n"
-        f'  <joint name="camera_bracket_joint" type="fixed">\n'
-        f'    <parent link="tool0"/>\n'
-        f'    <child link="camera_bracket"/>\n'
-        f'    <origin xyz="{_triple([radius, 0.0, 0.0])}" rpy="0 0 0"/>\n'
-        f'  </joint>\n'
-        f'  <link name="camera_bracket">\n'
+        "  <!-- Camera bracket: its body and mass. There is no visual; the reason is\n       "
+        "given in the docstring of _camera_bracket in kinematics/generate_urdf.py:\n       the "
+        "camera sits at the centre of this box and a visual body would put\n       it inside its "
+        'own mesh. -->\n  <joint name="camera_bracket_joint" type="fixed">\n    <parent '
+        'link="tool0"/>\n    <child link="camera_bracket"/>\n    <origin '
+        f'xyz="{_triple([radius, 0.0, 0.0])}" rpy="0 0 0"/>\n  '
+        '</joint>\n  <link name="camera_bracket">\n'
         + _inertia_block(mass, 0.0, _box_inertia(mass, size))
         + _shape_block("collision", shape, 0.0)
-        + '  </link>\n'
+        + "  </link>\n"
     )
 
 
@@ -328,7 +327,7 @@ def generate(design_cfg: dict[str, Any]) -> str:
 
     wrist_kind = str(settings.get(arm, "wrist"))
     if wrist_kind not in ("pr", "rpr"):
-        raise UrdfError(f"bilinmeyen bilek tipi: {wrist_kind} (pr ya da rpr olmali)")
+        raise UrdfError(f"unknown wrist type: {wrist_kind} (must be pr or rpr)")
 
     # Kol eklemleri (j1-j3) her iki bilek tipinde ORTAKTIR; bilek eklemleri
     # modulden gelir. Ayrim bilincli: 6 eksene gecis flansa eklenen bir eksen
@@ -343,7 +342,7 @@ def generate(design_cfg: dict[str, Any]) -> str:
     )
     missing = [name for name in expected if name not in joints]
     if missing:
-        raise UrdfError(f"bilek tipi {wrist_kind} icin eksik eklem tanimi: {missing}")
+        raise UrdfError(f"missing joint definition for wrist type {wrist_kind}: {missing}")
 
     density = float(settings.get(body, "effective_density_kg_m3"))
     motor = float(settings.get(body, "motor_mass_kg"))
@@ -378,22 +377,23 @@ def generate(design_cfg: dict[str, Any]) -> str:
 
     lines: list[str] = [
         '<?xml version="1.0"?>',
-        "<!-- URETILMISTIR - ELLE DUZENLEMEYIN.",
-        "     Kaynak: config/arm_design.yaml",
-        "     Uretici: kinematics/generate_urdf.py  (.venv/bin/python -m kinematics.generate_urdf --write)",
-        "     tests/test_urdf.py bu dosyanin ureticinin ciktisiyla ayni oldugunu dogrular. -->",
+        "<!-- GENERATED FILE. Do not edit by hand.",
+        "     Source: config/arm_design.yaml",
+        "     Generator: kinematics/generate_urdf.py  (.venv/bin/python -m "
+        "kinematics.generate_urdf --write)",
+        "     tests/test_urdf.py checks that this file matches the generator output. -->",
         f'<robot name="{settings.get(arm, "name")}">',
         '  <material name="body"><color rgba="0.30 0.32 0.36 1.0"/></material>',
         '  <material name="link"><color rgba="0.82 0.55 0.15 1.0"/></material>',
         '  <material name="wrist"><color rgba="0.55 0.57 0.60 1.0"/></material>',
         "",
-        "  <!-- Taban: robotun civatalandigi yuzey. Calisma yuzeyiyle ayni duzlemdedir",
-        "       (config/arm_design.yaml, pedestal_m calisma yuzeyinin ustundeki omuz yuksekligi).",
+        "  <!-- Base: the surface the robot is bolted to, in the same plane as the work",
+        "       surface (config/arm_design.yaml, pedestal_m is the shoulder height above it).",
         "",
-        "       ATALET BLOKLARI BOS BIRAKILAMAZ. PyBullet inertial etiketi olmayan bir",
-        "       uzva SESSIZCE mass=1, inertia=(1,1,1) atar. tool0 icin bu, flansta",
-        "       hayalet bir kilogram demektir; olculdu: J2'nin yercekimi torku 5.35 Nm",
-        "       cikiyordu, olculen dogrusu 1.66 Nm. Sifir kutleli acik blok bunu engeller. -->",
+        "       Inertia blocks must not be left empty. PyBullet silently gives a link with",
+        "       no inertial tag mass=1 and inertia=(1,1,1). For tool0 that is a phantom",
+        "       kilogram on the flange; measured: gravity torque on J2 came out as 5.35 Nm",
+        "       when the correct value is 1.66 Nm. An explicit zero-mass block prevents it. -->",
         _empty_inertia("base_link"),
         "",
     ]
@@ -468,12 +468,13 @@ def generate(design_cfg: dict[str, Any]) -> str:
 
     wrist_remainder = wrist if wrist_kind == "pr" else wrist - round(wrist / 2.0, 6)
     lines.append("")
-    lines.append("  <!-- FLANS YUZU. URDF BURADA BITER: alet geometrisi robotun tarifinde")
-    lines.append("       bulunmaz, config/tools/*.yaml'da durur. Kamera braketi de tool0'a")
-    lines.append("       baglanir, TCP'ye degil - alet degisince kamera kipirdamamali.")
+    lines.append("  <!-- Flange face. The URDF ends here: tool geometry is not part of the robot")
+    lines.append("       description, it lives in config/tools/*.yaml. The camera bracket is also")
+    lines.append((
+        "       attached to tool0 rather than the TCP, so changing tools does not move the"
+    ))
     lines.append(
-        "       rpy'deki pi keyfi degil: kinematics/analytic.py"
-        " aciklamasina bakiniz. -->"
+        "       camera. The pi in rpy is not arbitrary: see kinematics/analytic.py. -->"
     )
     lines.append(
         f'  <joint name="flange_joint" type="fixed">\n'
@@ -492,7 +493,7 @@ def generate(design_cfg: dict[str, Any]) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description="config/arm_design.yaml -> urdf/arm.urdf")
     parser.add_argument("--design", default="arm_design.yaml")
-    parser.add_argument("--write", action="store_true", help=f"{OUTPUT_PATH} dosyasina yazar")
+    parser.add_argument("--write", action="store_true", help=f"write the {OUTPUT_PATH} file")
     options = parser.parse_args()
 
     text = generate(settings.load(options.design))
@@ -500,7 +501,7 @@ def main() -> int:
         path = settings.REPO_ROOT / OUTPUT_PATH
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
-        print(f"yazildi: {path}")
+        print(f"written: {path}")
     else:
         print(text, end="")
     return 0

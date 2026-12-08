@@ -70,7 +70,7 @@ def calibration(cell, cell_cfg: dict, scan: tuple) -> dict:
     """İç parametre çözümü; testler arasında paylaşılır."""
     arm, camera, target = cell
     result = calibrate_intrinsics.calibrate(arm, camera, target, cell_cfg, collected=scan)
-    assert result is not None, "kalibrasyon yeterli kare toplayamadi"
+    assert result is not None, "calibration could not collect enough frames"
     return result
 
 
@@ -89,7 +89,7 @@ def hand_eye_module(cell, cell_cfg: dict, scan: tuple) -> dict:
         arm, camera, target, cell_cfg,
         intrinsics_of=camera.intrinsics_of(), collected=scan,
     )
-    assert result is not None, "el-goz cozulemedi"
+    assert result is not None, "hand-eye could not be solved"
     return result
 
 
@@ -112,7 +112,7 @@ def test_calibration_poses_look_at_board(cell_cfg: dict) -> None:
     bulamadı" diye görünür — poz üretiminde değil, görüntü işlemede aranır.
     """
     poses, board = _calibration_poses(cell_cfg)
-    assert poses, "hic poz uretilmedi"
+    assert poses, "no pose was generated"
     center = np.array(board.position_m)
 
     for pose in poses:
@@ -160,7 +160,7 @@ def test_arm_can_actually_reach_calibration_poses(cell, cell_cfg: dict) -> None:
             arm.inverse_kinematics(calibrate_intrinsics._tip_pose_in_base(camera_pose, cell_cfg))
         except DriverError:
             unsolved.append(order)
-    assert not unsolved, f"cozumsuz kalibrasyon pozlari: {unsolved}"
+    assert not unsolved, f"unsolvable calibration poses: {unsolved}"
 
 
 def test_azimuth_outside_arm_plane_rejected(cell_cfg: dict) -> None:
@@ -217,7 +217,7 @@ def test_object_points_match_inner_corner_count(cell) -> None:
     points = target.object_points()
 
     assert points.shape == (col * row, 3)
-    assert np.allclose(points[:, 2], 0.0), "tahta düzlemdir; z sıfır olmalı"
+    assert np.allclose(points[:, 2], 0.0), "the board is planar; z must be zero"
 
     # Komşu iç köşeler arası uzaklık tam olarak kare kenarıdır. Bu uzaklık
     # kalibrasyonun TEK referans ölçüsüdür; yanlışsa bütün ölçek yanlış olur.
@@ -250,7 +250,7 @@ def test_no_phantom_distortion(calibration: dict, cell) -> None:
     limit = float(settings.get(_thresholds(), "max_phantom_distortion"))
 
     assert comparison["max_distortion"] < limit, (
-        "cozucu olmayan bir distorsiyonu uyduruyor"
+        "the solver is inventing a distortion that does not exist"
     )
 
 
@@ -258,7 +258,7 @@ def test_thresholds_not_exceeded(calibration: dict, cell, cell_cfg: dict) -> Non
     """§9'un kabul testi. Aşılırsa mesaj hangi ölçü olduğunu söyler."""
     _, camera, _ = cell
     exceeding = calibrate_intrinsics.evaluate_thresholds(calibration, camera, cell_cfg)
-    assert not exceeding, "kalibrasyon esigi asildi: " + "; ".join(exceeding)
+    assert not exceeding, "calibration threshold exceeded:" + "; ".join(exceeding)
 
 
 def test_enough_frames_collected(calibration: dict) -> None:
@@ -368,7 +368,7 @@ def test_hand_eye_recovers_design_value(hand_eye_module: dict, cell_cfg: dict) -
 def test_hand_eye_thresholds_not_exceeded(hand_eye_module: dict, cell_cfg: dict) -> None:
     """§9'un el-göz kabul testi. Saçılma da buraya dahildir."""
     exceeding = calibrate_hand_eye.evaluate_thresholds(hand_eye_module, cell_cfg)
-    assert not exceeding, "el-goz esigi asildi: " + "; ".join(exceeding)
+    assert not exceeding, "hand-eye threshold exceeded:" + "; ".join(exceeding)
 
 
 def test_hand_eye_subsets_agree(hand_eye_module: dict) -> None:
@@ -377,7 +377,9 @@ def test_hand_eye_subsets_agree(hand_eye_module: dict) -> None:
     Gerçek kolda karşılaştırılacak doğru olmayacak; oradaki tek güven ölçütü
     budur. Saçılma büyürse çözüm veriye değil gürültüye oturmuş demektir.
     """
-    assert hand_eye_module["subset_count"] >= 2, "alt kume cozulemedi; saclima olculemez"
+    assert hand_eye_module["subset_count"] >= 2, (
+        "a subset could not be solved; spread cannot be measured"
+    )
 
 
 # --- kontrol sırasında durdurulabilmeli (2026-09-21) ---------------------
@@ -431,7 +433,7 @@ def test_check_wait_interrupted_by_operator_stop() -> None:
     gate = _FakeGate([Decision.CONTINUE, Decision.STOP])
 
     assert _context(arm, gate)._wait() is False
-    assert arm.stopped == 1, "kol durdurulmadi"
+    assert arm.stopped == 1, "the arm was not stopped"
 
 
 def test_check_wait_without_gate_runs_as_before() -> None:

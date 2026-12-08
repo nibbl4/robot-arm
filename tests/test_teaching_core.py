@@ -44,7 +44,7 @@ def vision_cfg() -> dict:
 @pytest.fixture
 def declaration() -> core.Declaration:
     return core.Declaration(
-        name="plaka_test",
+        name="plate_test",
         size_m=(0.12, 0.08, 0.006),
         diameter_m=0.012,
         depth_m=0.004,
@@ -123,7 +123,7 @@ def test_declaration_from_dict_matches_command_line(declaration) -> None:
         "kind_assignments": {"hole_0": "pin"},
         "kinds": declaration.kinds,
     }
-    assert core.Declaration.from_dict(mapping, name="plaka_test") == declaration
+    assert core.Declaration.from_dict(mapping, name="plate_test") == declaration
 
 
 def test_unknown_feed_direction_leaves_yaw_none() -> None:
@@ -253,7 +253,7 @@ def test_diameter_warning_does_not_block_acceptance(monkeypatch, vision_cfg, dec
     )
 
     result = core.measure(FakeCell(vision_cfg), declaration)
-    assert result.accepted, "çap uyarısı öğretmeyi reddetmemeli"
+    assert result.accepted, "a diameter warning must not reject teaching"
     assert [warning.hole for warning in result.diameter_warnings] == ["hole_0"]
     assert result.max_diameter_difference_mm(declaration) > limit_mm
 
@@ -284,14 +284,14 @@ def test_measurement_writes_no_file(monkeypatch, vision_cfg, declaration, tmp_pa
 
     result = core.measure(FakeCell(vision_cfg), declaration)
     assert result.accepted
-    assert list(tmp_path.rglob("*.yaml")) == [], "ölçüm hiçbir şey yazmamalı"
+    assert list(tmp_path.rglob("*.yaml")) == [], "measuring must not write anything"
 
     # Yazmak ayrı bir karar ve ayrı bir çağrı.
     path = core.write(
         core.output_path(declaration.name), core.to_recipe(declaration, result), result.teaching
     )
     assert path.exists()
-    assert path == tmp_path / "parts" / "plaka_test.yaml"
+    assert path == tmp_path / "parts" / "plate_test.yaml"
 
 
 # --- ilerleme bildirimi --------------------------------------------------
@@ -328,8 +328,8 @@ def test_progress_reported_for_every_pose_and_frame(monkeypatch, vision_cfg) -> 
     cell.cell_cfg = {
         "scan": {
             "poses": [
-                {"name": "poz_a", "position_m": [0, 0, 0], "rpy_rad": [0, 0, 0]},
-                {"name": "poz_b", "position_m": [0, 0, 0], "rpy_rad": [0, 0, 0]},
+                {"name": "pose_a", "position_m": [0, 0, 0], "rpy_rad": [0, 0, 0]},
+                {"name": "pose_b", "position_m": [0, 0, 0], "rpy_rad": [0, 0, 0]},
             ]
         }
     }
@@ -345,7 +345,7 @@ def test_progress_reported_for_every_pose_and_frame(monkeypatch, vision_cfg) -> 
     poses = [record for record in notifications if record[0] == core.STAGE_POSE]
     squared = [record for record in notifications if record[0] == core.STAGE_FRAME]
     assert poses == [(core.STAGE_POSE, 1, 2), (core.STAGE_POSE, 2, 2)]
-    assert len(squared) == 4, "2 poz × 2 kare"
+    assert len(squared) == 4, "2 poses × 2 frames"
 
 
 def test_measurement_runs_without_progress_callback(monkeypatch, vision_cfg) -> None:
@@ -360,7 +360,7 @@ def test_measurement_runs_without_progress_callback(monkeypatch, vision_cfg) -> 
 
 
 def _fake_look_cell(
-    vision_cfg: dict, pose_names=("poz_a", "poz_b"), gate=None
+    vision_cfg: dict, pose_names=("pose_a", "pose_b"), gate=None
 ):
     """Kolu ve kamerayı taklit eden, render etmeyen hücre."""
 
@@ -410,9 +410,9 @@ def test_observer_sees_every_frame(monkeypatch, vision_cfg) -> None:
     seen_items: list = []
     core.collect_rounds(cell, observer=seen_items.append)
 
-    assert len(seen_items) == 2 * 3, "poz x kare sayisi kadar gozlem bekleniyordu"
-    assert [g.pose_name for g in seen_items[:3]] == ["poz_a"] * 3
-    assert [g.pose_name for g in seen_items[3:]] == ["poz_b"] * 3
+    assert len(seen_items) == 2 * 3, "expected poses × frames observations"
+    assert [g.pose_name for g in seen_items[:3]] == ["pose_a"] * 3
+    assert [g.pose_name for g in seen_items[3:]] == ["pose_b"] * 3
     for observation in seen_items:
         assert observation.frame_bgr is not None
 
@@ -441,7 +441,7 @@ def test_preview_pose_selected_by_name(monkeypatch, vision_cfg) -> None:
     Pozların sırası bir gün değişirse önizleme sessizce başka bir açıdan
     bakmaya başlar ve operatör ölçümün kullanacağı kadrajı gördüğünü sanır.
     """
-    vision_cfg["teaching"]["preview_pose"] = "poz_b"
+    vision_cfg["teaching"]["preview_pose"] = "pose_b"
     cell = _fake_look_cell(vision_cfg)
 
     visited: list[str] = []
@@ -454,13 +454,13 @@ def test_preview_pose_selected_by_name(monkeypatch, vision_cfg) -> None:
 
     observation = core.preview_frame(cell)
 
-    assert visited == ["poz_b"], "listenin ilkine gidilmis"
-    assert observation.pose_name == "poz_b"
+    assert visited == ["pose_b"], "went to the first in the list"
+    assert observation.pose_name == "pose_b"
 
 
 def test_undefined_preview_pose_raises_settings_error(monkeypatch, vision_cfg) -> None:
     """Ayarda olmayan poz adı sessizce ilk poza düşmemeli."""
-    vision_cfg["teaching"]["preview_pose"] = "boyle_bir_poz_yok"
+    vision_cfg["teaching"]["preview_pose"] = "no_such_pose"
     cell = _fake_look_cell(vision_cfg)
 
     monkeypatch.setattr(scan_skill, "go_to_scan_pose", _always_ok)
@@ -475,7 +475,7 @@ def test_unreachable_preview_pose_is_not_silent(monkeypatch, vision_cfg) -> None
     Boş bir önizleme "kamera bir şey görmüyor" diye okunur; oysa sorun
     kolun oraya hiç gitmemiş olmasıdır.
     """
-    vision_cfg["teaching"]["preview_pose"] = "poz_a"
+    vision_cfg["teaching"]["preview_pose"] = "pose_a"
     cell = _fake_look_cell(vision_cfg)
 
     monkeypatch.setattr(scan_skill, "go_to_scan_pose", _always_fail)
@@ -510,7 +510,7 @@ def test_refresh_detector_uses_new_declaration(monkeypatch, vision_cfg, declarat
     assert len(given) == 1
     assert (
         settings.get(given[0], "part.body.size_m")[0] == declaration.size_m[0]
-    ), "dedektor beyanin olculeriyle kurulmadi"
+    ), "the detector was not built with the declared dimensions"
 
 
 # --- operatör durdurması (Faz 18 PR 5) -----------------------------------
@@ -528,7 +528,7 @@ def test_stop_does_not_go_to_next_pose(monkeypatch, vision_cfg) -> None:
     "Durdur"a basan operatör kolun bir sonraki poza gitmesini izlerdi —
     düğmenin yalan söylemesi.
     """
-    cell = _fake_look_cell(vision_cfg, pose_names=("poz_a", "poz_b", "poz_c"))
+    cell = _fake_look_cell(vision_cfg, pose_names=("pose_a", "pose_b", "pose_c"))
     visited: list[str] = []
 
     def _stop_event(cell_, scan_pose) -> str:
@@ -539,14 +539,14 @@ def test_stop_does_not_go_to_next_pose(monkeypatch, vision_cfg) -> None:
 
     rounds, poses, reason = core.collect_rounds(cell)
 
-    assert visited == ["poz_a"], f"durdurmadan sonra da gezilmis: {visited}"
+    assert visited == ["pose_a"], f"it kept moving after the stop: {visited}"
     assert reason == REASON_OPERATOR_STOPPED
     assert rounds == [] and poses == []
 
 
 def test_unreachable_pose_tries_next_one(monkeypatch, vision_cfg) -> None:
     """Arıza yolunun bugünkü davranışı KORUNUYOR — durdurmanın ikizi değil."""
-    cell = _fake_look_cell(vision_cfg, pose_names=("poz_a", "poz_b", "poz_c"))
+    cell = _fake_look_cell(vision_cfg, pose_names=("pose_a", "pose_b", "pose_c"))
     visited: list[str] = []
 
     def _fault(cell_, scan_pose) -> str:
@@ -557,8 +557,8 @@ def test_unreachable_pose_tries_next_one(monkeypatch, vision_cfg) -> None:
 
     _rounds, _poses, reason = core.collect_rounds(cell)
 
-    assert visited == ["poz_a", "poz_b", "poz_c"], "ariza butun turu dusurdu"
-    assert reason == REASON_OK, "ariza durdurmayla karistirildi"
+    assert visited == ["pose_a", "pose_b", "pose_c"], "a failure dropped the whole round"
+    assert reason == REASON_OK, "a failure was confused with a stop"
 
 
 def test_stopped_measurement_does_not_say_no_plate(monkeypatch, vision_cfg, declaration) -> None:
@@ -712,20 +712,20 @@ def _recipe_and_result():
 
 
 def test_existing_recipe_not_overwritten_without_permission(tmp_path) -> None:
-    path = tmp_path / "plaka.yaml"
-    path.write_text("elle yazilmis icerik\n", encoding="utf-8")
+    path = tmp_path / "plate.yaml"
+    path.write_text("hand written content\n", encoding="utf-8")
     recipe, result = _recipe_and_result()
 
     with pytest.raises(core.OverwriteError):
         core.write(path, recipe, result)
 
-    assert path.read_text(encoding="utf-8") == "elle yazilmis icerik\n"
+    assert path.read_text(encoding="utf-8") == "hand written content\n"
 
 
 def test_permission_writes_and_takes_backup(tmp_path) -> None:
     """Yedek operatörün geri dönüş yolu: onay bir kez verilir, hata kalıcıdır."""
-    path = tmp_path / "plaka.yaml"
-    old = "# Delikli plaka\nsimulasyon:\n  bu_bolum_ogretmeden_cikmaz: true\n"
+    path = tmp_path / "plate.yaml"
+    old = "# Drilled plate\nsimulation:\n  teaching_never_produces_this: true\n"
     path.write_text(old, encoding="utf-8")
     recipe, result = _recipe_and_result()
 
@@ -737,7 +737,7 @@ def test_permission_writes_and_takes_backup(tmp_path) -> None:
 
 def test_new_file_takes_no_backup(tmp_path) -> None:
     """Yedeklenecek bir şey yok; boş bir .yedek dosyası kafa karıştırırdı."""
-    path = tmp_path / "yeni.yaml"
+    path = tmp_path / "new.yaml"
     recipe, result = _recipe_and_result()
 
     core.write(path, recipe, result)
@@ -757,13 +757,13 @@ def test_recipe_status_distinguishes_hand_written() -> None:
         core.recipe_status(parts / "plate_taught.yaml")
         == core.RECIPE_TAUGHT
     )
-    assert core.recipe_status(parts / "boyle_bir_parca_yok.yaml") == core.RECIPE_ABSENT
+    assert core.recipe_status(parts / "no_such_part.yaml") == core.RECIPE_ABSENT
 
 
 def test_generated_marker_is_first_header_line(tmp_path) -> None:
     """Sabit ile başlık ayrışırsa `tarif_durumu` her dosyayı 'elle yazılmış'
     sayar ve üretilmiş tarifler gereksiz yere ağır uyarı alır."""
-    path = tmp_path / "yeni.yaml"
+    path = tmp_path / "new.yaml"
     recipe, result = _recipe_and_result()
 
     core.write(path, recipe, result)
@@ -775,7 +775,7 @@ def test_generated_marker_is_first_header_line(tmp_path) -> None:
 
 def test_unreadable_file_treated_as_hand_written(tmp_path) -> None:
     """Şüphede ağır olan taraf seçilir: yanlış tarafa düşmek dosyayı siler."""
-    path = tmp_path / "bozuk.yaml"
+    path = tmp_path / "broken.yaml"
     path.write_bytes(b"\xff\xfe\x00bozuk")
 
     assert core.recipe_status(path) == core.RECIPE_HAND_WRITTEN
@@ -790,9 +790,9 @@ def test_can_stop_inside_frame_loop(monkeypatch, vision_cfg) -> None:
     0.052-0.498 s (gecikme o anki kare render'ının kalanı).
     """
     vision_cfg["teaching"]["frames_per_pose"] = 4
-    stopped = {"evet": False}
+    stopped = {"yes": False}
     cell = _fake_look_cell(
-        vision_cfg, gate=FlagGate(lambda: stopped["evet"])
+        vision_cfg, gate=FlagGate(lambda: stopped["yes"])
     )
     monkeypatch.setattr(scan_skill, "go_to_scan_pose", _always_ok)
 
@@ -803,7 +803,7 @@ def test_can_stop_inside_frame_loop(monkeypatch, vision_cfg) -> None:
         received_frames["count"] += 1
         # İkinci karede operatör "Durdur"a bastı.
         if received_frames["count"] == 2:
-            stopped["evet"] = True
+            stopped["yes"] = True
         return original_look(cell_, pose_name)
 
     monkeypatch.setattr(core, "look", _counting_look)
@@ -812,7 +812,7 @@ def test_can_stop_inside_frame_loop(monkeypatch, vision_cfg) -> None:
 
     assert reason == REASON_OPERATOR_STOPPED
     # Üçüncü kare HİÇ alınmamalı: iki poz x dört kare = 8 kare olacaktı.
-    assert received_frames["count"] == 2, f"durdurmadan sonra kare alinmis: {received_frames}"
+    assert received_frames["count"] == 2, f"a frame was taken after the stop: {received_frames}"
 
 
 def test_frame_loop_polls_without_gate_too(monkeypatch, vision_cfg) -> None:
@@ -829,7 +829,7 @@ def test_frame_loop_polls_without_gate_too(monkeypatch, vision_cfg) -> None:
     _rounds, _poses, reason = core.collect_rounds(cell, observer=seen_items.append)
 
     assert reason == REASON_OK
-    assert len(seen_items) == 2 * 3, "kapisiz hucrede kare sayisi degisti"
+    assert len(seen_items) == 2 * 3, "the frame count changed in a cell without a gate"
 
 
 # --- ad doğrulaması: dosya yolu tek geçitten (Faz 18 PR 6e) --------------
@@ -840,10 +840,10 @@ def test_frame_loop_polls_without_gate_too(monkeypatch, vision_cfg) -> None:
     [
         "../cell",          # config/parts/../cell.yaml = config/cell.yaml
         "../../etc/passwd",
-        "/mutlak/yol",
-        "plaka/alt",
-        "plaka.yaml",       # nokta: uzantıyı çekirdek koyar
-        "plaka v2",         # boşluk
+        "/absolute/path",
+        "plate/sub",
+        "plate.yaml",       # nokta: uzantıyı çekirdek koyar
+        "plate v2",         # boşluk
         "",
     ],
 )
@@ -860,10 +860,10 @@ def test_output_path_rejects_dangerous_name(name) -> None:
 
 
 def test_output_path_puts_valid_name_under_config_parts() -> None:
-    path = core.output_path("plaka-v2_kucuk")
+    path = core.output_path("plate-v2_small")
 
     assert path.parent == core.settings.CONFIG_ROOT / "parts"
-    assert path.name == "plaka-v2_kucuk.yaml"
+    assert path.name == "plate-v2_small.yaml"
 
 
 def test_name_pattern_defined_in_one_place() -> None:

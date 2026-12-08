@@ -53,7 +53,7 @@ def _model(yaw_range=(-0.5, 0.5), off_target: str = "pin_0_0") -> PartModel:
                 )
             )
     return PartModel(
-        name="sentetik_plaka",
+        name="synthetic_plate",
         holes=tuple(holes),
         body_size_m=(0.24, 0.16, THICKNESS_M),
         yaw_range_rad=yaw_range,
@@ -112,7 +112,7 @@ def test_identities_assigned_correctly(vision_cfg: dict) -> None:
 
     for matched in pose_fit.matches:
         expected = detections[[d.name for d in model.holes].index(matched.model.name)]
-        assert matched.detection is expected, f"{matched.model.name} yanlis lekeye baglandi"
+        assert matched.detection is expected, f"{matched.model.name} was bound to the wrong blob"
 
 
 def test_residual_at_noise_level_under_noise(vision_cfg: dict) -> None:
@@ -122,7 +122,7 @@ def test_residual_at_noise_level_under_noise(vision_cfg: dict) -> None:
     pose_fit = matcher.fit_pose(_move_points(model, 0.55, 0.0, 0.1, noise), model, vision_cfg)
 
     assert pose_fit.valid
-    assert pose_fit.residual_rms_m < 0.0005, "artik gurultuden buyuk cikti"
+    assert pose_fit.residual_rms_m < 0.0005, "the residual came out larger than the noise"
 
 
 # --- aykırı değer dayanıklılığı (planın asıl sınavı) ---------------------
@@ -161,7 +161,7 @@ def test_missing_hole_reported(vision_cfg: dict) -> None:
 
     pose_fit = matcher.fit_pose(detections, model, vision_cfg)
 
-    assert pose_fit.valid, "bir delik eksik diye oturtma reddedilmemeli"
+    assert pose_fit.valid, "the fit must not be rejected because one hole is missing"
     assert pose_fit.missing_model_holes == (missing_name,)
     assert len(pose_fit.matches) == len(model.holes) - 1
 
@@ -193,7 +193,7 @@ def test_orientation_prior_removes_180_degree_twin(vision_cfg: dict) -> None:
     pose_fit = matcher.fit_pose(_move_points(model, 0.55, 0.0, 0.2), model, vision_cfg)
 
     assert pose_fit.valid
-    assert not pose_fit.ambiguous, "oncel varken belirsizlik kalmamali"
+    assert not pose_fit.ambiguous, "no ambiguity should remain with a prior"
 
 
 def test_without_prior_symmetry_ambiguity_reported(vision_cfg: dict) -> None:
@@ -205,7 +205,7 @@ def test_without_prior_symmetry_ambiguity_reported(vision_cfg: dict) -> None:
     model = _model(yaw_range=None)
     pose_fit = matcher.fit_pose(_move_points(model, 0.55, 0.0, 0.2), model, vision_cfg)
 
-    assert pose_fit.ambiguous, "simetrik parcada belirsizlik yakalanmali"
+    assert pose_fit.ambiguous, "ambiguity must be caught on a symmetric part"
 
 
 def test_pose_outside_prior_rejected(vision_cfg: dict) -> None:

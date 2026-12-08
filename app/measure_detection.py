@@ -79,7 +79,7 @@ class Result:
 
     def report(self) -> dict[str, Any]:
         if not self.errors_mm:
-            return {"status": "hicbir delik eslenmedi"}
+            return {"status": "no hole was matched"}
         return {
             "matched_holes": len(self.errors_mm),
             "true_holes": self.true_holes,
@@ -156,7 +156,9 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     part_scene = factory.make_part_scene(cell_cfg, arm)
     if part_scene is None:
-        log.error(_logger, "olcum_yapilamaz", reason="gercek_hucrede_gercek_konum_bilinmiyor")
+        log.error(_logger, (
+            "measurement_not_possible"
+        ), reason="true_position_unknown_on_a_real_cell")
         return 1
 
     part_cfg = settings.load(settings.get(cell_cfg, "cell.part.definition_file"))
@@ -171,7 +173,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     # (vision/matcher.py, _yaw_kabul) — ölçülen şey o raporun sıklığıdır.
     if options.no_yaw_prior:
         model = dataclasses.replace(model, yaw_range_rad=None)
-        log.event(_logger, "yaw_onceli_kaldirildi", part=model.name)
+        log.event(_logger, "yaw_prior_removed", part=model.name)
 
     # Tur sayısı ayardan gelir (§3 koşusu 100 tur). `--rounds` yalnız onu EZER
     # ve varsayılanı yoktur: CI'ın bu aracı kısa modda kapı olarak koşması
@@ -188,7 +190,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     wait_s = float(settings.get(cell_cfg, "scan.wait_s"))
 
     result = Result()
-    log.event(_logger, "olcum_basladi", round_no=round_count, scan_pose=len(scan_poses))
+    log.event(_logger, "measurement_started", round_no=round_count, scan_pose=len(scan_poses))
 
     try:
         # Dış döngü tarama pozu, iç döngü tur. Bu sıralama kasıtlı: kol her
@@ -210,14 +212,16 @@ def main(argv: Optional[list[str]] = None) -> int:
                     detector, camera, part_scene, result, match_factor, model, vision_cfg
                 )
     except DriverError as error_of:
-        log.error(_logger, "olcum_kesildi", reason=type(error_of).__name__, message=str(error_of))
+        log.error(_logger, (
+            "measurement_interrupted"
+        ), reason=type(error_of).__name__, message=str(error_of))
         return 1
     finally:
         camera.disconnect()
         arm.disconnect()
 
     report = result.report()
-    log.event(_logger, "olcum_bitti", **report)
+    log.event(_logger, "measurement_done", **report)
     return _evaluate_target(report, vision_cfg)
 
 
@@ -249,7 +253,7 @@ def _go_to_scan_pose(
         pass
 
     if arm.get_state().state is not StatusCode.READY:
-        log.warning(_logger, "tarama_pozuna_gidilemedi", name=settings.get(scan, "name"))
+        log.warning(_logger, "scan_pose_not_reached", name=settings.get(scan, "name"))
         return False
 
     if wait_s > 0.0:
@@ -474,7 +478,7 @@ def _evaluate_target(report: dict[str, Any], vision_cfg: dict) -> int:
     )
     log.event(
         _logger,
-        "hedef_degerlendirmesi",
+        "target_evaluation",
         held=held,
         target_mean_mm=target_avg,
         target_worst_mm=target_worst,
@@ -484,18 +488,18 @@ def _evaluate_target(report: dict[str, Any], vision_cfg: dict) -> int:
 
 def _read_options(argv: Optional[list[str]]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Dedektör ve eşleştirici sapma ölçümü (PROJE.md §3)"
+        description="Detector and matcher error measurement (PROJE.md §3)"
     )
     parser.add_argument(
-        "--part", help="sahnenin parça tarifini buradan al (ör. parts/plate.yaml)"
+        "--part", help="take the scene part recipe from here (e.g. parts/plate.yaml)"
     )
     parser.add_argument(
         "--rounds", type=int, default=None,
-        help="tur sayisini ayardakinin yerine buradan al (CI'in kisa kosusu)",
+        help="number of rounds instead of the configured one (short CI run)",
     )
     parser.add_argument(
         "--no-yaw-prior", action="store_true",
-        help="yönelim öncelini KALDIR — kimlik belirsizliğinin sıklığını ölçmek için",
+        help="remove the orientation prior, to measure how often identity is ambiguous",
     )
     return parser.parse_args(argv)
 

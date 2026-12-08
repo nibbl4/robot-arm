@@ -34,7 +34,7 @@ def _hole(name: str, kind: str, target: bool, x: float) -> HoleModel:
 
 def _model(holes) -> PartModel:
     return PartModel(
-        name="sentetik", holes=tuple(holes),
+        name="synthetic", holes=tuple(holes),
         body_size_m=(0.24, 0.16, THICKNESS_M), yaw_range_rad=(-0.5, 0.5),
     )
 

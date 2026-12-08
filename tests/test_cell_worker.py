@@ -25,7 +25,7 @@ from ui import cell_process
 # atlatır. Atlama yalnız Qt isteyen testlere takılır
 # (`tests/test_teaching_ui.py:272-276`'nın kuralı).
 _HAS_QT = importlib.util.find_spec("PySide6") is not None
-requires_qt = pytest.mark.skipif(not _HAS_QT, reason="PySide6 kurulu degil")
+requires_qt = pytest.mark.skipif(not _HAS_QT, reason="PySide6 is not installed")
 
 
 @pytest.fixture(scope="module")
@@ -36,7 +36,7 @@ def cfgs() -> dict:
         "robot_cfg": {},
         "cell_cfg": cell_cfg,
         "vision_cfg": {},
-        "senaryo_cfg": {},
+        "scenario_cfg": {},
         "part_cfg": {},
     }
 
@@ -49,7 +49,7 @@ def _worker(cfgs: dict):
         cfgs["robot_cfg"],
         cfgs["cell_cfg"],
         cfgs["vision_cfg"],
-        cfgs["senaryo_cfg"],
+        cfgs["scenario_cfg"],
         cfgs["part_cfg"],
     )
 
@@ -149,7 +149,7 @@ def test_sending_request_clears_stale_stop(cfgs) -> None:
 
         worker.run_rounds(1)
 
-        assert not worker._stop_signal.is_set(), "bayat durdurma yeni istege tasindi"
+        assert not worker._stop_signal.is_set(), "a stale stop was carried over to the new request"
         assert worker._stop_started_s is None
     finally:
         _release_worker(worker)
@@ -184,7 +184,7 @@ def test_close_stops_first_then_queues_shutdown(cfgs) -> None:
     try:
         worker.shut_down()
 
-        assert worker._stop_signal.is_set(), "kapat() durdurma olayini kurmadi"
+        assert worker._stop_signal.is_set(), "close() did not set the stop event"
         assert worker._request_queue.get(timeout=2) == (cell_process.REQUEST_SHUTDOWN,)
     finally:
         _release_worker(worker)
@@ -228,14 +228,14 @@ def _feed_pump(worker, messages, alive: bool = True, shutdown_message: bool = Tr
     worker.calibration.connect(
         lambda g, d, s: emitted.append(("calibration", g, d, s))
     )
-    worker.round_finished.connect(lambda p: emitted.append(("tur_bitti", p)))
+    worker.round_finished.connect(lambda p: emitted.append(("round_done", p)))
     worker.waiting_state.connect(lambda j, s: emitted.append(("waiting", j, s)))
     worker.asked.connect(
-        lambda j, signal_box, m, s: emitted.append(("soruldu", j, signal_box, m, s))
+        lambda j, signal_box, m, s: emitted.append(("asked", j, signal_box, m, s))
     )
     worker.answered.connect(lambda j, k: emitted.append(("answered", j, k)))
     worker.rounds_done.connect(lambda: emitted.append(("done",)))
-    worker.failed.connect(lambda m: emitted.append(("basarisiz", m)))
+    worker.failed.connect(lambda m: emitted.append(("failed", m)))
 
     worker._process = _FakeProcess(alive)
     worker._close_requested = shutdown_message
@@ -253,9 +253,9 @@ def test_messages_reach_correct_signals(cfgs) -> None:
                 (cell_process.MESSAGE_READY, 3.5),
                 (cell_process.MESSAGE_CALIBRATION, True, "passed", [("a", "b")]),
                 (cell_process.MESSAGE_WAITING, 1, ("resume", "stop")),
-                (cell_process.MESSAGE_QUESTION, 2, "ulasilamaz", "d3", ("skip",)),
+                (cell_process.MESSAGE_QUESTION, 2, "unreachable", "d3", ("skip",)),
                 (cell_process.MESSAGE_ANSWERED, 2, "skip"),
-                (cell_process.MESSAGE_ROUND, "paket-yerine-gecen"),
+                (cell_process.MESSAGE_ROUND, "packet-stand-in"),
                 (cell_process.MESSAGE_FINISHED,),
             ],
             alive=False,
@@ -263,13 +263,13 @@ def test_messages_reach_correct_signals(cfgs) -> None:
 
         names = [y[0] for y in emitted]
         assert names == [
-            "ready", "calibration", "waiting", "soruldu", "answered",
-            "tur_bitti", "done",
+            "ready", "calibration", "waiting", "asked", "answered",
+            "round_done", "done",
         ]
         assert emitted[0] == ("ready", 3.5)
         assert emitted[2] == ("waiting", 1, ("resume", "stop"))
-        assert emitted[3] == ("soruldu", 2, "ulasilamaz", "d3", ("skip",))
-        assert emitted[5] == ("tur_bitti", "paket-yerine-gecen")
+        assert emitted[3] == ("asked", 2, "unreachable", "d3", ("skip",))
+        assert emitted[5] == ("round_done", "packet-stand-in")
     finally:
         _release_worker(worker)
 
@@ -283,11 +283,11 @@ def test_unknown_message_does_not_kill_pump(cfgs, caplog) -> None:
         with caplog.at_level("WARNING"):
             emitted = _feed_pump(
                 worker,
-                [("bambaska", 1), (cell_process.MESSAGE_FINISHED,)],
+                [("completely_different", 1), (cell_process.MESSAGE_FINISHED,)],
                 alive=False,
             )
 
-        assert "bilinmeyen_cevrim_mesaji" in caplog.text
+        assert "unknown_cycle_message" in caplog.text
         assert [y[0] for y in emitted] == ["done"]
     finally:
         _release_worker(worker)
@@ -301,8 +301,8 @@ def test_process_dying_without_message_is_not_silent(cfgs) -> None:
         emitted = _feed_pump(worker, [], alive=False, shutdown_message=False)
 
         assert len(emitted) == 1
-        assert emitted[0][0] == "basarisiz"
-        assert "beklenmedik sekilde sonlandi" in emitted[0][1]
+        assert emitted[0][0] == "failed"
+        assert "ended unexpectedly" in emitted[0][1]
     finally:
         _release_worker(worker)
 
@@ -324,8 +324,8 @@ def test_requested_shutdown_not_reported_as_error(cfgs, caplog) -> None:
         with caplog.at_level("INFO"):
             emitted = _feed_pump(worker, [], alive=False)
 
-        assert emitted == [], f"istenen kapanis sinyal yaydi: {emitted}"
-        assert "cevrim_sureci_kapandi" in caplog.text
+        assert emitted == [], f"a requested shutdown emitted a signal: {emitted}"
+        assert "cycle_process_closed" in caplog.text
     finally:
         _release_worker(worker)
 
@@ -359,8 +359,8 @@ def test_unanswered_stop_escalates_to_force(cfgs) -> None:
         assert worker._should_force_stop()
 
         emitted = _feed_pump(worker, [])
-        assert emitted[-1][0] == "basarisiz"
-        assert "zorla sonlandirildi" in emitted[-1][1]
+        assert emitted[-1][0] == "failed"
+        assert "terminated" in emitted[-1][1]
         assert worker._process.terminate_count == 1
     finally:
         _release_worker(worker)
@@ -374,7 +374,7 @@ def test_round_arrival_clears_stop_budget(cfgs) -> None:
     try:
         worker.halt()
         _feed_pump(
-            worker, [(cell_process.MESSAGE_ROUND, "paket")], alive=False
+            worker, [(cell_process.MESSAGE_ROUND, "packet")], alive=False
         )
         assert worker._stop_started_s is None
         assert not worker._should_force_stop()
@@ -421,7 +421,7 @@ def test_worker_does_not_import_cv2() -> None:
     )
     assert "cv2" not in {name.split(".")[0] for name in names}
     assert not [name for name in names if name.startswith("app")], (
-        "Qt tarafi app/ import ediyor -- cv2 pencere surecine girer"
+        "the Qt side imports app/; cv2 would enter the window process"
     )
 
 
@@ -509,7 +509,7 @@ def test_stop_latency_measured(wait_s: float) -> None:
     process.start()
     try:
         ready = reply_queue.get(timeout=300)
-        assert ready[0] == cell_process.MESSAGE_READY, f"kurulum dustu: {ready}"
+        assert ready[0] == cell_process.MESSAGE_READY, f"setup failed: {ready}"
 
         request_queue.put((cell_process.REQUEST_ROUNDS, 1))
         # Tur BAŞLADIKTAN sonra durduruluyor: hemen durdurmak, kapının ilk
@@ -527,17 +527,17 @@ def test_stop_latency_measured(wait_s: float) -> None:
                 packet = message[1]
                 break
             if message[0] == cell_process.MESSAGE_ERROR:
-                raise AssertionError(f"cocuk hata verdi: {message[1]}")
+                raise AssertionError(f"the child failed: {message[1]}")
 
-        print(f"\nOLCULEN durdurma gecikmesi ({wait_s} s sonra): {delay_s:.3f} s")
+        print(f"\nMeasured stop latency (after {wait_s} s): {delay_s:.3f} s")
         max_s = float(settings.get(cell_cfg, "operator.max_stop_duration_s"))
         assert delay_s < max_s, (
-            f"durdurma gecikmesi {delay_s:.3f} s, zorlama butcesi {max_s} s -- "
-            "yumusak durdurma pratikte tutmuyor"
+            f"stop latency {delay_s:.3f} s, forced budget {max_s} s: the soft stop does not hold "
+            "in practice"
         )
-        assert not packet.completed, "durdurulan tur tamamlandi dondu"
+        assert not packet.completed, "the stopped round reported completion"
         assert packet.reason == REASON_OPERATOR_STOPPED, (
-            f"tur '{packet.reason}' sebebiyle kapandi, durdurma gorulmemis"
+            f"the round closed with reason '{packet.reason}' without seeing the stop"
         )
 
         request_queue.put((cell_process.REQUEST_SHUTDOWN,))

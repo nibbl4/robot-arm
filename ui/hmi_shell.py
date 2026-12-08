@@ -49,11 +49,11 @@ def icon_pixmap(name: str, color: str, px: int) -> QPixmap:
     """
     path = ICON_DIRECTORY / f"{name}.svg"
     if not path.is_file():
-        raise FileNotFoundError(f"ikon yok: {path}")
+        raise FileNotFoundError(f"icon not found: {path}")
     svg = path.read_text(encoding="utf-8").replace("currentColor", QColor(color).name())
     painter = QSvgRenderer(svg.encode("utf-8"))
     if not painter.isValid():
-        raise ValueError(f"ikon dosyasi bozuk: {path}")
+        raise ValueError(f"broken icon file: {path}")
     scale = 2  # yüksek çözünürlüklü ekranda keskin kalsın
     pixmap_out = QPixmap(px * scale, px * scale)
     pixmap_out.fill(Qt.transparent)
@@ -161,7 +161,7 @@ class AlarmCounter(QPushButton):
         self.setCursor(Qt.PointingHandCursor)
         self.setFocusPolicy(Qt.NoFocus)
         self.setAccessibleName(label)
-        self.setToolTip(f"{label} — olay kaydını aç")
+        self.setToolTip(f"{label}: open the event log")
         self.icon_name = icon_name
         self.setProperty("mono", True)
         self.set_value(0)
@@ -212,7 +212,7 @@ class TopBar(QFrame):
         d.setSpacing(1)
         d.addStretch(1)
         self.machine_word = label("", "statusWord")
-        self.machine_word.setAccessibleName("Makine durumu")
+        self.machine_word.setAccessibleName("Machine status")
         self.machine_detail = label("", "statusSub")
         d.addWidget(self.machine_word)
         d.addWidget(self.machine_detail)
@@ -240,7 +240,7 @@ class TopBar(QFrame):
         mode_layout = QHBoxLayout(self.message_box)
         mode_layout.setContentsMargins(14, 0, 14, 0)
         self.message_text = label("", "messageText")
-        self.message_text.setAccessibleName("Durum mesajı")
+        self.message_text.setAccessibleName("Status message")
         self.message_text.setWordWrap(True)
         mode_layout.addWidget(self.message_text, 1)
         h.addWidget(self.message_box, 1)
@@ -249,15 +249,15 @@ class TopBar(QFrame):
         self.camera_lamp = Indicator(dimension("lamp_px"))
         h.addWidget(self.camera_lamp)
         h.addSpacing(8)
-        h.addWidget(label("Kamera", "barValue"))
+        h.addWidget(label("Camera", "barValue"))
         h.addSpacing(16)
         h.addWidget(self._separator(dimension("bar_px")))
         h.addSpacing(10)
 
         # Alarm sayaçları: olay kaydındaki gerçek sayılar.
-        self.alarm_bad = AlarmCounter("error", "bad", "Kusur ve hata")
-        self.alarm_caution = AlarmCounter("warning", "caution", "Tekrar bakılacak")
-        self.alarm_info = AlarmCounter("info", "info", "Bilgi")
+        self.alarm_bad = AlarmCounter("error", "bad", "Defects and errors")
+        self.alarm_caution = AlarmCounter("warning", "caution", "To recheck")
+        self.alarm_info = AlarmCounter("info", "info", "Info")
         for s in (self.alarm_bad, self.alarm_caution, self.alarm_info):
             s.clicked.connect(self.alarm_requested)
             h.addWidget(s)
@@ -332,7 +332,7 @@ class BottomNav(QFrame):
         button.setCheckable(True)
         button.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
         button.setFocusPolicy(Qt.NoFocus)
-        button.setAccessibleName(f"{page.title_text} sayfası")
+        button.setAccessibleName(f"{page.title_text} page")
         icon = QIcon()
         icon.addPixmap(icon_pixmap(page.icon, normal_color, icon_px), QIcon.Normal, QIcon.Off)
         icon.addPixmap(icon_pixmap(page.icon, selected_color, icon_px), QIcon.Normal, QIcon.On)
@@ -376,7 +376,7 @@ class PageStack(QStackedWidget):
 
     def add(self, page: Page) -> None:
         if page.key in self._pages:
-            raise ValueError(f"sayfa iki kez eklendi: {page.key}")
+            raise ValueError(f"page added twice: {page.key}")
         self._pages[page.key] = page
         self.addWidget(page)
 

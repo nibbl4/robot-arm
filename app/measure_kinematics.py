@@ -136,7 +136,7 @@ class Strategy:
                     {
                         "radius_low_m": round(lower, 3),
                         "radius_high_m": round(bounds[order], 3),
-                        "adet": len(bucket),
+                        "count": len(bucket),
                         "mean_mm": round(statistics.fmean(bucket), 5),
                         "worst_mm": round(max(bucket), 5),
                     }
@@ -268,7 +268,7 @@ def evaluate_thresholds(strategies: dict[str, Strategy], robot_cfg: dict[str, An
     """
     thresholds = settings.if_present(robot_cfg, "ik.verification.thresholds", None)
     if not thresholds:
-        log.warning(_logger, "esik_tanimsiz", reason="ik.verification.thresholds bos")
+        log.warning(_logger, "threshold_undefined", reason="ik.verification.thresholds is empty")
         return []
 
     exceeding: list[str] = []
@@ -288,7 +288,7 @@ def evaluate_thresholds(strategies: dict[str, Strategy], robot_cfg: dict[str, An
                 exceeding.append(f"{name}.{dimension}: {measured} > {limit}")
                 log.error(
                     _logger,
-                    "esik_asildi",
+                    "threshold_exceeded",
                     strategy=name,
                     dimension=dimension,
                     measured=measured,
@@ -298,9 +298,13 @@ def evaluate_thresholds(strategies: dict[str, Strategy], robot_cfg: dict[str, An
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="FK/IK doğrulaması (PROJE.md §8 adım 2)")
-    parser.add_argument("--rounds", type=int, default=None, help="tur sayısı (ayarı ezer)")
-    parser.add_argument("--seed", type=int, default=None, help="rastgele tohumu (ayarı ezer)")
+    parser = argparse.ArgumentParser(description="FK/IK verification (PROJE.md §8, step 2)")
+    parser.add_argument("--rounds", type=int, default=None, help=(
+        "number of rounds (overrides the setting)"
+    ))
+    parser.add_argument("--seed", type=int, default=None, help=(
+        "random seed (overrides the setting)"
+    ))
     options = parser.parse_args()
 
     robot_cfg = settings.load("robot.yaml")
@@ -321,7 +325,7 @@ def main() -> int:
     arm = factory.make_robot_driver(robot_cfg, cell_cfg)
     arm.connect()
     log.event(
-        _logger, "kinematik_olcum_basladi", round_no=round_count, random_seed=random_seed
+        _logger, "kinematics_measurement_started", round_no=round_count, random_seed=random_seed
     )
 
     try:
@@ -329,7 +333,7 @@ def main() -> int:
     except DriverError as error_of:
         log.error(
             _logger,
-            "kinematik_olcum_kesildi",
+            "kinematics_measurement_interrupted",
             reason=type(error_of).__name__,
             message=str(error_of),
         )
@@ -339,9 +343,9 @@ def main() -> int:
 
     for name in (FAR_SEED, NEAR_SEED):
         strategy = strategies[name]
-        log.event(_logger, "ilke_sonucu", strategy=name, **strategy.report())
+        log.event(_logger, "principle_result", strategy=name, **strategy.report())
         for band in strategy.bands():
-            log.event(_logger, "kusak_sonucu", strategy=name, **band)
+            log.event(_logger, "band_result", strategy=name, **band)
 
     return 1 if evaluate_thresholds(strategies, robot_cfg) else 0
 

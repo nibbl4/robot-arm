@@ -52,14 +52,12 @@ def test_urdf_matches_generator_output(design_cfg: dict) -> None:
         for order, (u, d) in enumerate(zip(generated_lines, disk_lines), 1):
             if u != d:
                 pytest.fail(
-                    f"urdf/arm.urdf ureticinin ciktisindan sapmis (satir {order}):\n"
-                    f"  uretilen: {u}\n"
-                    f"  diskteki: {d}\n"
-                    "Cozum: .venv/bin/python -m kinematics.generate_urdf --write"
+                    f"urdf/arm.urdf has drifted from the generator output (line {order}):\n  "
+                    f"generated: {u}\n  on disk: {d}\nFix: .venv/bin/python -m "
+                    "kinematics.generate_urdf --write"
                 )
         pytest.fail(
-            f"satir sayisi farkli: uretilen {len(generated_lines)}, "
-            f"diskteki {len(disk_lines)}"
+            f"line counts differ: generated {len(generated_lines)}, on disk {len(disk_lines)}"
         )
 
 
@@ -69,7 +67,7 @@ def test_urdf_warns_against_hand_edits() -> None:
     Uyarı olmadan, dosyayı açan kişi onu kaynak sanır ve elle düzenler.
     """
     head = _urdf_on_disk()[:600]
-    assert "URETILMISTIR" in head
+    assert "GENERATED FILE" in head
     assert "config/arm_design.yaml" in head
     assert "generate_urdf" in head
 
@@ -95,7 +93,7 @@ def test_urdf_joint_limits_match_design(design_cfg: dict) -> None:
         # geçirip arıyoruz ki kıyas biçim farkına takılmasın.
         expected = f'lower="{generate_urdf._number(lower)}" upper="{generate_urdf._number(upper)}"'
         assert expected in on_disk, (
-            f"{settings.get(joint, 'name')} limiti URDF'te bulunamadi: {expected}"
+            f"limit {settings.get(joint, 'name')} not found in the URDF: {expected}"
         )
 
 
@@ -113,7 +111,7 @@ def test_five_axes_and_tool0_exist(design_cfg: dict) -> None:
     joint_count = len(settings.get(robot_cfg, "robot.start_joint_angles_rad"))
     returned_value = on_disk.count('type="revolute"')
     assert returned_value == joint_count, (
-        f"URDF'te {returned_value} doner eklem var, robot.yaml {joint_count} eksen bekliyor"
+        f"the URDF has {returned_value} revolute joints, robot.yaml expects {joint_count} axes"
     )
 
 
@@ -130,7 +128,7 @@ def test_tool0_has_explicit_inertia() -> None:
         head = on_disk.index(f'<link name="{link_name}"')
         last = on_disk.index("</link>", head)
         assert "<inertial>" in on_disk[head:last], (
-            f"{link_name} atalet blogu YOK; PyBullet oraya sessizce 1 kg atar"
+            f"{link_name} has no inertia block; PyBullet silently puts 1 kg there"
         )
 
 
@@ -159,7 +157,7 @@ def _bracket_link():
     for link in root.findall("link"):
         if link.get("name") == "camera_bracket":
             return link
-    pytest.fail("URDF'te camera_bracket uzvu YOK")
+    pytest.fail("no camera_bracket link in the URDF")
 
 
 def _bracket_joint():
@@ -167,7 +165,7 @@ def _bracket_joint():
     for joint in root.findall("joint"):
         if joint.get("name") == "camera_bracket_joint":
             return joint
-    pytest.fail("URDF'te camera_bracket_joint YOK")
+    pytest.fail("no camera_bracket_joint in the URDF")
 
 
 def test_camera_bracket_attached_to_tool0(design_cfg: dict) -> None:
@@ -222,8 +220,8 @@ def test_camera_bracket_has_no_visual_body() -> None:
     """
     link = _bracket_link()
     assert link.find("visual") is None, (
-        "camera_bracket'ne <visual> eklenmis; kamera o kutunun MERKEZINDE "
-        "oturuyor ve TinyRenderer bu duzende donuyor (CI 20 dk kilitlendi)"
+        "a <visual> was added to camera_bracket; the camera sits at the centre of that box and "
+        "TinyRenderer freezes in that arrangement (CI hung for 20 minutes)"
     )
     assert link.find("collision") is not None
 
@@ -315,7 +313,7 @@ def test_motor_cannot_sit_beyond_its_joint(design_cfg: dict) -> None:
     J2'nin taşıdığı bir uzva yazılmış olmasına rağmen orada J2'yi süren
     bir şey duramaz.
     """
-    with pytest.raises(generate_urdf.UrdfError, match="OTESINDE"):
+    with pytest.raises(generate_urdf.UrdfError, match="beyond"):
         generate_urdf.generate(_change_placement(design_cfg, j2="j4"))
 
 
@@ -326,7 +324,7 @@ def test_placement_typo_does_not_fall_back_silently(design_cfg: dict) -> None:
     taşıdığını sanır, model taşımaz, ve fark yalnız tork ölçümünde —
     beklenenden 0.42 Nm yüksek bir sayı olarak — görünür.
     """
-    with pytest.raises(generate_urdf.UrdfError, match="bilinmeyen eklem"):
+    with pytest.raises(generate_urdf.UrdfError, match="unknown joint"):
         generate_urdf.generate(_change_placement(design_cfg, j3="j9"))
 
 
@@ -336,7 +334,7 @@ def test_placement_typo_does_not_fall_back_silently(design_cfg: dict) -> None:
 def _joint_drive(text: str, name: str) -> tuple[float, float]:
     """URDF'teki eklemin (velocity, effort) çifti."""
     block = re.search(rf'<joint name="{name}".*?</joint>', text, re.S)
-    assert block is not None, f"URDF'te {name} eklemi yok"
+    assert block is not None, f"no joint {name} in the URDF"
     speed = re.search(r'velocity="([^"]+)"', block.group())
     effort = re.search(r'effort="([^"]+)"', block.group())
     assert speed is not None and effort is not None
@@ -390,8 +388,8 @@ def test_gear_ratio_moves_torque_and_speed_oppositely(design_cfg: dict) -> None:
     speed_8, effort_8 = _joint_drive(generate_urdf.generate(basis), "j2")
     speed_20, effort_20 = _joint_drive(generate_urdf.generate(duplicate), "j2")
 
-    assert effort_20 > effort_8, "oran buyudu, tork artmadi"
-    assert speed_20 < speed_8, "oran buyudu ama hiz dusmedi — takas kopmus"
+    assert effort_20 > effort_8, "the ratio grew but the torque did not"
+    assert speed_20 < speed_8, "the ratio grew but the speed did not drop; the trade-off is broken"
     # Çarpım korunur: motor aynı motordur (yuvarlama payı içinde).
     assert effort_20 * speed_20 == pytest.approx(effort_8 * speed_8, rel=0.02)
 
@@ -410,8 +408,8 @@ def test_speed_limit_clips_derived_ceiling(design_cfg: dict) -> None:
     ratio = float(settings.get(drive, "gear_ratio.j2"))
 
     assert 2.0 * math.pi * turn_s / ratio > limit_of, (
-        "bu test sinirın BAGLAYICI oldugu bir ayarda anlamli; ayar degistiyse "
-        "testin dayanagi da degismis demektir"
+        "this test is meaningful in a setting where the limit binds; if the setting changed, so "
+        "has its basis"
     )
     speed, _ = _joint_drive(_urdf_on_disk(), "j2")
     assert speed == pytest.approx(limit_of, abs=1e-9)
@@ -421,7 +419,7 @@ def test_invalid_gear_ratio_rejected(design_cfg: dict) -> None:
     """Sıfır ya da negatif oran hata vermeli — sessizce sonsuz tork üretmesin."""
     duplicate = copy.deepcopy(design_cfg)
     duplicate["design"]["drive"]["gear_ratio"]["j2"] = 0.0
-    with pytest.raises(generate_urdf.UrdfError, match="pozitif olmali"):
+    with pytest.raises(generate_urdf.UrdfError, match="must be positive"):
         generate_urdf.generate(duplicate)
 
 
@@ -442,10 +440,10 @@ def test_ratio_sweep_goes_through_generator() -> None:
         encoding="utf-8"
     )
     assert "generate_urdf.generate(" in source, (
-        "oran supurmesi URDF'i ureticiden gecirmiyor; ikinci bir tahrik "
-        "modeli yazilmis olabilir"
+        "the ratio sweep does not pass the URDF through the generator; a second drive model may "
+        "have been written"
     )
     # Tahrik formulunun kopyasi ARACA yazilmamis olmali.
     assert "motor_torque_nm" not in source, (
-        "tahrik formulu araca kopyalanmis; tek kaynak kinematics/generate_urdf"
+        "the drive formula was copied into the tool; the single source is kinematics/generate_urdf"
     )

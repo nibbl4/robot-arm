@@ -87,13 +87,13 @@ class SlowArm:
         self._state = StatusCode.RUNNING
 
     def move_to_pose(self, target: Pose, speed_scale=None) -> None:
-        self._command("poz_git", target)
+        self._command("move_pose", target)
 
     def move_linear(self, target: Pose, speed_scale=None) -> None:
-        self._command("dogrusal_git", target)
+        self._command("move_linear", target)
 
     def move_joints(self, angles, speed_scale=None) -> None:
-        self._command("eklem_git", None)
+        self._command("move_joints", None)
 
     def stop(self) -> None:
         """Gerçek sürücünün sözleşmesi: komutu İPTAL eder, HAZIR'a döner."""
@@ -231,7 +231,7 @@ def test_pause_resume_recommands_motion(cfgs) -> None:
     assert arm.stop_count == 1
     assert gate.resume_wait_count == 1
     # AYNI hedef İKİ kez komutlandı: bir kez baştan, bir kez duraklamadan sonra.
-    move_to_pose_commands = [name for name, _ in arm.commands if name == "poz_git"]
+    move_to_pose_commands = [name for name, _ in arm.commands if name == "move_pose"]
     assert len(move_to_pose_commands) == 2
 
 
@@ -245,7 +245,7 @@ def test_can_stop_while_paused(cfgs) -> None:
 
     assert not result.success
     assert result.reason == results.REASON_OPERATOR_STOPPED
-    assert len([name for name, _ in arm.commands if name == "poz_git"]) == 1
+    assert len([name for name, _ in arm.commands if name == "move_pose"]) == 1
 
 
 def test_stop_ignores_skip_and_continue(cfgs) -> None:
@@ -319,7 +319,7 @@ def test_stop_during_dwell_leaves_no_tool_in_hole(cfgs) -> None:
     hole_mouth_in_base_z = cell.world_to_base(_target_pose()).position_m[2]
     descent_z = hole_mouth_in_base_z - touch_cfg["descent_depth_m"]
     last_targets = [target for _, target in arm.commands if target is not None]
-    assert last_targets[-1].position_m[2] > descent_z, "alet delikte birakildi"
+    assert last_targets[-1].position_m[2] > descent_z, "the tool was left in the hole"
     assert last_targets[-1].position_m[2] == pytest.approx(
         hole_mouth_in_base_z + touch_cfg["approach_height_m"]
     )
@@ -347,7 +347,7 @@ def test_auto_gate_default_is_current_behaviour() -> None:
 
 def test_unknown_auto_answer_rejected() -> None:
     with pytest.raises(ValueError):
-        AutoGate("bilinmeyen_cevap")
+        AutoGate("unknown_answer")
 
 
 # --- hata sınıfları (PROJE.md §4) ---------------------------------------
@@ -369,7 +369,7 @@ class DroppingArm(SlowArm):
     def move_to_pose(self, target, speed_scale=None) -> None:
         if self.fall < self._drop_total:
             self.fall += 1
-            self.commands.append(("poz_git", target))
+            self.commands.append(("move_pose", target))
             raise IKUnsolvable("test")
         super().move_to_pose(target, speed_scale)
 
@@ -438,7 +438,7 @@ def _fatal_round(monkeypatch, cfgs, reason=results.REASON_DRIVER_ERROR):
     """
     from skills import cycle as cycle_module
 
-    returned = {"cagri": 0}
+    returned = {"call": 0}
 
     def fake_scan(cell, step):
         return results.ScanResult(
@@ -452,7 +452,7 @@ def _fatal_round(monkeypatch, cfgs, reason=results.REASON_DRIVER_ERROR):
         )
 
     def fake_return(cell):
-        returned["cagri"] += 1
+        returned["call"] += 1
         return results.REASON_OK
 
     monkeypatch.setattr(cycle_module.scan_skill, "scan_part", fake_scan)
@@ -472,8 +472,8 @@ def test_fatal_error_cuts_round_and_marks_it(monkeypatch, cfgs) -> None:
     """Tur ölümcül bitmeli: tamamlandi=False ve olumcul=True."""
     round_no, _ = _fatal_round(monkeypatch, cfgs)
 
-    assert round_no.fatal is True, "olumcul bayragi konmadi"
-    assert round_no.completed is False, "olumcul biten tur tamamlandi sayildi"
+    assert round_no.fatal is True, "the fatal flag was not set"
+    assert round_no.completed is False, "a round that ended fatally counted as completed"
     assert round_no.reason == results.REASON_DRIVER_ERROR
 
 
@@ -485,8 +485,8 @@ def test_no_command_to_arm_after_fatal_error(monkeypatch, cfgs) -> None:
     """
     _, returned = _fatal_round(monkeypatch, cfgs)
 
-    assert returned["cagri"] == 0, (
-        f"olumcul hatadan sonra baslangica donuldu ({returned['cagri']} kez)"
+    assert returned["call"] == 0, (
+        f"returned to start after a fatal error ({returned['call']} times)"
     )
 
 
@@ -508,7 +508,7 @@ def test_non_fatal_error_round_finishes_normally(monkeypatch, cfgs) -> None:
     round_no = cycle_module.run_one_round(_cell(SlowArm(), cfgs), scenario_cfg)
 
     assert round_no.fatal is False
-    assert round_no.completed is True, "kurtarilabilir hata turu kesmemeli"
+    assert round_no.completed is True, "a recoverable error must not cut the round"
 
 
 def test_session_can_go_from_ready_to_error() -> None:
@@ -526,9 +526,9 @@ def test_session_can_go_from_ready_to_error() -> None:
     session = Session()
     session.transition(SessionState.CALIBRATION)
     session.transition(SessionState.READY)
-    session.transition(SessionState.ERROR, "ekran yazilamadi")
+    session.transition(SessionState.ERROR, "could not write the screen")
     assert session.state is SessionState.ERROR
-    assert session.reason == "ekran yazilamadi"
+    assert session.reason == "could not write the screen"
 
     with pytest.raises(InvalidTransition):
         session.transition(SessionState.READY)
@@ -576,7 +576,7 @@ def test_without_classification_current_behaviour(cfgs) -> None:
 
 def test_undefined_reason_counts_as_recoverable() -> None:
     classes = _classes(error_classes={"intervention": ["ik_unsolvable"]})
-    assert classes.category("bugun_eklenen_yeni_sebep") == CLASS_RECOVERABLE
+    assert classes.category("a_reason_added_today") == CLASS_RECOVERABLE
 
 
 def test_recipe_classification_matches_real_reasons() -> None:
@@ -597,7 +597,7 @@ def test_recipe_classification_matches_real_reasons() -> None:
         if name.startswith("REASON_") and isinstance(value, str)
     }
     undefined = sorted(set(classes.match) - known)
-    assert undefined == [], f"tarifte kodda olmayan sebep(ler): {undefined}"
+    assert undefined == [], f"the recipe has reason(s) not in the code: {undefined}"
 
 
 # --- seans durum makinesi (PROJE.md §4) ---------------------------------
@@ -859,10 +859,10 @@ def _waitkey_sequence(monkeypatch, return_values):
     """
     from app import panel as panel_module
 
-    state = {"order": 0, "cagri": 0}
+    state = {"order": 0, "call": 0}
 
     def fake_waitkey(delay_ms):
-        state["cagri"] += 1
+        state["call"] += 1
         i = state["order"]
         state["order"] += 1
         return return_values[i] if i < len(return_values) else -1
@@ -887,8 +887,8 @@ def test_wait_to_resume_blocks_until_key(monkeypatch) -> None:
     state = _waitkey_sequence(monkeypatch, [-1, -1, -1, -1, -1, ord("c")])
 
     assert gate.wait_to_resume() is Decision.CONTINUE
-    assert state["cagri"] == 6, (
-        f"tus yokken beklemedi: waitKey {state['cagri']} kez cagrildi"
+    assert state["call"] == 6, (
+        f"did not wait with no key: waitKey called {state['call']} times"
     )
 
 
@@ -908,7 +908,7 @@ def test_wait_to_resume_ignores_undefined_key(monkeypatch) -> None:
     )
 
     assert gate.wait_to_resume() is Decision.STOP
-    assert state["cagri"] == 4
+    assert state["call"] == 4
 
 
 def test_wait_to_resume_does_not_treat_pause_as_resume(monkeypatch) -> None:
@@ -925,7 +925,7 @@ def test_wait_to_resume_does_not_treat_pause_as_resume(monkeypatch) -> None:
     state = _waitkey_sequence(monkeypatch, [ord("p"), ord("p"), ord("c")])
 
     assert gate.wait_to_resume() is Decision.CONTINUE
-    assert state["cagri"] == 3
+    assert state["call"] == 3
 
 
 def test_space_pauses_when_moving_resumes_when_stopped(monkeypatch) -> None:
@@ -945,7 +945,7 @@ def test_space_pauses_when_moving_resumes_when_stopped(monkeypatch) -> None:
     }
     clearance = panel_module._SPECIAL_KEYS["space"]
     assert clearance in keys_map["pause"] and clearance in keys_map["resume"], (
-        "ayar boslugu aç/kapa olarak tanimlamiyor; bu test o niyeti sinar"
+        "the settings do not describe the key as an on/off toggle; this test checks that intent"
     )
 
     gate = _cv_gate(monkeypatch, keys_map)
@@ -1008,11 +1008,11 @@ def test_polling_is_throttled(monkeypatch) -> None:
 
     for _ in range(50):
         assert gate.poll() is Decision.CONTINUE
-    assert counter["n"] == 1, "aralik dolmadan waitKey cagrildi"
+    assert counter["n"] == 1, "waitKey was called before the interval elapsed"
 
     clock["t"] += 0.06
     gate.poll()
-    assert counter["n"] == 2, "aralik dolunca yoklanmadi"
+    assert counter["n"] == 2, "not polled after the interval elapsed"
 
 
 def test_polling_also_refreshes_screen(monkeypatch) -> None:
@@ -1035,15 +1035,15 @@ def test_polling_also_refreshes_screen(monkeypatch) -> None:
     gate = panel_module.CvGate(
         {"quit": set(), "stop": set(), "pause": set(), "resume": set()},
         0.05,
-        lambda *a, **k: calls.append("ciz"),
+        lambda *a, **k: calls.append("draw"),
     )
 
     gate.poll()
-    assert calls == ["ciz", "waitKey"], calls
+    assert calls == ["draw", "waitKey"], calls
 
     # Kısma dolmadan ne çizim ne waitKey.
     gate.poll()
-    assert calls == ["ciz", "waitKey"], calls
+    assert calls == ["draw", "waitKey"], calls
 
 
 def test_panel_opens_window_before_cycle() -> None:
@@ -1051,7 +1051,7 @@ def test_panel_opens_window_before_cycle() -> None:
     source = (_REPO_ROOT / "app" / "panel.py").read_text(encoding="utf-8")
     open_page = source.index("self._open_window()")
     rounds = source.index("self._run_rounds()")
-    assert open_page < rounds, "pencere ilk turdan sonra aciliyor"
+    assert open_page < rounds, "the window opens after the first round"
 
 
 # --- öğretme tuşu (Faz 17 adım 4) ----------------------------------------
@@ -1091,7 +1091,7 @@ def test_teach_key_opens_window_when_stopped(monkeypatch) -> None:
         monkeypatch, [ord("t"), -1, ord("c")], lambda: opened.append(True)
     )
     assert gate.wait_to_resume() is Decision.CONTINUE
-    assert opened == [True], "ogretme penceresi acilmadi"
+    assert opened == [True], "the teaching window did not open"
 
 
 def test_teach_key_ignored_mid_cycle(monkeypatch) -> None:
@@ -1104,7 +1104,7 @@ def test_teach_key_ignored_mid_cycle(monkeypatch) -> None:
     opened = []
     gate = _build_gate(monkeypatch, [ord("t")], lambda: opened.append(True))
     assert gate.poll() is Decision.CONTINUE
-    assert opened == [], "cevrimin ortasinda ogretme penceresi acildi"
+    assert opened == [], "the teaching window opened in the middle of a cycle"
 
 
 def test_teach_key_dead_without_gate(monkeypatch) -> None:
@@ -1129,7 +1129,7 @@ def test_operator_keys_do_not_conflict() -> None:
             shared = table[name] & table[other]
             if shared and frozenset({name, other}) not in expected_overlap:
                 raise AssertionError(
-                    f"{name} ile {other} ayni tus kodunu paylasiyor: {shared}"
+                    f"{name} and {other} share a key code: {shared}"
                 )
 
 
@@ -1159,10 +1159,10 @@ def test_recoverable_class_retries_and_succeeds(cfgs) -> None:
         ),
     )
 
-    assert arm.fall == 1, "bir kez dusmeliydi"
-    assert result.touches[-1].success, "ikinci deneme tutmaliydi"
+    assert arm.fall == 1, "should have failed once"
+    assert result.touches[-1].success, "the second attempt should have succeeded"
     assert result.failed_count == 0
-    assert gate.asked_items == [], "kurtarilabilir sinifta operatore SORULMAZ"
+    assert gate.asked_items == [], "the operator is not asked for the recoverable class"
 
 
 def test_auto_retry_count_limited_by_recipe(cfgs) -> None:
@@ -1177,7 +1177,7 @@ def test_auto_retry_count_limited_by_recipe(cfgs) -> None:
         ),
     )
 
-    assert arm.fall == 2, f"1 deneme + 1 tekrar bekleniyordu, {arm.fall} oldu"
+    assert arm.fall == 2, f"expected 1 attempt + 1 retry, got {arm.fall}"
     assert result.failed_count == 1
 
 
@@ -1253,11 +1253,11 @@ def test_flag_gate_reads_flag_on_every_poll() -> None:
     Kapı `__init__`'te bir kez okusaydı operatörün düğmesi hiç işlemezdi —
     kapı ölçüm başlarken kuruluyor ve bayrak sonradan kalkıyor.
     """
-    stopped = {"evet": False}
-    gate = FlagGate(lambda: stopped["evet"])
+    stopped = {"yes": False}
+    gate = FlagGate(lambda: stopped["yes"])
 
     assert gate.poll() is Decision.CONTINUE
-    stopped["evet"] = True
+    stopped["yes"] = True
     assert gate.poll() is Decision.STOP
 
 
@@ -1384,7 +1384,7 @@ def test_stop_flag_interrupts_wait() -> None:
         channel, is_stopped=_stopped, poll_interval_s=0.001
     )
     assert gate.wait_to_resume() is Decision.STOP
-    assert channel.finished_items == [(1, "stop")], "bekleme ekranda asili kalirdi"
+    assert channel.finished_items == [(1, "stop")], "the wait would stay on screen"
 
 
 def test_already_stopped_never_asks() -> None:
@@ -1404,7 +1404,7 @@ def test_stale_answer_dropped_and_logged(caplog) -> None:
     with caplog.at_level("WARNING"):
         decision = _channel_gate(channel).wait_to_resume()
     assert decision is Decision.STOP
-    assert "bayat_operator_cevabi" in caplog.text
+    assert "stale_operator_answer" in caplog.text
 
 
 def test_invalid_choice_not_guessed(caplog) -> None:
@@ -1413,11 +1413,11 @@ def test_invalid_choice_not_guessed(caplog) -> None:
     "Herhâlde durdur demek istedi" demek, operatörün vermediği bir kararı
     ona atfetmek olurdu.
     """
-    channel = _FakeChannel(answers=[(1, "mavi"), (1, "resume")])
+    channel = _FakeChannel(answers=[(1, "blue"), (1, "resume")])
     with caplog.at_level("WARNING"):
         decision = _channel_gate(channel).wait_to_resume()
     assert decision is Decision.CONTINUE
-    assert "gecersiz_operator_cevabi" in caplog.text
+    assert "invalid_operator_answer" in caplog.text
 
 
 def test_ask_offers_intervention_options() -> None:

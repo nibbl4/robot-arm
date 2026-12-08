@@ -36,25 +36,25 @@ def test_pass_green_fail_red_recheck_yellow():
 )
 def test_every_recheck_reason_tells_operator_what_to_do(reason):
     view = g.verdict_view(_packet(quality.VERDICT_RECHECK, reason=reason))
-    assert view.description_text != "Görüntü karar vermeye yetmiyor. Tekrar bakın."
+    assert view.description_text != "The image is not good enough to decide. Inspect again."
     # Kod adı ekrana sızmamalı.
     assert reason not in view.description_text
 
 
 def test_unknown_recheck_reason_still_gives_sentence():
-    assert g.verdict_view(_packet(quality.VERDICT_RECHECK, reason="yeni_sebep")).description_text
+    assert g.verdict_view(_packet(quality.VERDICT_RECHECK, reason="new_reason")).description_text
 
 
 def test_defect_sentences_name_hole_with_number():
-    assert "açılmamış" in g.defect_sentence(_b("screw_1_1", quality.FINDING_NOT_DRILLED))
-    assert "0,80 mm" in g.defect_sentence(_b("screw_1_1", quality.FINDING_SHIFTED, deviation=0.8))
-    assert "14,9 mm" in g.defect_sentence(
+    assert "not drilled" in g.defect_sentence(_b("screw_1_1", quality.FINDING_NOT_DRILLED))
+    assert "0.80 mm" in g.defect_sentence(_b("screw_1_1", quality.FINDING_SHIFTED, deviation=0.8))
+    assert "14.9 mm" in g.defect_sentence(
         _b("screw_0_1", quality.FINDING_BAD_DIAMETER, diameter=14.9)
     )
-    assert "pim takılı görünmüyor" in g.defect_sentence(
+    assert "the pin does not appear to be fitted" in g.defect_sentence(
         _b("pin_0_0", quality.FINDING_WRONG_CONTENT, kind="pin")
     )
-    assert "içi boş olmalıydı" in g.defect_sentence(_b("screw_1_2", quality.FINDING_WRONG_CONTENT))
+    assert "should be empty" in g.defect_sentence(_b("screw_1_2", quality.FINDING_WRONG_CONTENT))
     assert g.defect_sentence(_b("screw_0_2", quality.FINDING_OK)) is None
 
 
@@ -70,8 +70,8 @@ def test_counter_counts_and_finds_most_common_defect():
     )
     s.add(_packet(quality.VERDICT_RECHECK, reason=quality.REASON_SATURATION))
     assert (s.total, s.passed, s.failed_parts, s.recheck) == (4, 1, 2, 1)
-    assert s.most_common_defect() == "kaymış delik"
-    assert s.lines()[0] == "Bakılan parça: 4"
+    assert s.most_common_defect() == "shifted hole"
+    assert s.lines()[0] == "Parts inspected: 4"
     s.reset()
     assert s.total == 0 and s.most_common_defect() is None
     assert s.lines()[-1].endswith("—")
@@ -95,22 +95,22 @@ def test_banner_does_not_repeat_duration():
 
 
 def test_metrics_follow_packet_and_dash_without_packet() -> None:
-    assert g.dimensions(None) == [("En büyük sapma", "—", "mm"), ("Kusurlu delik", "—", "adet")]
+    assert g.dimensions(None) == [("Largest error", "—", "mm"), ("Defective holes", "—", "pcs")]
     shifted = FindingRow("v1", "screw", quality.FINDING_SHIFTED, -1.97, 13.2, "")
     good = FindingRow("v2", "screw", quality.FINDING_OK, 0.03, 13.3, "")
     p = InspectionPacket(None, quality.VERDICT_FAIL, "ok", "", (good, shifted), 0.0, 0.5)
     # Sapmanın İŞARETİ değil büyüklüğü: -1,97 > 0,03.
-    assert g.dimensions(p) == [("En büyük sapma", "1,97", "mm"), ("Kusurlu delik", "1", "adet")]
+    assert g.dimensions(p) == [("Largest error", "1.97", "mm"), ("Defective holes", "1", "pcs")]
 
 
 def test_event_rows_and_counters() -> None:
     passed = InspectionPacket(None, quality.VERDICT_PASS, "ok", "", (), 0.0, 0.5)
     s = g.event_row(passed)
-    assert (s.round_no, s.tone) == ("Hüküm", "good") and "GEÇTİ" in s.text
+    assert (s.round_no, s.tone) == ("Verdict", "good") and "PASS" in s.text
     recheck = InspectionPacket(
         None, quality.VERDICT_RECHECK, quality.REASON_SATURATION, "", (), 0.0, 0.5
     )
     assert g.event_row(recheck).tone == "caution"
     lines = [s, g.event_row(recheck), g.error_event("x"), g.connection_event(1.2)]
     assert g.event_counts(lines) == (1, 1, 2)
-    assert "1,2 s" in g.connection_event(1.2).text
+    assert "1.2 s" in g.connection_event(1.2).text

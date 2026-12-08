@@ -50,7 +50,7 @@ def test_measurement_targets_live_in_config() -> None:
     mean_value = float(settings.get(vision_cfg, "measurement.target_mean_error_mm"))
     worst = float(settings.get(vision_cfg, "measurement.target_worst_error_mm"))
 
-    assert 0.0 < mean_value <= worst, "hedefler tutarsiz"
+    assert 0.0 < mean_value <= worst, "targets are inconsistent"
 
 
 def test_without_round_flag_config_value_used() -> None:

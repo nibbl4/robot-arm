@@ -99,14 +99,14 @@ class CheckResult:
         """Operatör paneline çıkacak satırlar (app/screen.py biçimi)."""
         prefix = "" if self.passed else "!"
         lines = [
-            (f"{prefix}kalibrasyon kontrolu", self.state),
-            ("  gorulen poz", f"{self.measured_pose} / {self.pose_count}"),
+            (f"{prefix}calibration check", self.state),
+            ("  poses seen", f"{self.measured_pose} / {self.pose_count}"),
         ]
         if self.mean_mm is not None:
-            lines.append(("  ortalama kayma", f"{self.mean_mm:.3f} mm"))
-            lines.append(("  en kotu kayma", f"{self.worst_mm:.3f} mm"))
-            lines.append(("  esik", f"{self.threshold_mm:.3f} mm"))
-        lines.append(("  sure", f"{self.duration_s:.1f} / {self.budget_s:.0f} s"))
+            lines.append(("  mean shift", f"{self.mean_mm:.3f} mm"))
+            lines.append(("  worst shift", f"{self.worst_mm:.3f} mm"))
+            lines.append(("  limit", f"{self.threshold_mm:.3f} mm"))
+        lines.append(("  duration", f"{self.duration_s:.1f} / {self.budget_s:.0f} s"))
         return lines
 
 
@@ -138,8 +138,8 @@ def check(
     reference = reference if reference is not None else calibration.read_check_reference()
     if reference is None:
         log.error(
-            _logger, "kontrol_referansi_yok",
-            reason="once app/calibrate_hand_eye.py --write kosulmali",
+            _logger, "check_reference_missing",
+            reason="run app/calibrate_hand_eye.py --write first",
         )
         return CheckResult(STATUS_NO_REFERENCE, budget_s=budget_s)
 
@@ -147,7 +147,7 @@ def check(
     if camera_in_flange is None:
         # El-göz ölçümü yoksa zincirin ortası eksiktir. Tasarım değerine
         # düşmek, ölçülmemiş bir montajı ölçülmüş gibi göstermek olurdu.
-        log.error(_logger, "el_goz_dosyasi_yok", reason="zincirin ortasi eksik")
+        log.error(_logger, "hand_eye_file_missing", reason="the middle of the chain is missing")
         return CheckResult(STATUS_NO_REFERENCE, budget_s=budget_s)
 
     context = _CheckContext.setup(arm, camera, cell_cfg, camera_in_flange, gate)
@@ -173,7 +173,7 @@ def check(
 
     if len(errors_mm) < minimum_value:
         log.error(
-            _logger, "kontrol_isareti_gorulemedi",
+            _logger, "check_marker_not_seen",
             seen=len(errors_mm), minimum_value=minimum_value, requested=pose_count,
         )
         return CheckResult(
@@ -198,7 +198,7 @@ def check(
         budget_s=budget_s,
     )
     log.event(
-        _logger, "kalibrasyon_kontrolu",
+        _logger, "calibration_check",
         state=result.state, seen=result.measured_pose, requested=pose_count,
         mean_mm=result.mean_mm, worst_mm=result.worst_mm,
         threshold_mm=result.threshold_mm, duration_s=result.duration_s, budget_s=budget_s,
@@ -207,7 +207,7 @@ def check(
         # Bütçe bir ŞARTTIR (§9: "60 saniyelik rutin"). Aşılırsa kontrol
         # yine de geçerlidir ama şart tutmamıştır ve operatör bunu görmeli.
         log.warning(
-            _logger, "kontrol_butcesi_asildi", duration_s=result.duration_s, budget_s=budget_s
+            _logger, "check_budget_exceeded", duration_s=result.duration_s, budget_s=budget_s
         )
     return result
 
@@ -380,7 +380,7 @@ def make_reference(
     finally:
         context.remove_marker()
     log.event(
-        _logger, "kontrol_referansi_olculdu",
+        _logger, "check_reference_measured",
         requested=int(settings.get(cell_cfg, "calibration.check.pose_count")),
         saved_items=len(records),
     )
@@ -396,9 +396,9 @@ def _pose_from_settings(section: dict[str, Any]) -> Pose:
 
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Seans başı kalibrasyon kontrolü (§9)"
+        description="Calibration check at the start of a session (§9)"
     )
-    parser.add_argument("--gui", action="store_true", help="pencere aç")
+    parser.add_argument("--gui", action="store_true", help="open a window")
     options = parser.parse_args(argv)
 
     robot_cfg = settings.load("robot.yaml")

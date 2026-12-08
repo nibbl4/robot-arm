@@ -18,7 +18,7 @@ from skills import quality
 from skills.inspection import FindingRow, InspectionPacket
 
 _HAS_QT = importlib.util.find_spec("PySide6") is not None
-requires_qt = pytest.mark.skipif(not _HAS_QT, reason="PySide6 kurulu degil")
+requires_qt = pytest.mark.skipif(not _HAS_QT, reason="PySide6 is not installed")
 
 
 @pytest.fixture(scope="module")
@@ -119,29 +119,29 @@ def test_verdicts_shown_on_screen_in_both_themes(qapp, theme):
     worker.ready.emit(0.1, [])
 
     worker.result.emit(_packet(quality.VERDICT_PASS))
-    assert window_obj._verdict.text() == "GEÇTİ"
+    assert window_obj._verdict.text() == "PASS"
     assert window_obj._verdict.property("tone") == "good"
     assert window_obj._status_area.property("tone") == "good"
     assert window_obj._defects.count() == 0
 
     defect = FindingRow("screw_1_1", "screw", quality.FINDING_NOT_DRILLED, None, None, "")
     worker.result.emit(_packet(quality.VERDICT_FAIL, [defect]))
-    assert window_obj._verdict.text() == "KALDI"
+    assert window_obj._verdict.text() == "FAIL"
     assert window_obj._verdict.property("tone") == "bad"
     assert window_obj._status_area.property("tone") == "bad"
     assert window_obj._defects.count() == 1
-    assert "açılmamış" in window_obj._defects.text(0)
+    assert "not drilled" in window_obj._defects.text(0)
 
     worker.result.emit(_packet(quality.VERDICT_RECHECK, reason=quality.REASON_SATURATION))
-    assert window_obj._verdict.text() == "TEKRAR BAK"
+    assert window_obj._verdict.text() == "RECHECK"
     assert window_obj._verdict.property("tone") == "caution"
-    assert "parlak" in window_obj._description.text()
+    assert "bright" in window_obj._description.text()
     # Önceki denetimin kusur listesi yeni hükümde KALMAZ.
     assert window_obj._defects.count() == 0
 
-    assert "Bakılan parça: 3" in window_obj._counter_label.text()
+    assert "Parts inspected: 3" in window_obj._counter_label.text()
     window_obj._reset_counters()
-    assert "Bakılan parça: 0" in window_obj._counter_label.text()
+    assert "Parts inspected: 0" in window_obj._counter_label.text()
 
 
 @requires_qt
@@ -155,8 +155,8 @@ def test_hole_table_paints_defect_only_in_its_cell(qapp):
 
     t = window_obj._table
     assert t.rowCount() == 2
-    assert [t.item(0, j).text() for j in range(6)] == ["1", "pin_0", "pin", "0,04", "12,0", "Uygun"]
-    assert t.item(1, 3).text() == "3,90"  # Türkçe ondalık virgülü
+    assert [t.item(0, j).text() for j in range(6)] == ["1", "pin_0", "pin", "0.04", "12.0", "Good"]
+    assert t.item(1, 3).text() == "3.90"
     assert t.item(1, 0).text() == "2"  # numara kadrajdaki rozetle aynı
     background = lambda s, j: t.item(s, j).background().color().name()  # noqa: E731
     bad_ground = window_obj._r["bad_ground"]
@@ -188,14 +188,14 @@ def test_window_font_is_really_ibm_plex(qapp):
 @requires_qt
 def test_machine_status_stages_reach_banner(qapp):
     window_obj, worker = _window(qapp)
-    assert window_obj._machine_word.text() == "BAĞLANIYOR"
+    assert window_obj._machine_word.text() == "CONNECTING"
     worker.ready.emit(0.1, [])
-    assert window_obj._machine_word.text() == "HAZIR"
+    assert window_obj._machine_word.text() == "READY"
     window_obj._inspect_requested()
-    assert window_obj._machine_word.text() == "DENETLENİYOR"
+    assert window_obj._machine_word.text() == "INSPECTING"
     assert window_obj._status_area.property("tone") == "running"
-    worker.failed.emit("RuntimeError: kamera yok")
-    assert window_obj._machine_word.text() == "HATA"
+    worker.failed.emit("RuntimeError: no camera")
+    assert window_obj._machine_word.text() == "ERROR"
     assert window_obj._status_area.property("tone") == "bad"
 
 
@@ -205,9 +205,9 @@ def test_error_reenables_button(qapp):
     worker.ready.emit(0.1, [])
     window_obj._inspect_requested()
     assert not window_obj._inspect_button.isEnabled()
-    worker.failed.emit("RuntimeError: kamera yok")
+    worker.failed.emit("RuntimeError: no camera")
     assert window_obj._inspect_button.isEnabled()
-    assert "kamera yok" in window_obj._state.text()
+    assert "no camera" in window_obj._state.text()
 
 
 @requires_qt
@@ -238,7 +238,7 @@ def test_defect_list_shares_table_numbers_and_collapses_when_empty(qapp):
     window_obj.show()
     worker.ready.emit(0.1, [])
     worker.result.emit(_packet(quality.VERDICT_PASS))
-    assert window_obj._defects.isHidden(), "kusur yokken liste yer tutuyor"
+    assert window_obj._defects.isHidden(), "the list takes up space with no defect"
 
     healthy = FindingRow("pin_0", "pin", quality.FINDING_OK, 0.04, 12.0, "")
     shifted = FindingRow("screw_1_1", "screw", quality.FINDING_SHIFTED, 1.9, 12.0, "")
@@ -263,7 +263,7 @@ def test_quality_badge_small_and_status_large_once(qapp):
     worker.result.emit(_packet(quality.VERDICT_PASS))
     qapp.processEvents()
     assert window_obj._verdict.height() < window_obj._status_area.height()
-    assert window_obj._machine_word.text() == window_obj._verdict.text() == "GEÇTİ"
+    assert window_obj._machine_word.text() == window_obj._verdict.text() == "PASS"
     window_obj.close()
 
 
@@ -290,9 +290,9 @@ def test_defective_cell_background_painted_on_screen(qapp):
 
     bad_ground = window_obj._r["bad_ground"].lower()
     panel = window_obj._r["panel"].lower()
-    assert pixel(1, 3) == bad_ground, "kusurlu sapma hucresi boyanmadi"
-    assert pixel(1, 5) == bad_ground, "kusurlu sonuc hucresi boyanmadi"
-    assert pixel(0, 3) == panel and pixel(0, 5) == panel, "saglam satir nötr olmali"
+    assert pixel(1, 3) == bad_ground, "the defective error cell was not painted"
+    assert pixel(1, 5) == bad_ground, "the defective result cell was not painted"
+    assert pixel(0, 3) == panel and pixel(0, 5) == panel, "a good row must be neutral"
     window_obj.close()
 
 
@@ -410,16 +410,22 @@ def test_event_log_and_alarm_counters_agree(qapp):
     worker.result.emit(_packet(quality.VERDICT_PASS))
     worker.result.emit(_packet(quality.VERDICT_FAIL, [_defective()]))
     worker.result.emit(_packet(quality.VERDICT_RECHECK, reason=quality.REASON_SATURATION))
-    worker.failed.emit("kamera kesildi")
+    worker.failed.emit("camera lost")
 
     events = window_obj._events
-    assert [s.round_no for s in events.lines()] == ["Bilgi", "Hüküm", "Hüküm", "Hüküm", "Hata"]
+    assert [s.round_no for s in events.lines()] == [
+        "Info",
+        "Verdict",
+        "Verdict",
+        "Verdict",
+        "Error",
+    ]
     # kırmızı: KALDI + hata, sarı: TEKRAR BAK, mavi: bağlantı bilgisi + GEÇTİ
     assert events.numbers() == (2, 1, 2)
     b = window_obj._top_bar
     assert (b.alarm_bad.text(), b.alarm_caution.text(), b.alarm_info.text()) == ("2", "1", "2")
     # En yeni en üstte.
-    assert "kamera kesildi" in events._table.item(0, 2).text()
+    assert "camera lost" in events._table.item(0, 2).text()
     window_obj.close()
 
 
@@ -443,10 +449,10 @@ def test_event_log_keeps_to_max_count(qapp):
     fonts.load(hmi)
     page = EventPage(hmi, formatting.hmi_palet(hmi, "light"), 3)
     for i in range(5):
-        page.add(g.error_event(f"olay {i}"))
+        page.add(g.error_event(f"event {i}"))
     assert len(page.lines()) == 3 == page._table.rowCount()
-    assert page._table.item(0, 2).text() == "olay 4"  # en yeni üstte
-    assert page.lines()[0].text == "olay 2"  # en eskiler silindi
+    assert page._table.item(0, 2).text() == "event 4"  # en yeni üstte
+    assert page.lines()[0].text == "event 2"  # en eskiler silindi
 
 
 @requires_qt
@@ -457,7 +463,7 @@ def test_large_metrics_filled_from_packet(qapp):
     shifted = FindingRow("screw_1_1", "screw", quality.FINDING_SHIFTED, 1.97, 13.2, "")
     good = FindingRow("screw_0_1", "screw", quality.FINDING_OK, 0.03, 13.3, "")
     worker.result.emit(_packet(quality.VERDICT_FAIL, [good, shifted]))
-    assert [d.text() for d in window_obj._metric_values] == ["1,97", "1"]
+    assert [d.text() for d in window_obj._metric_values] == ["1.97", "1"]
     window_obj.close()
 
 
@@ -466,7 +472,7 @@ def test_unknown_or_missing_page_setting_blocks_window(qapp):
     from ui.inspection_window import InspectionWindow
 
     for items_list, part in (
-        (["inspection", "yok_boyle_sayfa"], "tanimsiz"),
+        (["inspection", "no_such_page"], "unknown"),
         (["events"], "inspection"),
     ):
         cfg = settings.load("cell.yaml")
@@ -483,7 +489,7 @@ def test_icon_files_exist_and_load(qapp):
         pixmap_out = hmi_shell.icon_pixmap(name, "#1f56a3", 24)
         assert not pixmap_out.isNull()
     with pytest.raises(FileNotFoundError):
-        hmi_shell.icon_pixmap("yok_boyle_ikon", "#000000", 24)
+        hmi_shell.icon_pixmap("no_such_icon", "#000000", 24)
 
 
 @requires_qt
@@ -602,17 +608,17 @@ def test_inspection_tab_locked_while_measuring(qapp):
     window_obj, workers, intrinsics = _single_window(qapp)
     _ready(window_obj, workers[0])
     window_obj._page_requested("teaching")
-    assert window_obj._machine_word.text() == "PARÇA TANITMA"
+    assert window_obj._machine_word.text() == "PART TEACHING"
     intrinsics.busy = True
     intrinsics.busy_changed.emit(True)
-    assert window_obj._machine_word.text() == "ÖLÇÜYOR"
+    assert window_obj._machine_word.text() == "MEASURING"
     assert not window_obj._nav.button("inspection").isEnabled()
     window_obj._page_requested("inspection")
     assert window_obj._stack.light() == "teaching"
     intrinsics.busy = False
     intrinsics.busy_changed.emit(False)
     assert window_obj._nav.button("inspection").isEnabled()
-    assert window_obj._machine_word.text() == "PARÇA TANITMA"
+    assert window_obj._machine_word.text() == "PART TEACHING"
 
 
 @requires_qt
@@ -647,13 +653,13 @@ def test_saved_recipe_selected_and_new_worker_uses_it(qapp, tmp_path):
     window_obj, workers, intrinsics = _single_window(qapp)
     _ready(window_obj, workers[0])
     window_obj._page_requested("teaching")
-    path = tmp_path / "parts" / "yeni_plaka.yaml"
+    path = tmp_path / "parts" / "new_plate.yaml"
     intrinsics.recipe_saved.emit(path)
-    assert window_obj._recipe_picker.currentData() == "parts/yeni_plaka.yaml"
-    assert window_obj._recipe_picker.currentText() == "yeni_plaka"
+    assert window_obj._recipe_picker.currentData() == "parts/new_plate.yaml"
+    assert window_obj._recipe_picker.currentText() == "new_plate"
     window_obj._page_requested("inspection")
-    assert window_obj._paths[-1] == "parts/yeni_plaka.yaml"
-    assert any("Yeni parça kaydedildi: yeni_plaka." in o.text for o in window_obj._events._rows)
+    assert window_obj._paths[-1] == "parts/new_plate.yaml"
+    assert any("New part saved: new_plate." in o.text for o in window_obj._events._rows)
 
 
 @requires_qt
@@ -683,7 +689,7 @@ def test_broken_recipe_choice_reverts(qapp):
     order = next(i for i in range(picker.count()) if picker.itemData(i) != old)
     picker.setCurrentIndex(order)
     window_obj._recipe_selected(order)
-    workers[0].failed.emit("AyarHatasi: bozuk")
+    workers[0].failed.emit("SettingsError: broken")
     assert picker.currentData() == old
     assert window_obj._active_recipe == old
 
@@ -694,6 +700,6 @@ def test_recipe_list_skips_backups_and_sorts(tmp_path):
 
     d = tmp_path / "parts"
     d.mkdir()
-    for name in ("b.yaml", "a.yaml", "a.yaml.yedek"):
+    for name in ("b.yaml", "a.yaml", "a.yaml.bak"):
         (d / name).write_text("x: 1\n")
     assert inspection_view.recipe_list(d) == [("a", "parts/a.yaml"), ("b", "parts/b.yaml")]

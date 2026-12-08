@@ -416,7 +416,7 @@ def _build_result(
     if not valid or ambiguous:
         log.warning(
             _logger,
-            "oturtma_supheli",
+            "fit_suspect",
             part=model.name,
             reason=reason,
             ambiguous=ambiguous,
@@ -468,7 +468,7 @@ def _part_pose(
 def _invalid(reason: str, detections: list[Detection], model: PartModel) -> Fit:
     log.warning(
         _logger,
-        "oturtma_yapilamadi",
+        "fit_failed",
         part=model.name,
         reason=reason,
         detection=len(detections),

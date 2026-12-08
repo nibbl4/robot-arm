@@ -120,7 +120,7 @@ def cell(robot_cfg: dict, cell_cfg: dict, part_cfg: dict, vision_cfg: dict):
     arm.move_to_pose(Pose.from_rpy(settings.get(scan, "position_m"), settings.get(scan, "rpy_rad")))
     while not arm.is_done():
         pass
-    assert arm.get_state().state is StatusCode.READY, "tarama pozuna gidilemedi"
+    assert arm.get_state().state is StatusCode.READY, "could not move to the scan pose"
 
     yield part_scene, camera, detector
 
@@ -165,9 +165,9 @@ def _placement(cell_cfg: dict, part_cfg: dict, corner: str) -> tuple[list[float]
     ) / 2.0
 
     placements = {
-        "merkez": ([(x_low + x_high) / 2.0, (y_low + y_high) / 2.0, z], 0.0),
-        "yakin_kose": ([x_low, y_low, z], yaw_high * 0.8),
-        "uzak_kose": ([x_high, y_high, z], yaw_low * 0.9),
+        "centre": ([(x_low + x_high) / 2.0, (y_low + y_high) / 2.0, z], 0.0),
+        "near_corner": ([x_low, y_low, z], yaw_high * 0.8),
+        "far_corner": ([x_high, y_high, z], yaw_low * 0.9),
     }
     return placements[corner]
 
@@ -206,7 +206,7 @@ def test_detections_carry_no_pixel_data(cell) -> None:
     assert detections
     for detection in detections:
         fields = set(detection.attributes)
-        assert not any("piksel" in name for name in fields), fields
+        assert not any("pixel" in name for name in fields), fields
         # Konum metre cinsinden dünya koordinatıdır; piksel olsaydı yüzlerce
         # büyüklüğünde olurdu.
         assert all(abs(compose) < 10.0 for compose in detection.pose_in_world.position_m)
@@ -226,7 +226,7 @@ def test_plate_also_found(cell) -> None:
     assert sum(1 for t in detections if t.kind == KIND_PART) == 1
 
 
-@pytest.mark.parametrize("corner", ["merkez", "yakin_kose", "uzak_kose"])
+@pytest.mark.parametrize("corner", ["centre", "near_corner", "far_corner"])
 def test_known_layout_error_within_threshold(cell, cell_cfg, part_cfg, corner) -> None:
     """Sapma milimetre olarak ölçülür ve eşikle karşılaştırılır.
 
@@ -242,11 +242,11 @@ def test_known_layout_error_within_threshold(cell, cell_cfg, part_cfg, corner) -
 
     errors = [deviation for _, _, deviation in match_list]
     mean_value = sum(errors) / len(errors)
-    assert mean_value <= _MEAN_THRESHOLD_MM, f"ortalama sapma {mean_value:.3f} mm"
-    assert max(errors) <= _WORST_THRESHOLD_MM, f"en kotu sapma {max(errors):.3f} mm"
+    assert mean_value <= _MEAN_THRESHOLD_MM, f"mean error {mean_value:.3f} mm"
+    assert max(errors) <= _WORST_THRESHOLD_MM, f"worst error {max(errors):.3f} mm"
 
 
-@pytest.mark.parametrize("corner", ["merkez", "yakin_kose", "uzak_kose"])
+@pytest.mark.parametrize("corner", ["centre", "near_corner", "far_corner"])
 def test_fit_residual_within_limit(
     cell, cell_cfg, part_cfg: dict, vision_cfg: dict, corner
 ) -> None:
@@ -269,13 +269,12 @@ def test_fit_residual_within_limit(
     _, detections = _find(cell, Pose.from_rpy(position_m, [0.0, 0.0, yaw_rad]))
 
     pose_fit = matcher.fit_pose(detections, part_model.load(part_cfg), vision_cfg)
-    assert pose_fit.valid, f"oturtma gecersiz: {pose_fit.reason}"
-    assert not pose_fit.ambiguous, "oturtma belirsiz; kimlik guvenilmez"
+    assert pose_fit.valid, f"invalid fit: {pose_fit.reason}"
+    assert not pose_fit.ambiguous, "ambiguous fit; identity cannot be trusted"
 
     residual_rms_mm = pose_fit.residual_rms_m * 1000.0
     assert residual_rms_mm <= _RESIDUAL_RMS_THRESHOLD_MM, (
-        f"{corner}: oturtma artigi {residual_rms_mm:.4f} mm, "
-        f"sinir {_RESIDUAL_RMS_THRESHOLD_MM} mm"
+        f"{corner}: fit residual {residual_rms_mm:.4f} mm, limit {_RESIDUAL_RMS_THRESHOLD_MM} mm"
     )
 
 
@@ -300,7 +299,7 @@ def _apply_gradient(frame, severity: float):
     )
 
 
-@pytest.mark.parametrize("corner", ["merkez", "uzak_kose"])
+@pytest.mark.parametrize("corner", ["centre", "far_corner"])
 def test_positions_stable_under_gradient(
     cell, cell_cfg, part_cfg: dict, corner
 ) -> None:
@@ -334,13 +333,12 @@ def test_positions_stable_under_gradient(
 
     match_list = _match(detections, part_scene.holes())
     assert len(match_list) == len(part_scene.holes()), (
-        "gradyan altinda delik sayisi degisti"
+        "hole count changed under the gradient"
     )
 
     worst = max(deviation for _, _, deviation in match_list)
     assert worst <= limit_mm, (
-        f"{corner}: gradyan {severity} altinda en kotu sapma {worst:.3f} mm, "
-        f"sinir {limit_mm} mm"
+        f"{corner}: worst error {worst:.3f} mm under gradient {severity}, limit {limit_mm} mm"
     )
 
 
@@ -354,13 +352,13 @@ def test_filled_holes_not_taken_for_empty(cell) -> None:
 
 
 def test_plate_angle_matches_truth(cell, cell_cfg, part_cfg) -> None:
-    position_m, _ = _placement(cell_cfg, part_cfg, "merkez")
+    position_m, _ = _placement(cell_cfg, part_cfg, "centre")
     part_scene, detections = _find(cell, Pose.from_rpy(position_m, [0.0, 0.0, 0.3]))
     plate = next(t for t in detections if t.kind == KIND_PART)
     difference_deg = math.degrees(
         plate.pose_in_world.angle_distance_rad(part_scene.part_pose_in_world())
     )
-    assert difference_deg < 2.0, f"plaka aci sapmasi {difference_deg:.2f} derece"
+    assert difference_deg < 2.0, f"plate angle error {difference_deg:.2f} deg"
 
 
 def test_stable_across_layouts(cell) -> None:
@@ -403,7 +401,7 @@ def test_identities_correct_on_real_image(cell, part_cfg: dict, vision_cfg: dict
     part_scene, detections = _find(cell)
     pose_fit = matcher.fit_pose(detections, model, vision_cfg)
 
-    assert pose_fit.valid, f"oturtma basarisiz: {pose_fit.reason}"
+    assert pose_fit.valid, f"fit failed: {pose_fit.reason}"
     assert not pose_fit.ambiguous
     assert len(pose_fit.matches) == len(part_scene.holes())
 
@@ -417,7 +415,7 @@ def test_identities_correct_on_real_image(cell, part_cfg: dict, vision_cfg: dict
         # Doğru deliğe bağlandıysa sapma delik yarıçapından çok küçük olmalı;
         # komşuya bağlanmış olsaydı en az bir delik aralığı (70 mm) çıkardı.
         assert error_m < actual.diameter_m / 2.0, (
-            f"{matched.model.name} yanlis lekeye baglandi: {error_m * 1000:.2f} mm"
+            f"{matched.model.name} was bound to the wrong blob: {error_m * 1000:.2f} mm"
         )
 
 
@@ -456,8 +454,8 @@ def test_fitted_position_better_than_raw_detection(cell, part_cfg: dict, vision_
             counter += 1
 
     assert fitted_total < raw_total, (
-        f"oturtma iyilestirmedi: ham {raw_total / counter * 1000:.4f} mm, "
-        f"oturtulmus {fitted_total / counter * 1000:.4f} mm"
+        f"the fit did not improve: raw {raw_total / counter * 1000:.4f} mm, fitted "
+        f"{fitted_total / counter * 1000:.4f} mm"
     )
 
 
@@ -474,7 +472,7 @@ def test_pin_hole_not_in_target_list(cell, part_cfg: dict, vision_cfg: dict) -> 
 
     assert items_list.valid
     pin_names = {hole.name for hole in model.holes if not hole.target}
-    assert pin_names, "tarif dosyasinda hic hedef disi delik yok; test anlamsiz"
+    assert pin_names, "the recipe has no non-target hole; the test is meaningless"
     assert not (pin_names & {target.model_name for target in items_list.targets})
 
     # Pim deliği görüntüde BULUNMUŞ olmalı — atlanmasının sebebi tipi, kaçırılmış
@@ -488,7 +486,7 @@ def test_pin_hole_not_in_target_list(cell, part_cfg: dict, vision_cfg: dict) -> 
         hole.name for hole in part_scene.holes() if hole.state == STATE_FILLED
     }
     assert not (filled_names & {target.model_name for target in items_list.targets})
-    assert items_list.targets, "hic hedef kalmadi; test anlamsiz"
+    assert items_list.targets, "no target left; the test is meaningless"
 
 
 # --- ayar şeması: parca.* / simulasyon.* ayrımı (Faz B, B0) ---------------
@@ -515,7 +513,7 @@ def test_work_surface_matches_table_top(cell_cfg: dict) -> None:
         for box in settings.get(cell_cfg, "cell.boxes")
         if settings.get(box, "name") == "table"
     ]
-    assert len(tables) == 1, "hucrede tam olarak bir 'masa' kutusu bekleniyor"
+    assert len(tables) == 1, "the cell is expected to have exactly one 'table' box"
 
     table_surface = tables[0]
     table_top_surface = (
@@ -525,8 +523,7 @@ def test_work_surface_matches_table_top(cell_cfg: dict) -> None:
     declared = float(settings.get(cell_cfg, "cell.work_surface_height_m"))
 
     assert table_top_surface == pytest.approx(declared, abs=1e-9), (
-        f"masa ust yuzeyi {table_top_surface} m ama "
-        f"cell.work_surface_height_m {declared} m"
+        f"table top is at {table_top_surface} m but cell.work_surface_height_m is {declared} m"
     )
 
 
@@ -569,11 +566,12 @@ def test_vision_layer_ignores_simulation_settings(part_cfg: dict) -> None:
         leaks = {
             key
             for key in _read_setting_keys(source)
-            if key.startswith("simulasyon.")
+            if key.startswith("simulation.")
         }
         assert not leaks, (
-            f"{source.name} parca tarifinin simulasyon.* bolumune bakiyor "
-            f"({sorted(leaks)}); o bolumun gercek hucrede karsiligi yok"
+            f"{source.name} reads the simulation.* section of the part recipe ({sorted(leaks)}); "
+            "that section has no "
+            "counterpart on a real cell"
         )
 
 
@@ -593,10 +591,10 @@ def test_sim_fields_split_from_physical_section(part_cfg: dict) -> None:
         "placement.seed",
     ):
         assert settings.if_present(part_cfg, f"simulation.{key}") is not None, (
-            f"simulation.{key} tarif dosyasinda yok"
+            f"simulation.{key} is not in the recipe file"
         )
         assert settings.if_present(part_cfg, f"part.{key}") is None, (
-            f"part.{key} hala fiziksel bolumde; simulasyon.* altina tasinmali"
+            f"part.{key} is still in the physical section; it must move under simulation.*"
         )
 
     # Ters yön: fiziksel ölçüler parca.* altında KALMALI. Dedektör bunları
@@ -609,12 +607,12 @@ def test_sim_fields_split_from_physical_section(part_cfg: dict) -> None:
         "holes.filled_protrusion_m",
     ):
         assert settings.if_present(part_cfg, f"part.{key}") is not None, (
-            f"part.{key} kayboldu; fiziksel olcu tarifte kalmali"
+            f"part.{key} is gone; the physical dimension must stay in the recipe"
         )
 
     # Çalışma yüzeyi parçanın değil hücrenin bilgisidir; tarifte durmamalı.
     assert settings.if_present(part_cfg, "part.placement.surface_height_m") is None, (
-        "yuzey yuksekligi parca tarifinde; hucre ayarina tasinmali"
+        "surface height is in the part recipe; it belongs in the cell settings"
     )
 
 
@@ -684,7 +682,7 @@ def test_every_vision_setting_is_read_by_code() -> None:
         pathlib.Path(__file__).resolve().parent.parent / "config" / "vision.yaml"
     )
     keys_list = sorted(_leaf_keys(settings.load("vision.yaml")))
-    assert keys_list, "vision.yaml bos okundu; test anlamsiz"
+    assert keys_list, "vision.yaml read as empty; the test is meaningless"
 
     read_values: set[str] = set()
     for folder in _code_directories():
@@ -701,8 +699,9 @@ def test_every_vision_setting_is_read_by_code() -> None:
         )
     ]
     assert not dead_keys, (
-        f"{vision_path.name} icindeki su anahtarlari kod hic okumuyor: {dead_keys}. "
-        "Ya okunmali ya silinmeli; davranissiz ayar yalan soyler."
+        f"the code never reads these keys in {vision_path.name}: {dead_keys}. Read them or delete "
+        "them; a setting with "
+        "no effect is misleading."
     )
 
 
@@ -716,6 +715,6 @@ def test_unknown_thresholding_method_rejected(
     yakalayamazdı — orada 'okunuyor mu' sorulur, 'sonucu var mı' değil.
     """
     distorted = copy.deepcopy(vision_cfg)
-    distorted["detector"]["plate"]["thresholding"] = "adaptif"
+    distorted["detector"]["plate"]["thresholding"] = "adaptive"
     with pytest.raises(DetectorError):
         factory.make_detector(distorted, part_cfg, cell_cfg)

@@ -292,7 +292,7 @@ def cross_check_size(
     )
     log.warning(
         _logger,
-        "plaka_boyu_capraz_kontrol",
+        "plate_size_cross_check",
         state=warning.state,
         declared_mm=list(warning.declared_mm),
         measured_mm=list(warning.measured_mm),
@@ -523,21 +523,21 @@ def preview_frame(cell: Cell) -> Observation:
         # Ayar hatası, çalışma anı durumu değil: tarama pozları yeniden
         # adlandırılmış ve önizleme ayarı güncellenmemiş demektir.
         raise settings.SettingsError(
-            f"teaching.preview_pose '{pose_name}' scan.poses icinde yok"
+            f"teaching.preview_pose '{pose_name}' is not in scan.poses"
         )
 
     reason = scan_skill.go_to_scan_pose(cell, chosen)
     if reason != REASON_OK:
         log.warning(
-            _logger, "onizleme_pozuna_gidilemedi", pose=pose_name, reason=reason
+            _logger, "preview_pose_not_reached", pose=pose_name, reason=reason
         )
         raise DriverError(
-            f"onizleme tarama pozuna gidilemedi: {pose_name} ({reason})"
+            f"could not move to the preview scan pose: {pose_name} ({reason})"
         )
 
     observation = look(cell, pose_name)
     log.event(
-        _logger, "onizleme_karesi_alindi",
+        _logger, "preview_frame_taken",
         pose=pose_name, detection=len(observation.detections),
     )
     return observation
@@ -574,10 +574,10 @@ def collect_rounds(
 
         reason = scan_skill.go_to_scan_pose(cell, scan_pose)
         if reason == REASON_OPERATOR_STOPPED:
-            log.event(_logger, "ogretme_durduruldu", pose=name, round_no=len(rounds))
+            log.event(_logger, "teaching_stopped", pose=name, round_no=len(rounds))
             return rounds, plate_poses, REASON_OPERATOR_STOPPED
         if reason != REASON_OK:
-            log.warning(_logger, "tarama_pozuna_gidilemedi", pose=name, reason=reason)
+            log.warning(_logger, "scan_pose_not_reached", pose=name, reason=reason)
             continue
 
         for frame_number in range(1, frame_count + 1):
@@ -592,7 +592,7 @@ def collect_rounds(
             # komut satırı yolunda atıldır ve §3'ün rakamları kıpırdamaz.
             if cell.gate.poll() is not Decision.CONTINUE:
                 log.event(
-                    _logger, "ogretme_durduruldu",
+                    _logger, "teaching_stopped",
                     pose=name, frame=frame_number, round_no=len(rounds),
                 )
                 return rounds, plate_poses, REASON_OPERATOR_STOPPED
@@ -606,13 +606,13 @@ def collect_rounds(
 
             reduced = teaching_logic.to_plate_frame(detections)
             if reduced is None:
-                log.warning(_logger, "plaka_bulunamadi", pose=name)
+                log.warning(_logger, "plate_not_found", pose=name)
                 continue
             plate_pose_in_world, points = reduced
             plate_poses.append(plate_pose_in_world)
             rounds.append(points)
 
-        log.event(_logger, "ogretme_pozu_tamam", pose=name, round_no=len(rounds))
+        log.event(_logger, "teaching_pose_done", pose=name, round_no=len(rounds))
 
     return rounds, plate_poses, REASON_OK
 
@@ -667,7 +667,7 @@ def measure(
     )
     if symmetry:
         log.event(
-            _logger, "ogretme_simetri_uyarisi",
+            _logger, "teaching_symmetry_warning",
             name=declaration.name, hole=len(raw.holes),
         )
 
@@ -685,7 +685,7 @@ def measure(
 # Üretilen tarifin başlığının İLK SATIRI. Hem yazılırken kullanılıyor hem de
 # bir dosyanın öğretmeden mi çıktığını anlamak için okunuyor — iki kopya,
 # elle yazılmış bir dosyayı "öğretilmiş" sanan bir tanıma demekti.
-GENERATED_MARKER = "# ÖĞRETİLMİŞ PARÇA TARİFİ"
+GENERATED_MARKER = "# TAUGHT PART RECIPE"
 
 RECIPE_ABSENT = "none"
 RECIPE_TAUGHT = "taught"
@@ -738,7 +738,7 @@ def recipe_status(path: Path) -> str:
 def backup_path(path: Path) -> Path:
     """Üzerine yazmadan önce eski hâlin konacağı yer: `<ad>.yaml.yedek`."""
     path = Path(path)
-    return path.with_name(path.name + ".yedek")
+    return path.with_name(path.name + ".bak")
 
 
 def to_recipe(declaration: Declaration, result: MeasurementResult) -> dict[str, Any]:
@@ -776,13 +776,13 @@ def write(
     if path.exists():
         if not overwrite:
             raise OverwriteError(
-                f"tarif zaten var: {path} (durum: {recipe_status(path)})"
+                f"recipe already exists: {path} (status: {recipe_status(path)})"
             )
         backup = backup_path(path)
         backup.write_bytes(path.read_bytes())
         log.warning(
             _logger,
-            "tarif_uzerine_yazildi",
+            "recipe_overwritten",
             path=str(path),
             state=recipe_status(path),
             backup=str(backup),
@@ -794,40 +794,32 @@ def write(
     )
 
     spread_lines = "\n".join(
-        f"#   {hole.name:<16} sacilma {hole.spread_m * 1000.0:6.3f} mm · "
-        f"en kotu {hole.worst_error_m * 1000.0:6.3f} mm · "
-        f"{hole.sightings}/{result.round_count} turda goruldu"
+        f"#   {hole.name:<16} spread {hole.spread_m * 1000.0:6.3f} mm · worst "
+        f"{hole.worst_error_m * 1000.0:6.3f} mm · seen in {hole.sightings}/{result.round_count} "
+        "rounds"
         for hole in result.holes
     )
 
-    title_text = f"""{GENERATED_MARKER} — app/teach.py üretti, elle yazılmadı.
-#
-# HANGİ SAYI NEREDEN GELDİ (PROJE.md §2 madde 8):
-#
-#   ÖLÇÜLDÜ   holes.extra_holes[].center_in_part_m
-#             {result.round_count} kare, {len(result.holes)} delik. Her konum turların
-#             ortalamasıdır; tek kareden okumak gürültülüdür.
-#
-#   BEYAN     body.size_m · holes.diameter_m · depth_m · filled_protrusion_m
-#             holes.extra_holes[].tip · orientation_prior
-#             Operatör kumpasla ölçtü ya da ürün bilgisinden bildirdi.
-#             Kamera bunları söyleyemez: plaka boyu ve delik çapı tespitin
-#             ÖN KOŞULUDUR, delik tipi ise optik olarak görünmez (pim deliği
-#             ile vida deliği aynıdır).
-#
-# ÖLÇÜM KALİTESİ — ortalamanın gizlediği şey budur, bakılmadan güvenilmez:
-{spread_lines}
-#
-#   Elenen küme: {result.rejected_clusters} (turların çoğunda görülmeyen leke; yansıma
-#   ya da gölge olabilir, delik değil).
-#
-# 'izgara' null: konumlar ÖLÇÜLDÜ, ızgaradan türetilmedi. Gerçek plakada
-# delikler ızgarada olmak zorunda değildir.
-#
-# 'simulation' bölümü YOK: öğretme gerçek bir parçayı ölçer, sahne süslemesi
-# üretmez. Bu tarifle simülasyon koşulacaksa o bölüm elle eklenir.
-
-"""
+    title_text = (
+        f"{GENERATED_MARKER}: generated by app/teach.py, not written by hand.\n#\n# Where each "
+        "number came from "
+        "(PROJE.md §2, item 8):\n#\n#   Measured  holes.extra_holes[].center_in_part_m\n"
+        f"#             {result.round_count} frames, {len(result.holes)} holes. Each position is "
+        "the mean over\n#             the "
+        "rounds; a single frame is noisy.\n#\n#   Declared  body.size_m · holes.diameter_m · "
+        "depth_m · filled_protrusion_m\n#             holes.extra_holes[].tip · orientation_prior\n"
+        "#             Measured with a caliper by the operator or taken from product\n"
+        "#             data. The camera cannot provide these: plate size and hole\n#             "
+        "diameter are prerequisites of detection, and the hole type is\n#             optically "
+        "invisible (a pin hole and a screw hole look alike).\n#\n# Measurement quality. This is "
+        f"what the mean hides; check it before trusting:\n{spread_lines}\n#\n#   Discarded "
+        f"clusters: {result.rejected_clusters} (blobs "
+        "not seen in most rounds; possibly a\n#   reflection or shadow, not a hole).\n#\n# 'grid' "
+        "is null: the positions were measured, not derived from a grid. On a\n# real plate the "
+        "holes need not lie on one.\n#\n# There is no 'simulation' section: teaching measures a "
+        "real part and does\n# not invent scene decoration. Add that section by hand to simulate "
+        "it.\n\n"
+    )
     path.write_text(title_text + body, encoding="utf-8")
     return path
 
@@ -841,7 +833,7 @@ def output_path(name: str) -> Path:
     """
     if not NAME_PATTERN.match(str(name)):
         raise InvalidNameError(
-            f"parca adi harf, rakam, alt cizgi ve tire olabilir: {name!r}"
+            f"a part name may contain letters, digits, underscores and hyphens: {name!r}"
         )
     return settings.CONFIG_ROOT / "parts" / f"{name}.yaml"
 
@@ -874,7 +866,7 @@ def _apply_thresholds(
     if len(raw.holes) < min_holes:
         log.error(
             _logger,
-            "ogretme_reddedildi",
+            "teaching_rejected",
             reason=teaching_logic.REASON_NO_HOLES,
             found=len(raw.holes),
             minimum_value=min_holes,
@@ -886,7 +878,7 @@ def _apply_thresholds(
     if measured_spread_mm > max_spread_mm:
         log.error(
             _logger,
-            "ogretme_reddedildi",
+            "teaching_rejected",
             reason=teaching_logic.REASON_SPREAD_TOO_LARGE,
             measured_mm=round(measured_spread_mm, 4),
             limit_mm=max_spread_mm,
@@ -915,7 +907,7 @@ def _diameter_warnings(
             )
             log.warning(
                 _logger,
-                "cap_beyanla_uyusmuyor",
+                "diameter_differs_from_declared",
                 hole=warning.hole,
                 measured_mm=warning.measured_mm,
                 declared_mm=warning.declared_mm,

@@ -55,10 +55,10 @@ def load(hmi_cfg: Mapping[str, Any]) -> None:
         if key in _loaded:
             continue
         if not path.is_file():
-            raise FontNotLoaded(f"yazı dosyası bulunamadı: {path}")
+            raise FontNotLoaded(f"font file not found: {path}")
         identity = QFontDatabase.addApplicationFont(key)
         if identity < 0:
-            raise FontNotLoaded(f"Qt yazı dosyasını reddetti: {path}")
+            raise FontNotLoaded(f"Qt rejected the font file: {path}")
         _loaded[key] = identity
 
     missing = missing_faces(font_cfg)
@@ -67,11 +67,11 @@ def load(hmi_cfg: Mapping[str, Any]) -> None:
             f"{family_name} {weight_value}" for family_name, weight_value in missing
         )
         raise FontNotLoaded(
-            f"istenen yazı yüzleri bulunamadı (Qt başka yazıya düşerdi): {items_list}"
+            f"requested font faces not found (Qt would fall back to another font): {items_list}"
         )
     log.event(
         _logger,
-        "panel_yazilari_yuklendi",
+        "panel_fonts_loaded",
         file=len(_loaded),
         main_font=str(settings.get(font_cfg, "sans")),
         technical_font=str(settings.get(font_cfg, "mono")),

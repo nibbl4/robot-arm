@@ -50,18 +50,18 @@ def _restore_log_state():
 
 def test_daily_file_opened_and_line_written(tmp_path):
     log.setup(_log_cfg(tmp_path))
-    log.event(logging.getLogger("test.kaynak"), "delik_elemesi", contour=37)
+    log.event(logging.getLogger("test.source"), "hole_filtering", contour=37)
 
     files = sorted(tmp_path.glob("*.log"))
-    assert len(files) == 1, "gunluk TEK dosya bekleniyordu"
+    assert len(files) == 1, "expected a single daily file"
     assert files[0].name == time.strftime("%Y-%m-%d") + ".log"
-    assert "delik_elemesi contour=37" in files[0].read_text(encoding="utf-8")
+    assert "hole_filtering contour=37" in files[0].read_text(encoding="utf-8")
 
 
 def test_line_carries_pid(tmp_path):
     """İki süreç aynı dosyaya yazıyor; hangi satır kimin, ancak pid söyler."""
     log.setup(_log_cfg(tmp_path))
-    log.event(logging.getLogger("test.kaynak"), "olay")
+    log.event(logging.getLogger("test.source"), "event")
 
     content = next(iter(tmp_path.glob("*.log"))).read_text(encoding="utf-8")
     assert f"pid={os.getpid()}" in content
@@ -70,37 +70,37 @@ def test_line_carries_pid(tmp_path):
 def test_directory_resolved_from_repo_root(tmp_path, monkeypatch):
     """Göreli `dizin` LOG_KOKU altında açılır — çalışma dizinine göre DEĞİL."""
     monkeypatch.setattr(log, "LOG_ROOT", tmp_path)
-    log.setup(_log_cfg(Path("kayitlar")))
+    log.setup(_log_cfg(Path("records")))
 
-    assert (tmp_path / "kayitlar").is_dir()
-    assert list((tmp_path / "kayitlar").glob("*.log"))
+    assert (tmp_path / "records").is_dir()
+    assert list((tmp_path / "records").glob("*.log"))
 
 
 def test_disabled_writes_no_file(tmp_path):
     """`acik: false` ölçüm koşularının kapısı: log altyapısı devre dışı."""
     log.setup(_log_cfg(tmp_path, light=False))
-    log.event(logging.getLogger("test.kaynak"), "olay")
+    log.event(logging.getLogger("test.source"), "event")
 
     assert list(tmp_path.glob("*.log")) == []
 
 
 def test_expired_file_deleted(tmp_path):
     old = tmp_path / "2020-01-01.log"
-    old.write_text("eski kayit\n", encoding="utf-8")
+    old.write_text("old record\n", encoding="utf-8")
     os.utime(old, (time.time() - 31 * 86400, time.time() - 31 * 86400))
     fresh = tmp_path / "2020-01-02.log"
-    fresh.write_text("taze kayit\n", encoding="utf-8")
+    fresh.write_text("fresh record\n", encoding="utf-8")
 
     log.setup(_log_cfg(tmp_path, retention_days=30))
 
     assert not old.exists()
-    assert fresh.exists(), "saklama suresi icindeki dosya durmali"
+    assert fresh.exists(), "a file within the retention period must stay"
 
 
 def test_retention_touches_only_log_files(tmp_path):
     """Dizin yanlışlıkla dolu bir klasöre çevrilirse temizlik onu götürmemeli."""
-    foreign = tmp_path / "tarif.yaml"
-    foreign.write_text("govde: {}\n", encoding="utf-8")
+    foreign = tmp_path / "recipe.yaml"
+    foreign.write_text("body: {}\n", encoding="utf-8")
     os.utime(foreign, (time.time() - 400 * 86400, time.time() - 400 * 86400))
 
     log.setup(_log_cfg(tmp_path, retention_days=1))
@@ -111,7 +111,7 @@ def test_retention_touches_only_log_files(tmp_path):
 def test_zero_retention_deletes_nothing(tmp_path):
     """0 "sınırsız sakla" demektir; bugünün dosyasını silmeye kalkmamalı."""
     old = tmp_path / "2020-01-01.log"
-    old.write_text("eski kayit\n", encoding="utf-8")
+    old.write_text("old record\n", encoding="utf-8")
     os.utime(old, (time.time() - 999 * 86400, time.time() - 999 * 86400))
 
     log.setup(_log_cfg(tmp_path, retention_days=0))
@@ -131,30 +131,30 @@ def test_undeletable_file_does_not_break_setup(tmp_path, monkeypatch, capsys):
     sırasında yazılan hiçbir satır caplog'a düşmez; stderr'e düşer.
     """
     old = tmp_path / "2020-01-01.log"
-    old.write_text("eski kayit\n", encoding="utf-8")
+    old.write_text("old record\n", encoding="utf-8")
     os.utime(old, (time.time() - 99 * 86400, time.time() - 99 * 86400))
 
     def _failing_unlink(self, *args, **kwargs):
-        raise OSError("izin yok")
+        raise OSError("permission denied")
 
     monkeypatch.setattr(Path, "unlink", _failing_unlink)
 
     log.setup(_log_cfg(tmp_path, retention_days=30))
 
-    assert "log_dosyasi_silinemedi" in capsys.readouterr().err
+    assert "log_file_delete_failed" in capsys.readouterr().err
     assert old.exists()
 
 
 def test_second_setup_keeps_appending_to_same_file(tmp_path):
     """İki süreç aynı dosyayı açıyor: ikinci açılış birinciyi EZMEMELİ."""
-    logger = logging.getLogger("test.kaynak")
+    logger = logging.getLogger("test.source")
     log.setup(_log_cfg(tmp_path))
-    log.event(logger, "birinci_surec")
+    log.event(logger, "first_process")
     log.setup(_log_cfg(tmp_path))
-    log.event(logger, "ikinci_surec")
+    log.event(logger, "second_process")
 
     content = next(iter(tmp_path.glob("*.log"))).read_text(encoding="utf-8")
-    assert "birinci_surec" in content and "ikinci_surec" in content
+    assert "first_process" in content and "second_process" in content
 
 
 def test_measurement_process_sets_up_own_log(tmp_path):
@@ -185,5 +185,5 @@ def test_measurement_process_sets_up_own_log(tmp_path):
     cell_cfg = {"log": _log_cfg(tmp_path)}
     measurement_process.run(_Queue(), answer, _Signal(), {}, cell_cfg, {})
 
-    assert list(tmp_path.glob("*.log")), "cocuk surec log dosyasi acmadi"
+    assert list(tmp_path.glob("*.log")), "the child process opened no log file"
     assert answer.messages and answer.messages[0][0] == measurement_process.MESSAGE_ERROR

@@ -117,12 +117,12 @@ class Session:
             self._reason = reason or self._reason
             return
         if target not in _TRANSITIONS[self._state]:
-            raise InvalidTransition(f"{self._state.value} -> {target.value} gecisi yok")
+            raise InvalidTransition(f"no transition {self._state.value} -> {target.value}")
 
         previous = self._state
         self._state, self._reason = target, reason
         log.event(
-            _logger, "seans_gecisi",
+            _logger, "session_transition",
             previous=previous.value, new=target.value, reason=reason or "-",
         )
 

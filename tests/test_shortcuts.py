@@ -44,7 +44,7 @@ def test_single_letter_names_pass_through() -> None:
 def test_all_configured_actions_converted(keys_cfg) -> None:
     table = shortcuts.shortcuts(keys_cfg)
     assert set(table) == set(shortcuts.LABELS)
-    assert all(table[name] for name in table), f"tusu olmayan eylem: {table}"
+    assert all(table[name] for name in table), f"action without a key: {table}"
 
 
 def test_configured_order_preserved(keys_cfg) -> None:
@@ -72,7 +72,7 @@ def test_allowed_pair_not_counted_as_conflict(keys_cfg) -> None:
     niyeti, gerekçesi config/cell.yaml'da yazılı."""
     table = shortcuts.shortcuts(keys_cfg)
     assert set(table["pause"]) & set(table["resume"]), (
-        "ayar artik boslugu paylasmiyor -- bu testin dayanagi degismis"
+        "the settings no longer share the space key; the basis of this test has changed"
     )
     assert shortcuts.conflicts(keys_cfg) == []
 
@@ -107,7 +107,7 @@ def test_allowed_overlap_list_matches_cv2_side() -> None:
     ).read_text(encoding="utf-8")
 
     assert 'expected_overlap = {frozenset({"resume", "pause"})}' in source, (
-        "cv2 tarafinin beyaz listesi degismis -- iki taraf ayristi"
+        "the cv2-side allow list changed; the two sides diverged"
     )
     assert shortcuts.ALLOWED_OVERLAPS == frozenset(
         {frozenset({"pause", "resume"})}
@@ -140,8 +140,8 @@ def test_primary_label_follows_state(keys_cfg) -> None:
     while_moving = shortcuts.primary_label(keys_cfg, arm_stopped=False)
     while_stopped = shortcuts.primary_label(keys_cfg, arm_stopped=True)
 
-    assert while_moving == "DURAKLAT"
-    assert while_stopped == "DEVAM"
+    assert while_moving == "PAUSE"
+    assert while_stopped == "RESUME"
     assert while_moving != while_stopped
 
 
@@ -150,7 +150,7 @@ def test_primary_label_never_says_stop(keys_cfg) -> None:
     config/cell.yaml'ın "biraz bakayım" ile "bu işi iptal et" ayrımını
     savunan gerekçesini çiğnemek olurdu."""
     for arm_stopped in (True, False):
-        assert "DURDUR" not in shortcuts.primary_label(keys_cfg, arm_stopped)
+        assert "STOP" not in shortcuts.primary_label(keys_cfg, arm_stopped)
 
 
 # --- ekranda görünen tuş cetveli -----------------------------------------
@@ -163,8 +163,8 @@ def test_action_table_shows_all_actions(keys_cfg) -> None:
     labels = [label for label, _ in lines]
 
     assert len(lines) == len(shortcuts.LABELS)
-    assert "Durdur" in labels
-    assert "Yeni parca tanit" in labels
+    assert "Stop" in labels
+    assert "Teach a new part" in labels
 
 
 def test_action_table_uses_panel_row_format(keys_cfg) -> None:
@@ -179,7 +179,7 @@ def test_multiple_keys_all_shown(keys_cfg) -> None:
     """Boşluk `devam`a da bağlıyken ekranda yalnız "c" yazması, çalışan bir
     tuşu saklamak olurdu."""
     lines = dict(shortcuts.action_table(keys_cfg))
-    assert lines["Devam"] == "c / Space"
+    assert lines["Resume"] == "c / Space"
 
 
 # --- katman sınırı --------------------------------------------------------
@@ -197,5 +197,5 @@ def test_pure_modules_do_not_import_qt() -> None:
     root = pathlib.Path(__file__).resolve().parent.parent / "ui"
     for file in ("formatting.py", "shortcuts.py"):
         roots = {name.split(".")[0] for name in imported_names(root / file)}
-        assert "PySide6" not in roots, f"ui/{file} Qt import ediyor"
-        assert "cv2" not in roots, f"ui/{file} cv2 import ediyor"
+        assert "PySide6" not in roots, f"ui/{file} imports Qt"
+        assert "cv2" not in roots, f"ui/{file} imports cv2"

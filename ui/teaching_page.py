@@ -36,7 +36,7 @@ class TeachingPage(Page):
         window_factory: Optional[Callable[[], Any]] = None,
         parent=None,
     ) -> None:
-        super().__init__("teaching", "Parça tanıt", "teaching", (), parent)
+        super().__init__("teaching", "Teach part", "teaching", (), parent)
         self._factory = window_factory or (
             lambda: TeachingWindow(robot_cfg, cell_cfg, vision_cfg)
         )

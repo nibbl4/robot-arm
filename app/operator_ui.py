@@ -44,7 +44,7 @@ def main(argv: list[str] | None = None) -> int:
     application = QApplication(list(argv) if argv is not None else sys.argv)
     window_obj = InspectionWindow(robot_cfg, cell_cfg, vision_cfg)
     window_obj.show()
-    log.event(_logger, "operator_arayuzu_acildi")
+    log.event(_logger, "operator_ui_opened")
     return int(application.exec())
 
 

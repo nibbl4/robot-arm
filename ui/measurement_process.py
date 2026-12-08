@@ -315,7 +315,7 @@ def _serve_requests(
             elif round_no == REQUEST_MEASURE:
                 _serve_measurement(reply_queue, cell, cell_cfg, request[1])
             else:
-                reply_queue.put((MESSAGE_ERROR, f"bilinmeyen istek: {round_no}", None))
+                reply_queue.put((MESSAGE_ERROR, f"unknown request: {round_no}", None))
         except BaseException as error:  # noqa: BLE001 — gerekçe `kos`ta
             reply_queue.put((MESSAGE_ERROR, f"{type(error).__name__}: {error}", None))
 

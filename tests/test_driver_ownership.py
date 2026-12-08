@@ -35,7 +35,7 @@ from driver.base import (
 class FakeDriver(RobotDriver):
     """`RobotDriver`ın TAMAMINI uygulayan, hiçbir şeye bağlanmayan sürücü."""
 
-    def __init__(self, name: str = "sahte") -> None:
+    def __init__(self, name: str = "fake") -> None:
         self._name = name
         self._is_open = False
         self._state = StatusCode.OFF
@@ -109,8 +109,8 @@ def test_single_connection_is_silent(caplog) -> None:
     arm = FakeDriver()
     with caplog.at_level("WARNING"):
         arm.connect()
-    assert "ikinci_kol_baglantisi" not in caplog.text
-    assert driver_base.open_connection_names() == ("sahte",)
+    assert "second_arm_connection" not in caplog.text
+    assert driver_base.open_connection_names() == ("fake",)
 
 
 def test_second_connection_warns(caplog) -> None:
@@ -123,7 +123,7 @@ def test_second_connection_warns(caplog) -> None:
     first_one.connect()
     with caplog.at_level("WARNING"):
         second.connect()
-    assert "ikinci_kol_baglantisi" in caplog.text
+    assert "second_arm_connection" in caplog.text
     # Uyarı İKİ SAHİBİ de söylemeli: hangisinin kaldığı tek başına yetmez.
     assert "panel" in caplog.text and "teaching" in caplog.text
     assert set(driver_base.open_connection_names()) == {"panel", "teaching"}
@@ -136,7 +136,7 @@ def test_strict_mode_rejects_second_connection() -> None:
 
     second = FakeDriver("teaching")
     second.strict = True
-    with pytest.raises(DriverError, match="ikinci baglanti"):
+    with pytest.raises(DriverError, match="second connection"):
         second.connect()
 
 
@@ -151,7 +151,7 @@ def test_disconnect_releases_and_next_is_clean(caplog) -> None:
     second.strict = True  # katı kipte bile geçmeli: ortada açık bağlantı yok
     with caplog.at_level("WARNING"):
         second.connect()
-    assert "ikinci_kol_baglantisi" not in caplog.text
+    assert "second_arm_connection" not in caplog.text
 
 
 def test_context_manager_releases_on_exception() -> None:
@@ -163,7 +163,7 @@ def test_context_manager_releases_on_exception() -> None:
     """
     with pytest.raises(ValueError):
         with FakeDriver("panel"):
-            raise ValueError("ici patlasin")
+            raise ValueError("let the body raise")
     assert driver_base.open_connection_names() == ()
 
 
@@ -185,13 +185,13 @@ def test_forgotten_driver_raises_no_false_alarm(caplog) -> None:
     """
     import gc
 
-    FakeDriver("unutulan").connect()
+    FakeDriver("forgotten").connect()
     gc.collect()
 
     second = FakeDriver("panel")
     with caplog.at_level("WARNING"):
         second.connect()
-    assert "ikinci_kol_baglantisi" not in caplog.text
+    assert "second_arm_connection" not in caplog.text
     assert driver_base.open_connection_names() == ("panel",)
 
 

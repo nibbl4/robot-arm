@@ -136,7 +136,7 @@ def test_sweep_measures_both_strategies(scan: dict, robot_cfg: dict) -> None:
 def test_thresholds_not_exceeded(scan: dict, robot_cfg: dict) -> None:
     """§8 adım 2'nin kabul testi. Aşılırsa mesaj hangi ölçü olduğunu söyler."""
     exceeding = evaluate_thresholds(scan, robot_cfg)
-    assert not exceeding, "kabul esigi asildi: " + "; ".join(exceeding)
+    assert not exceeding, "acceptance threshold exceeded:" + "; ".join(exceeding)
 
 
 def test_solvability_independent_of_seed(scan: dict) -> None:
@@ -171,7 +171,7 @@ def test_cold_seed_finds_same_configuration(scan: dict) -> None:
     """
     for name in (FAR_SEED, NEAR_SEED):
         worst = scan[name].report()["posture_jump_rad_worst"]
-        assert worst == 0.0, f"{name}: duruş sıçraması {worst} rad"
+        assert worst == 0.0, f"{name}: posture jump {worst} rad"
 
 
 def test_sweep_same_seed_same_result(

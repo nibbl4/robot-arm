@@ -38,7 +38,7 @@ from driver.base import DriverError  # noqa: E402
 
 _logger = logging.getLogger("app.phone_preview")
 
-_WINDOW_NAME = "telefon kamerasi"
+_WINDOW_NAME = "phone camera"
 
 
 def sharpness(image_bgr) -> float:
@@ -48,12 +48,12 @@ def sharpness(image_bgr) -> float:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Telefon kamerası önizleme/ölçüm")
+    parser = argparse.ArgumentParser(description="Phone camera preview and measurement")
     parser.add_argument(
         "--duration", type=float, default=0.0,
-        help="saniye; verilirse pencere açılmaz, yalnız ölçüm yapılır",
+        help="seconds; if given, no window is opened and only a measurement is made",
     )
-    parser.add_argument("--save", type=Path, help="son kareyi bu dosyaya yaz")
+    parser.add_argument("--save", type=Path, help="write the last frame to this file")
     arguments = parser.parse_args()
 
     cell_cfg = copy.deepcopy(settings.load("cell.yaml"))
@@ -65,7 +65,7 @@ def main() -> int:
     try:
         camera.connect()
     except DriverError as error:
-        log.error(_logger, "telefon_baglanamadi", cause=str(error))
+        log.error(_logger, "phone_not_connected", cause=str(error))
         return 1
 
     start = time.monotonic()
@@ -76,7 +76,7 @@ def main() -> int:
             try:
                 last = camera.capture_frame()
             except DriverError as error:
-                log.warning(_logger, "kare_alinamadi", cause=str(error))
+                log.warning(_logger, "no_frame", cause=str(error))
                 time.sleep(0.2)
                 continue
             n = sharpness(last.color)
@@ -85,9 +85,8 @@ def main() -> int:
                 shown = last.color.copy()
                 stats = camera.statistics_of()
                 text_ink = (
-                    f"{shown.shape[1]}x{shown.shape[0]}  "
-                    f"{stats['mean_fps']:.1f} fps  netlik {n:.0f}  "
-                    f"kopma {int(stats['drop_count'])}"
+                    f"{shown.shape[1]}x{shown.shape[0]}  {stats['mean_fps']:.1f} fps  sharpness "
+                    f"{n:.0f}  drops {int(stats['drop_count'])}"
                 )
                 cv2.putText(shown, text_ink, (12, 28), cv2.FONT_HERSHEY_SIMPLEX,
                             0.7, (0, 255, 0), 2)
@@ -109,7 +108,7 @@ def main() -> int:
             cv2.imwrite(str(arguments.save), last.color)
         average = sum(sharpness_values) / len(sharpness_values)
         log.event(
-            _logger, "olcum_ozeti",
+            _logger, "measurement_summary",
             width=last.color.shape[1], height=last.color.shape[0],
             mean_fps=round(stats["mean_fps"], 1),
             received_frames=int(stats["received_frames"]),

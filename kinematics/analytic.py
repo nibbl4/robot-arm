@@ -105,7 +105,7 @@ class ArmGeometry:
 
     def __post_init__(self) -> None:
         if min(self.upper_arm_m, self.forearm_m, self.wrist_m) <= 0.0:
-            raise GeometryError("uzuv uzunluklari pozitif olmali")
+            raise GeometryError("link lengths must be positive")
 
 
 def _rz(angle: float) -> np.ndarray:
@@ -130,7 +130,7 @@ def forward(geom: ArmGeometry, joint_angles_rad: Sequence[float]) -> Pose:
     """
     if len(joint_angles_rad) != AXIS_COUNT:
         raise GeometryError(
-            f"eklem sayisi {AXIS_COUNT} olmali, {len(joint_angles_rad)} verildi"
+            f"expected {AXIS_COUNT} joints, got {len(joint_angles_rad)}"
         )
     q1, q2, q3, q4, q5 = (float(a) for a in joint_angles_rad)
     t4 = q2 + q3 + q4
@@ -161,7 +161,7 @@ def chain_points(
     """
     if len(joint_angles_rad) != AXIS_COUNT:
         raise GeometryError(
-            f"eklem sayisi {AXIS_COUNT} olmali, {len(joint_angles_rad)} verildi"
+            f"expected {AXIS_COUNT} joints, got {len(joint_angles_rad)}"
         )
     q1, q2, q3, q4, _ = (float(a) for a in joint_angles_rad)
     t2, t3, t4 = q2, q2 + q3, q2 + q3 + q4

@@ -193,11 +193,12 @@ def register_connection(driver: object, name: str, strict: bool = False) -> None
     if previous_ones:
         if strict:
             raise DriverError(
-                f"kol zaten bagli ({', '.join(previous_ones)}); ikinci baglanti: {name}"
+                f"the arm is already connected ({', '.join(previous_ones)}); second connection: "
+                f"{name}"
             )
         log.warning(
             _logger,
-            "ikinci_kol_baglantisi",
+            "second_arm_connection",
             new=name,
             existing=", ".join(previous_ones),
             pid=os.getpid(),

@@ -86,13 +86,13 @@ class FakeArm:
         )
 
     def move_to_pose(self, target: Pose, speed_scale=None) -> None:
-        self._command("poz_git", target)
+        self._command("move_pose", target)
 
     def move_linear(self, target: Pose, speed_scale=None) -> None:
-        self._command("dogrusal_git", target)
+        self._command("move_linear", target)
 
     def move_joints(self, angles, speed_scale=None) -> None:
-        self.commands.append(("eklem_git", None))
+        self.commands.append(("move_joints", None))
         self._state = StatusCode.READY
 
     def is_done(self) -> bool:
@@ -200,7 +200,7 @@ def test_touch_follows_approach_descend_retract(cfgs) -> None:
     result = touch(_cell(arm, cfgs), "screw_1_1", _target_pose(), TOUCH_CFG)
 
     assert result.success
-    assert [name for name, _ in arm.commands] == ["poz_git", "dogrusal_git", "dogrusal_git"]
+    assert [name for name, _ in arm.commands] == ["move_pose", "move_linear", "move_linear"]
 
     # Komutlar TABAN çerçevesindedir; beklenen değer de oraya indirilir.
     mouth_z = TOP_SURFACE_Z_M - _base_z_m(cfgs[1])
@@ -234,7 +234,7 @@ def test_failed_descent_retracts_arm(cfgs) -> None:
     assert result.reason == results.REASON_IK_UNSOLVABLE
     # 3. komut kurtarma: yaklaşma yüksekliğine geri çekilme.
     assert len(arm.commands) == 3
-    assert arm.commands[2][0] == "poz_git"
+    assert arm.commands[2][0] == "move_pose"
     assert arm.commands[2][1].position_m[2] == pytest.approx(
         TOP_SURFACE_Z_M - _base_z_m(cfgs[1]) + 0.06
     )
@@ -246,7 +246,7 @@ def test_failed_approach_skips_descent(cfgs) -> None:
     result = touch(_cell(arm, cfgs), "screw_1_1", _target_pose(), TOUCH_CFG)
 
     assert not result.success
-    assert [name for name, _ in arm.commands] == ["poz_git"]
+    assert [name for name, _ in arm.commands] == ["move_pose"]
 
 
 def test_failed_retract_still_reports_error(cfgs) -> None:
@@ -280,7 +280,7 @@ def test_tour_continues_after_failed_hole(cfgs) -> None:
 
     assert not result.success
     assert result.failed_count == 1
-    assert len(result.touches) == 3, "diger hedefler denenmeli"
+    assert len(result.touches) == 3, "the other targets should still be tried"
     assert result.touches[1].success and result.touches[2].success
 
 

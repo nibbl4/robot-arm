@@ -83,9 +83,9 @@ def test_recipe_without_grid_loads(cfg: dict) -> None:
 
 
 def test_undefined_kind_raises(cfg: dict) -> None:
-    cfg["part"]["holes"]["special_kinds"] = [{"row_col": [0, 0], "kind": "perde"}]
+    cfg["part"]["holes"]["special_kinds"] = [{"row_col": [0, 0], "kind": "curtain"}]
 
-    with pytest.raises(PartModelError, match="tanimsiz delik tipi"):
+    with pytest.raises(PartModelError, match="unknown hole type"):
         part_model.load(cfg)
 
 
@@ -95,23 +95,23 @@ def test_duplicate_name_raises(cfg: dict) -> None:
         {"name": "screw_1_1", "center_in_part_m": [0.10, 0.06], "kind": "screw"}
     ]
 
-    with pytest.raises(PartModelError, match="iki kez"):
+    with pytest.raises(PartModelError, match="used twice"):
         part_model.load(cfg)
 
 
 def test_hole_not_fitting_plate_raises(cfg: dict) -> None:
     cfg["part"]["holes"]["extra_holes"] = [
-        {"name": "tasan", "center_in_part_m": [0.20, 0.0], "kind": "screw"}
+        {"name": "overflowing", "center_in_part_m": [0.20, 0.0], "kind": "screw"}
     ]
 
-    with pytest.raises(PartModelError, match="sigmiyor"):
+    with pytest.raises(PartModelError, match="does not fit"):
         part_model.load(cfg)
 
 
 def test_grid_not_fitting_plate_raises(cfg: dict) -> None:
     cfg["part"]["holes"]["grid"]["col_spacing_m"] = 0.20
 
-    with pytest.raises(PartModelError, match="sigmiyor"):
+    with pytest.raises(PartModelError, match="does not fit"):
         part_model.load(cfg)
 
 
@@ -127,7 +127,7 @@ def test_orientation_prior_can_be_removed(cfg: dict) -> None:
 def test_reversed_orientation_range_raises(cfg: dict) -> None:
     cfg["part"]["orientation_prior"]["yaw_range_rad"] = [0.5, -0.5]
 
-    with pytest.raises(PartModelError, match="ters"):
+    with pytest.raises(PartModelError, match="reversed"):
         part_model.load(cfg)
 
 
@@ -135,5 +135,5 @@ def test_recipe_without_holes_raises(cfg: dict) -> None:
     del cfg["part"]["holes"]["grid"]
     cfg["part"]["holes"]["extra_holes"] = []
 
-    with pytest.raises(PartModelError, match="hic delik yok"):
+    with pytest.raises(PartModelError, match="has no holes"):
         part_model.load(cfg)

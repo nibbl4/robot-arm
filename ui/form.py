@@ -81,24 +81,24 @@ class FieldSpec:
 # Sıra ekranda görünen sıradır: önce plakanın kendisi, sonra delik, sonra
 # besleme yönü.
 DIMENSION_FIELDS: tuple[FieldSpec, ...] = (
-    FieldSpec(SIZE_X, "Plaka boyu X", "mm", 0.001),
-    FieldSpec(SIZE_Y, "Plaka boyu Y", "mm", 0.001),
-    FieldSpec(SIZE_Z, "Plaka kalınlığı", "mm", 0.001),
-    FieldSpec(DIAMETER, "Delik çapı", "mm", 0.001),
-    FieldSpec(DEPTH, "Delik derinliği", "mm", 0.001),
-    FieldSpec(FILLED_PROTRUSION, "Vida başı çıkıntısı", "mm", 0.001),
+    FieldSpec(SIZE_X, "Plate size X", "mm", 0.001),
+    FieldSpec(SIZE_Y, "Plate size Y", "mm", 0.001),
+    FieldSpec(SIZE_Z, "Plate thickness", "mm", 0.001),
+    FieldSpec(DIAMETER, "Hole diameter", "mm", 0.001),
+    FieldSpec(DEPTH, "Hole depth", "mm", 0.001),
+    FieldSpec(FILLED_PROTRUSION, "Screw head height", "mm", 0.001),
 )
 
 YAW_FIELDS: tuple[FieldSpec, ...] = (
-    FieldSpec(YAW_MIN, "Besleme yönü alt", "degrees", math.pi / 180.0, positive=False),
-    FieldSpec(YAW_MAX, "Besleme yönü üst", "degrees", math.pi / 180.0, positive=False),
+    FieldSpec(YAW_MIN, "Feed direction min", "degrees", math.pi / 180.0, positive=False),
+    FieldSpec(YAW_MAX, "Feed direction max", "degrees", math.pi / 180.0, positive=False),
 )
 
-ERROR_EMPTY = "boş bırakılamaz"
-ERROR_NOT_NUMBER = "sayı değil"
-ERROR_NOT_POSITIVE = "sıfırdan büyük olmalı"
-ERROR_NAME_FORMAT = "yalnız harf, rakam, _ ve - kullanılabilir"
-ERROR_YAW_ORDER = "alt sınır üst sınırdan küçük olmalı"
+ERROR_EMPTY = "cannot be empty"
+ERROR_NOT_NUMBER = "not a number"
+ERROR_NOT_POSITIVE = "must be greater than zero"
+ERROR_NAME_FORMAT = "only letters, digits, _ and - are allowed"
+ERROR_YAW_ORDER = "the lower bound must be smaller than the upper bound"
 
 
 def build_declaration(

@@ -96,8 +96,9 @@ def test_text_contrast_above_aa_limit(qt_cfg, theme, text_ink, ground) -> None:
     palet = formatting.palet(qt_cfg, theme)
     ratio = contrast(palet[text_ink], palet[ground])
     assert ratio >= _AA_LIMIT, (
-        f"{theme}: {text_ink} / {ground} kontrasti {ratio:.2f}:1, AA siniri "
-        f"{_AA_LIMIT}:1 -- bu metin atolyede okunmaz"
+        f"{theme}: contrast of {text_ink} on {ground} is {ratio:.2f}:1, AA limit {_AA_LIMIT}:1; "
+        "this text is unreadable on the "
+        "shop floor"
     )
 
 
@@ -108,8 +109,7 @@ def test_graphic_contrast_above_limit(qt_cfg, theme, color, ground) -> None:
     palet = formatting.palet(qt_cfg, theme)
     ratio = contrast(palet[color], palet[ground])
     assert ratio >= _GRAPHIC_LIMIT, (
-        f"{theme}: {color} / {ground} kontrasti {ratio:.2f}:1, sinir "
-        f"{_GRAPHIC_LIMIT}:1"
+        f"{theme}: contrast of {color} on {ground} is {ratio:.2f}:1, limit {_GRAPHIC_LIMIT}:1"
     )
 
 
@@ -125,12 +125,13 @@ def test_input_field_border_visible_in_light_theme(qt_cfg) -> None:
     """
     palet = formatting.palet(qt_cfg, formatting.THEME_LIGHT)
     assert contrast(palet["surface"], palet["ground"]) < 1.2, (
-        "dolgu farki artik gorunur hale gelmis -- bu testin dayanagi degismis"
+        "the fill difference is now visible; the basis of this test has changed"
     )
     ratio = contrast(palet["border"], palet["ground"])
     assert ratio >= _GRAPHIC_LIMIT, (
-        f"acik temada giris alaninin siniri {ratio:.2f}:1, sinir "
-        f"{_GRAPHIC_LIMIT}:1 -- operatör alanin nerede bittigini goremez"
+        f"in the light theme the input border is {ratio:.2f}:1, limit {_GRAPHIC_LIMIT}:1; the "
+        "operator cannot see "
+        "where the field ends"
     )
 
 
@@ -151,11 +152,10 @@ def test_dark_theme_inherited_border_contrast_is_recorded(qt_cfg) -> None:
     palet = formatting.palet(qt_cfg, formatting.THEME_DARK)
     ratio = contrast(palet["border"], palet["ground"])
     assert ratio == pytest.approx(1.38, abs=0.01), (
-        f"devralinan koyu palet oynadi: {ratio:.2f}:1 (kayitli 1.38:1)"
+        f"the inherited dark palette moved: {ratio:.2f}:1 (recorded 1.38:1)"
     )
     assert ratio < _GRAPHIC_LIMIT, (
-        "koyu paletin siniri artik WCAG olcutunu geciyor -- Q8 yapildiysa "
-        "bu testi kaldir, borc kapandi"
+        "the dark palette border now passes WCAG; if Q8 is done remove this test, the debt is paid"
     )
 
 
@@ -166,7 +166,7 @@ def test_both_themes_have_same_color_names(qt_cfg) -> None:
     """
     dark = set(formatting.palet(qt_cfg, formatting.THEME_DARK))
     light = set(formatting.palet(qt_cfg, formatting.THEME_LIGHT))
-    assert dark == light, f"eksik: {sorted(dark ^ light)}"
+    assert dark == light, f"missing: {sorted(dark ^ light)}"
 
 
 def test_dark_palette_taken_from_teaching_window(qt_cfg) -> None:
@@ -198,8 +198,9 @@ def test_dark_palette_taken_from_teaching_window(qt_cfg) -> None:
         if name in added_later:
             continue
         assert color in source, (
-            f"koyu paletin '{name}' rengi ({color}) ogretme penceresinde YOK -- "
-            "palet ya elle degistirildi ya da _BICIM oynadi"
+            f"dark palette colour '{name}' ({color}) is not in the teaching window; the palette "
+            "was "
+            "edited by hand or the style moved"
         )
 
 
@@ -245,7 +246,7 @@ def test_unknown_theme_produces_no_qss(qt_cfg) -> None:
 def test_light_and_dark_pass_through() -> None:
     assert formatting.select_theme(formatting.THEME_DARK, None) == formatting.THEME_DARK
     assert formatting.select_theme(formatting.THEME_LIGHT, True) == formatting.THEME_LIGHT, (
-        "acikca istenen tema sistemin tercihine EZDIRILMEMELI"
+        "an explicitly requested theme must not be overridden by the system preference"
     )
 
 
@@ -273,7 +274,7 @@ def test_typo_is_not_accepted_silently() -> None:
     """Ayarda `tema: koyyu` yazan biri, panelin neden açık açıldığını
     hiçbir yerde göremezdi."""
     with pytest.raises(ValueError):
-        formatting.select_theme("koyyu", None)
+        formatting.select_theme("darkk", None)
 
 
 # --- kaydedilmiş yerleşim -------------------------------------------------
@@ -355,7 +356,7 @@ _HMI_TEXT_PAIRS = [
 def test_hmi_both_themes_have_same_color_names(hmi_cfg) -> None:
     light = set(formatting.hmi_palet(hmi_cfg, formatting.THEME_LIGHT))
     dark = set(formatting.hmi_palet(hmi_cfg, formatting.THEME_DARK))
-    assert light == dark, f"temalar ayrisiyor: {sorted(light ^ dark)}"
+    assert light == dark, f"the themes differ: {sorted(light ^ dark)}"
 
 
 @pytest.mark.parametrize("theme", [formatting.THEME_LIGHT, formatting.THEME_DARK])
@@ -389,8 +390,8 @@ def test_hmi_qss_requests_only_configured_font_weights(hmi_cfg) -> None:
     }
     text = formatting.hmi_qss(hmi_cfg, formatting.THEME_DARK)
     requested = {int(a) for a in re.findall(r"font-weight:\s*(\d+)", text)}
-    assert requested, "stil dosyasi hic agirlik istemiyor"
-    assert requested <= allowed, f"ayarda olmayan agirlik: {sorted(requested - allowed)}"
+    assert requested, "the stylesheet requests no weight at all"
+    assert requested <= allowed, f"weight not in the settings: {sorted(requested - allowed)}"
     # Yalnız ayardaki iki aile adı kullanılıyor.
     families = set(re.findall(r'font-family:\s*"([^"]+)"', text))
     assert families == {str(settings.get(font_cfg, "sans")), str(settings.get(font_cfg, "mono"))}

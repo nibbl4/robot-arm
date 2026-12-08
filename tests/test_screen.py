@@ -190,7 +190,7 @@ def test_summary_produced_when_scan_fails() -> None:
     assert not summary.completed
     assert summary.reason == REASON_NO_DETECTION
     assert summary.found_holes == 0
-    assert summary.mean_error_mm is None, "olculmemis ile sifir karismamali"
+    assert summary.mean_error_mm is None, "unmeasured and zero must not be confused"
 
 
 def test_identity_ambiguity_shown() -> None:
@@ -242,13 +242,13 @@ def test_summary_independent_of_true_position() -> None:
                 imported.add(node.module)
 
         leaks = {name for name in imported if name.split(".")[0] == "sim"}
-        assert not leaks, f"{path.name} simulasyona bagimli: {sorted(leaks)}"
+        assert not leaks, f"{path.name} depends on the simulation: {sorted(leaks)}"
 
 
 def test_summary_has_no_total_error_field() -> None:
     """Özet nesnesinde gerçeğe karşı ölçülen bir alan bulunmamalı."""
     fields = set(summary_module.OperatorSummary.__dataclass_fields__)
-    assert not {name for name in fields if "toplam" in name or "gercek" in name}
+    assert not {name for name in fields if "total" in name or "actual" in name}
 
 
 def test_drawing_layer_knows_no_skills() -> None:
@@ -266,7 +266,7 @@ def test_drawing_layer_knows_no_skills() -> None:
             module_name = node.names[0].name
         if module_name:
             assert module_name.split(".")[0] != "skill", (
-                f"vision/drawing.py yetenek'e bagimli: {module_name}"
+                f"vision/drawing.py depends on skills: {module_name}"
             )
 
 
@@ -308,7 +308,7 @@ def test_drawing_keeps_source_frame(drawing_cfg, intrinsics_of) -> None:
         [drawing.Mark((0.55, 0.0, 0.3), "screw_0", drawing.CLASS_TARGET)],
         drawing_cfg,
     )
-    assert np.array_equal(frame, duplicate), "kaynak kare degistirildi"
+    assert np.array_equal(frame, duplicate), "the source frame was modified"
 
 
 def test_mark_is_drawn_on_frame(drawing_cfg, intrinsics_of) -> None:
@@ -320,7 +320,7 @@ def test_mark_is_drawn_on_frame(drawing_cfg, intrinsics_of) -> None:
         [drawing.Mark((0.55, 0.0, 0.3), "screw_0", drawing.CLASS_TARGET)],
         drawing_cfg,
     )
-    assert drawn_image.any(), "hicbir sey cizilmedi"
+    assert drawn_image.any(), "nothing was drawn"
 
 
 def test_mark_outside_frame_does_not_crash(drawing_cfg, intrinsics_of) -> None:
@@ -331,8 +331,8 @@ def test_mark_outside_frame_does_not_crash(drawing_cfg, intrinsics_of) -> None:
         intrinsics_of,
         camera_pose,
         [
-            drawing.Mark((0.55, 0.0, 5.0), "kamera_arkasi", drawing.CLASS_TARGET),
-            drawing.Mark((0.55, 0.0, 0.3), "gorunur", drawing.CLASS_TARGET),
+            drawing.Mark((0.55, 0.0, 5.0), "behind_camera", drawing.CLASS_TARGET),
+            drawing.Mark((0.55, 0.0, 0.3), "visible", drawing.CLASS_TARGET),
         ],
         drawing_cfg,
     )
@@ -371,12 +371,16 @@ def test_overlapping_labels_separate(drawing_cfg, intrinsics_of) -> None:
             drawing.Mark((0.5505, 0.0, 0.3), "screw_1_1", drawing.CLASS_TARGET),
         ]
     )
-    assert pair > single, "cakisan etiketler ayrismadi"
+    assert pair > single, "overlapping labels were not separated"
 
 
 def test_panel_lines_drawn(drawing_cfg) -> None:
     panel = drawing.draw_panel(
-        480, [("bulunan delik", "6"), ("", ""), ("!kimlik belirsiz", "var")], drawing_cfg, "plate"
+        480, [("holes found", "6"), ("", ""), ((
+            "!ambiguous identity"
+        ), (
+            "present"
+        ))], drawing_cfg, "plate"
     )
     assert panel.shape[0] == 480
     assert panel.shape[1] == int(settings.get(drawing_cfg, "panel_width_px"))
@@ -415,20 +419,20 @@ def test_panel_save_produces_working_screen(tmp_path) -> None:
 
     from app import panel as panel_tool
 
-    path = tmp_path / "ekran.png"
+    path = tmp_path / "screen.png"
     exit_code = panel_tool.main(["--rounds", "1", "--unchecked", "--save", str(path)])
     assert exit_code == 0
-    assert path.is_file(), "ekran dosyasi yazilmadi"
+    assert path.is_file(), "the screen file was not written"
 
     image = cv2.imread(str(path))
-    assert image is not None, "yazilan dosya okunamadi"
+    assert image is not None, "the written file could not be read"
 
     cell_cfg = settings.load("cell.yaml")
     expected_width = (
         int(settings.get(cell_cfg, "camera.resolution.width"))
         + int(settings.get(cell_cfg, "operator.panel_width_px"))
     )
-    assert image.shape[1] == expected_width, "goruntu + panel genisligi tutmuyor"
+    assert image.shape[1] == expected_width, "image + panel width does not add up"
     # Panel satır sayısına göre BÜYÜYEBİLİR (vision/drawing.py); görüntü
     # yüksekliğinin altına ise asla inmez.
     assert image.shape[0] >= int(settings.get(cell_cfg, "camera.resolution.height"))
@@ -444,7 +448,7 @@ def test_screen_module_is_not_a_script() -> None:
 
     assert not hasattr(screen_module, "main")
     source = (_REPO_ROOT / "app" / "screen.py").read_text(encoding="utf-8")
-    assert "import cv2" not in source, "cizim modulu pencere acmamali"
+    assert "import cv2" not in source, "the drawing module must not open a window"
     assert "__main__" not in source
 
 
@@ -484,8 +488,8 @@ def test_polygon_drawn_on_frame(drawing_cfg, intrinsics_of) -> None:
         polygons=(polygon,),
     )
 
-    assert drawn_image.any(), "cokgen hic cizilmemis"
-    assert np.array_equal(frame, duplicate), "kaynak kare yerinde degistirilmis"
+    assert drawn_image.any(), "the polygon was not drawn at all"
+    assert np.array_equal(frame, duplicate), "the source frame was modified in place"
 
 
 def test_polygon_skipped_if_any_corner_drops(drawing_cfg, intrinsics_of) -> None:
@@ -509,7 +513,7 @@ def test_polygon_skipped_if_any_corner_drops(drawing_cfg, intrinsics_of) -> None
         polygons=(missing,),
     )
 
-    assert not drawn_image.any(), "eksik kosesi olan cokgen yine de cizilmis"
+    assert not drawn_image.any(), "a polygon with a missing corner was drawn anyway"
 
 
 def test_preview_class_colors_in_config(drawing_cfg) -> None:
@@ -546,7 +550,7 @@ class _FakeGuard:
         checked: int = 40,
         rejected_count: int = 0,
         tightest_m: float = 0.0085,
-        pair: str = "uc_vs_plaka",
+        pair: str = "tip_vs_plate",
     ) -> None:
         self.checked_moves = checked
         self.rejected_moves = rejected_count
@@ -571,7 +575,7 @@ def test_uninstalled_guard_shows_warning_line() -> None:
     """
     summary = summary_module.summarize(_round(), guard_module.summary(None))
     lines = screen_module.panel_lines(summary, _scan(), 1, 5)
-    assert ("!carpisma korumasi", "KURULU DEGIL") in lines
+    assert ("!collision guard", "NOT SET UP") in lines
 
 
 def test_unreported_guard_shows_no_line() -> None:
@@ -584,7 +588,7 @@ def test_unreported_guard_shows_no_line() -> None:
     summary = summary_module.summarize(_round())
     assert summary.guard is None
     labels = _labels(screen_module.panel_lines(summary, _scan(), 1, 5))
-    assert not [name for name in labels if "koruma" in name]
+    assert not [name for name in labels if "guard" in name]
 
 
 def test_installed_guard_shows_counter_and_tightest_clearance() -> None:
@@ -595,20 +599,20 @@ def test_installed_guard_shows_counter_and_tightest_clearance() -> None:
     en dar boşluktur.
     """
     lines = screen_module.panel_lines(_summary_guard(), _scan(), 1, 5)
-    assert ("koruma (seans)", "40 denetlendi") in lines
-    assert ("  en dar bosluk", "8.5 mm · uc_vs_plaka") in lines
+    assert ("guard (session)", "40 checked") in lines
+    assert ("  closest clearance", "8.5 mm · tip_vs_plate") in lines
 
 
 def test_guard_rejection_shows_warning_line() -> None:
     """Reddedilen hareket sıfırdan büyükse UYARI (başında '!')."""
     lines = screen_module.panel_lines(_summary_guard(rejected_count=3), _scan(), 1, 5)
-    assert ("!koruma reddetti", "3") in lines
+    assert ("!guard rejected", "3") in lines
 
 
 def test_no_rejection_no_line() -> None:
     """Sıfır redde satır ayırmak paneli gürültüye boğar."""
     labels = _labels(screen_module.panel_lines(_summary_guard(), _scan(), 1, 5))
-    assert "!koruma reddetti" not in labels
+    assert "!guard rejected" not in labels
 
 
 def test_no_measurement_tightest_clearance_none() -> None:
@@ -623,7 +627,7 @@ def test_no_measurement_tightest_clearance_none() -> None:
             summary_module.summarize(_round(), report), _scan(), 1, 5
         )
     )
-    assert "  en dar bosluk" not in labels
+    assert "  closest clearance" not in labels
 
 
 def test_guard_summary_fields_match_log_line() -> None:
@@ -639,8 +643,8 @@ def test_guard_summary_fields_match_log_line() -> None:
     log_fields = set(re.findall(r"(\w+)=report\.", body))
     summary_fields = set(guard_module.GuardSummary.__dataclass_fields__) - {"installed"}
     assert log_fields == summary_fields, (
-        f"ekran ile log ayrismis: yalniz logda={sorted(log_fields - summary_fields)} "
-        f"yalniz ozette={sorted(summary_fields - log_fields)}"
+        f"screen and log differ: only in log={sorted(log_fields - summary_fields)} only in "
+        f"summary={sorted(summary_fields - log_fields)}"
     )
 
 
@@ -704,7 +708,7 @@ def test_reason_order_is_deterministic() -> None:
 def test_names_of_missing_holes_printed() -> None:
     """Sayı tek başına "hangi delik" sorusunu cevaplamıyordu."""
     lines = screen_module.panel_lines(_multi_reason_summary(), _scan(), 1, 5)
-    assert ("!bulunamayan delik", "2") in lines
+    assert ("!hole not found", "2") in lines
     assert ("  screw_4", "") in lines
     assert ("  screw_5", "") in lines
 
@@ -731,14 +735,14 @@ def test_worst_case_hides_no_line(drawing_cfg, monkeypatch) -> None:
     drawing.draw_panel(
         drawing.needed_height(lines, drawing_cfg), lines, drawing_cfg
     )
-    assert not [m for m in written_items if "gizlendi" in m], (
-        f"panel satir gizledi: {[m for m in written_items if 'gizlendi' in m]}"
+    assert not [m for m in written_items if "hidden" in m], (
+        f"the panel hid rows: {[m for m in written_items if 'hidden' in m]}"
     )
     # Negatif kontrol: panel KASITLI olarak kısılırsa uyarı ÇIKMALI --
     # yoksa test, gizlemenin hiç olmadığı bir dünyada da yeşil kalırdı.
     written_items.clear()
     drawing.draw_panel(120, lines, drawing_cfg)
-    assert [m for m in written_items if "gizlendi" in m], "gizleme uyarisi hic calismiyor"
+    assert [m for m in written_items if "hidden" in m], "the hidden-rows warning never fires"
 
 
 # --- tanı: "kameranın gördüğü" çevrim ekranına geldi ---------------------
@@ -798,10 +802,10 @@ def test_diagnostics_lines_on_screen() -> None:
     lines = screen_module.panel_lines(
         summary_module.summarize(_round(scan=_scan(diagnostics=_FakeDiagnostics()))), _scan(), 1, 5
     )
-    assert ("kameranin gordugu", "") in lines
-    assert ("  yuzey parlakligi", "174") in lines
-    assert ("  doygunluk", "%1.2") in lines
-    assert ("  olcek", "0.542 mm/piksel") in lines
+    assert ("what the camera sees", "") in lines
+    assert ("  surface brightness", "174") in lines
+    assert ("  saturation", "1.2%") in lines
+    assert ("  scale", "0.542 mm/px") in lines
 
 
 def test_cv2_can_print_turkish() -> None:
@@ -856,9 +860,9 @@ def test_screen_labels_use_characters_cv2_can_print() -> None:
         guard_module.summary(_FakeGuard(rejected_count=2)),
     )
     for label, value in screen_module.panel_lines(crowded, _scan(), 1, 5):
-        for text, where_found in ((label, "etiket"), (value, "value")):
+        for text, where_found in ((label, "label"), (value, "value")):
             leaks = {k for k in text if not k.isascii()} - allowed_non_ascii
-            assert not leaks, f"beklenmedik karakter ({where_found}): {sorted(leaks)}"
+            assert not leaks, f"unexpected character ({where_found}): {sorted(leaks)}"
 
 
 def test_filtering_funnel_order_fixed() -> None:
@@ -882,7 +886,7 @@ def test_no_hole_search_no_filtering_line() -> None:
     )
     assert summary.hole_filtering == ()
     labels = _labels(screen_module.panel_lines(summary, _scan(), 1, 5))
-    assert "delik elemesi" not in labels
+    assert "hole filtering" not in labels
 
 
 def test_summary_does_not_know_vision_layer() -> None:
@@ -900,4 +904,4 @@ def test_summary_does_not_know_vision_layer() -> None:
         elif isinstance(node, ast.ImportFrom) and node.module:
             names = [node.module]
         for name in names:
-            assert name.split(".")[0] != "vision", f"ozet.py vision'a bagimli: {name}"
+            assert name.split(".")[0] != "vision", f"summary.py depends on vision: {name}"

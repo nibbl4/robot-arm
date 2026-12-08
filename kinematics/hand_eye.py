@@ -61,11 +61,11 @@ def solve(
     """
     if len(bracket_poses_in_base) != len(board_poses_in_camera):
         raise HandEyeError(
-            f"poz sayilari uyusmuyor: {len(bracket_poses_in_base)} braket, "
-            f"{len(board_poses_in_camera)} tahta"
+            f"pose counts differ: {len(bracket_poses_in_base)} bracket, "
+            f"{len(board_poses_in_camera)} board"
         )
     if len(bracket_poses_in_base) < 3:
-        raise HandEyeError(f"en az 3 poz gerekir, {len(bracket_poses_in_base)} verildi")
+        raise HandEyeError(f"at least 3 poses are needed, got {len(bracket_poses_in_base)}")
 
     bracket = [_matris(pose) for pose in bracket_poses_in_base]
     board = [_matris(pose) for pose in board_poses_in_camera]
@@ -85,7 +85,7 @@ def solve(
 
     if len(motions) < 2:
         raise HandEyeError(
-            "yeterli donme cesitliligi yok: pozlar birbirine fazla benziyor"
+            "not enough rotation variety: the poses are too similar"
         )
 
     rotation_matrix = _solve_rotation(motions)
@@ -122,7 +122,7 @@ def _solve_rotation(motions: Sequence[tuple[np.ndarray, np.ndarray]]) -> np.ndar
     scale = 2.0 * solution / math.sqrt(1.0 + float(np.dot(solution, solution)))
     frame = float(np.dot(scale, scale))
     if frame > 4.0:
-        raise HandEyeError("donme cozumu gecersiz; veri tutarsiz")
+        raise HandEyeError("the rotation solution is invalid; the data are inconsistent")
 
     return (
         (1.0 - frame / 2.0) * np.eye(3)

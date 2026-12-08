@@ -47,7 +47,7 @@ def main(argv: list[str] | None = None) -> int:
     application = QApplication(list(argv) if argv is not None else sys.argv)
     window_obj = TeachingWindow(robot_cfg, cell_cfg, vision_cfg)
     window_obj.show()
-    log.event(_logger, "ogretme_arayuzu_acildi")
+    log.event(_logger, "teaching_ui_opened")
     return int(application.exec())
 
 

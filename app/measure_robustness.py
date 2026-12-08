@@ -40,7 +40,7 @@ from driver.camera import Frame  # noqa: E402
 from vision import degradation as degradation_module  # noqa: E402
 from vision.detector import KIND_HOLE  # noqa: E402
 
-_logger = logging.getLogger("app.dayaniklilik")
+_logger = logging.getLogger("app.robustness")
 
 
 @dataclass
@@ -216,7 +216,7 @@ def _sweep_degradation(
         )
         lines.append((level, reason))
         log.event(
-            _logger, "dayaniklilik_seviyesi", degradation=name, severity=float(severity),
+            _logger, "robustness_level", degradation=name, severity=float(severity),
             found_ratio=round(level.found_ratio, 3),
             missed=level.missed, false_detections=level.false_detections,
             mean_error_mm=round(level.mean_error_mm, 3),
@@ -231,8 +231,12 @@ def _sweep_degradation(
 
 def _write_table(name: str, lines: list[tuple[LevelResult, str]]) -> None:
     print(f"\n### {name}")
-    print(f"{'severity':>8} {'found':>8} {'missed':>10} {'wrong':>7} "
-          f"{'ort_mm':>8} {'worst_mm':>11}  kopma")
+    print(
+        (
+            f"{'severity':>8} {'found':>8} {'missed':>10} {'wrong':>7} {'mean_mm':>8} "
+            f"{'worst_mm':>11}  breakdown"
+        )
+    )
     for level, reason in lines:
         print(
             f"{level.severity:8.2f} {level.found_ratio:7.0%} "
@@ -242,9 +246,9 @@ def _write_table(name: str, lines: list[tuple[LevelResult, str]]) -> None:
         )
     breaking = [s for s, reason in lines if reason]
     if breaking:
-        print(f"  -> KOPMA {breaking[0].severity:g} seviyesinde")
+        print(f"  -> BREAKS at level {breaking[0].severity:g}")
     else:
-        print(f"  -> denenen en yuksek seviyede ({lines[-1][0].severity:g}) KOPMADI")
+        print(f"  -> did not break at the highest level tried ({lines[-1][0].severity:g})")
 
 
 def main(argv: Optional[list[str]] = None) -> int:
@@ -263,7 +267,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     camera.connect()
     part_scene = factory.make_part_scene(cell_cfg, arm)
     if part_scene is None:
-        log.error(_logger, "olcum_yapilamaz", reason="gercek_konum_bilinmiyor")
+        log.error(_logger, "measurement_not_possible", reason="true_position_unknown")
         return 1
 
     part_cfg = settings.load(settings.get(cell_cfg, "cell.part.definition_file"))
@@ -290,16 +294,16 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     try:
         if not _go_to_scan_pose(arm, robot_cfg, cell_cfg):
-            log.error(_logger, "tarama_pozuna_gidilemedi")
+            log.error(_logger, "scan_pose_not_reached")
             return 1
         log.event(
-            _logger, "dayaniklilik_basladi",
+            _logger, "robustness_started",
             degradation=len(chosen), round_no=setting["round_count"],
         )
         summary = {}
         for name in chosen:
             if name not in degradations:
-                log.error(_logger, "bilinmeyen_bozunum", degradation=name)
+                log.error(_logger, "unknown_degradation", degradation=name)
                 return 1
             lines = _sweep_degradation(
                 name, list(settings.get(degradations, name)), cell, setting
@@ -309,7 +313,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             summary[name] = breaking[0].severity if breaking else None
     except DriverError as error_of:
         log.error(
-            _logger, "dayaniklilik_kesildi",
+            _logger, "robustness_interrupted",
             reason=type(error_of).__name__, message=str(error_of),
         )
         return 1
@@ -319,7 +323,7 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     log.event(
         _logger,
-        "dayaniklilik_bitti",
+        "robustness_done",
         **{
             name: ("did_not_break" if severity is None else severity)
             for name, severity in summary.items()
@@ -343,11 +347,11 @@ def _go_to_scan_pose(arm, robot_cfg: dict, cell_cfg: dict) -> bool:
 
 def _read_options(argv: Optional[list[str]]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Dedektörün sentetik bozunumlar altında kopma noktalarını ölçer"
+        description="Measure where the detector breaks under synthetic degradations"
     )
     parser.add_argument(
         "--degradation", nargs="+",
-        help="yalnız bu bozunumlar süpürülür (varsayılan: hepsi)",
+        help="sweep only these degradations (default: all)",
     )
     return parser.parse_args(argv)
 

@@ -128,7 +128,7 @@ def test_round_trip_gives_same_point(scene_and_camera) -> None:
         back_pose = projection.project_to_plane(intrinsics, camera_pose_in_world, pixel, plane_z)
         error_m = math.dist(actual, back_pose)
         assert error_m < _ROUND_TRIP_THRESHOLD_M, (
-            f"{hole.name}: gidis-donus sapmasi {error_m * 1000:.6f} mm"
+            f"{hole.name}: round-trip error {error_m * 1000:.6f} mm"
         )
 
 
@@ -243,7 +243,7 @@ def test_holes_appear_where_model_says(scan_scene) -> None:
         intrinsics, camera_pose_in_world, part_scene.top_surface_height_m()
     )
     empty_holes = part_scene.empty_holes()
-    assert empty_holes, "ayar dosyasinda hic bos delik yok; test anlamsiz"
+    assert empty_holes, "the settings have no empty hole; the test is meaningless"
 
     for hole in empty_holes:
         expected = projection.project_to_pixel(
@@ -252,8 +252,7 @@ def test_holes_appear_where_model_says(scan_scene) -> None:
         found = _dark_blob_center(gray, expected, (hole.diameter_m / 2.0) / scale_m)
         error_px = math.dist(expected, found)
         assert error_px <= _RENDER_THRESHOLD_PX, (
-            f"{hole.name}: model {expected}, goruntu {found}, "
-            f"sapma {error_px:.2f} piksel"
+            f"{hole.name}: model {expected}, image {found}, error {error_px:.2f} px"
         )
 
 
@@ -299,8 +298,8 @@ def test_true_part_pose_visible_in_image(scene_and_camera) -> None:
         u, v = projection.project_to_pixel(
             intrinsics, camera_pose_in_world, hole.center_pose_in_world.position_m
         )
-        assert 0 <= u < intrinsics.width, f"{hole.name} goruntu disinda (u={u:.1f})"
-        assert 0 <= v < intrinsics.height, f"{hole.name} goruntu disinda (v={v:.1f})"
+        assert 0 <= u < intrinsics.width, f"{hole.name} outside the image (u={u:.1f})"
+        assert 0 <= v < intrinsics.height, f"{hole.name} outside the image (v={v:.1f})"
 
 
 def _dark_blob_center(
@@ -327,7 +326,7 @@ def _dark_blob_center(
     threshold_value = (float(window_obj.min()) + float(window_obj.max())) / 2.0
     mask = (window_obj < threshold_value).astype(np.float64)
     if mask.sum() <= 0:
-        raise AssertionError("pencerede koyu piksel yok; delik goruntude bulunamadi")
+        raise AssertionError("no dark pixel in the window; the hole was not found in the image")
 
     v_grid, u_grid = np.mgrid[v_first:v_last, u_first:u_last]
     return (
@@ -402,7 +401,7 @@ def test_distortion_really_shifts_ray() -> None:
         projection.pixel_ray(ideal, (639.0, 479.0)),
         projection.pixel_ray(distorted, (639.0, 479.0)),
     )
-    assert 0.040 < corner_difference < 0.055, f"kose sapmasi {corner_difference * 1000:.1f} mrad"
+    assert 0.040 < corner_difference < 0.055, f"corner error {corner_difference * 1000:.1f} mrad"
 
 
 def test_distorted_round_trip_gives_same_point() -> None:
@@ -423,5 +422,5 @@ def test_distorted_round_trip_gives_same_point() -> None:
             worst = max(worst, math.dist((u, v), back_pose))
 
     assert worst < _DISTORTED_ROUND_TRIP_THRESHOLD_PX, (
-        f"en kotu gidis-donus {worst:.5f} piksel"
+        f"worst round trip {worst:.5f} px"
     )

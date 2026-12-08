@@ -63,7 +63,7 @@ def main() -> int:
 
     log.event(
         _logger,
-        "demo_basladi",
+        "demo_started",
         pose_count=len(settings.get(cell_cfg, "demo.poses")),
         camera_mode=settings.get(cell_cfg, "camera.mode"),
     )
@@ -75,14 +75,16 @@ def main() -> int:
             if not _wait(arm, camera, wait_s, window_name, exit_codes):
                 break
     except DriverError as error_of:
-        log.error(_logger, "demo_kesildi", reason=type(error_of).__name__, message=str(error_of))
+        log.error(_logger, (
+            "demo_interrupted"
+        ), reason=type(error_of).__name__, message=str(error_of))
         return 1
     finally:
         camera.disconnect()
         arm.disconnect()
         cv2.destroyAllWindows()
 
-    log.event(_logger, "demo_bitti")
+    log.event(_logger, "demo_done")
     return 0
 
 
@@ -100,7 +102,7 @@ def _go_to_pose(
     """
     name = str(settings.get(pose_cfg, "name"))
     kind = str(settings.get(pose_cfg, "kind"))
-    log.event(_logger, "poz_basladi", order=order, name=name, kind=kind)
+    log.event(_logger, "pose_started", order=order, name=name, kind=kind)
 
     if kind == _KIND_JOINT:
         arm.move_joints(settings.get(pose_cfg, "joint_angles_rad"))
@@ -113,7 +115,7 @@ def _go_to_pose(
         else:
             arm.move_linear(target_pose_in_robot_base)
     else:
-        raise DriverError(f"bilinmeyen demo poz tipi: {kind}")
+        raise DriverError(f"unknown demo pose type: {kind}")
 
     start_s = arm.get_state().timestamp_s
     while not arm.is_done():
@@ -126,13 +128,13 @@ def _go_to_pose(
         "order": order,
         "name": name,
         "status": state.state.value,
-        "sure_s": state.timestamp_s - start_s,
+        "duration_s": state.timestamp_s - start_s,
         "tip_position_in_robot_base_m": state.tip_pose_in_robot_base.position_m,
     }
     if state.state is StatusCode.READY:
-        log.event(_logger, "poz_bitti", **measurement)
+        log.event(_logger, "pose_done", **measurement)
     else:
-        log.warning(_logger, "poz_basarisiz", **measurement)
+        log.warning(_logger, "pose_failed", **measurement)
     return True
 
 
@@ -158,7 +160,7 @@ def _show_frame(camera: Camera, window_name: str, exit_codes: set[int]) -> bool:
     # waitKey olmadan pencere çizilmez; 1 ms bekleme olay döngüsünü çevirir.
     button = cv2.waitKey(1) & 0xFF
     if button in exit_codes:
-        log.event(_logger, "kullanici_cikisi", button=button)
+        log.event(_logger, "quit_by_user", button=button)
         return False
     return True
 

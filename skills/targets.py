@@ -79,7 +79,7 @@ def select(pose_fit: Fit, model: PartModel, vision_cfg: dict[str, Any]) -> Targe
     if not pose_fit.valid or pose_fit.part_pose_in_world is None:
         return TargetList((), (), False, pose_fit.reason)
     if pose_fit.ambiguous:
-        log.warning(_logger, "hedef_uretilmedi", reason="ambiguous_fit")
+        log.warning(_logger, "no_target_produced", reason="ambiguous_fit")
         return TargetList((), (), False, "ambiguous_fit")
 
     min_confidence = float(settings.get(vision_cfg, "detector.hole.min_confidence"))
@@ -132,7 +132,7 @@ def select(pose_fit: Fit, model: PartModel, vision_cfg: dict[str, Any]) -> Targe
 
     log.event(
         _logger,
-        "hedefler_secildi",
+        "targets_selected",
         target=len(targets),
         skipped=len(skipped_items),
         reasons=sorted({skipped.reason for skipped in skipped_items}),
@@ -158,4 +158,4 @@ def _order_key(target: Target, area: str):
         return target.model_name
     if area == "position":
         return (target.pose_in_world.position_m[0], target.pose_in_world.position_m[1])
-    raise ValueError(f"bilinmeyen siralama alani: {area}")
+    raise ValueError(f"unknown sort field: {area}")

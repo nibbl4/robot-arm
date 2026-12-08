@@ -64,20 +64,20 @@ from ui.teaching_page import TeachingPage
 from ui.teaching_window import FrameView
 
 _SCENARIO_LABELS = {
-    "intact": "Sağlam parça",
-    "screw_not_drilled": "Açılmamış vida deliği",
-    "shift_0.5mm": "Delik 0,5 mm kaymış",
-    "shift_1mm": "Delik 1 mm kaymış",
-    "shift_2mm": "Delik 2 mm kaymış",
-    "shift_4mm": "Delik 4 mm kaymış",
-    "diameter_x1.10": "Delik %10 büyük",
-    "diameter_x1.25": "Delik %25 büyük",
-    "diameter_x1.50": "Delik %50 büyük",
-    "pin_missing": "Pim takılı değil",
-    "screw_filled": "Vida deliği dolu",
+    "intact": "Good part",
+    "screw_not_drilled": "Screw hole not drilled",
+    "shift_0.5mm": "Hole shifted 0.5 mm",
+    "shift_1mm": "Hole shifted 1 mm",
+    "shift_2mm": "Hole shifted 2 mm",
+    "shift_4mm": "Hole shifted 4 mm",
+    "diameter_x1.10": "Hole 10% larger",
+    "diameter_x1.25": "Hole 25% larger",
+    "diameter_x1.50": "Hole 50% larger",
+    "pin_missing": "Pin missing",
+    "screw_filled": "Screw hole filled",
 }
 
-_COLUMNS = ("No", "Delik", "Tip", "Sapma mm", "Çap mm", "Sonuç")
+_COLUMNS = ("No", "Hole", "Type", "Error mm", "Dia. mm", "Result")
 _NUMERIC_COLUMNS = (3, 4)  # sağa dayalı: rakamlar alt alta hizalı kalsın
 
 
@@ -203,32 +203,32 @@ class InspectionWindow(QWidget):
 
         # --- parçalar ---------------------------------------------------
         self._frame_view = FrameView(settings.get(cell_cfg, "operator.teaching.colors"))
-        self._frame_view.setAccessibleName("Kameranın gördüğü kare, delikler hükmüne göre işaretli")
+        self._frame_view.setAccessibleName("Camera frame with each hole marked by its verdict")
         self._frame_view.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
 
         self._verdict = QLabel("—")
         self._verdict.setObjectName("verdictBadge")
-        self._verdict.setAccessibleName("Parçanın hükmü")
+        self._verdict.setAccessibleName("Part verdict")
         self._verdict.setAlignment(Qt.AlignCenter)
         self._verdict.setMinimumWidth(108)
         self._verdict.setProperty("tone", "idle")
         self._description = QLabel()
         self._description.setObjectName("description")
         self._description.setWordWrap(True)
-        self._description.setAccessibleName("Hükmün açıklaması")
+        self._description.setAccessibleName("Verdict explanation")
 
         self._table = self._build_table()
         self._defects = DefectList()
-        self._defects.setAccessibleName("Kusurlu delikler")
+        self._defects.setAccessibleName("Defective holes")
         self._metric_values: list[QLabel] = []
         self._metric_labels: list[QLabel] = []
 
         self._scenario = QComboBox()
         self._scenario.setObjectName("simSelector")
-        self._scenario.setAccessibleName("Simülasyon parçası")
-        self._scenario.setToolTip("Yalnız simülasyonda: kameranın önüne hangi parçanın geleceği")
+        self._scenario.setAccessibleName("Simulated part")
+        self._scenario.setToolTip("Simulation only: which part appears in front of the camera")
         self._scenario.setFixedHeight(self._touch_px)
-        self._scenario_label = QLabel("Simülasyondaki parça")
+        self._scenario_label = QLabel("Simulated part")
         self._scenario_label.setObjectName("simLabel")
         self._scenario.hide()
         self._scenario_label.hide()
@@ -236,12 +236,12 @@ class InspectionWindow(QWidget):
         # Denetlenecek parça tarifi (config/parts). Simülasyonda masadaki plaka
         # bundan BAĞIMSIZDIR (`hucre.parca`): tarif "neye bakıyoruz", plaka
         # "önümüzde ne var".
-        self._recipe_label = QLabel("Parça tarifi")
+        self._recipe_label = QLabel("Part recipe")
         self._recipe_label.setObjectName("simLabel")
         self._recipe_picker = QComboBox()
         self._recipe_picker.setObjectName("simSelector")
-        self._recipe_picker.setAccessibleName("Denetlenecek parça tarifi")
-        self._recipe_picker.setToolTip("Denetimde kullanılacak parça tarifi (config/parts)")
+        self._recipe_picker.setAccessibleName("Part recipe to inspect")
+        self._recipe_picker.setToolTip("Part recipe used for inspection (config/parts)")
         self._recipe_picker.setFixedHeight(self._touch_px)
         self._recipe_picker.setMinimumWidth(190)
         self._recipe_path = str(settings.get(cell_cfg, "cell.part.definition_file"))
@@ -256,31 +256,31 @@ class InspectionWindow(QWidget):
         self._owner = "inspection"  # kol ve kamerayı şu an hangi sayfa tutuyor
         self._teaching: Optional[TeachingPage] = None
 
-        self._inspect_button = QPushButton("Denetle")
+        self._inspect_button = QPushButton("Inspect")
         self._inspect_button.setObjectName("primaryKey")
-        self._inspect_button.setAccessibleName("Parçayı denetle")
-        self._inspect_button.setToolTip("Parçaya bak ve hükmü göster (Enter)")
+        self._inspect_button.setAccessibleName("Inspect the part")
+        self._inspect_button.setToolTip("Look at the part and show the verdict (Enter)")
         self._inspect_button.setEnabled(False)
         self._inspect_button.setFixedHeight(dimension("button_px"))
         self._inspect_button.setMinimumWidth(180)
         self._inspect_button.clicked.connect(self._inspect_requested)
 
-        self._reset_button = QPushButton("Sayaçları sıfırla")
+        self._reset_button = QPushButton("Reset counters")
         self._reset_button.setObjectName("key")
-        self._reset_button.setAccessibleName("Oturum sayaçlarını sıfırla")
+        self._reset_button.setAccessibleName("Reset session counters")
         self._reset_button.setFixedHeight(dimension("button_px"))
         self._reset_button.clicked.connect(self._reset_counters)
 
         self._counter_values: list[tuple[QLabel, QLabel]] = []
         self._counter_label = QLabel()  # erişilebilirlik ve test için düz metin özeti
         self._counter_label.hide()
-        self._counter_label.setAccessibleName("Oturum sayaçları")
+        self._counter_label.setAccessibleName("Session counters")
 
         # --- sayfalar ve gezinti ---------------------------------------
         page_names = [str(a) for a in settings.get(hmi_cfg, "pages")]
         if "inspection" not in page_names:
             raise ValueError(
-                "operator.hmi.pages 'inspection' icermiyor: bu pencerenin asil sayfasi"
+                "operator.hmi.pages does not include 'inspection', the main page of this window"
             )
         builders = {
             "inspection": lambda: self._build_inspection_page(inspection_cfg),
@@ -291,7 +291,7 @@ class InspectionWindow(QWidget):
         }
         unknown = [a for a in page_names if a not in builders]
         if unknown:
-            raise ValueError(f"tanimsiz sayfa(lar): {unknown}; bilinenler: {sorted(builders)}")
+            raise ValueError(f"unknown page(s): {unknown}; known: {sorted(builders)}")
 
         self._stack = PageStack()
         self._nav = BottomNav(hmi_cfg)
@@ -426,8 +426,8 @@ class InspectionWindow(QWidget):
             self._top_bar.mode_label.setText(self._mode_teaching)
             self._show_machine(inspection_view.machine_status("teaching"))
             self._show_message(
-                "Parça tanıtma: kol ve kamera bu sekmede kullanılıyor. "
-                "Denetime dönünce bağlantı yeniden kurulur."
+                "Part teaching: this tab is using the arm and camera. The connection is set up "
+                "again when you return to inspection."
             )
             self._camera_lamp.set_color(self._r["lamp_off"])
             self._refresh_button()
@@ -478,7 +478,7 @@ class InspectionWindow(QWidget):
         self._requested_recipe = path
         self._recipe_pending = True
         self._busy = True
-        self._show_message("Parça tarifi değiştiriliyor…")
+        self._show_message("Switching part recipe…")
         self._refresh_button()
         self._worker.change_recipe(path)
 
@@ -487,14 +487,14 @@ class InspectionWindow(QWidget):
         self._recipe_pending = False
         self._active_recipe = self._recipe_path = self._requested_recipe
         self._show_message(
-            f"Denetim tarifi: {name} ({hole_quantity} delik). Parçayı koyup Denetle'ye basın."
+            f"Inspection recipe: {name} ({hole_quantity} holes). Place the part and press Inspect."
         )
         self._log_event(inspection_view.recipe_event(name, hole_quantity))
         self._refresh_button()
 
     def _build_inspection_page(self, inspection_cfg) -> Page:
         page = Page(
-            "inspection", "Denetim", "inspection", (self._reset_button, self._inspect_button)
+            "inspection", "Inspection", "inspection", (self._reset_button, self._inspect_button)
         )
         vertical = QVBoxLayout(page)
         vertical.setContentsMargins(0, 0, 0, 0)
@@ -531,8 +531,8 @@ class InspectionWindow(QWidget):
         h.setContentsMargins(self._spacing, self._spacing, self._spacing, self._spacing)
         h.setSpacing(self._spacing)
 
-        camera, key_value, self._camera_meta = self._panel("Kamera 1", camera=True)
-        self._camera_meta.setText("kol sabit")
+        camera, key_value, self._camera_meta = self._panel("Camera 1", camera=True)
+        self._camera_meta.setText("arm still")
         key_value.addWidget(self._frame_view, 1)
         h.addWidget(camera, 1)
 
@@ -542,7 +542,7 @@ class InspectionWindow(QWidget):
         # KALİTE SONUCU: küçük rozet + tek cümle, altında iki büyük ölçü değeri;
         # kusur varsa en altta numaralı satırlar. Büyük durum kelimesi bantta
         # zaten var, burada tekrarlanmaz.
-        quality, quality_value, self._quality_meta = self._panel("Kalite sonucu")
+        quality, quality_value, self._quality_meta = self._panel("Quality result")
         upper = QHBoxLayout()
         upper.setContentsMargins(12, 10, 12, 6)
         upper.setSpacing(12)
@@ -552,8 +552,8 @@ class InspectionWindow(QWidget):
         dimensions = QHBoxLayout()
         dimensions.setContentsMargins(12, 2, 12, 10)
         dimensions.setSpacing(28)
-        dimensions.addLayout(self._metric_block("En büyük sapma", "mm"))
-        dimensions.addLayout(self._metric_block("Kusurlu delik", "adet"))
+        dimensions.addLayout(self._metric_block("Largest error", "mm"))
+        dimensions.addLayout(self._metric_block("Defective holes", "pcs"))
         dimensions.addStretch(1)
         quality_value.addLayout(dimensions)
         quality_value.addWidget(self._defects)
@@ -566,10 +566,10 @@ class InspectionWindow(QWidget):
 
         # DELİKLER: kalan bütün yükseklik. Kusur paneli ayrı durmuyor, boş
         # kalıp yer yemesin diye kalite panelinin içine alındı.
-        hole, hole_value, self._hole_meta = self._panel("Delikler")
+        hole, hole_value, self._hole_meta = self._panel("Holes")
         self._table_empty = QLabel(
-            "Henüz denetim yok.\nParçayı kameranın önüne koyup Denetle'ye basın; "
-            "delikler burada listelenir."
+            "No inspection yet.\nPlace the part in front of the camera and press Inspect; the "
+            "holes are listed here."
         )
         self._table_empty.setObjectName("description")
         self._table_empty.setAlignment(Qt.AlignCenter)
@@ -639,7 +639,7 @@ class InspectionWindow(QWidget):
         t = QTableWidget(0, len(_COLUMNS))
         t.setObjectName("holeTable")
         t.setItemDelegate(_BackgroundDelegate(t))
-        t.setAccessibleName("Delik tablosu")
+        t.setAccessibleName("Hole table")
         # Başlık hizası hücrelerle aynı: sayı sütunları sağa dayalı.
         for j, name in enumerate(_COLUMNS):
             item = QTableWidgetItem(name)
@@ -681,7 +681,7 @@ class InspectionWindow(QWidget):
 
     def _connecting(self) -> None:
         self._show_machine(inspection_view.machine_status("connecting"))
-        self._show_message("Kamera ve kol bağlanıyor…")
+        self._show_message("Connecting camera and arm…")
         self._camera_lamp.set_color(self._r["lamp_off"])
         self._show_verdict(inspection_view.pending())
         self._show_metrics(None)
@@ -694,8 +694,9 @@ class InspectionWindow(QWidget):
         self._ready = True
         self._show_machine(inspection_view.machine_status("ready"))
         self._show_message(
-            f"Hazır, bağlantı {inspection_view.count(setup_s, 1)} s sürdü. "
-            "Parçayı kameranın önüne koyup Denetle'ye basın."
+            f"Ready; connecting took {inspection_view.count(setup_s, 1)} s. Place the part in "
+            "front of the camera and press "
+            "Inspect."
         )
         self._camera_lamp.set_color(self._r["good"])
         self._log_event(inspection_view.connection_event(setup_s))
@@ -717,9 +718,9 @@ class InspectionWindow(QWidget):
         self._show_metrics(packet)
         self._populate_table(inspection_view.hole_rows(packet))
         self._defects.populate(inspection_view.defect_rows(packet))
-        self._quality_meta.setText(f"denetim {inspection_view.count(packet.duration_s, 1)} s")
+        self._quality_meta.setText(f"inspection {inspection_view.count(packet.duration_s, 1)} s")
         self._show_counters()
-        self._show_message("Sonuç hazır. Sıradaki parçayı koyup Denetle'ye basın.")
+        self._show_message("Result ready. Place the next part and press Inspect.")
         self._log_event(inspection_view.event_row(packet))
         # Kusur listesi göründü/gizlendi ve tablo doldu: yerleşimi ŞİMDİ
         # yeniden hesapla, sonra satırları yeni yüksekliğe göre ayarla.
@@ -736,7 +737,7 @@ class InspectionWindow(QWidget):
             self._recipe_pending = False
             self._recipe_picker.setCurrentIndex(self._recipe_picker.findData(self._active_recipe))
         self._show_machine(inspection_view.machine_status("error"))
-        self._show_message(f"Hata: {message}", "bad")
+        self._show_message(f"Error: {message}", "bad")
         self._camera_lamp.set_color(self._r["bad"])
         self._log_event(inspection_view.error_event(message))
         self._refresh_button()
@@ -751,7 +752,7 @@ class InspectionWindow(QWidget):
             return
         self._busy = True
         self._show_machine(inspection_view.machine_status("inspecting"))
-        self._show_message("Denetleniyor…")
+        self._show_message("Inspecting…")
         self._refresh_button()
         self._worker.inspect(self._scenario.currentData() if self._scenario.count() else None)
 
@@ -818,7 +819,7 @@ class InspectionWindow(QWidget):
         self._table_empty.setVisible(not lines)
         self._table.setVisible(bool(lines))
         self._table.setRowCount(len(lines))
-        self._hole_meta.setText(f"{len(lines)} delik")
+        self._hole_meta.setText(f"{len(lines)} holes")
         for i, s in enumerate(lines):
             cells = (
                 (str(s.no), Qt.AlignLeft, True, "no"),
@@ -852,7 +853,7 @@ class InspectionWindow(QWidget):
 
     def _refresh_clock(self) -> None:
         self._clock_label.setText(time.strftime("%H:%M:%S"))
-        self._date_label.setText(time.strftime("%d.%m.%Y"))
+        self._date_label.setText(time.strftime("%Y-%m-%d"))
 
     def closeEvent(self, event) -> None:  # noqa: N802 — Qt adı
         """Kapanışta çocuk süreç düzgün kapatılır (kol/kamera bağlantısı açık kalmaz)."""

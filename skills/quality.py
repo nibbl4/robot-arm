@@ -78,11 +78,11 @@ class QualityVerdict:
     def summary(self) -> str:
         """Operatör için tek satır: 'KALDI: screw_1_2 not_drilled, pin_0_0 wrong_content'."""
         if self.verdict == VERDICT_PASS:
-            return "GECTI"
+            return "PASS"
         if self.verdict == VERDICT_RECHECK:
-            return f"TEKRAR BAK ({self.reason})"
+            return f"RECHECK ({self.reason})"
         pieces = ", ".join(f"{b.name} {b.finding}" for b in self.defects())
-        return f"KALDI: {pieces}"
+        return f"FAIL: {pieces}"
 
 
 def evaluate(
@@ -139,7 +139,7 @@ def evaluate(
         if detection.state() == STATE_FAULTY or detection.confidence < min_confidence:
             findings.append(
                 HoleFinding(hole.name, hole.kind, FINDING_UNCERTAIN, error_mm, diameter_mm,
-                             "tespit guvenilir degil")
+                             "detection is not reliable")
             )
             continue
 
@@ -147,7 +147,7 @@ def evaluate(
         if detection.state() != expected:
             findings.append(
                 HoleFinding(hole.name, hole.kind, FINDING_WRONG_CONTENT, error_mm, diameter_mm,
-                             f"beklenen {expected}, gorulen {detection.state()}")
+                             f"expected {expected}, saw {detection.state()}")
             )
             continue
 
@@ -173,14 +173,14 @@ def evaluate(
         if diameter_defective:
             findings.append(
                 HoleFinding(hole.name, hole.kind, FINDING_BAD_DIAMETER, error_mm, diameter_mm,
-                             f"cap sapmasi {diameter_ratio:.0%}")
+                             f"diameter error {diameter_ratio:.0%}")
             )
             continue
 
         if shift_m[hole.name] > max_shift_m:
             findings.append(
                 HoleFinding(hole.name, hole.kind, FINDING_SHIFTED, error_mm, diameter_mm,
-                             f"kayma {error_mm:.2f} mm")
+                             f"shift {error_mm:.2f} mm")
             )
             continue
 
@@ -213,10 +213,10 @@ def _missing_hole(
             if dist_value <= search_m:
                 return HoleFinding(
                     hole.name, hole.kind, FINDING_SHIFTED, dist_value * 1000.0, None,
-                    f"tarifteki yerinden {dist_value * 1000.0:.2f} mm uzakta",
+                    f"{dist_value * 1000.0:.2f} mm from its recipe position",
                 )
     return HoleFinding(hole.name, hole.kind, FINDING_NOT_DRILLED, None, None,
-                        "tarifteki yerde delik yok")
+                        "no hole at the recipe position")
 
 
 def _peer_diameter_mm(pose_fit: Fit, min_count: int) -> dict[tuple[float, str], float]:

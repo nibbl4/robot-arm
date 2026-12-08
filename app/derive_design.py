@@ -277,8 +277,9 @@ def joint_ranges(
 
     if unreachable_count:
         raise SystemExit(
-            f"HATA: {unreachable_count} nokta secilen dalda cozulemedi. "
-            "Uzuv uzunluklari ya da yerlesim tutarsiz."
+            f"ERROR: {unreachable_count} points could not be solved on the chosen branch. The "
+            "link lengths or the "
+            "placement are inconsistent."
         )
 
     # SÜRÜCÜNÜN PAYI GERİ ALINIR. config/robot.yaml'daki limitler.konum_pay_orani
@@ -322,7 +323,7 @@ def derive(
     points = tcp_cloud(half_x, half_y, camera_d, design, approach)
     layout_math = solve_placement(points, plate_envelope_half_x_m(part_cfg), design)
     if layout_math is None:
-        raise SystemExit("HATA: kisitlari saglayan bir yerlesim bulunamadi.")
+        raise SystemExit("ERROR: no placement satisfies the constraints.")
 
     geom = split_into_links(layout_math["two_links_m"], layout_math["shoulder_height_m"], design)
     margin_ratio = (
@@ -346,35 +347,35 @@ def print_report(result: dict[str, Any]) -> None:
     half_x, half_y = result["envelope_half_m"]
     y = result["placement"]
     g: ArmGeometry = result["geometry"]
-    print("--- gorev zarfi ---")
-    print(f"  delik zarfi (yari)      : {half_x*1000:.1f} x {half_y*1000:.1f} mm")
-    print(f"  kamera bakis mesafesi   : {result['camera_distance_m']:.3f} m")
-    print(f"  olcek                   : {result['scale_mm_px']:.3f} mm/piksel")
-    print("--- yerlesim (turetildi) ---")
-    print(f"  taban -> zarf merkezi   : {y['base_distance_m']:.3f} m")
-    print(f"  omuz yuksekligi         : {y['shoulder_height_m']:.3f} m (calisma yuzeyinin ustunde)")
-    print(f"  omuz -> bilek, en yakin : {y['nearest_m']:.3f} m")
-    print(f"  omuz -> bilek, en uzak  : {y['farthest_m']:.3f} m")
+    print("--- task envelope ---")
+    print(f"  hole envelope (half)    : {half_x*1000:.1f} x {half_y*1000:.1f} mm")
+    print(f"  camera view distance    : {result['camera_distance_m']:.3f} m")
+    print(f"  scale                   : {result['scale_mm_px']:.3f} mm/px")
+    print("--- placement (derived) ---")
+    print(f"  base -> envelope centre : {y['base_distance_m']:.3f} m")
+    print(f"  shoulder height         : {y['shoulder_height_m']:.3f} m (above the work surface)")
+    print(f"  shoulder -> wrist, near : {y['nearest_m']:.3f} m")
+    print(f"  shoulder -> wrist, far  : {y['farthest_m']:.3f} m")
     print(
-        f"  iki uzuv bandi kullanimi: {y['nearest_m']/y['two_links_m']:.3f}"
-        f" .. {y['farthest_m']/y['two_links_m']:.3f}"
+        f"  two-link band used      : {y['nearest_m'] / y['two_links_m']:.3f} .. "
+        f"{y['farthest_m'] / y['two_links_m']:.3f}"
     )
-    print("--- kol (turetildi) ---")
-    print(f"  ERISIM                  : {g.reach_m:.3f} m")
-    print(f"  kaide  (taban -> J2)    : {g.pedestal_m:.3f} m")
-    print(f"  ust kol (J2 -> J3)      : {g.upper_arm_m:.3f} m")
-    print(f"  on kol  (J3 -> J4)      : {g.forearm_m:.3f} m")
-    print(f"  bilek   (J4 -> tool0)   : {g.wrist_m:.3f} m")
-    print("--- eklem araliklari (olculdu + pay, surucu payi geri alinmis) ---")
+    print("--- arm (derived) ---")
+    print(f"  REACH                   : {g.reach_m:.3f} m")
+    print(f"  pedestal (base -> J2)   : {g.pedestal_m:.3f} m")
+    print(f"  upper arm (J2 -> J3)    : {g.upper_arm_m:.3f} m")
+    print(f"  forearm   (J3 -> J4)    : {g.forearm_m:.3f} m")
+    print(f"  wrist     (J4 -> tool0) : {g.wrist_m:.3f} m")
+    print("--- joint ranges (measured + margin, driver margin added back) ---")
     for name, (lower, upper) in zip(JOINT_NAMES, result["limits_rad"]):
         print(
-            f"  {name}: [{lower:+.4f}, {upper:+.4f}] rad  = "
-            f" [{math.degrees(lower):+7.1f}, {math.degrees(upper):+7.1f}] derece"
+            f"  {name}: [{lower:+.4f}, {upper:+.4f}] rad  =  [{math.degrees(lower):+7.1f}, "
+            f"{math.degrees(upper):+7.1f}] deg"
         )
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Gorev zarfindan kol geometrisi turetir")
+    parser = argparse.ArgumentParser(description="Derive the arm geometry from the task envelope")
     parser.add_argument("--design", default="arm_design.yaml")
     parser.add_argument("--cell", default="cell.yaml")
     parser.add_argument("--scenario", default="scenarios/hole_tour.yaml")
@@ -382,14 +383,14 @@ def main() -> int:
     parser.add_argument(
         "--part",
         default=None,
-        help="tasarim dosyasindaki parcayi gecersiz kilar (karsilastirma icin)",
+        help="override the part in the design file (for comparison)",
     )
     options = parser.parse_args()
 
     design_cfg = settings.load(options.design)
     if options.part is not None:
         design_cfg["design"]["part_file"] = options.part
-        print(f"(parca gecersiz kilindi: {options.part})")
+        print(f"(part overridden: {options.part})")
 
     result = derive(
         design_cfg,

@@ -1,20 +1,20 @@
 <?xml version="1.0"?>
-<!-- URETILMISTIR - ELLE DUZENLEMEYIN.
-     Kaynak: config/arm_design.yaml
-     Uretici: kinematics/generate_urdf.py  (.venv/bin/python -m kinematics.generate_urdf --write)
-     tests/test_urdf.py bu dosyanin ureticinin ciktisiyla ayni oldugunu dogrular. -->
+<!-- GENERATED FILE. Do not edit by hand.
+     Source: config/arm_design.yaml
+     Generator: kinematics/generate_urdf.py  (.venv/bin/python -m kinematics.generate_urdf --write)
+     tests/test_urdf.py checks that this file matches the generator output. -->
 <robot name="small_arm_v1">
   <material name="body"><color rgba="0.30 0.32 0.36 1.0"/></material>
   <material name="link"><color rgba="0.82 0.55 0.15 1.0"/></material>
   <material name="wrist"><color rgba="0.55 0.57 0.60 1.0"/></material>
 
-  <!-- Taban: robotun civatalandigi yuzey. Calisma yuzeyiyle ayni duzlemdedir
-       (config/arm_design.yaml, pedestal_m calisma yuzeyinin ustundeki omuz yuksekligi).
+  <!-- Base: the surface the robot is bolted to, in the same plane as the work
+       surface (config/arm_design.yaml, pedestal_m is the shoulder height above it).
 
-       ATALET BLOKLARI BOS BIRAKILAMAZ. PyBullet inertial etiketi olmayan bir
-       uzva SESSIZCE mass=1, inertia=(1,1,1) atar. tool0 icin bu, flansta
-       hayalet bir kilogram demektir; olculdu: J2'nin yercekimi torku 5.35 Nm
-       cikiyordu, olculen dogrusu 1.66 Nm. Sifir kutleli acik blok bunu engeller. -->
+       Inertia blocks must not be left empty. PyBullet silently gives a link with
+       no inertial tag mass=1 and inertia=(1,1,1). For tool0 that is a phantom
+       kilogram on the flange; measured: gravity torque on J2 came out as 5.35 Nm
+       when the correct value is 1.66 Nm. An explicit zero-mass block prevents it. -->
   <link name="base_link">
     <inertial>
       <origin xyz="0 0 0" rpy="0 0 0"/>
@@ -140,10 +140,10 @@
     </collision>
   </link>
 
-  <!-- FLANS YUZU. URDF BURADA BITER: alet geometrisi robotun tarifinde
-       bulunmaz, config/tools/*.yaml'da durur. Kamera braketi de tool0'a
-       baglanir, TCP'ye degil - alet degisince kamera kipirdamamali.
-       rpy'deki pi keyfi degil: kinematics/analytic.py aciklamasina bakiniz. -->
+  <!-- Flange face. The URDF ends here: tool geometry is not part of the robot
+       description, it lives in config/tools/*.yaml. The camera bracket is also
+       attached to tool0 rather than the TCP, so changing tools does not move the
+       camera. The pi in rpy is not arbitrary: see kinematics/analytic.py. -->
   <joint name="flange_joint" type="fixed">
     <parent link="link_5"/>
     <child link="tool0"/>
@@ -157,10 +157,10 @@
     </inertial>
   </link>
 
-  <!-- KAMERA BRAKETI - govdesi ve kutlesi. GORSEL YOK; sebebi
-       kinematics/generate_urdf.py _kamera_braketi aciklamasinda:
-       kamera tam bu kutunun MERKEZINDE oturuyor ve gorsel govde
-       konsa kendi mesh'inin icinde kalirdi. -->
+  <!-- Camera bracket: its body and mass. There is no visual; the reason is
+       given in the docstring of _camera_bracket in kinematics/generate_urdf.py:
+       the camera sits at the centre of this box and a visual body would put
+       it inside its own mesh. -->
   <joint name="camera_bracket_joint" type="fixed">
     <parent link="tool0"/>
     <child link="camera_bracket"/>

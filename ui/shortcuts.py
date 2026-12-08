@@ -50,12 +50,12 @@ QT_NAMES = {
 # Eylem adı -> ekranda görünecek etiket. Metin SUNUM katmanında duruyor,
 # ayarda değil: ayar tuşu söyler, ne yaptığını arayüz anlatır.
 LABELS = {
-    "start": "Baslat",
-    "pause": "Duraklat",
-    "stop": "Durdur",
-    "resume": "Devam",
-    "quit": "Cik",
-    "teach": "Yeni parca tanit",
+    "start": "Start",
+    "pause": "Pause",
+    "stop": "Stop",
+    "resume": "Resume",
+    "quit": "Quit",
+    "teach": "Teach a new part",
 }
 
 # Aynı tuşu paylaşması MEŞRU olan tek çift. `tests/test_panel.py`'nin

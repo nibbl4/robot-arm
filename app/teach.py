@@ -88,14 +88,14 @@ def main(argv: Optional[list[str]] = None) -> int:
         # eziliyordu. Kapı artık çekirdekte (Faz 18 PR 6e); burada yalnız
         # yığın izi yerine anlaşılır bir ret yazılıyor.
         log.error(
-            _logger, "ogretme_baslamadi", reason="invalid_name", message=str(error_of)
+            _logger, "teaching_not_started", reason="invalid_name", message=str(error_of)
         )
         return 1
     state = core.recipe_status(output_path)
     if state != core.RECIPE_ABSENT and not options.overwrite:
         log.error(
             _logger,
-            "ogretme_baslamadi",
+            "teaching_not_started",
             reason="recipe_exists",
             state=state,
             output=str(output_path),
@@ -105,7 +105,7 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     start_s = time.monotonic()
     log.event(
-        _logger, "ogretme_basladi", name=options.name, **_declaration_summary(declaration_dict)
+        _logger, "teaching_started", name=options.name, **_declaration_summary(declaration_dict)
     )
 
     # Kurulum arayüzle ORTAK (skills/teaching.hucre_kur): ayrı yazılsalardı
@@ -119,7 +119,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             result = core.measure(cell, declaration)
     except DriverError as error_of:
         log.error(
-            _logger, "ogretme_kesildi", reason=type(error_of).__name__, message=str(error_of)
+            _logger, "teaching_interrupted", reason=type(error_of).__name__, message=str(error_of)
         )
         return 1
 
@@ -129,7 +129,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         if not result.rejected_by_threshold:
             log.error(
                 _logger,
-                "ogretme_basarisiz",
+                "teaching_failed",
                 reason=result.reason,
                 yaw_range_rad=declaration_dict["yaw_range_rad"],
             )
@@ -143,7 +143,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     elapsed_s = time.monotonic() - start_s
     log.event(
         _logger,
-        "ogretme_bitti",
+        "teaching_done",
         name=options.name,
         hole=len(result.holes),
         round_no=result.round_count,
@@ -177,7 +177,7 @@ def _measure(result: Any, part_scene: Any) -> int:
     durur. Bu bir mühendis aracıdır.
     """
     if part_scene is None:
-        log.warning(_logger, "olcum_atlandi", reason="gercek_hucrede_gercek_konum_yok")
+        log.warning(_logger, "measurement_skipped", reason="no_true_position_on_a_real_cell")
         return 0
 
     truths = [
@@ -202,12 +202,12 @@ def _measure(result: Any, part_scene: Any) -> int:
         errors_mm.append(nearest_dist * 1000.0)
 
     if not errors_mm:
-        log.error(_logger, "ogretme_olcumu_yapilamadi")
+        log.error(_logger, "teaching_measurement_not_possible")
         return 1
 
     log.event(
         _logger,
-        "ogretme_dogrulugu",
+        "teaching_accuracy",
         measured_hole=len(result.holes),
         true_holes=len(truths),
         unmatched=unmatched,
@@ -230,7 +230,7 @@ def _build_declaration(options: argparse.Namespace, vision_cfg: dict) -> dict[st
     kind_assignments: dict[str, str] = {}
     for record in options.kind or []:
         if "=" not in record:
-            raise SystemExit(f"--kind 'ad=tip' biciminde olmali: {record!r}")
+            raise SystemExit(f"--kind must be written as 'name=type': {record!r}")
         name, kind = record.split("=", 1)
         kind_assignments[name.strip()] = kind.strip()
 
@@ -240,7 +240,7 @@ def _build_declaration(options: argparse.Namespace, vision_cfg: dict) -> dict[st
     kinds = core.hole_kinds(vision_cfg)
     unknown = set(kind_assignments.values()) - set(kinds)
     if unknown:
-        raise SystemExit(f"tanimsiz delik tipi: {sorted(unknown)}")
+        raise SystemExit(f"unknown hole type: {sorted(unknown)}")
 
     return {
         "size_m": options.size,
@@ -311,52 +311,57 @@ def _write_recipe(
 
 def _read_options(argv: Optional[list[str]]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Öğretme modu: operatör beyan eder, sistem delik konumlarını ölçer"
+        description=(
+            "Teaching mode: the operator declares the part and the system measures the hole "
+            "positions"
+        )
     )
-    parser.add_argument("--name", required=True, help="yeni parça tipinin adı")
+    parser.add_argument("--name", required=True, help="name of the new part type")
     parser.add_argument(
         "--size", type=float, nargs=3, required=True, metavar=("X", "Y", "Z"),
-        help="plakanın tam boyu, metre (kumpasla ölçülür)",
+        help="full size of the plate in metres (measured with a caliper)",
     )
     parser.add_argument(
-        "--diameter", type=float, required=True, help="delik çapı, metre (kumpasla ölçülür)"
+        "--diameter", type=float, required=True, help=(
+            "hole diameter in metres (measured with a caliper)"
+        )
     )
     parser.add_argument(
-        "--depth", type=float, required=True, help="delik derinliği, metre"
+        "--depth", type=float, required=True, help="hole depth in metres"
     )
     parser.add_argument(
         "--filled-protrusion", type=float, default=0.002,
-        help="vida başının yüzeyden çıkıntısı, metre",
+        help="height of the screw head above the surface in metres",
     )
     parser.add_argument(
         # Varsayılan ayardan gelir: arayüz de aynı değeri kullanıyor ve
         # ayrışsalardı aynı parça iki yoldan farklı öğretilirdi.
         "--default-kind",
         default=None,
-        help="tip atanmayan deliklerin tipi (varsayilan: vision.yaml)",
+        help="type of holes with no type assigned (default: vision.yaml)",
     )
     parser.add_argument(
-        "--yaw-range", type=float, nargs=2, default=[-0.5, 0.5], metavar=("ALT", "UST"),
-        help="parçanın hattaki beklenen yönelim aralığı, radyan",
+        "--yaw-range", type=float, nargs=2, default=[-0.5, 0.5], metavar=("LOW", "HIGH"),
+        help="expected orientation range of the part on the line, radians",
     )
     parser.add_argument(
         "--no-yaw-range", action="store_true",
-        help="besleme yönü bilinmiyor (eşleştirici belirsizliği raporlar)",
+        help="feed direction unknown (the matcher reports the ambiguity)",
     )
     parser.add_argument(
-        "--kind", action="append", metavar="AD=TIP",
-        help="bir deliğin tipini beyan eder, ör. --kind screw_0=pin (tekrarlanabilir)",
+        "--kind", action="append", metavar="NAME=TYPE",
+        help="declare the type of one hole, e.g. --kind screw_0=pin (repeatable)",
     )
-    parser.add_argument("--output", help="tarif dosyasının yazılacağı yol")
+    parser.add_argument("--output", help="path to write the recipe file to")
     parser.add_argument(
         "--overwrite",
         action="store_true",
-        help="var olan tarifin üstüne yaz (önce <ad>.yaml.yedek alınır)",
+        help="overwrite an existing recipe (<name>.yaml.bak is saved first)",
     )
-    parser.add_argument("--gui", action="store_true", help="pencere aç")
+    parser.add_argument("--gui", action="store_true", help="open a window")
     parser.add_argument(
         "--measure", action="store_true",
-        help="öğretilen konumları simülasyonun gerçek değerleriyle karşılaştır",
+        help="compare the taught positions with the true values of the simulation",
     )
     return parser.parse_args(argv)
 

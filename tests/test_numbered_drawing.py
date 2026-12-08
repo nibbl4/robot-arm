@@ -56,17 +56,17 @@ def test_numbered_mark_has_no_label_and_stays_small(intrinsics, drawing_cfg) -> 
     written_text = _draw(
         intrinsics,
         drawing_cfg,
-        [drawing.Mark(position, "screw_1_1 kaymis", drawing.CLASS_QUALITY_DEFECT)],
+        [drawing.Mark(position, "screw_1_1 shifted", drawing.CLASS_QUALITY_DEFECT)],
     )
     numbered = _draw(
         intrinsics,
         drawing_cfg,
-        [drawing.Mark(position, "screw_1_1 kaymis", drawing.CLASS_QUALITY_DEFECT, no=2)],
+        [drawing.Mark(position, "screw_1_1 shifted", drawing.CLASS_QUALITY_DEFECT, no=2)],
     )
 
     ya, cb, cc, yd = _painted_box(written_text)
     na, pb, pc, nd = _painted_box(numbered)
-    assert (pc - na) < (cc - ya), "numarali isaret yazili etiketten genis"
+    assert (pc - na) < (cc - ya), "the numbered mark is wider than the text label"
     # Halka + rozet: ~ halka çapı + rozet kayması + rozet çapı, 80 px'in çok altında.
     assert (pc - na) <= 60 and (nd - pb) <= 60, (pc - na, nd - pb)
 
@@ -90,7 +90,7 @@ def test_badge_diameter_smaller_than_hole_spacing(intrinsics, drawing_cfg) -> No
     yarıçapı büyütürse bu test o noktada durdurur."""
     r = int(settings.get(drawing_cfg, "mark.number_radius_px"))
     measured_hole_spacing_px = 96
-    assert 2 * r < measured_hole_spacing_px / 2, "rozet delik aralığının yarısını aşıyor"
+    assert 2 * r < measured_hole_spacing_px / 2, "the badge exceeds half the hole spacing"
 
 
 @pytest.mark.parametrize(
@@ -112,5 +112,5 @@ def test_digit_color_follows_background_brightness(
     drawn = _draw(intrinsics, drawing_cfg, [drawing.Mark((0.55, 0.0, 0.3), "v", category, no=7)])
     digit_bgr = tuple(int(v) for v in settings.get(drawing_cfg, f"colors.{setting_name}"))
     assert (drawn == np.array(digit_bgr, dtype=np.uint8)).all(axis=2).any(), (
-        "rakam beklenen renkte cizilmedi"
+        "the digit was not drawn in the expected colour"
     )

@@ -203,7 +203,7 @@ class _QueueChannel:
             # ebeveyndeki bir hatayı "operatör cevap vermiyor" gibi
             # gösterirdi ve kapı sonsuza kadar beklerdi.
             log.warning(
-                _logger, "beklenmeyen_kapi_mesaji", round_no=str(message[0] if message else None)
+                _logger, "unexpected_gate_message", round_no=str(message[0] if message else None)
             )
             return None
         return (int(message[1]), str(message[2]))
@@ -385,7 +385,7 @@ def _serve_requests(
                     int(request[1]),
                 )
             else:
-                reply_queue.put((MESSAGE_ERROR, f"bilinmeyen istek: {round_no}"))
+                reply_queue.put((MESSAGE_ERROR, f"unknown request: {round_no}"))
         except BaseException as error:  # noqa: BLE001 — gerekçe `kos`ta
             reply_queue.put((MESSAGE_ERROR, f"{type(error).__name__}: {error}"))
 
@@ -439,7 +439,7 @@ def _serve_rounds(
 
         log.event(
             _logger,
-            "tur_bitti",
+            "round_done",
             round_no=round_number,
             completed=summary.completed,
             reason=summary.reason,

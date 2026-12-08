@@ -66,12 +66,12 @@ _logger = logging.getLogger("ui.cell_worker")
 # gerekçe ve aynı sayı).
 _POLL_S = 0.1
 
-CANCEL_MESSAGE = "cevrim iptal edildi"
+CANCEL_MESSAGE = "cycle cancelled"
 # Yumuşak durdurma cevapsız kaldı ve süreç zorla sonlandırıldı. İPTALDEN AYRI
 # bir metin: operatör "Durdur"a bastı ve kol durdu sanıyor olabilir — zorlama
 # bağlantıyı da öldürdüğü için bir sonraki istek kurulumu yeniden öder ve
 # bunun ekranda görünmesi gerekir.
-FORCE_STOPPED_MESSAGE = "cevrim zorla sonlandirildi (durdurma cevapsiz kaldi)"
+FORCE_STOPPED_MESSAGE = "cycle process terminated (stop request got no reply)"
 
 
 class CellWorker(QThread):
@@ -191,7 +191,7 @@ class CellWorker(QThread):
         döngüsünün içinde görür, kolu orada durdurur ve turu
         `stopped_by_operator` sebebiyle bitirir — **bağlantı yaşar**.
         """
-        log.event(_logger, "cevrim_durduruluyor")
+        log.event(_logger, "cycle_stopping")
         # SON TARİH MONOTONİK SAATTEN. Durdurma bütçesi düğmeye basıldığı
         # andan itibaren GERÇEK süredir ve gelen mesajlar onu uzatamaz —
         # uzatsaydı mesaj üreten takılmış bir çevrim zorlamaya hiç
@@ -284,20 +284,19 @@ class CellWorker(QThread):
                         # İSTENEN kapanış: çocuk KAPAN'ı gördü, bağlam
                         # yöneticisinden çıktı ve kol ile kamerayı kendi
                         # kapattı. Bu bir hata değil, planlanan son.
-                        log.event(_logger, "cevrim_sureci_kapandi")
+                        log.event(_logger, "cycle_process_closed")
                         return
                     # Süreç mesaj bırakmadan öldü: bellek, sinyal ya da
                     # çökme. Sessiz kalınsaydı pencere sonsuza kadar
                     # "koşuyor" derdi.
                     self.failed.emit(
-                        f"cevrim sureci beklenmedik sekilde sonlandi "
-                        f"(cikis {self._process.exitcode})"
+                        f"cycle process ended unexpectedly (exit {self._process.exitcode})"
                     )
                     return
                 if self._should_force_stop():
                     log.warning(
                         _logger,
-                        "cevrim_durdurma_zorlandi",
+                        "cycle_stop_forced",
                         max_stop_s=self._max_stop_s,
                     )
                     self.abort()
@@ -318,14 +317,14 @@ class CellWorker(QThread):
             return False
 
         if round_no == cell_process.MESSAGE_READY:
-            log.event(_logger, "cevrim_sureci_hazir", setup_s=message[1])
+            log.event(_logger, "cycle_process_ready", setup_s=message[1])
             self.ready.emit(float(message[1]))
             return False
 
         if round_no == cell_process.MESSAGE_CALIBRATION:
             self._clear_stop()
             log.event(
-                _logger, "kalibrasyon_kontrolu", passed=message[1], state=message[2]
+                _logger, "calibration_check", passed=message[1], state=message[2]
             )
             self.calibration.emit(bool(message[1]), str(message[2]), message[3])
             return False
@@ -336,7 +335,7 @@ class CellWorker(QThread):
 
         if round_no == cell_process.MESSAGE_QUESTION:
             log.event(
-                _logger, "operatore_soruldu", reason=str(message[2]), hole=str(message[3])
+                _logger, "operator_asked", reason=str(message[2]), hole=str(message[3])
             )
             self.asked.emit(int(message[1]), str(message[2]), str(message[3]), message[4])
             return False
@@ -353,7 +352,7 @@ class CellWorker(QThread):
         if round_no == cell_process.MESSAGE_ERROR:
             self._clear_stop()
             log.error(
-                _logger, "cevrim_kesildi", reason="cell_process", message=str(message[1])
+                _logger, "cycle_interrupted", reason="cell_process", message=str(message[1])
             )
             self.failed.emit(str(message[1]))
             return False
@@ -362,7 +361,7 @@ class CellWorker(QThread):
         # "ne gelirse hata" diyen bir `else` dalıydı ve yeni bir mesaj tipi
         # eklenip dağıtımı unutulursa çevrimi SESSİZCE hata sayıp
         # sonlandırırdı. Sorun kendi adıyla loglanıyor, pompa ayakta kalıyor.
-        log.warning(_logger, "bilinmeyen_cevrim_mesaji", round_no=str(round_no))
+        log.warning(_logger, "unknown_cycle_message", round_no=str(round_no))
         return False
 
     def _should_force_stop(self) -> bool:

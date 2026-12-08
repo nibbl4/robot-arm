@@ -237,15 +237,15 @@ def test_hole_outside_frame_not_reported(
 
     clipped = [m for m in centers if m[0] < center[0]]
     healthy = [m for m in centers if m[0] > center[0]]
-    assert clipped and healthy, "yerlesim testi anlamsiz kiliyor"
+    assert clipped and healthy, "the placement makes the test meaningless"
 
     for center_m in clipped:
         assert _nearest_error_mm(detections, center_m) > 3.0, (
-            f"kadraj disina tasan delik {center_m} bildirildi"
+            f"hole {center_m} outside the frame was reported"
         )
     for center_m in healthy:
         assert _nearest_error_mm(detections, center_m) < 0.5, (
-            f"saglam delik {center_m} kayboldu; eleme fazla genis"
+            f"good hole {center_m} was lost; the filter is too wide"
         )
 
 
@@ -273,7 +273,7 @@ def test_missing_plate_searches_whole_image(
     detector = factory.make_detector(vision_cfg, part_cfg, cell_cfg)
     detections = detector.find(frame, intrinsics, pose)
 
-    assert not [t for t in detections if t.kind == KIND_PART], "plaka bulunmamaliydi"
+    assert not [t for t in detections if t.kind == KIND_PART], "no plate should have been found"
     assert len([t for t in detections if t.kind == KIND_HOLE]) == len(centers)
     for center in centers:
         assert _nearest_error_mm(detections, center) < 0.5
@@ -370,8 +370,8 @@ def test_ignoring_distortion_exceeds_error_budget(
 
     worst = max(_nearest_error_mm(detections, m) for m in centers)
     assert worst > 3.0, (
-        f"distorsiyon yok sayildiginda en kotu sapma {worst:.2f} mm; "
-        "kontrol testi ayirt edemiyor"
+        f"with distortion ignored the worst error is {worst:.2f} mm; the check test cannot tell "
+        "them apart"
     )
 
 
@@ -427,7 +427,7 @@ def test_brightness_field_equals_global_in_flat_light(
 
     inside_plate = area[mask > 0]
     assert np.allclose(inside_plate, global_value, atol=1.0), (
-        f"duz isikta alan kuresel degerden ayrildi: "
+        "under flat light the field departed from the global value: "
         f"{inside_plate.min():.1f}..{inside_plate.max():.1f} vs {global_value:.1f}"
     )
 
@@ -452,7 +452,7 @@ def test_brightness_field_follows_gradient(
     inside = area[mask > 0]
     scatter = float(inside.max() - inside.min())
     assert scatter > 10.0, (
-        f"alan gradyani izlemiyor; yayilim yalniz {scatter:.1f} gri seviye"
+        f"the field does not follow the gradient; spread is only {scatter:.1f} grey levels"
     )
 
 
@@ -536,7 +536,7 @@ def test_saturation_ratio_measured(
     )
 
     assert saturated.saturation_ratio > 0.3, (
-        f"plakanin yarisi 255 iken oran yalniz {saturated.saturation_ratio:.3f}"
+        f"half the plate is at 255 but the ratio is only {saturated.saturation_ratio:.3f}"
     )
     assert saturated.saturation_ratio < 0.7
 
@@ -573,17 +573,17 @@ def test_saturation_measured_from_plate_not_search_region(
     reference_mask = detector._plate_mask(gray.shape, search_result.box)
 
     overflow = (search_mask > 0) & (reference_mask == 0)
-    assert overflow.any(), "arama maskesi plakanin disina hic tasmamis"
+    assert overflow.any(), "the search mask never extends beyond the plate"
     gray[overflow] = 255
 
     from_plate = detector._saturation_ratio(gray, reference_mask)
     from_search = detector._saturation_ratio(gray, search_mask)
 
     assert from_plate == pytest.approx(0.0, abs=1e-6), (
-        f"tasma bolgesi plakaya sayildi: {from_plate:.3f}"
+        f"the overflow region was counted as plate: {from_plate:.3f}"
     )
     assert from_search > 0.2, (
-        "test kendini sinamiyor: tasma bolgesi arama maskesinde de gorunmuyor"
+        "the test does not test itself: the overflow region is not in the search mask either"
     )
 
 
@@ -681,7 +681,7 @@ def test_rejected_candidate_edges_reported(
     detections, diagnostics = detector.find_with_diagnostics(frame, intrinsics, pose)
 
     assert not [t for t in detections if t.kind == KIND_PART], (
-        "10 kat sisirilmis beyanda plaka BULUNMAMALIYDI"
+        "with a 10x inflated declaration no plate should be found"
     )
     assert diagnostics.plate_found is False
     assert diagnostics.largest_candidate_edges_m is not None
@@ -721,7 +721,7 @@ def test_filtering_counters_add_up_on_clean_scene(
         + filtering.projection_error
         + filtering.accepted
     )
-    assert total == filtering.contour, f"eleme toplami tutmuyor: {filtering}"
+    assert total == filtering.contour, f"filter totals do not add up: {filtering}"
     assert filtering.accepted == len(centers)
 
 
@@ -769,8 +769,8 @@ def test_wrong_declared_diameter_shows_area_gate(
 
     filtering = diagnostics.hole_filtering
     assert filtering is not None
-    assert filtering.accepted == 0, "yanlis capla delik kabul edilmemeliydi"
-    assert filtering.out_of_area > 0, f"eleme ALAN kapisinda gorunmuyor: {filtering}"
+    assert filtering.accepted == 0, "a hole of the wrong diameter should not have been accepted"
+    assert filtering.out_of_area > 0, f"the rejection does not show at the area gate: {filtering}"
 
 
 def test_filtering_summary_logged_once_per_frame(
@@ -789,6 +789,6 @@ def test_filtering_summary_logged_once_per_frame(
     with caplog.at_level("INFO", logger="vision.plate_detector"):
         detector.find_with_diagnostics(frame, intrinsics, pose)
 
-    lines = [k for k in caplog.records if "delik_elemesi" in k.message]
-    assert len(lines) == 1, f"kare basina tek satir bekleniyordu: {lines}"
+    lines = [k for k in caplog.records if "hole_filtering" in k.message]
+    assert len(lines) == 1, f"expected one line per frame: {lines}"
     assert "accepted=" in lines[0].message and "projection_error=" in lines[0].message

@@ -31,10 +31,10 @@ def test_build_inspector_reports_name_and_hole_count(cfgs):
 def test_build_inspector_missing_recipe_raises_settings_error(cfgs):
     vision_cfg, cell_cfg = cfgs
     with pytest.raises(SettingsError):
-        inspection_process._build_inspector(None, "parts/yok.yaml", vision_cfg, cell_cfg)
+        inspection_process._build_inspector(None, "parts/none.yaml", vision_cfg, cell_cfg)
 
 
-def _run(requests, cfgs, inspector="ESKI"):
+def _run(requests, cfgs, inspector="OLD"):
     vision_cfg, cell_cfg = cfgs
     incoming, outgoing = queue.Queue(), queue.Queue()
     for i in requests:
@@ -57,7 +57,7 @@ def test_recipe_request_returns_recipe_message(cfgs):
 def test_broken_recipe_returns_error_and_process_lives(cfgs):
     answers = _run(
         [
-            (inspection_process.REQUEST_RECIPE, "parts/yok.yaml"),
+            (inspection_process.REQUEST_RECIPE, "parts/none.yaml"),
             (inspection_process.REQUEST_RECIPE, "parts/plate_small.yaml"),
         ],
         cfgs,

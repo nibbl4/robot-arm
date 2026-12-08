@@ -62,8 +62,8 @@ def setup_state(robot_cfg, cell_cfg):
     start = settings.get(robot_cfg, "robot.start_joint_angles_rad")
     try:
         yield {
-            "ikiz": twin, "model": model, "engeller": obstacles,
-            "limits": limits, "baslangic": start,
+            "twin": twin, "model": model, "obstacles": obstacles,
+            "limits": limits, "start": start,
         }
     finally:
         arm.disconnect()
@@ -72,9 +72,9 @@ def setup_state(robot_cfg, cell_cfg):
 
 def _model_structural(setup_state) -> set:
     """Modelin kendi türettiği yapısal + cıvatalı çiftler."""
-    mount = next(e for e in setup_state["engeller"] if e.name == "table")
-    return setup_state["model"].structural_pairs(setup_state["baslangic"]) | collision.bolted_pairs(
-        setup_state["model"], setup_state["baslangic"], mount, 0.002
+    mount = next(e for e in setup_state["obstacles"] if e.name == "table")
+    return setup_state["model"].structural_pairs(setup_state["start"]) | collision.bolted_pairs(
+        setup_state["model"], setup_state["start"], mount, 0.002
     )
 
 
@@ -93,7 +93,7 @@ def test_structural_pairs_match_pybullet_measurement(setup_state) -> None:
     durduğu ise Faz 10 adım 1c'de bulundu (PROJE.md §3).
     """
     measured = set(
-        setup_state["ikiz"].find_structural_pairs(setup_state["limits"], 200, _SEED).keys()
+        setup_state["twin"].find_structural_pairs(setup_state["limits"], 200, _SEED).keys()
     )
     derived = _model_structural(setup_state)
     assert {_pair_key(a) for a in derived} == {_pair_key(a) for a in measured}
@@ -107,7 +107,7 @@ def test_model_gives_no_false_clear_against_pybullet(setup_state) -> None:
     yakalar. Ölçülen (500 duruş): yanlış-temiz 0, karar bandında en iyimser
     -0.012 mm, ortalama karamsarlık 12.9 mm.
     """
-    setup_state["ikiz"].find_structural_pairs(setup_state["limits"], 200, _SEED)
+    setup_state["twin"].find_structural_pairs(setup_state["limits"], 200, _SEED)
     structural = _model_structural(setup_state)
     picker = random.Random(_SEED)
 
@@ -116,13 +116,13 @@ def test_model_gives_no_false_clear_against_pybullet(setup_state) -> None:
     compared = 0
     for _ in range(120):
         configuration = [picker.uniform(lower, upper) for lower, upper in setup_state["limits"]]
-        setup_state["ikiz"].set_configuration(configuration)
+        setup_state["twin"].set_configuration(configuration)
         actual = {
             _pair_key(name): clearance
-            for name, clearance in setup_state["ikiz"].clearances(0.05)
+            for name, clearance in setup_state["twin"].clearances(0.05)
         }
         estimate = collision.clearances(
-            setup_state["model"], configuration, setup_state["engeller"], 0.002, structural
+            setup_state["model"], configuration, setup_state["obstacles"], 0.002, structural
         )
         for name, model_m in estimate.items():
             key = _pair_key(name)
@@ -135,11 +135,12 @@ def test_model_gives_no_false_clear_against_pybullet(setup_state) -> None:
             if pybullet_m > -_DECISION_BAND_M:
                 most_optimistic = max(most_optimistic, model_m - pybullet_m)
 
-    assert compared > 100, "karsilastirilacak cift bulunamadi; test bos kosuyor"
-    assert not false_clear, f"model kirliye temiz dedi: {false_clear[:3]}"
+    assert compared > 100, "no pair to compare; the test is running empty"
+    assert not false_clear, f"the model called a dirty pose clean: {false_clear[:3]}"
     assert most_optimistic <= 1e-6, (
-        f"karar bandinda model PyBullet'in {most_optimistic*1000:.4f} mm ustunde; "
-        "koruma kirliye temiz diyebilir"
+        f"in the decision band the model is {most_optimistic * 1000:.4f} mm above PyBullet; the "
+        "guard could call a dirty "
+        "pose clean"
     )
 
 
@@ -188,5 +189,5 @@ def test_capsule_box_sampling_never_exceeds_truth() -> None:
         coarse = collision.capsule_box_distance_m(capsule, box, 0.005)
         thin = collision.capsule_box_distance_m(capsule, box, 0.00005)
         assert coarse <= thin + 1e-12, (
-            f"kaba ornekleme {coarse:.6f} > ince {thin:.6f}: pay yetmiyor"
+            f"coarse sampling {coarse:.6f} > fine {thin:.6f}: the margin is not enough"
         )

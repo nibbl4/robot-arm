@@ -77,7 +77,7 @@ def tour_targets(
 
         failed += 1
         log.warning(
-            _logger, "hedef_atlandi", hole=result.model_name, reason=result.reason
+            _logger, "target_skipped", hole=result.model_name, reason=result.reason
         )
         # OPERATÖR DURDURMASI hata davranışını DİNLEMEZ (Faz 11). Varsayılan
         # `atla_devam_et` burada da uygulansaydı kol durdurulduktan hemen sonra
@@ -89,7 +89,7 @@ def tour_targets(
     duration_s = cell.arm.get_state().timestamp_s - start_s
     log.event(
         _logger,
-        "dolasma_bitti",
+        "tour_done",
         target=len(targets),
         success=len(touches) - failed,
         failed=failed,
@@ -140,7 +140,7 @@ def _try_one_target(
         category = classes.category(result.reason)
         if category == CLASS_FATAL:
             log.error(
-                _logger, "olumcul_hata", hole=result.model_name, reason=result.reason
+                _logger, "fatal_error", hole=result.model_name, reason=result.reason
             )
             return result, True
         if category != CLASS_INTERVENTION:
@@ -149,7 +149,7 @@ def _try_one_target(
             if auto_attempt < classes.max_auto_attempts:
                 auto_attempt += 1
                 log.event(
-                    _logger, "otomatik_yeniden_deneme",
+                    _logger, "automatic_retry",
                     hole=result.model_name, reason=result.reason,
                     attempt=auto_attempt,
                 )
@@ -158,7 +158,7 @@ def _try_one_target(
 
         answer = cell.gate.ask(Question(reason=result.reason, model_name=result.model_name))
         log.event(
-            _logger, "operatore_soruldu",
+            _logger, "operator_asked",
             hole=result.model_name, reason=result.reason, answer=answer.choice,
         )
         if answer.choice == ANSWER_STOP or answer.choice == ANSWER_END_ROUND:

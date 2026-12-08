@@ -119,7 +119,7 @@ class AutoGate(OperatorGate):
 
     def __init__(self, default_answer: str = ANSWER_SKIP) -> None:
         if default_answer not in ANSWERS:
-            raise ValueError(f"bilinmeyen otomatik cevap: {default_answer!r}")
+            raise ValueError(f"unknown automatic answer: {default_answer!r}")
         self._default_answer = default_answer
 
     def poll(self) -> Decision:
@@ -343,7 +343,7 @@ class ChannelGate(OperatorGate):
                 # Bayat cevap: önceki bir soruya aitti ve geç ulaştı.
                 log.warning(
                     _logger,
-                    "bayat_operator_cevabi",
+                    "stale_operator_answer",
                     expected_token=token,
                     incoming_token=incoming_token,
                     choice=choice,
@@ -355,7 +355,7 @@ class ChannelGate(OperatorGate):
                 # vermediği bir kararı ona atfetmek olurdu.
                 log.warning(
                     _logger,
-                    "gecersiz_operator_cevabi",
+                    "invalid_operator_answer",
                     choice=choice,
                     options=",".join(options),
                 )

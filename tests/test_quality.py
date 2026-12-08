@@ -147,7 +147,7 @@ def test_summary_is_readable(vision_cfg):
     model = _model()
     t = _healthy(model, vision_cfg)
     del t[4]
-    assert _verdict(vision_cfg, model, t).summary().startswith("KALDI: hole_1_1")
+    assert _verdict(vision_cfg, model, t).summary().startswith("FAIL: hole_1_1")
 
 
 def test_scene_defects_read_and_unknown_kind_rejected():
@@ -156,7 +156,7 @@ def test_scene_defects_read_and_unknown_kind_rejected():
     read_values = _read_defects([{"row_col": [1, 1], "type": "shifted", "value": 0.002}])
     assert read_values == {(1, 1): ("shifted", 0.002)}
     with pytest.raises(ValueError):
-        _read_defects([{"row_col": [0, 0], "type": "yanlis_tur"}])
+        _read_defects([{"row_col": [0, 0], "type": "wrong_type"}])
 
 
 # --- Faz 20 Aşama 2: bozulma altında "emin değilim" -----------------------

@@ -43,7 +43,7 @@ class _FakePhone:
                 owner.connection_count += 1
                 self.send_response(200)
                 self.send_header(
-                    "Content-Type", "multipart/x-mixed-replace; boundary=kare"
+                    "Content-Type", "multipart/x-mixed-replace; boundary=frame"
                 )
                 self.end_headers()
                 counter = 0
@@ -130,7 +130,7 @@ def test_capture_frame_gives_latest_not_stale(phone, tmp_path):
         time.sleep(1.0)
         after = int(camera.capture_frame().color[100, 200, 0])
     progress = (after - first) % 250
-    assert progress >= 15, f"kare yalniz {progress} ilerledi: eski kare veriliyor"
+    assert progress >= 15, f"the frame advanced only {progress}: a stale frame is being returned"
 
 
 def test_stalled_stream_makes_capture_fail(phone, tmp_path):
@@ -138,7 +138,7 @@ def test_stalled_stream_makes_capture_fail(phone, tmp_path):
         camera.capture_frame()
         phone.streaming.clear()
         time.sleep(1.0)  # kare_zaman_asimi_s = 0.6
-        with pytest.raises(DriverError, match="durdu"):
+        with pytest.raises(DriverError, match="stopped"):
             camera.capture_frame()
         phone.streaming.set()
         time.sleep(0.5)
@@ -172,7 +172,7 @@ def test_no_server_connect_gives_clear_error(tmp_path):
 
 
 def test_capture_without_connection_raises(phone, tmp_path):
-    with pytest.raises(DriverError, match="bagli degil"):
+    with pytest.raises(DriverError, match="not connected"):
         PhoneCamera(_cfg(phone.url, tmp_path)).capture_frame()
 
 
@@ -188,13 +188,13 @@ def test_rotation(phone, tmp_path, degrees_value, expected_shape):
     red_pixels = (image[:, :, 2] > 200) & (image[:, :, 0] < 60)
     row, col = np.nonzero(red_pixels)
     load_height, gen = image.shape[:2]
-    position = ("alt" if row.mean() > load_height / 2 else "ust",
-             "sag" if col.mean() > gen / 2 else "sol")
+    position = ("bottom" if row.mean() > load_height / 2 else "top",
+             "right" if col.mean() > gen / 2 else "left")
     assert position == {
-        0: ("ust", "sol"),
-        90: ("ust", "sag"),
-        180: ("alt", "sag"),
-        270: ("alt", "sol"),
+        0: ("top", "left"),
+        90: ("top", "right"),
+        180: ("bottom", "right"),
+        270: ("bottom", "left"),
     }[degrees_value]
 
 
@@ -205,9 +205,9 @@ def test_invalid_rotation_rejected(phone, tmp_path):
 
 def test_no_calibration_intrinsics_and_pose_raise(phone, tmp_path, calib_directory):
     with PhoneCamera(_cfg(phone.url, tmp_path)) as camera:
-        with pytest.raises(DriverError, match="ic kalibrasyonu yok"):
+        with pytest.raises(DriverError, match="no phone intrinsic calibration"):
             camera.intrinsics_of()
-        with pytest.raises(DriverError, match="poz kalibrasyonu yok"):
+        with pytest.raises(DriverError, match="no phone pose calibration"):
             camera.get_pose_in_world()
 
 
@@ -220,7 +220,7 @@ def test_intrinsics_catch_resolution_mismatch(
     )
     calibration.write_intrinsics(intrinsics, 0.3, 20, calib_directory / "phone_intrinsics.yaml")
     with PhoneCamera(_cfg(phone.url, tmp_path)) as camera:
-        with pytest.raises(DriverError, match="cozunurlukte yenile"):
+        with pytest.raises(DriverError, match="at this resolution"):
             camera.intrinsics_of()
 
 

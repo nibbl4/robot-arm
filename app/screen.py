@@ -185,22 +185,22 @@ def panel_lines(
 
     lines: list[tuple[str, str]] = [
         ("round", f"{round_number} / {round_count}"),
-        ("bulunan delik", str(summary.found_holes)),
+        ("holes found", str(summary.found_holes)),
         ("processed", str(summary.processed)),
         ("skipped", str(summary.skipped_count())),
         ("", ""),
-        ("ortalama sapma", _mm(summary.mean_error_mm)),
-        ("en kotu sapma", _mm(summary.worst_error_mm)),
-        ("oturtma artigi", _mm(summary.fit_residual_mm)),
+        ("mean error", _mm(summary.mean_error_mm)),
+        ("worst error", _mm(summary.worst_error_mm)),
+        ("fit residual", _mm(summary.fit_residual_mm)),
         ("", ""),
-        ("cevrim suresi", f"{summary.round_duration_s:.2f} s"),
-        ("delik basina", _seconds(summary.time_per_hole_s)),
+        ("cycle time", f"{summary.round_duration_s:.2f} s"),
+        ("per hole", _seconds(summary.time_per_hole_s)),
         ("scan", scan_line),
     ]
 
     if summary.skipped_items:
         lines.append(("", ""))
-        lines.append(("skipped_list", ""))
+        lines.append(("skipped holes", ""))
         lines.extend((f"  {name}", reason) for name, reason in summary.skipped_items)
 
     # Sebep histogramı. `OperatorOzeti.sebepler` 2026-10-20'ye kadar HİÇ
@@ -230,20 +230,20 @@ def panel_lines(
         # yanlışlandı (tests/test_screen.py:test_cv2_TURKCE_BASABILIYOR);
         # etiketleri Türkçeye çevirmek artık yapılabilir ama bütün
         # `--save` görüntülerini oynatır, yani ayrı bir işin konusu.
-        lines.append(("kameranin gordugu", ""))
+        lines.append(("what the camera sees", ""))
         if summary.surface_brightness is not None:
-            lines.append(("  yuzey parlakligi", f"{summary.surface_brightness:.0f}"))
+            lines.append(("  surface brightness", f"{summary.surface_brightness:.0f}"))
         if summary.saturation_ratio is not None:
-            lines.append(("  doygunluk", f"%{summary.saturation_ratio * 100.0:.1f}"))
+            lines.append(("  saturation", f"{summary.saturation_ratio * 100.0:.1f}%"))
         if summary.scale_mm is not None:
-            lines.append(("  olcek", f"{summary.scale_mm:.3f} mm/piksel"))
+            lines.append(("  scale", f"{summary.scale_mm:.3f} mm/px"))
 
     # Eleme hunisi: kontur girer, kapılardan geçer, kabul çıkar. Dört kapı
     # 2026-09-25'e kadar SESSİZDİ (üçü hiç loglanmıyordu, dördüncüsü DEBUG
     # seviyesindeydi); PR 6 onları loga aldı, buraya hiç gelmemişlerdi.
     if summary.hole_filtering:
         lines.append(("", ""))
-        lines.append(("delik elemesi", ""))
+        lines.append(("hole filtering", ""))
         lines.extend((f"  {name}", str(count)) for name, count in summary.hole_filtering)
 
     # Çarpışma koruması — 2026-10-20'ye kadar operatör ekranında "koruma"
@@ -256,12 +256,12 @@ def panel_lines(
         # "seans" ETİKETTE: sayaçlar tur başına sıfırlanmıyor, pay seçilecek
         # sayı seans boyunca görülen en dar boşluktur.
         lines.append(
-            ("koruma (seans)", f"{summary.guard.checked_moves} denetlendi")
+            ("guard (session)", f"{summary.guard.checked_moves} checked")
         )
         if summary.guard.observed_tightest_mm is not None:
             lines.append(
                 (
-                    "  en dar bosluk",
+                    "  closest clearance",
                     f"{summary.guard.observed_tightest_mm:.1f} mm · "
                     f"{summary.guard.observed_tightest_pair}",
                 )
@@ -271,25 +271,25 @@ def panel_lines(
     # Korumanın SESSİZCE kapalı olması, olmamasından kötüdür
     # (tests/test_guard.py:226). Bu yüzden uyarı bloğunun BAŞINDA.
     if summary.guard is not None and not summary.guard.installed:
-        warnings.append(("!carpisma korumasi", "KURULU DEGIL"))
+        warnings.append(("!collision guard", "NOT SET UP"))
     if summary.guard is not None and summary.guard.rejected_moves:
-        warnings.append(("!koruma reddetti", str(summary.guard.rejected_moves)))
+        warnings.append(("!guard rejected", str(summary.guard.rejected_moves)))
     if summary.identity_ambiguous:
         # Sapma ölçüsünde HİÇ görünmeyen ama üretimde parçayı bozan hata.
-        warnings.append(("!kimlik belirsiz", "rakip cozum var"))
+        warnings.append(("!ambiguous identity", "a rival solution exists"))
     if summary.failed:
-        warnings.append(("!basarisiz inis", str(summary.failed)))
+        warnings.append(("!failed descent", str(summary.failed)))
     if summary.missing_holes:
         # ADLARI da basılıyor. Sayı tek başına "hangi delik" sorusunu
         # cevaplamıyordu ve cevabı `ozet.eksik_delikler`de hazır duruyordu;
         # operatör masadaki parçaya bakacaksa hangi deliğe bakacağını
         # bilmesi gerekir. Ad listesi sıralı geliyor (oturtmadan).
-        warnings.append(("!bulunamayan delik", str(len(summary.missing_holes))))
+        warnings.append(("!hole not found", str(len(summary.missing_holes))))
         warnings.extend((f"  {name}", "") for name in summary.missing_holes)
     if summary.unmatched_detection_count:
-        warnings.append(("!modelde olmayan leke", str(summary.unmatched_detection_count)))
+        warnings.append(("!blob not in model", str(summary.unmatched_detection_count)))
     if not summary.completed:
-        warnings.append(("!tur yarim kaldi", summary.reason))
+        warnings.append(("!round left unfinished", summary.reason))
 
     if warnings:
         lines.append(("", ""))

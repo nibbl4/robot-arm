@@ -37,7 +37,7 @@ def _frame_view(value: int = 128, size=(40, 60)) -> np.ndarray:
 
 def test_gradient_darkens_one_end_only() -> None:
     distorted = degradation.brightness_gradient(_frame_view(), 0.5)
-    assert int(distorted[0, 0, 0]) == 128, "sol kenar degismemeli"
+    assert int(distorted[0, 0, 0]) == 128, "the left edge must not change"
     assert int(distorted[0, -1, 0]) == pytest.approx(64, abs=1)
 
 
@@ -89,7 +89,7 @@ def test_degradation_does_not_modify_input(name: str) -> None:
     """
     basis = _frame_view()
     duplicate = basis.copy()
-    severity = 1.5 if "gama" in name else 0.5
+    severity = 1.5 if "gamma" in name else 0.5
     degradation.apply(basis, name, severity)
     assert np.array_equal(basis, duplicate)
 
@@ -147,7 +147,7 @@ def test_error_over_target_is_breakdown() -> None:
     # Ortalama eşiğin ALTINDA (0.85 < 1.0) ama en kötü üstünde (1.6 > 1.5):
     # iki ölçüt ayrı ayrı bakılmazsa böyle bir kopma gözden kaçar.
     level = _level(errors_mm=[0.1, 1.6])
-    assert level.mean_error_mm < 1.0, "test kurgusu bozuk"
+    assert level.mean_error_mm < 1.0, "the test setup is broken"
     assert "worst_error" in is_breakdown(level, 0, 0, 1.0, 1.5)
 
 
@@ -161,14 +161,14 @@ def test_every_configured_degradation_can_be_applied(vision_cfg: dict) -> None:
     """
     known = set(degradation.IMAGE_DEGRADATIONS) | {degradation.FRAMING_SHIFT}
     names = set(settings.get(vision_cfg, "robustness.degradations"))
-    assert names == known, f"ayar ile kod ayrisiyor: {names ^ known}"
+    assert names == known, f"settings and code differ: {names ^ known}"
 
     for name in names:
         severities = settings.get(vision_cfg, f"robustness.degradations.{name}")
-        assert len(severities) >= 2, f"{name}: supurme icin en az iki seviye lazim"
+        assert len(severities) >= 2, f"{name}: a sweep needs at least two levels"
 
     expected = set(settings.get(vision_cfg, "robustness.invisibility_expected"))
-    assert expected <= names, "gorunmezlik listesi tanimsiz bozunum iceriyor"
+    assert expected <= names, "the invisibility list contains an undefined degradation"
 
 
 def test_degradation_not_run_in_production_path() -> None:
@@ -180,7 +180,7 @@ def test_degradation_not_run_in_production_path() -> None:
     """
     allowed = {"app/measure_robustness.py", "tests/test_robustness.py"}
     leaks = []
-    for folder in ("app", "arayuz", "common", "driver", "kinematics", "sim",
+    for folder in ("app", "ui", "common", "driver", "kinematics", "sim",
                    "vision", "skill", "tests"):
         for source in sorted((_ROOT / folder).rglob("*.py")):
             relative = source.relative_to(_ROOT).as_posix()
@@ -189,14 +189,14 @@ def test_degradation_not_run_in_production_path() -> None:
             tree = ast.parse(source.read_text(encoding="utf-8"))
             for node in ast.walk(tree):
                 if isinstance(node, ast.ImportFrom) and node.module and (
-                    "bozunum" in node.module
+                    "degradation" in node.module
                 ):
                     leaks.append(relative)
                 elif isinstance(node, ast.Import) and any(
-                    "bozunum" in name.name for name in node.names
+                    "degradation" in name.name for name in node.names
                 ):
                     leaks.append(relative)
-    assert not leaks, f"bozunum uretim koduna sizmis: {sorted(set(leaks))}"
+    assert not leaks, f"degradation leaked into production code: {sorted(set(leaks))}"
 
 
 # --- Faz 20: gerçek kamera kusurları (bulanıklık, JPEG, mercek bükülmesi) ---

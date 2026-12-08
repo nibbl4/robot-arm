@@ -125,16 +125,20 @@ def _run_scenarios(
 
 
 def _write_detailed(results, healthy_residual, healthy_diameter) -> None:
-    print(f"{'scenario':<18}{'round':>4} {'GECTI':>6} {'KALDI':>6} {'TEKRAR':>7} "
+    print(f"{'scenario':<18}{'round':>4} {'PASS':>6} {'FAIL':>6} {'RECHECK':>7} "
           f"{'correct_findings':>12} {'false_flags':>13}")
     for s in results:
         print(f"{s.name:<18}{s.round_no:>4} {s.passed:>6} {s.failed_parts:>6} {s.recheck:>7} "
               f"{(str(s.correct) if s.expected else '-'):>12} {s.innocent:>13}")
     if healthy_residual and healthy_diameter:
-        print(f"\nsaglam parca gurultusu: kayma ort {statistics.mean(healthy_residual):.3f} mm, "
-              f"en kotu {max(healthy_residual):.3f} mm; "
-              f"cap ort {statistics.mean(healthy_diameter):.3f} mm "
-              f"(min {min(healthy_diameter):.3f}, max {max(healthy_diameter):.3f})")
+        print(
+            (
+                f"\nnoise on a good part: shift mean {statistics.mean(healthy_residual):.3f} mm, "
+                f"worst {max(healthy_residual):.3f} mm; diameter mean "
+                f"{statistics.mean(healthy_diameter):.3f} mm (min "
+                f"{min(healthy_diameter):.3f}, max {max(healthy_diameter):.3f})"
+            )
+        )
 
 
 def _summary_line(condition_name: str, results) -> str:
@@ -147,19 +151,22 @@ def _summary_line(condition_name: str, results) -> str:
     recheck = sum(s.recheck for s in defective_ones)
     correct = sum(s.correct for s in defective_ones)
     return (
-        f"{condition_name:<34} saglam G/K/T {healthy.passed:>3}/{healthy.failed_parts:>3}/{healthy.recheck:>3}"
-        f"   kusurlu {total}: yakalanan {caught:>3} KACIRILAN {missed:>3} "
-        f"tekrar {recheck:>3} dogru_ad {correct:>3}"
+        f"{condition_name:<34} good P/F/R "
+        f"{healthy.passed:>3}/{healthy.failed_parts:>3}/{healthy.recheck:>3}   defective {total}: "
+        f"caught {caught:>3} MISSED {missed:>3} recheck {recheck:>3} "
+        f"right_name {correct:>3}"
     )
 
 
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--rounds", type=int, default=10, help="senaryo basina tur")
+    parser.add_argument("--rounds", type=int, default=10, help="rounds per scenario")
     parser.add_argument(
         "--scan", action="store_true",
-        help="vision.yaml'daki quality.degradation_sweep kosullarini sirayla kosar "
-        "ve kosul basina tek satir ozet yazar",
+        help=(
+            "run the quality.degradation_sweep conditions of vision.yaml in turn and print one "
+            "summary line per condition"
+        ),
     )
     options = parser.parse_args(argv)
 
@@ -176,7 +183,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     camera.connect()
     scene = factory.make_part_scene(cell_cfg, arm)
     if scene is None:
-        log.error(_logger, "olcum_yapilamaz", reason="no_scene")
+        log.error(_logger, "measurement_not_possible", reason="no_scene")
         return 1
     part_cfg = settings.load(settings.get(cell_cfg, "cell.part.definition_file"))
     detector = factory.make_detector(vision_cfg, part_cfg, cell_cfg)
@@ -184,7 +191,7 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     try:
         if not _go_to_scan_pose(arm, robot_cfg, cell_cfg):
-            log.error(_logger, "tarama_pozuna_gidilemedi")
+            log.error(_logger, "scan_pose_not_reached")
             return 1
         if not options.scan:
             results, residual, diameter = _run_scenarios(
@@ -199,7 +206,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             )
             print(_summary_line(f"{name} {severity:g}", results), flush=True)
     except DriverError as error_of:
-        log.error(_logger, "kalite_olcum_kesildi", message=str(error_of))
+        log.error(_logger, "quality_measurement_interrupted", message=str(error_of))
         return 1
     finally:
         camera.disconnect()

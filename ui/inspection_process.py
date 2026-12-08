@@ -125,7 +125,7 @@ def _go_to_scan_pose(cell) -> None:
     pose = settings.get(cell.cell_cfg, "scan.poses")[0]
     reason = scan_skill.go_to_scan_pose(cell, pose)
     if reason != scan_skill.REASON_OK:
-        raise RuntimeError(f"tarama pozuna gidilemedi: {reason}")
+        raise RuntimeError(f"could not move to the scan pose: {reason}")
 
 
 def _build_inspector(camera, recipe_path, vision_cfg, cell_cfg):
@@ -158,7 +158,7 @@ def _serve_requests(
                 reply_queue.put((MESSAGE_RECIPE, name, quantity))
                 continue
             if request[0] != REQUEST_INSPECT:
-                reply_queue.put((MESSAGE_ERROR, f"bilinmeyen istek: {request[0]}"))
+                reply_queue.put((MESSAGE_ERROR, f"unknown request: {request[0]}"))
                 continue
             _bring_sim_part(part_scene, request[1])
             reply_queue.put((MESSAGE_RESULT, drawn_packet(inspector.inspect(), cell_cfg)))

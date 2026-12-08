@@ -41,7 +41,7 @@ def kinds(vision_cfg: dict) -> dict:
 def _texts(**changes) -> dict[str, str]:
     """Geçerli bir formun metinleri — MİLİMETRE ve DERECE cinsinden."""
     basis = {
-        form.NAME: "plaka_yeni",
+        form.NAME: "new_plate",
         form.SIZE_X: "120",
         form.SIZE_Y: "80",
         form.SIZE_Z: "6",
@@ -106,7 +106,7 @@ def test_empty_field_builds_no_declaration(kinds) -> None:
 
 
 def test_non_numeric_field_caught(kinds) -> None:
-    declaration, errors = form.build_declaration(_texts(size_x="oniki"), kinds, "screw", True)
+    declaration, errors = form.build_declaration(_texts(size_x="twelve"), kinds, "screw", True)
     assert declaration is None
     assert errors[form.SIZE_X] == form.ERROR_NOT_NUMBER
 
@@ -153,7 +153,7 @@ def test_unknown_yaw_skips_its_fields(kinds) -> None:
 # --- parça adı dosya yoluna giriyor --------------------------------------
 
 
-@pytest.mark.parametrize("name", ["../cell", "a/b", "plaka 2", "plaka.yaml", ""])
+@pytest.mark.parametrize("name", ["../cell", "a/b", "plate 2", "plate.yaml", ""])
 def test_dangerous_part_name_rejected(kinds, name: str) -> None:
     """Ad doğrudan `config/parts/<ad>.yaml` yoluna giriyor.
 
@@ -166,11 +166,11 @@ def test_dangerous_part_name_rejected(kinds, name: str) -> None:
 
 def test_valid_name_accepted(kinds) -> None:
     declaration, errors = form.build_declaration(
-        _texts(name="plaka-v2_kucuk"), kinds, "screw", True
+        _texts(name="plate-v2_small"), kinds, "screw", True
     )
     assert errors == {}
     assert declaration is not None
-    assert core.output_path(declaration.name).name == "plaka-v2_kucuk.yaml"
+    assert core.output_path(declaration.name).name == "plate-v2_small.yaml"
 
 
 # --- tip beyanı: seçim tarife AYNEN düşer --------------------------------
@@ -230,7 +230,7 @@ def test_undefined_kind_choice_ignored(kinds) -> None:
     """Katalogda olmayan tip beyana geçmez; varsayılan tip korunur."""
     declaration, _ = form.build_declaration(_texts(), kinds, "screw", True)
     assert declaration is not None
-    with_selection = form.assign_kinds(declaration, {"hole_0": "uydurma_tip"})
+    with_selection = form.assign_kinds(declaration, {"hole_0": "made_up_type"})
     assert with_selection.kind_assignments == {}
 
 
@@ -243,7 +243,7 @@ def test_kind_catalog_comes_from_config(vision_cfg: dict, kinds: dict) -> None:
     assert set(kinds) == set(settings.get(vision_cfg, "teaching.hole_kinds"))
     assert any(fields.get("target") for fields in kinds.values())
     source = (_ROOT / "app" / "teach.py").read_text(encoding="utf-8")
-    assert '"vida": {"hedef": True}' not in source
+    assert '"screw": {"target": True}' not in source
 
 
 def test_default_kind_is_reachable_by_arm(vision_cfg: dict, kinds: dict) -> None:
@@ -260,10 +260,11 @@ def test_default_kind_is_reachable_by_arm(vision_cfg: dict, kinds: dict) -> None
     kontrolüdür.
     """
     default = str(settings.get(vision_cfg, "teaching.default_hole_kind"))
-    assert default in kinds, "varsayilan tip katalogda yok"
+    assert default in kinds, "the default type is not in the catalogue"
     assert kinds[default].get("target") is True, (
-        f"varsayilan tip {default!r} hedef degil; ogretilen parcada kol "
-        "hicbir delige gitmez ve bu hata hicbir yerde gorunmez"
+        f"default type {default!r} is not a target; the arm would go to no hole on a taught part "
+        "and "
+        "nothing would show the error"
     )
 
 
@@ -273,7 +274,7 @@ def test_default_kind_is_reachable_by_arm(vision_cfg: dict, kinds: dict) -> None
 # atlatır ve PySide6 yokken saf karar testleri de sessizce koşmamış olur.
 # Atlama yalnız Qt isteyen testlere takılır.
 _HAS_QT = importlib.util.find_spec("PySide6") is not None
-requires_qt = pytest.mark.skipif(not _HAS_QT, reason="PySide6 kurulu degil")
+requires_qt = pytest.mark.skipif(not _HAS_QT, reason="PySide6 is not installed")
 
 _ROOT = Path(__file__).resolve().parent.parent
 
@@ -289,10 +290,10 @@ def test_ui_dependency_must_be_installed() -> None:
     """
     requirements = (_ROOT / "requirements.txt").read_text(encoding="utf-8")
     if "PySide6" not in requirements:
-        pytest.skip("Qt bagimlilik listesinde degil")
+        pytest.skip("Qt is not in the dependency list")
     assert _HAS_QT, (
-        "requirements.txt PySide6 sabitliyor ama import edilemiyor; "
-        "arayuz testleri sessizce atlanirdi"
+        "requirements.txt pins PySide6 but it cannot be imported; UI tests would be skipped "
+        "silently"
     )
 
 
@@ -407,10 +408,10 @@ def test_stopping_writes_no_file_and_keeps_page(window_obj) -> None:
 
     window_obj.stop_measurement()
 
-    assert worker.stopped, "yumusak durdurma cagrilmadi"
-    assert not worker.cancelled, "pencere DOGRUDAN terminate etti"
-    assert window_obj.page() == PAGE_MEASUREMENT, "kol dururken sayfa degisti"
-    assert not window_obj.stop_button.isEnabled(), "ikinci basis engellenmedi"
+    assert worker.stopped, "the soft stop was not called"
+    assert not worker.cancelled, "the window terminated directly"
+    assert window_obj.page() == PAGE_MEASUREMENT, "the page changed while the arm was stopping"
+    assert not window_obj.stop_button.isEnabled(), "the second press was not blocked"
     assert window_obj.save() is None
     assert window_obj.written_path is None
 
@@ -425,11 +426,11 @@ def test_symmetry_warning_shown_on_approval(window_obj) -> None:
     """
     window_obj.show_result(_measurement_result(symmetry=True))
     text = window_obj.warning_label.text()
-    assert "SİMETRİ" in text
-    assert "besleme yönü" in text
+    assert "Symmetry" in text
+    assert "feed direction" in text
 
     window_obj.show_result(_measurement_result(symmetry=False))
-    assert "SİMETRİ" not in window_obj.warning_label.text()
+    assert "Symmetry" not in window_obj.warning_label.text()
 
 
 @requires_qt
@@ -480,21 +481,21 @@ def test_measurement_process_does_not_import_qt() -> None:
             names = [node.module]
         for name in names:
             assert name.split(".")[0] != "PySide6", (
-                f"measurement_process.py Qt import ediyor: {name}"
+                f"measurement_process.py imports Qt: {name}"
             )
 
 
 def test_no_hardcoded_colors_in_preview_window() -> None:
     """Çizim renkleri ayardan gelmeli (docs/CODING_RULES.md: kodda sabit sayı olmaz).
 
-    Stil sayfası (`_BICIM`) kapsam dışı ve bilinçli: o tek parça opak bir
+    Stil sayfası (`_STYLE_SHEET`) kapsam dışı ve bilinçli: o tek parça opak bir
     varlık, ayrı bir işin konusu. Sınanan şey QPainter'ın çizdiği
     GEOMETRİNİN rengi.
     """
     source = (_ROOT / "ui" / "teaching_window.py").read_text(encoding="utf-8")
-    body = source.split("_BICIM = ")[0]
+    body = source.split("_STYLE_SHEET = ")[0]
     leaks = re.findall(r'QColor\("#[0-9a-fA-F]{3,8}"\)', body)
-    assert not leaks, f"kodda gomulu renk kalmis: {leaks}"
+    assert not leaks, f"a hard-coded colour is left in the code: {leaks}"
 
 
 def _fake_preview(**changes):
@@ -549,7 +550,7 @@ def test_preview_text_gives_rejected_candidate_size() -> None:
         )
     )
 
-    assert "BULUNAMADI" in text
+    assert "not found" in text
     # EKRANDA MİLİMETRE (ui/form.py:9), metre değil.
     assert "120x80 mm" in text
 
@@ -562,7 +563,7 @@ def test_preview_text_differs_without_contours() -> None:
         _fake_preview(plate_found=False, largest_candidate_edges_m=None)
     )
 
-    assert "BULUNAMADI" in text
+    assert "not found" in text
     assert "mm" not in text
 
 
@@ -580,10 +581,10 @@ def test_diagnostics_line_uses_operator_units() -> None:
     )
 
     assert "174" in text
-    assert "%0.4" in text
-    assert "0.542 mm/piksel" in text
-    for forbidden in ("UYARI", "YUKSEK", "çok yüksek"):
-        assert forbidden not in text, f"PR 4 kalite yargisi vermemeli: {forbidden}"
+    assert "0.4%" in text
+    assert "0.542 mm/px" in text
+    for forbidden in ("warning", "HIGH", "very high"):
+        assert forbidden not in text, f"PR 4 must not judge quality: {forbidden}"
 
 
 def test_detector_without_diagnostics_keeps_line() -> None:
@@ -593,7 +594,7 @@ def test_detector_without_diagnostics_keeps_line() -> None:
     text = TeachingWindow._diagnostics_text(
         _fake_preview(surface_brightness=None, saturation_ratio=None, scale_m=None)
     )
-    assert "tanı yok" in text
+    assert "no diagnostics" in text
 
 
 @requires_qt
@@ -624,7 +625,7 @@ def test_invalid_form_does_not_start_preview(window_obj) -> None:
 
     assert window_obj.start_preview() is False
     assert window_obj.page() == PAGE_DECLARATION
-    assert window_obj._worker is None, "gecersiz formda olcum sureci dogmus"
+    assert window_obj._worker is None, "a measurement process was spawned for an invalid form"
 
 
 @requires_qt
@@ -678,7 +679,7 @@ def test_error_without_frame_returns_to_declaration(window_obj) -> None:
     """
     from ui.teaching_window import PAGE_DECLARATION
 
-    window_obj._show_error("olcum iptal edildi", None)
+    window_obj._show_error("measurement cancelled", None)
 
     assert window_obj.page() == PAGE_DECLARATION
     assert not window_obj._frame_view_widget.has_frame()
@@ -733,7 +734,7 @@ def test_sending_request_clears_stale_stop(vision_cfg) -> None:
 
         worker.measure(declaration=None)
 
-        assert not worker._stop_signal.is_set(), "bayat durdurma yeni istege tasindi"
+        assert not worker._stop_signal.is_set(), "a stale stop was carried over to the new request"
         assert worker._stop_started_s is None
     finally:
         _release_worker(worker)
@@ -868,8 +869,8 @@ def test_progress_messages_do_not_extend_total_time(vision_cfg, monkeypatch) -> 
 
         worker._drain_queue(_EndlessProgress())
 
-        assert errors, "ilerleme ureten takilmis olcum hic durmadi"
-        assert "toplam" in errors[0]
+        assert errors, "a stuck measurement that reports progress never stopped"
+        assert "total" in errors[0]
     finally:
         _release_worker(worker)
 
@@ -931,7 +932,7 @@ def test_rejection_without_holes_shows_frame(window_obj) -> None:
 
     assert window_obj.page() == PAGE_PREVIEW
     assert window_obj._frame_view_widget.has_frame()
-    assert window_obj.save() is None, "reddedilen olcum yazilabilir kaldi"
+    assert window_obj.save() is None, "a rejected measurement stayed writable"
 
 
 @requires_qt
@@ -949,10 +950,10 @@ def test_stopped_measurement_states_reason(window_obj) -> None:
     )
 
     text = window_obj._preview_status.text()
-    assert "stopped_by_operator" not in text, "ham sebep kodu ekrana sizdi"
-    assert "durduruldu" in text.lower()
+    assert "stopped_by_operator" not in text, "a raw reason code leaked to the screen"
+    assert "stopped" in text.lower()
     # En önemli kısım: bağlantı yaşadığı için yeniden denemek ucuz.
-    assert "yeniden" in text.lower()
+    assert "again" in text.lower()
 
 
 @requires_qt
@@ -1011,11 +1012,11 @@ def test_decimal_slip_named_on_screen(window_obj) -> None:
         _preview_with_edges(_size_warning(core.SIZE_DECIMAL_SLIP))
     )
 
-    assert "ONDALIK KAYMASI" in text
-    assert "120x80 mm" in text, "bulunan kontur olcusu kayboldu"
-    assert "12x8 mm" in text, "beyan ekranda yok"
-    assert "küçüğü" in text, "kaymanin YONU soylenmemis"
-    assert "MİLİMETRE" in text
+    assert "Decimal slip" in text
+    assert "120x80 mm" in text, "the size of the found contour was lost"
+    assert "12x8 mm" in text, "the declaration is not on screen"
+    assert "smaller" in text, "the direction of the slip is not stated"
+    assert "millimetres" in text
 
 
 @requires_qt
@@ -1030,7 +1031,7 @@ def test_reverse_slip_says_larger(window_obj) -> None:
             )
         )
     )
-    assert "büyüğü" in text
+    assert "larger" in text
 
 
 @requires_qt
@@ -1041,9 +1042,9 @@ def test_matching_declaration_sends_operator_to_framing(window_obj) -> None:
         _preview_with_edges(_size_warning(core.SIZE_MATCHES, ratio=1.0))
     )
 
-    assert "UYUŞUYOR" in text
-    assert "sorun ölçüde değil" in text
-    assert "kadraj" in text.lower() or "ışık" in text.lower()
+    assert "matches this" in text
+    assert "problem is not the dimensions" in text
+    assert "frame" in text.lower() or "light" in text.lower()
 
 
 @requires_qt
@@ -1051,7 +1052,7 @@ def test_without_cross_check_old_text_kept(window_obj) -> None:
     """Tanı üretmeyen bir dedektörde uyarı None kalır; ekran susmamalı."""
     text = window_obj._preview_text(_preview_with_edges(None))
 
-    assert "Plaka BULUNAMADI" in text
+    assert "Plate not found" in text
     assert "120x80 mm" in text
 
 
@@ -1089,15 +1090,15 @@ def _declaration():
 def test_existing_recipe_not_written_on_first_click(window_obj, monkeypatch, tmp_path) -> None:
     """Referans bir tarifi kaybetmek geri alınamaz; bu ekran onu 2026-09-24'e
     kadar sessizce siliyordu."""
-    path = tmp_path / "zaten_var.yaml"
-    path.write_text("elle yazilmis\n", encoding="utf-8")
+    path = tmp_path / "already_exists.yaml"
+    path.write_text("hand written\n", encoding="utf-8")
     monkeypatch.setattr(core, "output_path", lambda name: path)
 
     window_obj._declaration = _declaration()
     window_obj.show_result(_measurement_result())
 
-    assert window_obj.save() is None, "ilk tiklamada yazdi"
-    assert path.read_text(encoding="utf-8") == "elle yazilmis\n"
+    assert window_obj.save() is None, "wrote on the first click"
+    assert path.read_text(encoding="utf-8") == "hand written\n"
     assert window_obj.overwrite_button.isVisible() or window_obj.isHidden()
     assert window_obj.written_path is None
 
@@ -1106,8 +1107,8 @@ def test_existing_recipe_not_written_on_first_click(window_obj, monkeypatch, tmp
 def test_confirm_writes_and_gives_backup_path(
     window_obj, monkeypatch, tmp_path
 ) -> None:
-    path = tmp_path / "zaten_var.yaml"
-    path.write_text("elle yazilmis\n", encoding="utf-8")
+    path = tmp_path / "already_exists.yaml"
+    path.write_text("hand written\n", encoding="utf-8")
     monkeypatch.setattr(core, "output_path", lambda name: path)
 
     window_obj._declaration = _declaration()
@@ -1117,8 +1118,8 @@ def test_confirm_writes_and_gives_backup_path(
     written = window_obj._overwrite()
 
     assert written == path
-    assert core.backup_path(path).read_text(encoding="utf-8") == "elle yazilmis\n"
-    assert "Eski hâli" in window_obj.warning_label.text()
+    assert core.backup_path(path).read_text(encoding="utf-8") == "hand written\n"
+    assert "Old file" in window_obj.warning_label.text()
     assert core.backup_path(path).name in window_obj.warning_label.text()
 
 
@@ -1126,7 +1127,7 @@ def test_confirm_writes_and_gives_backup_path(
 def test_new_name_written_on_single_click(window_obj, monkeypatch, tmp_path) -> None:
     """Koruma, olmayan bir dosya için operatörü ikinci bir tıklamaya
     zorlamamalı — her kayıtta onay istemek onayı anlamsızlaştırır."""
-    path = tmp_path / "yeni.yaml"
+    path = tmp_path / "new.yaml"
     monkeypatch.setattr(core, "output_path", lambda name: path)
 
     window_obj._declaration = _declaration()
@@ -1144,11 +1145,11 @@ def test_hand_written_recipe_warns_harder(window_obj) -> None:
     taught = window_obj._overwrite_text("x", core.RECIPE_TAUGHT)
     by_hand = window_obj._overwrite_text("x", core.RECIPE_HAND_WRITTEN)
 
-    assert "DİKKAT" not in taught
-    assert "DİKKAT" in by_hand
+    assert "Warning" not in taught
+    assert "Warning" in by_hand
     assert "simulation" in by_hand
     for text in (taught, by_hand):
-        assert ".yedek" in text, "yedegin yolu soylenmemis"
+        assert ".bak" in text, "the backup path is not mentioned"
 
 
 @requires_qt
@@ -1156,14 +1157,14 @@ def test_declaration_page_flags_existing_name_early(window_obj) -> None:
     """Yanlış seçimi ÖNLEME yarısı: ölçümü koşup onay ekranına geldikten
     sonra ad değiştirmek on dakikayı çöpe atmak demek."""
     assert window_obj._name_note_text("") == ""
-    assert window_obj._name_note_text("boyle_bir_parca_yok") == ""
+    assert window_obj._name_note_text("no_such_part") == ""
 
     taught = window_obj._name_note_text("plate_taught")
-    assert "zaten öğretilmiş" in taught
-    assert "yedek" in taught
+    assert "already been taught" in taught
+    assert "backed up" in taught
 
     by_hand = window_obj._name_note_text("plate")
-    assert "ELLE YAZILMIŞ" in by_hand
+    assert "hand-written" in by_hand
     assert "simulation" in by_hand
 
 
@@ -1171,9 +1172,9 @@ def test_declaration_page_flags_existing_name_early(window_obj) -> None:
 def test_name_change_updates_note(window_obj) -> None:
     """Not doğrulamada değil YAZARKEN çıkmalı."""
     window_obj._boxes[form.NAME].setText("plate")
-    assert "ELLE YAZILMIŞ" in window_obj._name_note.text()
+    assert "hand-written" in window_obj._name_note.text()
 
-    window_obj._boxes[form.NAME].setText("boyle_bir_parca_yok")
+    window_obj._boxes[form.NAME].setText("no_such_part")
     assert window_obj._name_note.text() == ""
 
 
@@ -1185,7 +1186,7 @@ def test_invalid_name_while_typing_does_not_crash(window_obj) -> None:
     adda istisna atıyor. Burada yakalanmasaydı "plaka/" yazan operatör
     uyarı yerine ÇÖKEN bir pencere görürdü.
     """
-    window_obj._boxes[form.NAME].setText("plaka/alt")
+    window_obj._boxes[form.NAME].setText("plate/sub")
 
     note_text = window_obj._name_note.text()
     assert form.ERROR_NAME_FORMAT in note_text
@@ -1196,7 +1197,7 @@ def test_new_result_clears_overwrite_button(
     window_obj, monkeypatch, tmp_path
 ) -> None:
     """Bir önceki ölçümden kalan düğme, şu anki sonucun onayı sanılırdı."""
-    path = tmp_path / "zaten_var.yaml"
+    path = tmp_path / "already_exists.yaml"
     path.write_text("x\n", encoding="utf-8")
     monkeypatch.setattr(core, "output_path", lambda name: path)
 
@@ -1219,10 +1220,10 @@ def test_symmetry_warning_draws_shadow(window_obj) -> None:
     window_obj._declaration = _declaration()
 
     window_obj.show_result(_measurement_result(symmetry=True))
-    assert window_obj._drawing._reflections, "golge ciziminde yansima yok"
+    assert window_obj._drawing._reflections, "no reflection in the shadow drawing"
 
     window_obj.show_result(_measurement_result(symmetry=False))
-    assert not window_obj._drawing._reflections, "uyari yokken golge cizilmis"
+    assert not window_obj._drawing._reflections, "a shadow was drawn without a warning"
 
 
 @requires_qt
@@ -1304,7 +1305,7 @@ def test_table_selection_reflected_on_drawing(window_obj) -> None:
 @requires_qt
 def test_bulk_assignment_reaches_recipe(window_obj, monkeypatch, tmp_path) -> None:
     """Uçtan uca: toplu seçim `form.tipleri_ata` üzerinden dosyaya yazılmalı."""
-    path = tmp_path / "toplu.yaml"
+    path = tmp_path / "bulk.yaml"
     monkeypatch.setattr(core, "output_path", lambda name: path)
 
     window_obj._declaration = _declaration()
@@ -1333,7 +1334,7 @@ def test_shadow_drawn_larger_than_hole_circle(window_obj) -> None:
     kılıyordu. Üretilen ekran görüntüsüne BAKILARAK bulundu.
     """
     assert window_obj._drawing._SHADOW_FACTOR > 1.0, (
-        "golge delik cemberiyle ayni boyutta: simetrik oruntude gorunmez"
+        "the shadow is the same size as the hole circle: invisible on a symmetric pattern"
     )
 
 
@@ -1355,7 +1356,7 @@ def test_symmetric_pattern_reflections_land_on_holes(window_obj) -> None:
             math.dist(hole.center_xy_in_part_m, reflection)
             for hole in result.holes
         )
-        assert nearest < 0.003, "yansima hicbir delige oturmuyor"
+        assert nearest < 0.003, "the reflection sits on no hole"
 
 
 # --- operatör ekranına gömülme: meşgul bilgisi, kapat(), kaydedildi --------
@@ -1387,10 +1388,10 @@ def test_busy_signal_off_on_error_and_stop(window_obj) -> None:
     events: list[bool] = []
     window_obj._set_busy(True)
     window_obj.busy_changed.connect(events.append)
-    window_obj._show_error("kamera yok")
+    window_obj._show_error("no camera")
     assert events == [False]
     # Aynı değer tekrar yayılmaz.
-    window_obj._show_error("kamera yok")
+    window_obj._show_error("no camera")
     assert events == [False]
 
 
@@ -1420,7 +1421,7 @@ def test_close_shuts_worker_and_clears_busy(window_obj) -> None:
 
 @requires_qt
 def test_saved_signal_carries_written_path(window_obj, monkeypatch, tmp_path) -> None:
-    path = tmp_path / "yeni.yaml"
+    path = tmp_path / "new.yaml"
     monkeypatch.setattr(core, "output_path", lambda name: path)
     incoming: list = []
     window_obj.recipe_saved.connect(incoming.append)

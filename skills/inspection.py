@@ -131,7 +131,7 @@ class Inspector:
             duration_s=round(duration_s, 3),
         )
         log.event(
-            _logger, "denetim_bitti", verdict=packet.verdict, reason=packet.reason,
+            _logger, "inspection_done", verdict=packet.verdict, reason=packet.reason,
             defect=len(verdict.defects()), duration_s=packet.duration_s,
         )
         return InspectionResult(packet, frame.color, intrinsics, camera_pose, tuple(marks))

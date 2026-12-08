@@ -38,7 +38,7 @@ def make_robot_driver(
 
         driver: RobotDriver = PyBulletDriver(robot_cfg, cell_cfg)
     else:
-        raise DriverError(f"bilinmeyen surucu tipi: {kind}")
+        raise DriverError(f"unknown driver type: {kind}")
 
     _attach_tool(driver, cell_cfg)
     return driver
@@ -100,7 +100,7 @@ def make_part_scene(
     from sim.scene import PartScene
 
     if not isinstance(arm, PyBulletDriver):
-        raise DriverError("parca sahnesi ayni simulasyonu paylasan bir sim surucusu ister")
+        raise DriverError("the part scene needs a sim driver sharing the same simulation")
 
     part_cfg = settings.load(settings.get(cell_cfg, "cell.part.definition_file"))
     return PartScene(part_cfg, cell_cfg, arm.client())
@@ -124,7 +124,7 @@ def make_calibration_target(
 
     if not isinstance(arm, PyBulletDriver):
         raise DriverError(
-            "kalibrasyon hedefi ayni simulasyonu paylasan bir sim surucusu ister"
+            "the calibration target needs a sim driver sharing the same simulation"
         )
 
     return Chessboard(settings.get(cell_cfg, "calibration.intrinsics"), arm.client())
@@ -146,7 +146,7 @@ def make_camera(
 
         if not isinstance(arm, PyBulletDriver):
             raise DriverError(
-                "sanal kamera ayni simulasyonu paylasan bir sim surucusu ister"
+                "the virtual camera needs a sim driver sharing the same simulation"
             )
         return PyBulletCamera(cell_cfg, arm.client(), arm)
     if kind == _KIND_PHONE:
@@ -154,7 +154,7 @@ def make_camera(
         from driver.phone_camera import PhoneCamera
 
         return PhoneCamera(cell_cfg)
-    raise DriverError(f"bilinmeyen kamera tipi: {kind}")
+    raise DriverError(f"unknown camera type: {kind}")
 
 
 def make_detector(
@@ -176,4 +176,4 @@ def make_detector(
         from vision.plate_detector import PlateDetector
 
         return PlateDetector(vision_cfg, part_cfg, cell_cfg)
-    raise DriverError(f"bilinmeyen dedektor tipi: {kind}")
+    raise DriverError(f"unknown detector type: {kind}")

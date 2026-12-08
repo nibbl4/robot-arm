@@ -70,8 +70,8 @@ def select_intrinsics(camera: Camera) -> tuple[Intrinsics, str]:
         return from_file, "calibration_file"
     log.warning(
         _logger,
-        "ic_parametre_dosyasi_yok",
-        reason="once app/calibrate_intrinsics.py --write kosulmali",
+        "intrinsics_file_missing",
+        reason="run app/calibrate_intrinsics.py --write first",
     )
     return camera.intrinsics_of(), "camera_own_value"
 
@@ -161,7 +161,7 @@ def calibrate(
     # calibrateHandEye en az üç poz ister ve dönme çeşitliliği şarttır;
     # bütün kareler aynı yönelimden alınırsa çözüm tek türlü değildir.
     if len(obj) < 3:
-        log.error(_logger, "elgoz_yapilamadi", frame=len(obj), minimum_value=3)
+        log.error(_logger, "hand_eye_not_possible", frame=len(obj), minimum_value=3)
         return None
 
     used_flange: list[Pose] = []
@@ -176,14 +176,14 @@ def calibrate(
 
     if len(used_flange) < 3:
         log.error(
-            _logger, "elgoz_yapilamadi", solved_pose=len(used_flange), minimum_value=3
+            _logger, "hand_eye_not_possible", solved_pose=len(used_flange), minimum_value=3
         )
         return None
 
     try:
         solution = hand_eye.solve(used_flange, board_in_camera)
     except hand_eye.HandEyeError as error_of:
-        log.error(_logger, "elgoz_cozulemedi", message=str(error_of))
+        log.error(_logger, "hand_eye_not_solved", message=str(error_of))
         return None
 
     spread_m, spread_rad, subset = _subset_spread(
@@ -222,7 +222,9 @@ def evaluate_thresholds(result: dict[str, Any], cell_cfg: dict[str, Any]) -> lis
     """Eşiği aşan ölçüleri döndürür. Boş liste = geçti."""
     thresholds = settings.if_present(cell_cfg, "calibration.hand_eye.thresholds", None)
     if not thresholds:
-        log.warning(_logger, "esik_tanimsiz", reason="calibration.hand_eye.thresholds bos")
+        log.warning(
+            _logger, "threshold_undefined", reason="calibration.hand_eye.thresholds is empty"
+        )
         return []
 
     comparison = compare_with_design(result, cell_cfg)
@@ -244,14 +246,14 @@ def evaluate_thresholds(result: dict[str, Any], cell_cfg: dict[str, Any]) -> lis
         exceeding.append(f"frame_count: {result['frame_count']} < {min_frames}")
 
     for message in exceeding:
-        log.error(_logger, "esik_asildi", details=message)
+        log.error(_logger, "threshold_exceeded", details=message)
     return exceeding
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="El-göz kalibrasyonu (§9)")
+    parser = argparse.ArgumentParser(description="Hand-eye calibration (§9)")
     parser.add_argument(
-        "--write", action="store_true", help="sonucu config/calib/hand_eye.yaml'a yaz"
+        "--write", action="store_true", help="write the result to config/calib/hand_eye.yaml"
     )
     options = parser.parse_args()
 
@@ -268,7 +270,7 @@ def main() -> int:
     target = factory.make_calibration_target(cell_cfg, arm)
 
     if target is None:
-        log.error(_logger, "hedef_yok", reason="gercek_hucrede_tahtayi_operator_koyar")
+        log.error(_logger, "no_target", reason="on_a_real_cell_the_operator_places_the_board")
         camera.disconnect()
         arm.disconnect()
         return 1
@@ -290,7 +292,7 @@ def main() -> int:
     measured = result["camera_pose_in_flange_frame"]
     log.event(
         _logger,
-        "elgoz_bitti",
+        "hand_eye_done",
         frame_count=result["frame_count"],
         intrinsics_source_name=result["intrinsics_source"],
         position_m=[round(value, 6) for value in measured.position_m],
@@ -298,7 +300,7 @@ def main() -> int:
         spread_mrad=round(1000.0 * result["spread_rad"], 4),
         subset_count=result["subset_count"],
     )
-    log.event(_logger, "tasarimla_karsilastirma", **compare_with_design(result, cell_cfg))
+    log.event(_logger, "compared_with_design", **compare_with_design(result, cell_cfg))
 
     if options.write:
         written = calibration.write_hand_eye(
@@ -307,7 +309,7 @@ def main() -> int:
             residual_rad=result["spread_rad"],
             frame_count=result["frame_count"],
         )
-        log.event(_logger, "yazildi", path=str(written))
+        log.event(_logger, "written", path=str(written))
 
         # Seans başı kontrolünün referansı AYNI GÜN yazılır (§9). Başka bir
         # gün alınsaydı arada gerçekleşmiş bir kayma referansın içine girer
@@ -317,13 +319,13 @@ def main() -> int:
                 reference_records, hand_eye_residual_m=result["spread_m"]
             )
             log.event(
-                _logger, "kontrol_referansi_yazildi",
+                _logger, "check_reference_written",
                 path=str(written), pose=len(reference_records),
             )
         else:
             log.warning(
-                _logger, "kontrol_referansi_yazilamadi",
-                reason="hicbir kontrol pozunda isaret gorulemedi",
+                _logger, "check_reference_write_failed",
+                reason="the marker was not seen from any check pose",
             )
 
     return 1 if evaluate_thresholds(result, cell_cfg) else 0

@@ -168,14 +168,14 @@ def _delete_old(directory: Path, retention_days: int) -> None:
             if file.is_file() and file.stat().st_mtime < limit_s
         ]
     except OSError as reason:
-        warning(_logger, "log_temizligi_yapilamadi", directory=str(directory), reason=str(reason))
+        warning(_logger, "log_cleanup_failed", directory=str(directory), reason=str(reason))
         return
 
     for file in old_files:
         try:
             file.unlink()
         except OSError as reason:
-            warning(_logger, "log_dosyasi_silinemedi", file=str(file), reason=str(reason))
+            warning(_logger, "log_file_delete_failed", file=str(file), reason=str(reason))
             continue
-        event(_logger, "eski_log_silindi", file=file.name, retention_days=retention_days)
+        event(_logger, "old_log_deleted", file=file.name, retention_days=retention_days)
 

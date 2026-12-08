@@ -21,7 +21,7 @@ import pytest
 from common import settings
 
 _HAS_QT = importlib.util.find_spec("PySide6") is not None
-requires_qt = pytest.mark.skipif(not _HAS_QT, reason="PySide6 kurulu degil")
+requires_qt = pytest.mark.skipif(not _HAS_QT, reason="PySide6 is not installed")
 
 
 @pytest.fixture(scope="module")
@@ -70,8 +70,8 @@ def test_missing_weight_not_accepted_silently(qapp, hmi_cfg):
 def test_missing_file_blocks_window(qapp, hmi_cfg):
     from ui import fonts
 
-    hmi_cfg["font"]["files"] = [*hmi_cfg["font"]["files"], "YOK.ttf"]
-    with pytest.raises(fonts.FontNotLoaded, match="YOK.ttf"):
+    hmi_cfg["font"]["files"] = [*hmi_cfg["font"]["files"], "MISSING.ttf"]
+    with pytest.raises(fonts.FontNotLoaded, match="MISSING.ttf"):
         fonts.load(hmi_cfg)
 
 
@@ -81,7 +81,7 @@ def test_missing_family_detected_as_fallback(qapp, hmi_cfg):
     from ui import fonts
 
     hmi_cfg["font"]["sans"] = "IBM Plex Sansss"
-    assert fonts.missing_faces(hmi_cfg["font"]), "yanlis aile adi yakalanmadi"
+    assert fonts.missing_faces(hmi_cfg["font"]), "the wrong family name was not caught"
 
 
 @requires_qt

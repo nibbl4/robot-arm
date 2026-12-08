@@ -28,7 +28,7 @@ from ui import fonts
 from ui import inspection_view as view
 from ui.hmi_shell import Page, make_panel
 
-_COLUMNS = ("Saat", "Tür", "Olay")
+_COLUMNS = ("Time", "Type", "Event")
 
 
 class EventPage(Page):
@@ -39,22 +39,22 @@ class EventPage(Page):
         max_quantity: int,
         parent=None,
     ) -> None:
-        super().__init__("events", "Olaylar", "events", (), parent)
+        super().__init__("events", "Events", "events", (), parent)
         self._r = palet
         self._hmi_cfg = hmi_cfg
         self._max_rows = max_quantity
         self._rows: list[view.EventRow] = []
 
-        panel, vertical, self._meta = make_panel(hmi_cfg, "Olay kaydı")
+        panel, vertical, self._meta = make_panel(hmi_cfg, "Event log")
         self._empty_label = QLabel(
-            "Henüz olay yok.\nBağlantı ve her denetim burada, yeniden eskiye listelenir."
+            "No events yet.\nThe connection and every inspection are listed here, newest first."
         )
         self._empty_label.setObjectName("description")
         self._empty_label.setAlignment(Qt.AlignCenter)
 
         t = QTableWidget(0, len(_COLUMNS))
         t.setObjectName("eventTable")
-        t.setAccessibleName("Olay kaydı")
+        t.setAccessibleName("Event log")
         t.setHorizontalHeaderLabels(list(_COLUMNS))
         t.verticalHeader().setVisible(False)
         t.verticalHeader().setDefaultSectionSize(36)
@@ -80,7 +80,7 @@ class EventPage(Page):
         layout_math = QVBoxLayout(self)
         layout_math.setContentsMargins(6, 6, 6, 6)
         layout_math.addWidget(panel, 1)
-        self._meta.setText("0 kayıt")
+        self._meta.setText("0 records")
 
     def add(self, row: view.EventRow) -> None:
         self._rows.append(row)
@@ -113,7 +113,7 @@ class EventPage(Page):
             self._table.setItem(0, j, item)
         self._empty_label.hide()
         self._table.show()
-        self._meta.setText(f"{len(self._rows)} kayıt")
+        self._meta.setText(f"{len(self._rows)} records")
 
     def lines(self) -> list[view.EventRow]:
         return list(self._rows)

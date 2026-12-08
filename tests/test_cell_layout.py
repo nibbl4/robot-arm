@@ -117,8 +117,8 @@ def test_plate_envelope_stays_off_pedestal_column(part_cfg: dict, design_cfg: di
     """
     tightest_m, worst = _envelope_tightest_clearance_m(part_cfg, design_cfg)
     assert tightest_m > 0.0, (
-        f"plaka yerlesim zarfi kaide sutununu KESIYOR: {tightest_m * 1000:.3f} mm, "
-        f"en kotu yerlesim {worst}"
+        f"the plate placement envelope cuts the pedestal column: {tightest_m * 1000:.3f} mm, "
+        f"worst placement {worst}"
     )
 
 
@@ -137,9 +137,9 @@ def test_plate_envelope_keeps_design_margin(
     )
     tightest_m, worst = _envelope_tightest_clearance_m(part_cfg, design_cfg)
     assert tightest_m >= required_margin_m, (
-        f"plaka zarfi tasarimin istedigi payi saglamiyor: "
-        f"{tightest_m * 1000:.3f} mm < {required_margin_m * 1000:.3f} mm, "
-        f"en kotu yerlesim {worst}"
+        "the plate envelope does not keep the margin the design asks for: "
+        f"{tightest_m * 1000:.3f} mm < {required_margin_m * 1000:.3f} mm, worst "
+        f"placement {worst}"
     )
 
 
@@ -167,8 +167,8 @@ def test_envelope_stays_on_table(part_cfg: dict, cell_cfg: dict) -> None:
         ) + half_diagonal_m
         table_half_m = float(table_size[axis]) / 2.0
         assert part_farthest_m <= table_half_m, (
-            f"plaka zarfi masadan tasiyor (eksen {axis}): "
-            f"{part_farthest_m * 1000:.1f} mm > {table_half_m * 1000:.1f} mm"
+            f"the plate envelope overflows the table (axis {axis}): {part_farthest_m * 1000:.1f} "
+            f"mm > {table_half_m * 1000:.1f} mm"
         )
 
 
@@ -198,10 +198,10 @@ def test_robot_base_at_work_surface_height(cell_cfg: dict) -> None:
     ) + float(settings.get(table_surface, "size_m")[2]) / 2.0
 
     assert abs(base_m - surface_m) <= _HEIGHT_TOLERANCE_M, (
-        f"robot tabani calisma yuzeyinde degil: {base_m} != {surface_m}"
+        f"robot base is not on the work surface: {base_m} != {surface_m}"
     )
     assert abs(base_m - table_top_m) <= _HEIGHT_TOLERANCE_M, (
-        f"robot tabani masanin ust yuzeyinde degil: {base_m} != {table_top_m}"
+        f"robot base is not on the top face of the table: {base_m} != {table_top_m}"
     )
 
 
@@ -211,7 +211,7 @@ def _table_box(cell_cfg: dict) -> dict:
         for box in settings.if_present(cell_cfg, "cell.boxes", [])
         if settings.get(box, "name") == "table"
     ]
-    assert len(tables) == 1, "hucrede tam olarak bir 'masa' kutusu bekleniyor"
+    assert len(tables) == 1, "the cell is expected to have exactly one 'table' box"
     return tables[0]
 
 
@@ -245,8 +245,9 @@ def test_bracket_radius_matches_urdf_and_camera_offset(
     radius = float(settings.get(design_cfg, "design.camera_bracket.lateral_radius_m"))
 
     assert position[0] == pytest.approx(radius, abs=1e-12), (
-        f"kamera ofseti {position[0]} m, braket tasarim yaricapi {radius} m — "
-        "URDF'teki braket ile kameranin yeri ayrismis"
+        f"camera offset {position[0]} m, bracket design radius {radius} m: the bracket in the "
+        "URDF and the "
+        "camera position have diverged"
     )
     assert position[1:] == pytest.approx([0.0, 0.0], abs=1e-12)
     assert [float(v) for v in settings.get(offset, "rpy_rad")] == pytest.approx(
@@ -270,6 +271,7 @@ def test_camera_setback_consistent_with_tool_length(
     tool_length = float(settings.get(tool_cfg, "tool.tip_offset.position_m")[2])
     back_pose = float(settings.get(design_cfg, "design.camera_bracket.axial_setback_m"))
     assert back_pose == pytest.approx(tool_length, abs=1e-12), (
-        f"tasarim kamerayi TCP'nin {back_pose} m gerisinde varsayiyor ama alet "
-        f"{tool_length} m uzun — tarama mesafesi ve olcek kayar"
+        f"the design assumes the camera {back_pose} m behind the TCP but the tool is "
+        f"{tool_length} m long; scan "
+        "distance and scale would shift"
     )

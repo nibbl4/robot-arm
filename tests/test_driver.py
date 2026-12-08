@@ -53,7 +53,7 @@ def _finish_move(driver: RobotDriver) -> None:
     for _ in range(_MAX_POLLS):
         if driver.is_done():
             return
-    pytest.fail("hareket makul yoklama sayisinda bitmedi")
+    pytest.fail("motion did not finish within a reasonable number of polls")
 
 
 # --- arayüz uyumu --------------------------------------------------------
@@ -126,7 +126,7 @@ def test_move_joints_reaches_target(arm: RobotDriver, robot_cfg: dict) -> None:
     target[0] += 0.3
     arm.move_joints(target)
 
-    assert not arm.is_done(), "hareket henuz baslamisken bitmis gorunuyor"
+    assert not arm.is_done(), "motion looks finished while it has only just started"
     _finish_move(arm)
 
     state = arm.get_state()
@@ -171,7 +171,7 @@ def _demo_pose(cell_cfg: dict, name: str) -> Pose:
     for pose_cfg in settings.get(cell_cfg, "demo.poses"):
         if pose_cfg["name"] == name:
             return Pose.from_rpy(pose_cfg["position_m"], pose_cfg["rpy_rad"])
-    raise AssertionError(f"demo pozu bulunamadi: {name}")
+    raise AssertionError(f"demo pose not found: {name}")
 
 
 def test_move_to_pose_reaches_target(arm: RobotDriver, robot_cfg: dict, cell_cfg: dict) -> None:
@@ -210,7 +210,7 @@ def test_move_linear_stays_on_line(
         current = arm.get_state().tip_pose_in_robot_base
         max_error_m = max(max_error_m, _direct_error_m(start, target, current))
     else:
-        pytest.fail("dogrusal hareket bitmedi")
+        pytest.fail("linear motion did not finish")
 
     assert arm.get_state().state is StatusCode.READY
     # Ara nokta toleransı yolun izin verdiği sapmanın üst sınırıdır.
@@ -249,12 +249,14 @@ def test_stop_cancels_motion(arm: RobotDriver) -> None:
     target[0] = (
         upper - margin_rad if (upper - start[0]) >= (start[0] - lower) else lower + margin_rad
     )
-    assert abs(target[0] - start[0]) > margin_rad, "j1 aralığı testi anlamsız kılacak kadar dar"
+    assert abs(target[0] - start[0]) > margin_rad, (
+        "the j1 range is too narrow for the test to mean anything"
+    )
     arm.move_joints(target)
     assert not arm.is_done()
 
     arm.stop()
-    assert arm.is_done(), "dur() sonrasi bitti_mi() derhal True olmali"
+    assert arm.is_done(), "is_done() must be True immediately after stop()"
     assert arm.get_state().state is StatusCode.READY
 
     # Kol duruyor: birkaç adım sonra hızlar sükûnet eşiğinin altına iner.
@@ -263,7 +265,7 @@ def test_stop_cancels_motion(arm: RobotDriver) -> None:
         if all(abs(speed) < 1e-3 for speed in state.joint_velocities_rad_s):
             break
     else:
-        pytest.fail("dur() sonrasi kol durmadi")
+        pytest.fail("the arm did not stop after stop()")
 
     # Hedefe ulaşılmadan durulduğu için ilk eklem hedefin gerisinde kalmalı.
     assert abs(arm.get_state().joint_angles_rad[0] - target[0]) > 0.0
@@ -379,7 +381,7 @@ def test_on_tip_camera_follows_arm(arm: RobotDriver, cell_cfg: dict) -> None:
         _finish_move(arm)
 
         after = device.capture_frame().color
-        assert not (before == after).all(), "kol hareket ettigi halde goruntu degismedi"
+        assert not (before == after).all(), "the image did not change although the arm moved"
     finally:
         device.disconnect()
 

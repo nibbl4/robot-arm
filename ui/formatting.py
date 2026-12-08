@@ -6,13 +6,13 @@ açmadan koşar. Buradaki "karar" renk değil, renk SEÇİMİ: hangi tema geçer
 hangi palet kullanılıyor, kaydedilmiş pencere yerleşimi hâlâ ekranda mı.
 
 NEDEN ÜRETİLİYOR, NEDEN DÜZ METİN DEĞİL. Bugün öğretme penceresinde
-stylesheet gömülü bir metin (`ui/teaching_window.py`, `_BICIM`) ve
+stylesheet gömülü bir metin (`ui/teaching_window.py`, `_STYLE_SHEET`) ve
 içinde on iki hex değer var. docs/CODING_RULES.md'nin "kodda sabit sayı olmaz" kuralı
 renkler için de geçerli: operatörün atölyesinde okunmayan bir renk, ayar
 dosyasından değiştirilebilir olmalı. İkinci kazanç tema: aynı stylesheet iki
 paletle üretilince açık/koyu tek kod yolundan çıkıyor.
 
-ÖĞRETME PENCERESİNİN `_BICIM`'İ BU TURDA TAŞINMIYOR. 1306 satır ve 79 Qt
+ÖĞRETME PENCERESİNİN `_STYLE_SHEET`'İ BU TURDA TAŞINMIYOR. 1306 satır ve 79 Qt
 testinin altında duruyor; taşımanın dürüst kabul ölçütü önce/sonra ekran
 görüntüsüdür ve o ayrı bir işin konusu (Faz 19 Q8). Ama paletin KAYNAĞI
 burası oldu: `operator.qt.colors.dark`, o dosyadan çıkarılmış on iki
@@ -59,8 +59,7 @@ def select_theme(requested: str, system_is_dark: Optional[bool]) -> str:
         return requested
     if requested != THEME_SYSTEM:
         raise ValueError(
-            f"bilinmeyen tema: {requested!r} — beklenen: "
-            f"{THEME_DARK}, {THEME_LIGHT}, {THEME_SYSTEM}"
+            f"unknown theme: {requested!r}; expected {THEME_DARK}, {THEME_LIGHT}, {THEME_SYSTEM}"
         )
     if system_is_dark is None:
         return THEME_FALLBACK
@@ -70,7 +69,7 @@ def select_theme(requested: str, system_is_dark: Optional[bool]) -> str:
 def palet(qt_cfg: Mapping[str, Any], theme: str) -> dict[str, str]:
     """Temanın renk sözlüğü. Tema adı önce `tema_sec`ten geçmiş olmalı."""
     if theme not in _THEMES:
-        raise ValueError(f"cozulmemis tema: {theme!r}")
+        raise ValueError(f"unresolved theme: {theme!r}")
     return {
         str(name): str(value)
         for name, value in settings.get(qt_cfg, f"colors.{theme}").items()
@@ -149,7 +148,7 @@ TONES = {
 def hmi_palet(hmi_cfg: Mapping[str, Any], theme: str) -> dict[str, str]:
     """Endüstriyel panel paletinin bir teması (`operator.hmi.colors.<tema>`)."""
     if theme not in _THEMES:
-        raise ValueError(f"cozulmemis tema: {theme!r}")
+        raise ValueError(f"unresolved theme: {theme!r}")
     return {
         str(name): str(value)
         for name, value in settings.get(hmi_cfg, f"colors.{theme}").items()

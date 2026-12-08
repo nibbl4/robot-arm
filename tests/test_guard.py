@@ -76,7 +76,7 @@ def _touch_setting(cell: Cell) -> dict:
         at_each_target = settings.if_present(step, "at_each_target")
         if at_each_target is not None and str(settings.get(at_each_target, "skill")) == "touch":
             return at_each_target
-    raise AssertionError("senaryoda dokun adimi yok")
+    raise AssertionError("the scenario has no touch step")
 
 
 def _target_hole(cell: Cell):
@@ -88,7 +88,7 @@ def _target_hole(cell: Cell):
         in_world = Pose.from_rpy(
             list(
                 np.asarray(
-                    __import__("kinematics", fromlist=["cerceveler"]).frames.transform_point(
+                    __import__("kinematics", fromlist=["frames"]).frames.transform_point(
                         part_pose, (float(x), float(y), 0.0)
                     )
                 )
@@ -105,7 +105,7 @@ def _target_hole(cell: Cell):
             cell.arm, cell.world_to_base(target), [0.0, 0.6981, 1.3963, 1.0472, 0.0]
         ):
             return hole, target
-    raise AssertionError("erisilebilir hedef delik bulunamadi")
+    raise AssertionError("no reachable target hole found")
 
 
 def test_task_target_touch_not_rejected(cell: Cell) -> None:
@@ -135,7 +135,7 @@ def test_descent_onto_filled_surface_rejected(cell: Cell) -> None:
     )
     result = touch(cell, hole.name, offset_value, _touch_setting(cell))
     assert result.reason == REASON_COLLISION_RISK, (
-        f"dolu yuzeye inis reddedilmedi, sebep={result.reason}"
+        f"descent onto a filled surface was not rejected, reason={result.reason}"
     )
 
 
@@ -160,21 +160,21 @@ def test_artificial_obstacle_on_table_seen(cell: Cell) -> None:
         float(settings.if_present(cell.robot_cfg, "collision.fit_margin_m", 0.0)),
     )
     path = guard.joint_path(start, target_angles)
-    assert guard.inspect(path, allowed).safe, "engel yokken yol zaten riskli cikti"
+    assert guard.inspect(path, allowed).safe, "the path was already risky with no obstacle"
 
     # Engeli, yolun ORTASINDAKİ duruşta flanşın bulunduğu yere koy.
     middle = path[len(path) // 2]
     flange = guard._model.bodies(middle)[-1].end_a_m
     obstacle = collision.Box.from_pose(
-        "yapay_engel",
+        "artificial_obstacle",
         Pose.from_rpy([float(flange[0]), float(flange[1]), float(flange[2])], [0.0, 0.0, 0.0]),
         [0.05, 0.05, 0.05],
     )
     guard._furniture.append(obstacle)
     try:
         result = guard.inspect(path, allowed)
-        assert not result.safe, "yol uzerindeki engel gorulmedi"
-        assert "yapay_engel" in result.pair
+        assert not result.safe, "the obstacle on the path was not seen"
+        assert "artificial_obstacle" in result.pair
     finally:
         guard._furniture.remove(obstacle)
 
@@ -207,13 +207,13 @@ def test_press_budget_consistent_with_measurement() -> None:
     budget_m = float(settings.get(robot_cfg, "collision.press_budget_m"))
 
     assert descent_m + measured_m <= budget_m, (
-        f"komutlanan derinlik {descent_m*1000:.2f} mm + olculen asma "
-        f"{measured_m*1000:.2f} mm, butce {budget_m*1000:.2f} mm'yi asiyor"
+        f"commanded depth {descent_m * 1000:.2f} mm + measured overshoot {measured_m * 1000:.2f} "
+        f"mm exceeds the budget {budget_m * 1000:.2f} mm"
     )
     # Bütçe ölçülenin en az iki katı olmalı: bir kat, bugünkü koşunun
     # kendisini onaylamaktır ve hiçbir bozulmaya pay bırakmaz.
     assert budget_m >= 2.0 * (descent_m + measured_m), (
-        "butce olculenin iki katindan az; bozulmaya pay kalmiyor"
+        "the budget is less than twice the measured value; no margin for degradation"
     )
 
 
@@ -234,8 +234,8 @@ def test_missing_collision_section_warns_without_guard(caplog) -> None:
         guard = guard_module.Guard.from_settings({"robot": {}}, cell_cfg)
 
     assert guard is None
-    assert any("koruma_kurulamadi" in record.message for record in caplog.records), (
-        "koruma sessizce kapandi; log yok"
+    assert any("guard_setup_failed" in record.message for record in caplog.records), (
+        "the guard switched off silently; no log"
     )
 
 
@@ -249,7 +249,7 @@ def test_disabled_collision_warns_without_guard(caplog) -> None:
         guard = guard_module.Guard.from_settings(robot_cfg, cell_cfg)
 
     assert guard is None
-    assert any("koruma_kapali" in record.message for record in caplog.records)
+    assert any("guard_disabled" in record.message for record in caplog.records)
 
 
 def test_configured_guard_installed_without_warning(caplog) -> None:
@@ -260,9 +260,9 @@ def test_configured_guard_installed_without_warning(caplog) -> None:
     with caplog.at_level("WARNING"):
         guard = guard_module.Guard.from_settings(robot_cfg, cell_cfg)
 
-    assert guard is not None, "olagan ayarla koruma kurulamadi"
+    assert guard is not None, "the guard could not be built with the normal settings"
     assert not any(
-        "koruma_kurulamadi" in record.message or "koruma_kapali" in record.message
+        "guard_setup_failed" in record.message or "guard_disabled" in record.message
         for record in caplog.records
     )
 

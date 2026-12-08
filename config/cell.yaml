@@ -6,7 +6,7 @@
 driver:
   kind: sim
 camera_driver:
-  # sim    -> sanal kamera (varsayilan; testler ve simulasyon bunu kullanir)
+  # sim    -> virtual camera (varsayilan; testler ve simulasyon bunu kullanir)
   # telefon -> USB ile baglanan Android telefon, IP Webcam akisi (driver/phone_camera.py)
   kind: sim
 
@@ -32,7 +32,7 @@ camera_driver:
     rotation_deg: 0
 
     # Kalibrasyon dosyalari (config/calib/). Dosya yoksa ic_parametreler() /
-    # poz_al_dunyada() "kalibrasyon yok" hatasi verir; sanal kamera
+    # poz_al_dunyada() "kalibrasyon yok" hatasi verir; virtual camera
     # parametreleri ASLA yerine kullanilmaz.
     intrinsics_file: phone_intrinsics.yaml
     pose_file: phone_pose.yaml
@@ -564,7 +564,7 @@ calibration:
       min_frames: 10
 
 demo:
-  window_name: sanal kamera
+  window_name: virtual camera
   exit_keys: [q, esc]
   pose_wait_s: 0.4
   # Her poz için: ad + tip (eklem | poz | dogrusal) + hedef.
@@ -613,7 +613,7 @@ demo:
       kind: joint
       joint_angles_rad: [0.0, 0.6981, 1.3963, 1.0472, 0.0]
 
-# Operatör ekranı (PROJE.md §2 madde 7). Akış app/panel.py'de, çizim
+# Operator panel (PROJE.md §2 madde 7). Akış app/panel.py'de, çizim
 # app/screen.py'de (Faz 11'de ayrıldılar).
 #
 # Ekran YALNIZ gerçek hücrede de elde edilebilen sayıları gösterir. Toplam
@@ -622,18 +622,18 @@ demo:
 # komutlanan hedef ile ucun fiilen vardığı yer arasındaki farktır — kol
 # bileşeni — ve gerçek kolda eklem geri beslemesiyle de ölçülebilir.
 operator:
-  window_name: operator ekrani
+  window_name: operator screen
 
   # Kalite denetimi penceresi (Faz 20, ui/inspection_window.py).
   inspection:
-    window_name: Operatör ekranı
+    window_name: Operator panel
     # Bantta pencere adının üstünde duran hücre adı.
-    cell_name: Vidalama hücresi 1
+    cell_name: Screwdriving cell 1
     # Bantta "Mod" alanının değeri. Bu pencerede kol HAREKET ETMEZ
     # (skills/inspection.py); operatör bunu ekranda görmeli.
-    mode_name: Denetim · kol sabit
+    mode_name: Inspection · arm still
     # Parça tanıt sekmesi açıkken aynı alanda yazan metin: orada kol ölçüm için hareket eder.
-    teaching_mode_name: Tanıtma · kol hareketli
+    teaching_mode_name: Teaching · arm moving
     # Açılış boyutu: 10" endüstriyel dokunmatik panellerin yaygın
     # çözünürlüğü 1280x800. Operatörün gerçek ekranı ÖLÇÜLMEDİ; pencere
     # yeniden boyutlanabilir ve kamera alanı esner.

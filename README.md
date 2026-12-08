@@ -6,8 +6,7 @@ each target and checks whether the part is good.
 
 ![Operator screen showing a failed part with one shifted hole](docs/img/inspection-fail.png)
 
-*A part with one hole shifted by 2 mm, measured as 1.97 mm and rejected. The
-interface is currently in Turkish: KALDI means fail, GEÇTİ means pass.*
+*A part with one hole shifted by 2 mm, measured as 1.97 mm and rejected.*
 
 ## The problem
 
@@ -59,16 +58,16 @@ CFLAGS="-Dfdopen=fdopen" CXXFLAGS="-Dfdopen=fdopen" .venv/bin/pip install -r req
 Then open the operator screen:
 
 ```bash
-.venv/bin/python app/operator_arayuz.py
+.venv/bin/python app/operator_ui.py
 ```
 
 Other entry points:
 
 ```bash
 .venv/bin/pytest tests/ -q
-.venv/bin/python app/senaryo.py --tur 20
-.venv/bin/python app/olcum.py
-.venv/bin/python app/kalite_olcum.py
+.venv/bin/python app/scenario.py --rounds 20
+.venv/bin/python app/measure_detection.py
+.venv/bin/python app/measure_quality.py
 ```
 
 These run the tests, the end to end cycle (20 rounds), the detection
@@ -99,8 +98,8 @@ Built with Python, OpenCV, NumPy, PyBullet and PySide6.
 | `sim/` | Simulated arm, camera and scene |
 | `vision/` | Detector, model matching, projection |
 | `kinematics/` | Frames, hand-eye calibration, collision model, URDF generator |
-| `yetenek/` | Skills: scan, move, touch, inspect, teach |
-| `arayuz/` | Qt operator interface |
+| `skills/` | Skills: scan, move, touch, inspect, teach |
+| `ui/` | Qt operator interface |
 | `app/` | Entry points and measurement tools |
 | `config/` | Every tunable value, including part recipes |
 | `tests/` | Automated tests |
@@ -116,7 +115,7 @@ Built with Python, OpenCV, NumPy, PyBullet and PySide6.
 - The tool presses into the plate more than allowed because one joint lacks
   torque. The fix is a gear ratio change, quantified in
   [docs/RESULTS.md](docs/RESULTS.md).
-- Documentation is in English. Code, comments and the operator interface are in
+- Code comments and the two long project logs are still being translated from
   Turkish.
 
 ## Further reading

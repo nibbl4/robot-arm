@@ -185,8 +185,8 @@ def test_cv2_window_only_in_allow_list() -> None:
         _relative(path) for path in _production_files() if _window_calls(path)
     }
     assert found_items == _CV2_WINDOW_FILES, (
-        f"cv2 penceresi listesi degisti: fazla={sorted(found_items - _CV2_WINDOW_FILES)} "
-        f"eksik={sorted(_CV2_WINDOW_FILES - found_items)}"
+        f"list of cv2 windows changed: extra={sorted(found_items - _CV2_WINDOW_FILES)} "
+        f"missing={sorted(_CV2_WINDOW_FILES - found_items)}"
     )
 
 
@@ -200,10 +200,10 @@ def test_skill_layer_does_not_know_cv2() -> None:
     for path in sorted((_REPO_ROOT / "skills").rglob("*.py")):
         names = imported_names(path)
         assert "cv2" not in {name.split(".")[0] for name in names}, (
-            f"{_relative(path)} cv2 import ediyor"
+            f"{_relative(path)} imports cv2"
         )
         leaks = names & _CV2_IMPORTING_VISION
-        assert not leaks, f"{_relative(path)} cv2'yi DOLAYLI sokuyor: {sorted(leaks)}"
+        assert not leaks, f"{_relative(path)} pulls in cv2 indirectly: {sorted(leaks)}"
 
 
 def test_qt_side_does_not_know_cv2() -> None:
@@ -215,16 +215,16 @@ def test_qt_side_does_not_know_cv2() -> None:
     adı konmuş olarak taşındı: pencere cv2 görmez, çocuk Qt görmez.
     """
     paths = _qt_side()
-    assert paths, "ui/ altinda Qt tarafi dosya bulunamadi -- test bos kosuyor"
+    assert paths, "no Qt-side file found under ui/; the test is running empty"
     cv2_importing_app = _cv2_importing_app()
-    assert cv2_importing_app, "app/ tarafinda cv2 sokan dosya bulunamadi -- turetme bozuk"
+    assert cv2_importing_app, "no file on the app/ side pulls in cv2; the derivation is broken"
     for path in paths:
         names = imported_names(path)
         assert "cv2" not in {name.split(".")[0] for name in names}, (
-            f"{_relative(path)} cv2'yi dogrudan import ediyor"
+            f"{_relative(path)} imports cv2 directly"
         )
         leaks = names & (_CV2_IMPORTING_VISION | cv2_importing_app)
-        assert not leaks, f"{_relative(path)} cv2'yi DOLAYLI sokuyor: {sorted(leaks)}"
+        assert not leaks, f"{_relative(path)} pulls in cv2 indirectly: {sorted(leaks)}"
 
 
 # --- Qt sınırı -----------------------------------------------------------
@@ -242,9 +242,9 @@ def test_child_processes_do_not_know_qt() -> None:
     """
     for relative_path in _CHILD_PROCESSES:
         path = _REPO_ROOT / relative_path
-        assert path.exists(), f"izin listesinde olmayan dosya: {relative_path}"
+        assert path.exists(), f"file not in the allow list: {relative_path}"
         roots = {name.split(".")[0] for name in imported_names(path)}
-        assert "PySide6" not in roots, f"{relative_path} Qt import ediyor"
+        assert "PySide6" not in roots, f"{relative_path} imports Qt"
 
 
 def test_qt_only_under_ui() -> None:
@@ -262,7 +262,7 @@ def test_qt_only_under_ui() -> None:
         if "PySide6" in {name.split(".")[0] for name in imported_names(path)}
         and not _relative(path).startswith("ui/")
     }
-    assert leaks <= allowed, f"ui/ disinda Qt import eden: {sorted(leaks - allowed)}"
+    assert leaks <= allowed, f"Qt imported outside ui/: {sorted(leaks - allowed)}"
 
 
 # --- taşıma teknolojisi sınırı -------------------------------------------
@@ -283,7 +283,7 @@ def test_gate_contract_knows_no_transport() -> None:
     """
     roots = {name.split(".")[0] for name in imported_names(_REPO_ROOT / "skills" / "gate.py")}
     assert "multiprocessing" not in roots, (
-        "skills/gate.py tasima teknolojisi import ediyor"
+        "skills/gate.py imports a transport technology"
     )
 
 
@@ -294,5 +294,5 @@ def test_import_scan_resolves_from_form() -> None:
     ve onu koruyan bütün kurallar yeniden tesadüfen geçmeye başlar.
     """
     names = imported_names(_REPO_ROOT / "ui" / "measurement_process.py")
-    assert "vision.drawing" in names, "from X import Y cozulmuyor -- delik geri geldi"
+    assert "vision.drawing" in names, "from X import Y is not resolved; the hole is back"
     assert "vision" in names

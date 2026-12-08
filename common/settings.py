@@ -24,13 +24,13 @@ def load(file_name: str) -> dict[str, Any]:
     if not path.is_absolute():
         path = CONFIG_ROOT / path
     if not path.is_file():
-        raise SettingsError(f"ayar dosyasi bulunamadi: {path}")
+        raise SettingsError(f"settings file not found: {path}")
 
     with path.open("r", encoding="utf-8") as file:
         content = yaml.safe_load(file)
 
     if not isinstance(content, dict):
-        raise SettingsError(f"ayar dosyasi sozluk degil: {path}")
+        raise SettingsError(f"settings file is not a mapping: {path}")
     return content
 
 
@@ -45,7 +45,7 @@ def get(source: dict[str, Any], path: str) -> Any:
     for key in path.split("."):
         walked.append(key)
         if not isinstance(node, dict) or key not in node:
-            raise SettingsError(f"ayar anahtari eksik: {'.'.join(walked)}")
+            raise SettingsError(f"setting key missing: {'.'.join(walked)}")
         node = node[key]
     return node
 

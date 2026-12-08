@@ -137,7 +137,7 @@ class PyBulletDriver(RobotDriver):
         self._state = StatusCode.READY
         log.event(
             _logger,
-            "surucu_baglandi",
+            "driver_connected",
             application="pybullet",
             gui=gui,
             joint_count=len(self._joint_indices),
@@ -160,7 +160,7 @@ class PyBulletDriver(RobotDriver):
         self._is_moving = False
         self._state = StatusCode.OFF
         driver_base.release_connection(self)
-        log.event(_logger, "surucu_kesildi", application="pybullet")
+        log.event(_logger, "driver_disconnected", application="pybullet")
 
     # --- durum -----------------------------------------------------------
 
@@ -188,15 +188,14 @@ class PyBulletDriver(RobotDriver):
         if len(target) != len(self._joint_indices):
             self._state = StatusCode.ERROR
             raise DriverError(
-                f"eklem sayisi uyusmuyor: beklenen"
-                f" {len(self._joint_indices)}, gelen {len(target)}"
+                f"joint count mismatch: expected {len(self._joint_indices)}, got {len(target)}"
             )
         self._check_limits(target)
 
         self._reset_path()
         self._target_pose_in_robot_base = None
         self._apply_joint_target(target, speed_scale)
-        log.event(_logger, "eklem_git", target_rad=target)
+        log.event(_logger, "move_joints", target_rad=target)
 
     def move_to_pose(
         self,
@@ -211,7 +210,7 @@ class PyBulletDriver(RobotDriver):
         self._apply_joint_target(target_joint, speed_scale)
         log.event(
             _logger,
-            "poz_git",
+            "move_pose",
             position_m=target_pose_in_robot_base.position_m,
         )
 
@@ -238,7 +237,7 @@ class PyBulletDriver(RobotDriver):
         self._apply_joint_target(first_target_joint, speed_scale)
         log.event(
             _logger,
-            "dogrusal_git",
+            "move_linear",
             position_m=target_pose_in_robot_base.position_m,
             waypoint_count=len(path),
             path_speed_m_s=self._path_speed_m_s,
@@ -254,7 +253,7 @@ class PyBulletDriver(RobotDriver):
         self._is_moving = False
         if self._state is StatusCode.RUNNING:
             self._state = StatusCode.READY
-        log.event(_logger, "dur", joint_rad=list(angles))
+        log.event(_logger, "stop", joint_rad=list(angles))
 
     def is_done(self) -> bool:
         """Sözleşme için driver.base.RobotDriver.bitti_mi docstring'ine bakınız."""
@@ -266,7 +265,7 @@ class PyBulletDriver(RobotDriver):
             self._finish_motion(StatusCode.ERROR)
             log.error(
                 _logger,
-                "hareket_zaman_asimi",
+                "motion_timeout",
                 elapsed_s=self._sim_time_s - self._command_start_s,
             )
             return True
@@ -287,7 +286,7 @@ class PyBulletDriver(RobotDriver):
         self._tip_offset = offset_pose_in_flange_frame
         log.event(
             _logger,
-            "uc_ofseti_ayarlandi",
+            "tip_offset_set",
             position_m=offset_pose_in_flange_frame.position_m,
         )
 
@@ -301,8 +300,7 @@ class PyBulletDriver(RobotDriver):
         angles = [float(angle) for angle in joint_angles_rad]
         if len(angles) != len(self._joint_indices):
             raise DriverError(
-                f"eklem sayisi uyusmuyor: beklenen {len(self._joint_indices)}, "
-                f"gelen {len(angles)}"
+                f"joint count mismatch: expected {len(self._joint_indices)}, got {len(angles)}"
             )
         assert self._kinematic_client is not None
         self._sync_twin(angles)
@@ -410,8 +408,9 @@ class PyBulletDriver(RobotDriver):
         box = self._box_ids.get(str(box_name))
         if box is None:
             raise DriverError(
-                f"robotun monte edildigi kutu sahnede yok: {box_name}. "
-                "cell.boxes icindeki bir ad olmali."
+                f"the box the robot is mounted on is not in the scene: {box_name}. It must be a "
+                "name in "
+                "cell.boxes."
             )
 
         rejected: list[str] = []
@@ -426,7 +425,7 @@ class PyBulletDriver(RobotDriver):
             rejected.append(self._link_name(idx))
 
         log.event(
-            _logger, "civatali_temas_elendi", box=str(box_name), link=rejected
+            _logger, "bolted_contact_removed", box=str(box_name), link=rejected
         )
 
     def _link_name(self, idx: int) -> str:
@@ -463,7 +462,7 @@ class PyBulletDriver(RobotDriver):
                 self._tip_link_index = idx
 
         if self._tip_link_index < 0:
-            raise DriverError(f"uc link URDF icinde bulunamadi: {tip_link_name}")
+            raise DriverError(f"tip link not found in the URDF: {tip_link_name}")
 
     def _build_kinematic_twin(self) -> None:
         """Aynı robotu görüntülenmeyen ayrı bir simülasyona yükler.
@@ -531,7 +530,7 @@ class PyBulletDriver(RobotDriver):
         ]
         if len(start) != len(self._joint_indices):
             raise DriverError(
-                "start_joint_angles_rad uzunlugu URDF eklem sayisiyla uyusmuyor: "
+                "length of start_joint_angles_rad does not match the URDF joint count: "
                 f"{len(start)} != {len(self._joint_indices)}"
             )
         for idx, angle in zip(self._joint_indices, start):
@@ -674,7 +673,7 @@ class PyBulletDriver(RobotDriver):
                 self._state = StatusCode.ERROR
                 log.error(
                     _logger,
-                    "ik_cozumsuz",
+                    "ik_unsolvable",
                     position_m=target_pose_in_robot_base.position_m,
                     error_m=error_m,
                     error_rad=error_rad,
@@ -683,13 +682,13 @@ class PyBulletDriver(RobotDriver):
                 )
             if target_joint is None:
                 raise IKUnsolvable(
-                    "hedef erisilemiyor: kapali form cozum uretmedi "
-                    "(alet ekseni kol duzleminin disinda, erisim disinda "
-                    "ya da butun dallar eklem limitlerinin disinda)"
+                    "target unreachable: the closed form gave no solution (tool axis outside the "
+                    "arm plane, out of reach, or every branch outside the joint limits)"
                 )
             raise IKUnsolvable(
-                f"hedef erisilemiyor: konum sapmasi {error_m:.4f} m (sinir {accept_m:.4f}), "
-                f"yonelim sapmasi {error_rad:.4f} rad (sinir {accept_rad:.4f})"
+                f"target unreachable: position error {error_m:.4f} m (limit {accept_m:.4f}), "
+                f"orientation error {error_rad:.4f} rad "
+                f"(limit {accept_rad:.4f})"
             )
 
         # Kırpma sonrası limit ihlali kalamaz; ayrıca kontrol edilmez.
@@ -824,14 +823,14 @@ class PyBulletDriver(RobotDriver):
                 self._state = StatusCode.ERROR
                 log.error(
                     _logger,
-                    "limit_ihlali",
+                    "limit_violation",
                     joint=name,
                     requested_rad=angle,
                     lower=lower,
                     upper=upper,
                 )
                 raise LimitViolation(
-                    f"{name} limit disinda: {angle:.4f} rad, izin verilen [{lower:.4f}, {upper:.4f}]"
+                    f"{name} outside limits: {angle:.4f} rad, allowed [{lower:.4f}, {upper:.4f}]"
                 )
 
     def _at_target(self) -> bool:
@@ -963,7 +962,7 @@ class PyBulletDriver(RobotDriver):
         if lag_m > max_lag_m:
             log.error(
                 _logger,
-                "yol_takip_edilemedi",
+                "path_not_followed",
                 lag_m=lag_m,
                 limit_m=max_lag_m,
             )
@@ -1051,8 +1050,8 @@ class PyBulletDriver(RobotDriver):
             return path  # arama yoluna pybullet_data eklendi
         if source == _SOURCE_REPO:
             return str(settings.REPO_ROOT / path)
-        raise DriverError(f"bilinmeyen urdf kaynagi: {source}")
+        raise DriverError(f"unknown urdf source: {source}")
 
     def _check_connection(self) -> None:
         if self._client is None:
-            raise DriverError("surucu bagli degil; once baglan() cagirilmali")
+            raise DriverError("driver is not connected; call connect() first")

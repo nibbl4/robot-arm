@@ -52,11 +52,11 @@ class PyBulletCamera(Camera):
         self._arm = arm
         self._is_open = False
 
-        self._mod = str(settings.get(cell_cfg, "camera.mode"))
-        if self._mod not in (_MODE_FIXED, _MODE_ON_TIP):
-            raise DriverError(f"bilinmeyen kamera modu: {self._mod}")
-        if self._mod == _MODE_ON_TIP and arm is None:
-            raise DriverError("ucta modundaki kamera bir RobotDriver ister")
+        self._mode = str(settings.get(cell_cfg, "camera.mode"))
+        if self._mode not in (_MODE_FIXED, _MODE_ON_TIP):
+            raise DriverError(f"unknown camera mode: {self._mode}")
+        if self._mode == _MODE_ON_TIP and arm is None:
+            raise DriverError("a camera in on_tip mode needs a RobotDriver")
 
         self._width = int(settings.get(cell_cfg, "camera.resolution.width"))
         self._height = int(settings.get(cell_cfg, "camera.resolution.height"))
@@ -76,16 +76,16 @@ class PyBulletCamera(Camera):
         self._is_open = True
         log.event(
             _logger,
-            "kamera_baglandi",
+            "camera_connected",
             name=settings.get(self._cell_cfg, "camera.name"),
-            mod=self._mod,
+            mode=self._mode,
             width=self._width,
             height=self._height,
         )
 
     def disconnect(self) -> None:
         self._is_open = False
-        log.event(_logger, "kamera_kesildi", name=settings.get(self._cell_cfg, "camera.name"))
+        log.event(_logger, "camera_disconnected", name=settings.get(self._cell_cfg, "camera.name"))
 
     # --- veri ------------------------------------------------------------
 
@@ -121,7 +121,7 @@ class PyBulletCamera(Camera):
         modunda kolun anlık durumundan hesaplanır. Gerçek kamerada aynı değer
         el-göz kalibrasyonundan gelecek; arayüz aynı kalır.
         """
-        if self._mod == _MODE_FIXED:
+        if self._mode == _MODE_FIXED:
             return self._pose_from_settings(
                 settings.get(self._cell_cfg, "camera.fixed.pose_in_world")
             )
@@ -146,7 +146,7 @@ class PyBulletCamera(Camera):
 
     def capture_frame(self) -> Frame:
         if not self._is_open:
-            raise DriverError("kamera bagli degil; once baglan() cagirilmali")
+            raise DriverError("camera is not connected; call connect() first")
 
         # Poz ve görüntü aynı anda alınır; kol hareket hâlindeyken ikisinin
         # arası açılırsa dünya koordinatları kayar.
@@ -238,4 +238,4 @@ class PyBulletCamera(Camera):
             return pb.ER_TINY_RENDERER
         if name == _RENDERER_OPENGL:
             return pb.ER_BULLET_HARDWARE_OPENGL
-        raise DriverError(f"bilinmeyen kamera olusturucusu: {name}")
+        raise DriverError(f"unknown camera renderer: {name}")

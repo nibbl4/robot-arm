@@ -86,7 +86,7 @@ def apply(
         return jpeg_compression(image, severity)
     if name in (LENS_DISTORTION, LENS_DISTORTION_CALIBRATED):
         return lens_distortion(image, severity, intrinsics_of)
-    raise ValueError(f"bilinmeyen bozunum: {name}")
+    raise ValueError(f"unknown degradation: {name}")
 
 
 def brightness_gradient(image: np.ndarray, severity: float) -> np.ndarray:
@@ -122,7 +122,7 @@ def gamma(image: np.ndarray, severity: float) -> np.ndarray:
     olası müdahale olduğu için kopan yön tam da pahalı olan yön.
     """
     if severity <= 0.0:
-        raise ValueError("gama sifirdan buyuk olmali")
+        raise ValueError("gamma must be greater than zero")
     scaled_image = image.astype(np.float32) / 255.0
     return np.clip((scaled_image ** severity) * 255.0, 0, 255).astype(np.uint8)
 
@@ -210,7 +210,7 @@ def jpeg_compression(image: np.ndarray, severity: float) -> np.ndarray:
     quality = int(round(100.0 - min(severity, 95.0)))
     ok, encoded = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, quality])
     if not ok:
-        raise ValueError("jpeg kodlanamadi")
+        raise ValueError("jpeg encoding failed")
     return cv2.imdecode(encoded, cv2.IMREAD_UNCHANGED)
 
 

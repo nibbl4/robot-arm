@@ -75,7 +75,7 @@ def _read_defects(
     for record in records:
         round_no = str(record["type"])
         if round_no not in (DEFECT_NOT_DRILLED, DEFECT_SHIFTED, DEFECT_OVERSIZED):
-            raise ValueError(f"bilinmeyen kusur turu: {round_no}")
+            raise ValueError(f"unknown defect type: {round_no}")
         row, col = record["row_col"]
         result[(int(row), int(col))] = (round_no, float(record.get("value", 0.0)))
     return result
@@ -183,7 +183,7 @@ class PartScene:
 
         log.event(
             _logger,
-            "parca_yerlesti",
+            "part_placed",
             name=settings.get(self._cfg, "part.name"),
             position_m=self._part_pose_in_world.position_m,
             hole_count=len(self._holes),
@@ -204,7 +204,7 @@ class PartScene:
     def part_pose_in_world(self) -> Pose:
         """Parçanın gerçek pozu. Dedektörün bulduğu pozla karşılaştırılır."""
         if self._part_pose_in_world is None:
-            raise DriverError("parca henuz yerlestirilmedi")
+            raise DriverError("the part has not been placed yet")
         return self._part_pose_in_world
 
     def model(self) -> PartModel:
@@ -505,7 +505,7 @@ class Chessboard:
         )
         log.event(
             _logger,
-            "kalibrasyon_hedefi_konuldu",
+            "calibration_target_placed",
             inner_corners=list(self._inner_corners),
             square_m=self._square_m,
             position_m=pose_in_world.position_m,

@@ -85,7 +85,7 @@ class InspectionWorker(QThread):
                 except queue.Empty:
                     if not self._process.is_alive():
                         if not self._close_requested:
-                            self.failed.emit("denetim sureci beklenmedik sekilde sonlandi")
+                            self.failed.emit("inspection process ended unexpectedly")
                         return
                     continue
                 if message[0] == inspection_process.MESSAGE_READY:
@@ -103,4 +103,4 @@ class InspectionWorker(QThread):
                 self._process.join(timeout=2.0)
                 if self._process.is_alive():
                     self._process.terminate()
-            log.event(_logger, "denetim_iscisi_bitti")
+            log.event(_logger, "inspection_worker_finished")
