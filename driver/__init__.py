@@ -1,1 +1,1 @@
-"""Donanım bağımsız sürücü arayüzleri (RobotDriver, Camera)."""
+"""Hardware independent driver interfaces (RobotDriver, Camera)."""

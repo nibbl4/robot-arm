@@ -26,7 +26,7 @@ from driver.base import Pose
 IDENTITY = Pose(position_m=(0.0, 0.0, 0.0), orientation_quat=(0.0, 0.0, 0.0, 1.0))
 
 
-def collides(outer_pose: Pose, inner_pose: Pose) -> Pose:
+def compose(outer_pose: Pose, inner_pose: Pose) -> Pose:
     """İki dönüşümü zincirler.
 
     carp(uc_pozu_dunyada, kamera_pozu_ucta) -> camera_pose_in_world
@@ -49,7 +49,7 @@ def inverse(pose: Pose) -> Pose:
     inverse_quat = _quat_conjugate(pose.orientation_quat)
     rotated_position = _rotate(inverse_quat, pose.position_m)
     return Pose(
-        position_m=tuple(float(-compose) for compose in rotated_position),
+        position_m=tuple(float(-component) for component in rotated_position),
         orientation_quat=inverse_quat,
     )
 
@@ -60,7 +60,7 @@ def express_in_frame(pose_in_parent_frame: Pose, target_frame_pose_in_parent: Po
     cerceveye_al(parca_pozu_dunyada, robot_tabani_pozu_dunyada)
         -> parca_pozu_robot_tabaninda
     """
-    return collides(inverse(target_frame_pose_in_parent), pose_in_parent_frame)
+    return compose(inverse(target_frame_pose_in_parent), pose_in_parent_frame)
 
 
 def transform_point(pose: Pose, point_m: Sequence[float]) -> tuple[float, float, float]:
@@ -77,7 +77,7 @@ def transform_direction(pose: Pose, direction: Sequence[float]) -> tuple[float, 
 
     Işın yönü, yüzey normali gibi büyüklükler için kullanılır.
     """
-    return tuple(float(compose) for compose in _rotate(pose.orientation_quat, direction))
+    return tuple(float(component) for component in _rotate(pose.orientation_quat, direction))
 
 
 def rotation_from_quat(pose: Pose) -> np.ndarray:
@@ -175,7 +175,7 @@ def _quat_conjugate(quat: Sequence[float]) -> tuple[float, float, float, float]:
 def _rotate(quat: Sequence[float], vector: Sequence[float]) -> tuple[float, float, float]:
     """Vektörü kuaterniyonla döndürür: v' = q v q*."""
     x, y, z, w = quat
-    vx, vy, vz = (float(compose) for compose in vector)
+    vx, vy, vz = (float(component) for component in vector)
 
     # v' = v + 2w(u x v) + 2(u x (u x v)),  u = (x, y, z)
     tx = 2.0 * (y * vz - z * vy)

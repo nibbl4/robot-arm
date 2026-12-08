@@ -1,12 +1,11 @@
-"""Robot sürücü arayüzü — donanım bağımsızlık sınırının kendisi.
+"""The robot driver interface, which is the hardware independence boundary.
 
-Bu dosyanın üstündeki hiçbir katman, altta simülasyon mu gerçek kol mu
-bağlı olduğunu bilmez. Sürücü, altındakinin kelime dağarcığını yukarı
-sızdırmaz: burada "eklem 3'ün adım sayısı" diye bir şey yoktur, "uç şu
-pozda" vardır.
+No layer above this file knows whether a simulator or a real arm is connected
+below. The driver does not leak the vocabulary of what is underneath: there is
+no "step count of joint 3" here, only "the tip is at this pose".
 
-Birimler istisnasız metre ve radyan. Her poz hangi çerçevede olduğunu
-değişken adında taşır (ör. ``hedef_poz_robot_tabaninda``).
+Units are metres and radians without exception. Every pose carries its frame in
+the variable name (for example ``target_pose_in_robot_base``).
 """
 
 from __future__ import annotations
@@ -26,7 +25,7 @@ _logger = logging.getLogger(__name__)
 
 
 class StatusCode(Enum):
-    """Sürücü durum makinesi. Her geçiş loglanır."""
+    """Driver state machine. Every transition is logged."""
 
     OFF = "off"
     CALIBRATION = "calibration"
@@ -37,23 +36,23 @@ class StatusCode(Enum):
 
 
 class DriverError(Exception):
-    """Sürücü katmanının ölümcül olmayan hatası."""
+    """A non-fatal error of the driver layer."""
 
 
 class IKUnsolvable(DriverError):
-    """Ters kinematik istenen poz için çözüm üretemedi."""
+    """Inverse kinematics found no solution for the requested pose."""
 
 
 class LimitViolation(DriverError):
-    """İstenen hedef eklem limitlerinin dışında."""
+    """The requested target is outside the joint limits."""
 
 
 @dataclass(frozen=True)
 class Pose:
-    """Konum ve yönelim. Hangi çerçevede olduğu değişken adında taşınır.
+    """Position and orientation. The frame is carried in the variable name.
 
-    position_m: metre cinsinden (x, y, z)
-    orientation_quat: birim kuaterniyon (x, y, z, w) — PyBullet ile aynı sıra
+    position_m: (x, y, z) in metres
+    orientation_quat: unit quaternion (x, y, z, w), same order as PyBullet
     """
 
     position_m: tuple[float, float, float]
@@ -65,10 +64,10 @@ class Pose:
         position_m: Sequence[float],
         rpy_rad: Sequence[float],
     ) -> "Pose":
-        """Roll-pitch-yaw (radyan, ZYX sırasıyla uygulanan iç dönmeler) ile kurar.
+        """Builds from roll-pitch-yaw (radians, intrinsic rotations applied in ZYX order).
 
-        Ayar dosyalarında yönelim rpy olarak yazılır; kuaterniyon elle
-        yazılacak bir şey değildir.
+        Settings files write orientation as rpy; a quaternion is not something to type
+        by hand.
         """
         half_roll, half_pitch, half_yaw = (a / 2.0 for a in rpy_rad)
         sr, cr = math.sin(half_roll), math.cos(half_roll)
@@ -85,25 +84,25 @@ class Pose:
         )
 
     def position_distance_m(self, other: "Pose") -> float:
-        """İki poz arasındaki öteleme mesafesi, metre."""
+        """Translation distance between two poses, in metres."""
         return math.dist(self.position_m, other.position_m)
 
     def angle_distance_rad(self, other: "Pose") -> float:
-        """İki yönelim arasındaki en kısa dönme açısı, radyan (0..pi).
+        """Smallest rotation angle between two orientations, in radians (0..pi).
 
-        Bağıl kuaterniyonun açısı atan2 ile hesaplanır. Bunun yerine akla ilk
-        gelen ``2*acos(nokta_carpim)`` biçimi sıfıra yakın açılarda kötü
-        koşulludur: kuaterniyonun boyu birimden 1e-8 saparsa (tek duyarlıklı
-        bir kaynaktan geldiyse sapar) açı 1e-4 rad görünür. atan2 biçimi hem
-        küçük açılarda duyarlı hem de normalizasyon hatasına dayanıklıdır —
-        ölçüm sayısı üreten bir fonksiyonda bu şarttır.
+        The angle of the relative quaternion is computed with atan2. The obvious
+        alternative, ``2*acos(dot_product)``, is badly conditioned near zero: if the
+        quaternion norm is off from one by 1e-8 (which happens when it comes from a
+        single precision source), the angle appears as 1e-4 rad. The atan2 form is
+        both precise at small angles and robust to normalisation error, which is
+        required in a function that produces measurement numbers.
 
-        Kuaterniyonun işareti önemsizdir: q ile -q aynı dönmedir.
+        The sign of a quaternion does not matter: q and -q are the same rotation.
         """
         x1, y1, z1, w1 = self.orientation_quat
         x2, y2, z2, w2 = other.orientation_quat
 
-        # Bağıl dönme: q_bagil = q1* · q2
+        # Relative rotation: q_rel = q1* · q2
         relative_w = w1 * w2 + x1 * x2 + y1 * y2 + z1 * z2
         relative_x = w1 * x2 - x1 * w2 - y1 * z2 + z1 * y2
         relative_y = w1 * y2 + x1 * z2 - y1 * w2 - z1 * x2
@@ -117,27 +116,26 @@ class Pose:
 
 @dataclass(frozen=True)
 class RobotState:
-    """Bir andaki robot durumu — sürücünün yukarı bildirdiği tek veri paketi.
+    """The state of the robot at one instant, the only data the driver reports upwards.
 
-    zaman_damgasi_s: sürücünün kendi zaman tabanı, saniye. Simülasyonda sim
-    zamanı, gerçek donanımda kontrol kartının zamanıdır. Duvar saati değildir;
-    yalnızca kendi içinde monoton ve karşılaştırılabilir olduğu garanti edilir.
+    timestamp_s: the driver's own time base, in seconds. Simulation time in the
+    simulator, controller time on real hardware. It is not wall clock time; it is
+    only guaranteed to be monotonic and comparable with itself.
 
-    UÇ POZU İLE FLANŞ POZU AYRI TAŞINIR ve ayrım bilinçlidir:
+    The tip pose and the flange pose are carried separately, on purpose:
 
-      uc_pozu   = TCP, yani uç ofseti uygulanmış hâl. Alet değişince DEĞİŞİR.
-      flans_pozu = tool0, yani flanş yüzü. Alet değişince DEĞİŞMEZ.
+      tip_pose    = the tool tip, with the tip offset applied. Changes with the tool.
+      flange_pose = tool0, the flange face. Does not change with the tool.
 
-    Flanşa cıvatalanmış her şey — en başta kamera braketi — flanş pozunu
-    kullanmak zorundadır. Kamera bir zamanlar TCP'ye zincirleniyordu ve bu,
-    tornavida ucu vantuzla değiştirildiğinde kamerayı sessizce yerinden
-    oynatan bir hataydı: yazılımda kamera taşınmış olurdu, gerçekte braket
-    yerinde duruyor olurdu. İkisinin ayrı taşınması o hatayı yapısal olarak
-    imkânsız kılar.
+    Everything bolted to the flange, above all the camera bracket, has to use the
+    flange pose. The camera was once chained to the tool tip, which was a bug that
+    silently moved the camera when the screwdriver bit was swapped for a suction
+    cup: in software the camera moved, in reality the bracket stayed put. Carrying
+    the two separately makes that mistake structurally impossible.
 
-    İkisi AYNI ANIN fotoğrafıdır. Ayrı çağrılarla alınsalardı kol arada
-    kıpırdayabilirdi; uçtaki kamerada bu, görüntü ile pozun uyuşmaması
-    demektir ve bütün tespitler kayar (skills/scan.py).
+    Both are a snapshot of the same instant. Had they been read with separate
+    calls, the arm could have moved in between; with a camera on the tip that means
+    the image and the pose do not match and every detection shifts (skills/scan.py).
     """
 
     joint_angles_rad: tuple[float, ...]
@@ -148,45 +146,45 @@ class RobotState:
     timestamp_s: float
 
 
-# --- kol bağlantısı sahipliği --------------------------------------------
+# --- ownership of the arm connection -------------------------------------
 #
-# GERÇEK HÜCREDE TEK KOL VAR. Simülasyon bunu gizliyor:
-# `sim/pybullet_driver.py` her `baglan()`da kendi `BulletClient`ini açıyor,
-# yani iki sürücü iki AYRI EVRENE bağlanıyor ve ikisi de çalışıyor. Gerçek
-# sürücüde (Faz 15) aynı seri port ya da aynı soket ya çakışır ya ikincisini
-# reddeder — ve o gün görülecek hata, sebebi bu dosyada yazmayan bir hata
-# olurdu.
+# A real cell has one arm. The simulation hides this:
+# `sim/pybullet_driver.py` opens its own `BulletClient` on every `connect()`,
+# so two drivers connect to two separate universes and both work. With the real
+# driver (phase 15) the same serial port or socket would either clash or refuse
+# the second one, and the error seen that day would be one whose cause is not
+# written in this file.
 #
-# Bugün paneli öğretmeye bağlayan yolda bu fiilen oluyor: `app/panel.py`
-# kendi kolunu bırakmadan öğretme penceresini açıyor ve ölçüm süreci kendi
-# kolunu kuruyor.
+# This actually happens today on the path from the panel to teaching:
+# `app/panel.py` opens the teaching window without releasing its own arm, and
+# the measurement process creates its own.
 #
-# KAYIT SÜREÇ İÇİDİR ve bunu bilmek şart: çocuk sürecin bağlantısını
-# GÖREMEZ. Süreç içi tekrarı bu kayıt yakalar; süreçler arası sahiplik ayrı
-# bir mekanizmanın (bırak/tut el değiştirmesi) işi. İki mekanizma, çünkü iki
-# ayrı başarısızlık biçimi var.
+# The registry is per process, and it is essential to know that: it cannot see
+# the connection of a child process. It catches repeats within a process;
+# ownership across processes is the job of a separate mechanism (the release and
+# hold handover). Two mechanisms, because there are two ways to fail.
 
 _open_connections: "dict[int, tuple[str, weakref.ref]]" = {}
 
 
 def _purge_dead_records() -> None:
-    """`kes()` çağrılmadan çöpe giden sürücüleri kayıttan düşürür.
+    """Drops drivers that were garbage collected without `disconnect()` being called.
 
-    Olmazsa, yalnızca unutulmuş bir sürücü yüzünden sonraki her bağlantı
-    "ikinci bağlantı" sanılırdı — yani kayıt, kendi yanlış alarmını üretirdi.
+    Otherwise one forgotten driver would make every later connection look like a
+    second connection, and the registry would raise its own false alarm.
     """
     for key in [a for a, (_, weak) in _open_connections.items() if weak() is None]:
         _open_connections.pop(key, None)
 
 
 def register_connection(driver: object, name: str, strict: bool = False) -> None:
-    """Açılan kol bağlantısını kaydeder; ikincisini bildirir.
+    """Records an opened arm connection and reports a second one.
 
-    `kati=False` (varsayılan) UYARIR, `kati=True` YÜKSELTİR. Varsayılanın
-    gevşek olması bilinçli ve geçici: bugün çalışan panel→öğretme yolu
-    gerçekten iki bağlantı açıyor ve onu bu turda kırmak, birazdan doğru
-    kılınacak bir değişmezi erken dayatmak olurdu. Ayar
-    `cell.single_arm_connection` ile açılır.
+    `strict=False` (default) warns, `strict=True` raises. The lenient default is
+    deliberate and temporary: the panel to teaching path that works today really
+    does open two connections, and breaking it now would enforce an invariant
+    before it has been made true. Switched on with the setting
+    `cell.single_arm_connection`.
     """
     _purge_dead_records()
     previous_ones = [previous_name for previous_name, _ in _open_connections.values()]
@@ -207,52 +205,52 @@ def register_connection(driver: object, name: str, strict: bool = False) -> None
 
 
 def release_connection(driver: object) -> None:
-    """Kapanan bağlantıyı kayıttan düşürür. Kayıtlı değilse sessiz.
+    """Removes a closed connection from the registry. Silent if it is not registered.
 
-    Sessizliği `kes()`in sözleşmesinden geliyor: "zaten kapalıyken
-    çağrılması hata değildir."
+    The silence comes from the contract of `disconnect()`: "calling it when already
+    closed is not an error."
     """
     _open_connections.pop(id(driver), None)
     _purge_dead_records()
 
 
 def open_connection_names() -> tuple[str, ...]:
-    """Bu SÜREÇTE açık görünen kol bağlantıları — teşhis ve test için."""
+    """Arm connections that appear open in this process, for diagnostics and tests."""
     _purge_dead_records()
     return tuple(name for name, _ in _open_connections.values())
 
 
 class RobotDriver(ABC):
-    """Robot kol sürücüsü. Simülasyon ve gerçek donanım aynı arayüzü uygular.
+    """Robot arm driver. Simulation and real hardware implement the same interface.
 
-    Hareket metotları **bloklamaz**: hedefi verir ve hemen dönerler. Hareketin
-    bitip bitmediği :meth:`bitti_mi` ile yoklanır. Bu bölüşüm bilinçlidir —
-    gerçek sistemde hareketi MCU kendi deterministik döngüsünde yürütür,
-    bilgisayar döngünün içinde değildir.
+    Motion methods do not block: they hand over the target and return at once.
+    Whether the motion has finished is polled with :meth:`is_done`. The split is
+    deliberate: on a real system the microcontroller runs the motion in its own
+    deterministic loop, and the computer is not inside that loop.
 
-    Tipik kullanım::
+    Typical use::
 
-        kol.poz_git(hedef_poz_robot_tabaninda)
-        while not kol.bitti_mi():
-            ...  # bu arada kamera okunabilir, arayüz güncellenebilir
-        if kol.durum_al().durum is not DurumKodu.HAZIR:
-            hata_yonet()
+        arm.move_to_pose(target_pose_in_robot_base)
+        while not arm.is_done():
+            ...  # the camera can be read and the interface updated meanwhile
+        if arm.get_state().state is not StatusCode.READY:
+            handle_error()
     """
 
-    # --- yaşam döngüsü ---------------------------------------------------
+    # --- life cycle ------------------------------------------------------
 
     @abstractmethod
     def connect(self) -> None:
-        """Donanımı/simülatörü açar ve robotu başlangıç durumuna getirir.
+        """Opens the hardware or simulator and brings the robot to its initial state.
 
-        Başarılıysa durum KAPALI'dan HAZIR'a geçer.
+        On success the state goes from OFF to READY.
         """
 
     @abstractmethod
     def disconnect(self) -> None:
-        """Bağlantıyı kapatır ve kaynakları bırakır. Durum KAPALI olur.
+        """Closes the connection and releases resources. The state becomes OFF.
 
-        Zaten kapalıyken çağrılması hata değildir.
+        Calling it when already closed is not an error.
         """
 
     def __enter__(self) -> "RobotDriver":
@@ -262,17 +260,17 @@ class RobotDriver(ABC):
     def __exit__(self, *_) -> None:
         self.disconnect()
 
-    # --- durum -----------------------------------------------------------
+    # --- state -----------------------------------------------------------
 
     @abstractmethod
     def get_state(self) -> RobotState:
-        """Anlık durumu döndürür. Bloklamaz.
+        """Returns the current state. Does not block.
 
-        Uç pozu, :meth:`uc_ofseti_ayarla` ile verilen ofset uygulanmış hâlde,
-        robot tabanı çerçevesinde bildirilir.
+        The tip pose is reported in the robot base frame, with the offset given to
+        :meth:`set_tip_offset` applied.
         """
 
-    # --- hareket ---------------------------------------------------------
+    # --- motion ----------------------------------------------------------
 
     @abstractmethod
     def move_joints(
@@ -280,13 +278,13 @@ class RobotDriver(ABC):
         target_joint_angles_rad: Sequence[float],
         speed_scale: float | None = None,
     ) -> None:
-        """Eklem uzayında hedefe hareketi başlatır ve hemen döner.
+        """Starts a move to a target in joint space and returns at once.
 
-        hiz_olcegi: 0..1 arası, ayar dosyasındaki hız limitlerinin oranı.
-        None ise ayar dosyasındaki varsayılan kullanılır.
+        speed_scale: 0..1, fraction of the speed limits in the settings file.
+        None uses the default from the settings file.
 
-        Hedef eklem limitlerinin dışındaysa hareket başlatılmaz, durum HATA
-        olur ve LimitIhlali yükseltilir.
+        If the target is outside the joint limits, no motion starts, the state becomes
+        ERROR and LimitViolation is raised.
         """
 
     @abstractmethod
@@ -295,11 +293,12 @@ class RobotDriver(ABC):
         target_pose_in_robot_base: Pose,
         speed_scale: float | None = None,
     ) -> None:
-        """Ucu verilen poza götürür; izlenen yol serbesttir.
+        """Takes the tip to the given pose; the path taken is free.
 
-        Ters kinematikle eklem hedefi bulunur, hareket eklem uzayında yapılır.
-        Uç düz çizgi izlemez — engel veya dar geçit varsa dogrusal_git kullanın.
-        Çözüm bulunamazsa durum HATA olur ve IKCozumsuz yükseltilir.
+        Inverse kinematics gives a joint target and the motion happens in joint space.
+        The tip does not follow a straight line; use move_linear if there is an
+        obstacle or a narrow passage. If there is no solution, the state becomes ERROR
+        and IKUnsolvable is raised.
         """
 
     @abstractmethod
@@ -308,86 +307,86 @@ class RobotDriver(ABC):
         target_pose_in_robot_base: Pose,
         speed_scale: float | None = None,
     ) -> None:
-        """Ucu mevcut pozdan hedefe **düz çizgi** üzerinde götürür.
+        """Takes the tip from the current pose to the target along a straight line.
 
-        Yol ara noktalara bölünür, her ara nokta için ters kinematik çözülür.
-        Deliğe iniş gibi yaklaşma hareketlerinde bu metot kullanılır.
-        Ara noktalardan biri çözülemezse durum HATA olur ve IKCozumsuz yükseltilir.
+        The path is split into waypoints and inverse kinematics is solved for each.
+        Approach motions such as descending to a hole use this method. If any waypoint
+        cannot be solved, the state becomes ERROR and IKUnsolvable is raised.
         """
 
     @abstractmethod
     def stop(self) -> None:
-        """Aktif hareketi kontrollü biçimde durdurur ve komutu iptal eder.
+        """Stops the active motion in a controlled way and cancels the command.
 
-        Sonrasında bitti_mi() derhâl True döner, durum HAZIR olur.
-        Acil stop değildir — acil stop donanımsaldır ve yazılımdan bağımsızdır.
+        Afterwards is_done() returns True immediately and the state is READY. This is
+        not an emergency stop: the emergency stop is in hardware and independent of
+        software.
         """
 
     @abstractmethod
     def is_done(self) -> bool:
-        """Son verilen hareket komutunun **artık yürümediğini** bildirir.
+        """Reports that the last motion command is no longer running.
 
-        DİKKAT: Bu metot "hedefe varıldı" demez, "hareket bitti" der.
-        True dönmesinin üç ayrı sebebi olabilir:
+        Note that this does not say "the target was reached", it says "the motion is
+        over". It can return True for three different reasons:
 
-        1. **Varıldı.** Hedef tolerans içinde ve kol sükûnete erdi:
-           - eklem hareketinde her eklem için ``|q - q_hedef| <= joint_tolerance_rad``
-           - kartezyen hareketlerde ``||p - p_hedef|| <= position_tolerance_m`` ve
-             yönelim farkı ``<= orientation_tolerance_rad``
-           - ayrıca tüm eklem hızları ``settle_speed_threshold_rad_s`` altında
-           Toleranslar config/robot.yaml içindeki ``hareket`` bölümünden gelir;
-           kodda sabit değildir. Durum HAZIR olur.
+        1. Arrived. The target is within tolerance and the arm has settled:
+           - for a joint move, ``|q - q_target| <= joint_tolerance_rad`` on every joint
+           - for Cartesian moves, ``||p - p_target|| <= position_tolerance_m`` and
+             orientation difference ``<= orientation_tolerance_rad``
+           - and all joint speeds below ``settle_speed_threshold_rad_s``
+           The tolerances come from the ``motion`` section of config/robot.yaml, not
+           from constants in code. The state becomes READY.
 
-        2. **İptal edildi.** dur() çağrıldı. Durum HAZIR olur.
+        2. Cancelled. stop() was called. The state becomes READY.
 
-        3. **Başarısız oldu.** ``timeout_s`` aşıldı, ters kinematik
-           çözülemedi ya da limit ihlal edildi. Durum HATA (ya da dış
-           müdahalede ACIL_STOP) olur.
+        3. Failed. ``timeout_s`` was exceeded, inverse kinematics could not be solved
+           or a limit was violated. The state becomes ERROR (or EMERGENCY_STOP after
+           an external intervention).
 
-        Bu yüzden başarı yalnızca bu metotla anlaşılmaz; çağıran taraf
-        ``durum_al().durum`` değerine bakmak zorundadır.
+        So success cannot be read from this method alone; the caller has to look at
+        ``get_state().state``.
 
-        Hiç hareket komutu verilmemişken True döner. Asla bloklamaz.
+        Returns True when no motion command has been given. Never blocks.
         """
 
-    # --- uç elemanı ------------------------------------------------------
+    # --- end effector ----------------------------------------------------
 
     @abstractmethod
     def set_tip_offset(self, offset_pose_in_flange_frame: Pose) -> None:
-        """Uç nokta (TCP) ofsetini flanş çerçevesine göre tanımlar.
+        """Defines the tool tip offset relative to the flange frame.
 
-        Tornavida ucu, vakum pedi gibi elemanlar takıldığında çağrılır.
-        Bu çağrıdan sonra:
-          - durum_al() ucun pozunu değil, TCP'nin pozunu bildirir
-          - poz_git / dogrusal_git hedefleri TCP için yorumlanır
+        Called when an element such as a screwdriver bit or a vacuum pad is mounted.
+        After this call:
+          - get_state() reports the pose of the tool tip, not of the flange
+          - move_to_pose / move_linear targets are read as tool tip targets
 
-        Ofset sıfır Poz ise TCP flanşla çakışır.
+        With a zero Pose offset the tip coincides with the flange.
         """
 
-    # --- kinematik hesap -------------------------------------------------
+    # --- kinematic computation -------------------------------------------
     #
-    # Aşağıdaki üç metot KOLU HAREKET ETTİRMEZ. Saf hesaptır: sorulur,
-    # cevaplanır, kol yerinden oynamaz ve durum değişmez. Hareket için
-    # poz_git / eklem_git kullanılır.
+    # The three methods below do not move the arm. They are pure computation: a
+    # question is asked and answered, the arm stays where it is and the state does
+    # not change. Use move_to_pose / move_joints to move.
     #
-    # Arayüzde durmalarının sebebi PROJE.md §8 adım 2'dir: "1000 rastgele
-    # pozda geri hesaplama hatası" bir kabul testidir ve gerçek kola
-    # geçildiğinde de koşmalıdır. Ölçüm aracı simülasyonun içine elle
-    # uzanırsa o test donanıma taşınmaz.
+    # They are part of the interface because of PROJE.md §8 step 2: "back
+    # calculation error over 1000 random poses" is an acceptance test and has to run
+    # on the real arm too. If the measurement tool reached into the simulation by
+    # hand, that test could not move to hardware.
 
     @abstractmethod
     def forward_kinematics(self, joint_angles_rad: Sequence[float]) -> Pose:
-        """Verilen eklem duruşunda TCP'nin nerede olacağını hesaplar.
+        """Computes where the tool tip would be for the given joint posture.
 
-        Dönen poz **robot tabanı çerçevesindedir** ve uç ofseti uygulanmıştır
-        (yani flanşın değil, TCP'nin pozudur) — durum_al()'ın bildirdiğiyle
-        aynı büyüklük.
+        The returned pose is in the robot base frame with the tip offset applied (the
+        tool tip, not the flange), the same quantity get_state() reports.
 
-        Kolun o an nerede durduğundan bağımsızdır: sorulan duruşa gitmez,
-        oradaki sonucu hesaplar.
+        It does not depend on where the arm currently is: it does not go to the
+        posture, it computes the result there.
 
-        Eklem sayısı uyuşmazsa SurucuHatasi yükseltilir. Limit kontrolü
-        YAPILMAZ; limit dışı bir duruş sorulabilir, cevabı hesaplanır.
+        Raises DriverError if the joint count does not match. Limits are not checked; a
+        posture outside the limits can be asked about and is computed.
         """
 
     @abstractmethod
@@ -396,26 +395,26 @@ class RobotDriver(ABC):
         target_pose_in_robot_base: Pose,
         seed_angles_rad: Sequence[float] | None = None,
     ) -> tuple[float, ...]:
-        """Hedef TCP pozu için eklem açılarını çözer. Kol hareket etmez.
+        """Solves joint angles for a target tool tip pose. The arm does not move.
 
-        tohum_acilar_rad verilmezse kolun **o anki duruşu** tohum olur —
-        çalışan sistemdeki davranış budur ve ölçüm de bunu ölçmelidir.
-        Çözümü aranan duruşun kendisiyle tohumlamak cevabı çözücüye
-        söylemektir; ölçüm olduğundan iyi çıkar.
+        Without seed_angles_rad the current posture of the arm is the seed; that is
+        what the running system does and what the measurement must measure. Seeding
+        with the very posture being sought tells the solver the answer, and the
+        measurement comes out better than it is.
 
-        Dönen açılar eklem limitlerinin içindedir. Çözüm hedefi tutturamıyorsa
-        (ayar dosyasındaki ik.accept_distance_m / ik.accept_angle_rad aşılırsa)
-        IKCozumsuz yükseltilir — hedef erişilemez demektir.
+        The returned angles are within the joint limits. If the solution misses the
+        target (ik.accept_distance_m / ik.accept_angle_rad from the settings file are
+        exceeded), IKUnsolvable is raised, meaning the target is unreachable.
 
-        Aynı poza birden çok duruş çözüm olabilir; hangisinin geleceği
-        tohuma bağlıdır. Bu bir belirsizlik değil, kolun gerçeğidir.
+        Several postures can solve the same pose; which one comes back depends on the
+        seed. That is not an ambiguity but how the arm is.
         """
 
     @abstractmethod
     def joint_limits_rad(self) -> tuple[tuple[float, float], ...]:
-        """Eklem başına (alt, ust) konum limiti, eklem sırasında.
+        """Position limits (lower, upper) per joint, in joint order.
 
-        Güvenlik payı uygulanmış **etkin** limitlerdir: sürücünün gerçekten
-        izin verdiği aralık, URDF'in ham değeri değil. eklem_git bu aralığın
-        dışını reddeder.
+        These are the effective limits with the safety margin applied: the range the
+        driver actually allows, not the raw URDF value. move_joints rejects anything
+        outside it.
         """

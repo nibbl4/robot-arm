@@ -125,8 +125,8 @@ def test_round_trip_gives_same_point(scene_and_camera) -> None:
     for hole in part_scene.holes():
         actual = hole.center_pose_in_world.position_m
         pixel = projection.project_to_pixel(intrinsics, camera_pose_in_world, actual)
-        back_pose = projection.project_to_plane(intrinsics, camera_pose_in_world, pixel, plane_z)
-        error_m = math.dist(actual, back_pose)
+        restored = projection.project_to_plane(intrinsics, camera_pose_in_world, pixel, plane_z)
+        error_m = math.dist(actual, restored)
         assert error_m < _ROUND_TRIP_THRESHOLD_M, (
             f"{hole.name}: round-trip error {error_m * 1000:.6f} mm"
         )
@@ -418,8 +418,8 @@ def test_distorted_round_trip_gives_same_point() -> None:
     for u in range(0, intrinsics.width, 40):
         for v in range(0, intrinsics.height, 40):
             point = projection.project_to_plane(intrinsics, camera_pose_in_world, (u, v), plane_z)
-            back_pose = projection.project_to_pixel(intrinsics, camera_pose_in_world, point)
-            worst = max(worst, math.dist((u, v), back_pose))
+            restored = projection.project_to_pixel(intrinsics, camera_pose_in_world, point)
+            worst = max(worst, math.dist((u, v), restored))
 
     assert worst < _DISTORTED_ROUND_TRIP_THRESHOLD_PX, (
         f"worst round trip {worst:.5f} px"

@@ -1,19 +1,22 @@
-"""Camera arayüzünün telefon uygulaması — USB'ye bağlı Android telefon.
+"""Camera implementation for an Android phone connected over USB.
 
-Telefonda "IP Webcam" uygulaması MJPEG akışı verir, `adb forward` o akışı USB
-kablosundan Mac'in localhost'una taşır. Bu sınıf akışı okur; üst katman
-kameranın telefon olduğunu bilmez (yalnız `fabrika.kamera_yap` bilir).
+The "IP Webcam" app on the phone serves an MJPEG stream and `adb forward`
+carries it over the USB cable to localhost on the Mac. This class reads the
+stream; the upper layers do not know the camera is a phone (only
+`factory.make_camera` does).
 
-NEDEN ARKA PLAN OKUYUCU: OpenCV akıştan kareleri TAMPONDA biriktirir.
-Ölçüldü (2026-11-23, gerçek telefon, 30 fps): akış 2 s okunmadan bekletilince
-sonraki 10 okuma 2-6 ms sürdü; taze kare gelseydi her okuma ~33 ms sürerdi.
-Yani doğrudan `cap.read()` çağıran bir `kare_al`, yarım saniye önceki
-görüntüyü "şimdiki" diye verirdi. Okuyucu iş parçacığı akışı sürekli boşaltır,
-`kare_al` yalnız EN SON kareyi döndürür.
+Why there is a background reader: OpenCV buffers frames from a stream.
+Measured (2026-11-23, real phone, 30 fps): after leaving the stream unread for
+2 s, the next 10 reads took 2-6 ms, whereas a fresh frame would take about
+33 ms per read. So a `capture_frame` that called `cap.read()` directly would
+hand out an image half a second old as the current one. The reader thread
+drains the stream continuously and `capture_frame` returns only the latest
+frame.
 
-Zaman damgası, karenin Mac'e VARDIĞI andır (`time.monotonic`); telefonun
-pozlama anı bilinmez. Tripoda sabit kamerada sorun değil (poz zamanla
-değişmez); uçta kamerada olsaydı bu fark kritik olurdu.
+The timestamp is the moment the frame arrived at the Mac (`time.monotonic`);
+the exposure time on the phone is unknown. That is fine for a camera fixed on a
+tripod (the pose does not change over time); on the arm tip the difference
+would matter.
 """
 
 from __future__ import annotations
@@ -41,7 +44,7 @@ _VALID_ROTATIONS = {
 
 
 class PhoneCamera(Camera):
-    """USB'ye bağlı telefonun kamerası (MJPEG akışı)."""
+    """Camera of a phone connected over USB (MJPEG stream)."""
 
     def __init__(self, cell_cfg: dict[str, Any]) -> None:
         cfg = settings.get(cell_cfg, "camera_driver.phone")
@@ -66,12 +69,12 @@ class PhoneCamera(Camera):
         self._stop_event = threading.Event()
         self._is_open = False
 
-        # Sayaçlar (yalnız okuyucu iş parçacığı yazar, kilitle okunur).
+        # Counters (written only by the reader thread, read under the lock).
         self._received_frames = 0
         self._drop_count = 0
         self._first_frame_time_s = 0.0
 
-    # --- yaşam döngüsü ---------------------------------------------------
+    # --- life cycle ------------------------------------------------------
 
     def connect(self) -> None:
         if self._is_open:
@@ -110,7 +113,7 @@ class PhoneCamera(Camera):
         self._is_open = False
         log.event(_logger, "phone_camera_disconnected", url=self._url)
 
-    # --- veri ------------------------------------------------------------
+    # --- data ------------------------------------------------------------
 
     def capture_frame(self) -> Frame:
         if not self._is_open:
@@ -126,10 +129,10 @@ class PhoneCamera(Camera):
         return frame
 
     def intrinsics_of(self) -> Intrinsics:
-        """Kalibrasyon dosyasından okunur; dosya yoksa HATA, tahmin yok.
+        """Read from the calibration file; an error if there is none, no guessing.
 
-        Çözünürlük akıştakiyle karşılaştırılır: kalibrasyon başka çözünürlükte
-        yapıldıysa fx/fy/cx/cy sessizce yanlış olurdu.
+        The resolution is compared with the one in the stream: if calibration was done
+        at another resolution, fx/fy/cx/cy would be silently wrong.
         """
         intrinsics = calibration.read_intrinsics(self._intrinsics_path)
         if intrinsics is None:
@@ -158,7 +161,7 @@ class PhoneCamera(Camera):
         return pose
 
     def statistics_of(self) -> dict[str, float]:
-        """Önizleme ve tanı için: alınan kare, ortalama fps, kopma sayısı."""
+        """For preview and diagnostics: frames received, mean fps, number of drops."""
         with self._lock:
             received = self._received_frames
             drops = self._drop_count
@@ -170,7 +173,7 @@ class PhoneCamera(Camera):
             "drop_count": drops,
         }
 
-    # --- arka plan okuyucu -----------------------------------------------
+    # --- background reader -----------------------------------------------
 
     def _read_loop(self) -> None:
         while not self._stop_event.is_set():

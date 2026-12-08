@@ -110,8 +110,8 @@ def wrist_turn_rad(
         return None
 
     phase = math.atan2(-float(camera_offset_m[1]), -float(camera_offset_m[0]))
-    intrinsics = math.asin(left_side / radius)
-    candidates = (intrinsics - phase, math.pi - intrinsics - phase)
+    base_angle = math.asin(left_side / radius)
+    candidates = (base_angle - phase, math.pi - base_angle - phase)
     return min(candidates, key=lambda angle: abs(math.atan2(math.sin(angle), math.cos(angle))))
 
 
@@ -186,7 +186,7 @@ def camera_poses(
         view_direction = rotation_matrix[:, 2]
         position_in_base = center_in_base - height * view_direction
         poses.append(
-            frames.collides(base, frames.from_matrix(rotation_matrix, position_in_base))
+            frames.compose(base, frames.from_matrix(rotation_matrix, position_in_base))
         )
 
     log.event(
@@ -220,8 +220,8 @@ def _tip_pose_in_base(
     camera_offset = _pose_from_settings(
         settings.get(cell_cfg, "camera.on_tip.offset_in_flange_frame")
     )
-    flange_in_world = frames.collides(camera_pose_in_world, frames.inverse(camera_offset))
-    tip_in_world = frames.collides(flange_in_world, factory.tool_offset(cell_cfg))
+    flange_in_world = frames.compose(camera_pose_in_world, frames.inverse(camera_offset))
+    tip_in_world = frames.compose(flange_in_world, factory.tool_offset(cell_cfg))
     base = _pose_from_settings(settings.get(cell_cfg, "cell.robot_base_in_world"))
     return frames.express_in_frame(tip_in_world, base)
 

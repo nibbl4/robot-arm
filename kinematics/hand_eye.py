@@ -67,8 +67,8 @@ def solve(
     if len(bracket_poses_in_base) < 3:
         raise HandEyeError(f"at least 3 poses are needed, got {len(bracket_poses_in_base)}")
 
-    bracket = [_matris(pose) for pose in bracket_poses_in_base]
-    board = [_matris(pose) for pose in board_poses_in_camera]
+    bracket = [_matrix(pose) for pose in bracket_poses_in_base]
+    board = [_matrix(pose) for pose in board_poses_in_camera]
 
     # Hareket çiftleri: A braket hareketi, B kamera hareketi.
     # Hedef tabanda sabit olduğu için  braket_i X tahta_i = braket_j X tahta_j,
@@ -147,7 +147,7 @@ def _solve_translation(
 # --- küçük yardımcılar ----------------------------------------------------
 
 
-def _matris(pose: Pose) -> np.ndarray:
+def _matrix(pose: Pose) -> np.ndarray:
     """Pozun 4x4 homojen dönüşüm matrisi."""
     matrix = np.eye(4)
     matrix[:3, :3] = frames.rotation_from_quat(pose)

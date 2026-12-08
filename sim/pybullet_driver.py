@@ -606,8 +606,8 @@ class PyBulletDriver(RobotDriver):
         for order in range(1, quantity + 1):
             ratio = order / quantity
             position = tuple(
-                head + (last - head) * ratio
-                for head, last in zip(start.position_m, target.position_m)
+                begin + (finish - begin) * ratio
+                for begin, finish in zip(start.position_m, target.position_m)
             )
             # Yönelim ara noktalarda hedefe eşitlenir; yaklaşma hareketlerinde
             # uç yönelimi zaten sabittir.
@@ -1002,14 +1002,14 @@ class PyBulletDriver(RobotDriver):
         return Pose(position_m=tuple(state[4]), orientation_quat=tuple(state[5]))
 
     def _add_offset(self, flange_pose: Pose) -> Pose:
-        return frames.collides(flange_pose, self._tip_offset)
+        return frames.compose(flange_pose, self._tip_offset)
 
     def _remove_offset(self, tcp_pose: Pose) -> Pose:
         """TCP hedefinden flanş hedefini çıkarır (ofsetin tersi uygulanır)."""
-        return frames.collides(tcp_pose, frames.inverse(self._tip_offset))
+        return frames.compose(tcp_pose, frames.inverse(self._tip_offset))
 
     def _base_to_world(self, pose_in_robot_base: Pose) -> Pose:
-        return frames.collides(self._robot_base_in_world(), pose_in_robot_base)
+        return frames.compose(self._robot_base_in_world(), pose_in_robot_base)
 
     def _world_to_base(self, pose_in_world: Pose) -> Pose:
         return frames.express_in_frame(pose_in_world, self._robot_base_in_world())

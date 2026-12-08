@@ -447,7 +447,7 @@ def test_event_log_keeps_to_max_count(qapp):
     from ui import fonts
 
     fonts.load(hmi)
-    page = EventPage(hmi, formatting.hmi_palet(hmi, "light"), 3)
+    page = EventPage(hmi, formatting.hmi_palette(hmi, "light"), 3)
     for i in range(5):
         page.add(g.error_event(f"event {i}"))
     assert len(page.lines()) == 3 == page._table.rowCount()
@@ -547,10 +547,10 @@ def _single_window(qapp):
         return worker
 
     window_obj = InspectionWindow({}, cell_cfg, {}, worker_factory=factory_fn)
-    intrinsics = _fake_teaching_content()
-    window_obj._teaching._factory = lambda: intrinsics
+    fake_content = _fake_teaching_content()
+    window_obj._teaching._factory = lambda: fake_content
     window_obj._paths = paths
-    return window_obj, workers, intrinsics
+    return window_obj, workers, fake_content
 
 
 def _ready(window_obj, worker):
@@ -566,7 +566,7 @@ def test_tab_order_inspection_teaching_events(qapp):
 
 @requires_qt
 def test_teaching_tab_closes_inspection_and_return_reopens(qapp):
-    window_obj, workers, intrinsics = _single_window(qapp)
+    window_obj, workers, fake_content = _single_window(qapp)
     _ready(window_obj, workers[0])
 
     window_obj._page_requested("teaching")
@@ -575,7 +575,7 @@ def test_teaching_tab_closes_inspection_and_return_reopens(qapp):
     assert window_obj._worker is None  # hiçbir an iki bağlantı yok
 
     window_obj._page_requested("inspection")
-    assert intrinsics.was_closed == 1
+    assert fake_content.was_closed == 1
     assert len(workers) == 2 and window_obj._worker is workers[1]
     assert window_obj._stack.light() == "inspection"
     assert not window_obj._inspect_button.isEnabled()  # yeni bağlantı kurulana kadar
@@ -605,18 +605,18 @@ def test_teaching_tab_locked_while_inspecting(qapp):
 
 @requires_qt
 def test_inspection_tab_locked_while_measuring(qapp):
-    window_obj, workers, intrinsics = _single_window(qapp)
+    window_obj, workers, fake_content = _single_window(qapp)
     _ready(window_obj, workers[0])
     window_obj._page_requested("teaching")
     assert window_obj._machine_word.text() == "PART TEACHING"
-    intrinsics.busy = True
-    intrinsics.busy_changed.emit(True)
+    fake_content.busy = True
+    fake_content.busy_changed.emit(True)
     assert window_obj._machine_word.text() == "MEASURING"
     assert not window_obj._nav.button("inspection").isEnabled()
     window_obj._page_requested("inspection")
     assert window_obj._stack.light() == "teaching"
-    intrinsics.busy = False
-    intrinsics.busy_changed.emit(False)
+    fake_content.busy = False
+    fake_content.busy_changed.emit(False)
     assert window_obj._nav.button("inspection").isEnabled()
     assert window_obj._machine_word.text() == "PART TEACHING"
 
@@ -641,20 +641,20 @@ def test_events_tab_does_not_change_owner(qapp):
 
 @requires_qt
 def test_closing_shuts_both_sides(qapp):
-    window_obj, workers, intrinsics = _single_window(qapp)
+    window_obj, workers, fake_content = _single_window(qapp)
     window_obj._page_requested("teaching")
     window_obj._page_requested("inspection")
     window_obj.close()
-    assert intrinsics.was_closed >= 2 and workers[-1].was_closed
+    assert fake_content.was_closed >= 2 and workers[-1].was_closed
 
 
 @requires_qt
 def test_saved_recipe_selected_and_new_worker_uses_it(qapp, tmp_path):
-    window_obj, workers, intrinsics = _single_window(qapp)
+    window_obj, workers, fake_content = _single_window(qapp)
     _ready(window_obj, workers[0])
     window_obj._page_requested("teaching")
     path = tmp_path / "parts" / "new_plate.yaml"
-    intrinsics.recipe_saved.emit(path)
+    fake_content.recipe_saved.emit(path)
     assert window_obj._recipe_picker.currentData() == "parts/new_plate.yaml"
     assert window_obj._recipe_picker.currentText() == "new_plate"
     window_obj._page_requested("inspection")

@@ -1,11 +1,12 @@
-"""Somut uygulamaların seçildiği tek yer.
+"""The one place where concrete implementations are chosen.
 
-Üst katmanlar sim.pybullet_driver gibi bir adı asla import etmez; buradan
-soyut tipte nesne alır. Gerçek kol geldiğinde değişecek olan yer burasıdır:
-cell.yaml içindeki 'driver.kind' değeri ve aşağıdaki eşleme.
+Upper layers never import a name like sim.pybullet_driver; they get an object
+of the abstract type from here. This is what changes when the real arm
+arrives: the 'driver.kind' value in cell.yaml and the mapping below.
 
-PROJE.md §3'teki mimari ölçütünün kod karşılığı budur: aynı uygulama kodu,
-yalnız ayar dosyası değişerek hem simülasyonda hem gerçek kolda çalışır.
+It is the code form of the architecture criterion in PROJE.md §3: the same
+application code runs on the simulator and on the real arm, with only the
+settings file changed.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from driver.base import DriverError, Pose, RobotDriver
 from driver.camera import Camera
 from vision.detector import Detector
 
-if TYPE_CHECKING:  # yalnız tip denetimi için; çalışırken pybullet yüklenmez
+if TYPE_CHECKING:  # only for type checking; pybullet is not loaded at run time
     from sim.scene import Chessboard, PartScene
 
 _KIND_SIM = "sim"
@@ -29,11 +30,11 @@ def make_robot_driver(
     robot_cfg: dict[str, Any],
     cell_cfg: dict[str, Any],
 ) -> RobotDriver:
-    """Ayar dosyasının söylediği robot sürücüsünü kurar (bağlamaz)."""
+    """Builds (without connecting) the robot driver named in the settings file."""
     kind = str(settings.get(cell_cfg, "driver.kind"))
     if kind == _KIND_SIM:
-        # İçe aktarma burada yapılır: gerçek donanımda pybullet kurulu
-        # olmayabilir, sim uygulaması hiç yüklenmemelidir.
+        # The import happens here: pybullet may not be installed on real
+        # hardware, and the sim implementation must not be loaded at all.
         from sim.pybullet_driver import PyBulletDriver
 
         driver: RobotDriver = PyBulletDriver(robot_cfg, cell_cfg)
@@ -44,23 +45,23 @@ def make_robot_driver(
     return driver
 
 
-# TCP flanşla çakışık: alet bildirilmediğinde geçerli olan ofset.
+# Tool tip coincides with the flange: the offset when no tool is declared.
 _NO_OFFSET = Pose(position_m=(0.0, 0.0, 0.0), orientation_quat=(0.0, 0.0, 0.0, 1.0))
 
 
 def tool_offset(cell_cfg: dict[str, Any]) -> Pose:
-    """Hücrede flanşa takılı aletin TCP ofseti, flanş çerçevesinde.
+    """Tool tip offset of the tool mounted on the flange, in the flange frame.
 
-    `alet` bölümü yoksa sıfır ofset döner, yani TCP flanşla çakışır. Bu
-    bilinçli bir varsayılandır: kalibrasyon ve ölçüm araçları çıplak kolla
-    da koşabilmeli.
+    Without a `tool` section the offset is zero, so the tip coincides with the
+    flange. The default is deliberate: calibration and measurement tools must be
+    able to run with a bare arm.
 
-    SÜRÜCÜNÜN DIŞINDA DA GEREKİYOR ve tek kaynak burasıdır. Flanşa
-    cıvatalanmış bir şeyin (kamera braketi) pozunu, kola verilebilecek bir
-    TCP hedefine çevirmek isteyen her araç bu ofseti bilmek zorunda —
-    ör. app/calibrate_intrinsics.py. İkinci bir yerde okunsaydı alet değiştiği
-    gün biri güncellenip diğeri unutulurdu ve fark 60 mm'lik sessiz bir
-    kaymadır.
+    It is needed outside the driver too, and this is the only source. Any tool
+    that turns the pose of something bolted to the flange (the camera bracket)
+    into a tip target for the arm needs this offset, for example
+    app/calibrate_intrinsics.py. If it were read in a second place, the day the
+    tool changed one would be updated and the other forgotten, and the
+    difference is a silent shift of 60 mm.
     """
     tool_path = settings.if_present(cell_cfg, "tool.definition_file")
     if tool_path is None:
@@ -70,12 +71,12 @@ def tool_offset(cell_cfg: dict[str, Any]) -> Pose:
 
 
 def _attach_tool(driver: RobotDriver, cell_cfg: dict[str, Any]) -> None:
-    """Hücrede flanşa takılı olan aletin TCP ofsetini sürücüye bildirir.
+    """Tells the driver the tip offset of the tool mounted on the flange.
 
-    ALETİN YERİ BURASI, robot.yaml DEĞİL. Tornavida ucu robotun bir özelliği
-    değildir; aynı kola yarın vantuz takılır. Hangi aletin takılı olduğunu
-    cell.yaml söyler, ölçüsünü config/tools/*.yaml taşır, sürücü ikisini de
-    bilmez — yalnız kendisine söylenen ofseti uygular (PROJE.md §4).
+    The tool belongs here, not in robot.yaml. A screwdriver bit is not a property
+    of the robot; the same arm may carry a suction cup tomorrow. cell.yaml says
+    which tool is mounted, config/tools/*.yaml holds its dimensions, and the
+    driver knows neither: it only applies the offset it is given (PROJE.md §4).
     """
     driver.set_tip_offset(tool_offset(cell_cfg))
 
@@ -84,14 +85,14 @@ def make_part_scene(
     cell_cfg: dict[str, Any],
     arm: RobotDriver,
 ) -> Optional["PartScene"]:
-    """İşlenecek parçayı sahneye koyan nesneyi kurar — yalnız simülasyonda.
+    """Builds the object that places the part in the scene (simulation only).
 
-    Gerçek hücrede parçayı operatör masaya koyar; orada bu işin yazılım
-    karşılığı yoktur ve None döner. Çağıran taraf None gelebileceğini varsayar,
-    böylece aynı uygulama kodu iki ortamda da çalışır.
+    In a real cell the operator puts the part on the table; there is no software
+    counterpart and None is returned. Callers expect None, so the same
+    application code runs in both environments.
 
-    Dönen nesne ölçüm için gerçek (ground truth) delik konumlarını da bilir;
-    dedektörün sapması bunlara karşı ölçülür (PROJE.md §3).
+    The returned object also knows the ground truth hole positions, against which
+    the detector error is measured (PROJE.md §3).
     """
     if str(settings.get(cell_cfg, "driver.kind")) != _KIND_SIM:
         return None
@@ -110,11 +111,11 @@ def make_calibration_target(
     cell_cfg: dict[str, Any],
     arm: RobotDriver,
 ) -> Optional["Chessboard"]:
-    """Kalibrasyon tahtasını sahneye koyan nesneyi kurar — yalnız simülasyonda.
+    """Builds the object that places the calibration board (simulation only).
 
-    Gerçek hücrede tahtayı operatör masaya koyar ve None döner; kalibrasyon
-    aracı iki ortamda da aynı kodu koşar, yalnız tahtanın nereden geldiği
-    değişir (parca_sahnesi_yap ile aynı kalıp).
+    In a real cell the operator puts the board on the table and None is returned.
+    The calibration tool runs the same code in both environments; only the origin
+    of the board differs (same pattern as make_part_scene).
     """
     if str(settings.get(cell_cfg, "driver.kind")) != _KIND_SIM:
         return None
@@ -134,10 +135,10 @@ def make_camera(
     cell_cfg: dict[str, Any],
     arm: RobotDriver | None = None,
 ) -> Camera:
-    """Ayar dosyasının söylediği kamerayı kurar (bağlamaz).
+    """Builds (without connecting) the camera named in the settings file.
 
-    'ucta' modundaki sanal kamera, uç pozunu okumak için kola ihtiyaç duyar;
-    kol soyut tip olarak geçilir.
+    The virtual camera in 'on_tip' mode needs the arm to read the tip pose; the
+    arm is passed as the abstract type.
     """
     kind = str(settings.get(cell_cfg, "camera_driver.kind"))
     if kind == _KIND_SIM:
@@ -150,7 +151,7 @@ def make_camera(
             )
         return PyBulletCamera(cell_cfg, arm.client(), arm)
     if kind == _KIND_PHONE:
-        # Tripoda sabit, kola bagli degil: kol gerekmez.
+        # Fixed on a tripod, not attached to the arm: no arm needed.
         from driver.phone_camera import PhoneCamera
 
         return PhoneCamera(cell_cfg)
@@ -162,14 +163,13 @@ def make_detector(
     part_cfg: dict[str, Any],
     cell_cfg: dict[str, Any],
 ) -> Detector:
-    """Ayar dosyasının söylediği dedektörü kurar.
+    """Builds the detector named in the settings file.
 
-    Üst katman hangi algoritmanın bağlı olduğunu bilmez; öğrenme tabanlı bir
-    dedektör eklendiğinde değişecek yer yalnızca vision.yaml'daki tip değeri
-    ve aşağıdaki eşlemedir.
+    The upper layer does not know which algorithm is connected. Adding a learned
+    detector changes only the kind value in vision.yaml and the mapping below.
 
-    Üç ayar da gerekir: nasıl bakılacağı (vision), ne aranacağı (parca) ve
-    hangi düzlemde aranacağı (cell.work_surface_height_m).
+    All three settings are needed: how to look (vision), what to look for (part)
+    and on which plane (cell.work_surface_height_m).
     """
     kind = str(settings.get(vision_cfg, "detector.kind"))
     if kind == _KIND_PLATE_OPENCV:

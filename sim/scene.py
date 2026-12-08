@@ -370,7 +370,7 @@ class PartScene:
                     name=recipe.name,
                     row=recipe.row,
                     col=recipe.col,
-                    center_pose_in_world=frames.collides(
+                    center_pose_in_world=frames.compose(
                         part_pose_in_world, center_pose_in_part
                     ),
                     center_pose_in_part=center_pose_in_part,
@@ -475,16 +475,16 @@ class Chessboard:
         """Tahtayı sahneye koyar. Yeniden çağrılırsa öncekini kaldırır."""
         self.remove_part()
 
-        gen = self._square_count[0] * self._square_m
-        load_height = self._square_count[1] * self._square_m
-        thickness_px = float(settings.get(self._cfg, "base_thickness_m"))
+        width_m = self._square_count[0] * self._square_m
+        height_m = self._square_count[1] * self._square_m
+        thickness_m = float(settings.get(self._cfg, "base_thickness_m"))
 
         base = self._client.createVisualShape(
             pb.GEOM_BOX,
-            halfExtents=[gen / 2.0, load_height / 2.0, thickness_px / 2.0],
+            halfExtents=[width_m / 2.0, height_m / 2.0, thickness_m / 2.0],
             rgbaColor=settings.get(self._cfg, "light_color_rgba"),
         )
-        visuals, positions = self._square_visuals(gen, load_height, thickness_px)
+        visuals, positions = self._square_visuals(width_m, height_m, thickness_m)
 
         self._body_id_of = self._client.createMultiBody(
             baseMass=0.0,
@@ -520,7 +520,7 @@ class Chessboard:
     # --- üretim ----------------------------------------------------------
 
     def _square_visuals(
-        self, gen: float, load_height: float, thickness_px: float
+        self, width_m: float, height_m: float, thickness_m: float
     ) -> tuple[list[int], list[tuple[float, float, float]]]:
         """Koyu kareler tabanın üstüne, satranç düzeninde oturur."""
         dark_color = settings.get(self._cfg, "dark_color_rgba")
@@ -545,9 +545,9 @@ class Chessboard:
                 )
                 positions.append(
                     (
-                        (col + 0.5) * self._square_m - gen / 2.0,
-                        (row + 0.5) * self._square_m - load_height / 2.0,
-                        (thickness_px + relief) / 2.0,
+                        (col + 0.5) * self._square_m - width_m / 2.0,
+                        (row + 0.5) * self._square_m - height_m / 2.0,
+                        (thickness_m + relief) / 2.0,
                     )
                 )
         return visuals, positions

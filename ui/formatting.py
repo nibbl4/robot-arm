@@ -66,7 +66,7 @@ def select_theme(requested: str, system_is_dark: Optional[bool]) -> str:
     return THEME_DARK if system_is_dark else THEME_LIGHT
 
 
-def palet(qt_cfg: Mapping[str, Any], theme: str) -> dict[str, str]:
+def palette(qt_cfg: Mapping[str, Any], theme: str) -> dict[str, str]:
     """Temanın renk sözlüğü. Tema adı önce `tema_sec`ten geçmiş olmalı."""
     if theme not in _THEMES:
         raise ValueError(f"unresolved theme: {theme!r}")
@@ -88,7 +88,7 @@ def qss(qt_cfg: Mapping[str, Any], theme: str) -> str:
     ve orada yazılı gerekçesiyle korunuyor: geri alınamaz bir işlemin düğmesi
     birincil MAVİ olamaz, çünkü mavi bu arayüzde "istenen yol" demek.
     """
-    r = palet(qt_cfg, theme)
+    r = palette(qt_cfg, theme)
     target_px = int(settings.get(qt_cfg, "touch_target_px"))
     font_px = int(settings.get(qt_cfg, "font_size_px"))
     title_px = int(settings.get(qt_cfg, "title_size_px"))
@@ -145,7 +145,7 @@ TONES = {
 }
 
 
-def hmi_palet(hmi_cfg: Mapping[str, Any], theme: str) -> dict[str, str]:
+def hmi_palette(hmi_cfg: Mapping[str, Any], theme: str) -> dict[str, str]:
     """Endüstriyel panel paletinin bir teması (`operator.hmi.colors.<tema>`)."""
     if theme not in _THEMES:
         raise ValueError(f"unresolved theme: {theme!r}")
@@ -167,7 +167,7 @@ def hmi_qss(hmi_cfg: Mapping[str, Any], theme: str) -> str:
     doğrulamaz ve Qt sessizce en yakınına düşer; testi
     (`tests/test_formatting.py`) bunu yakalar.
     """
-    r = hmi_palet(hmi_cfg, theme)
+    r = hmi_palette(hmi_cfg, theme)
     font_cfg = settings.get(hmi_cfg, "font")
     main_font = str(settings.get(font_cfg, "sans"))
     technical_font = str(settings.get(font_cfg, "mono"))

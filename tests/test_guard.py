@@ -96,9 +96,9 @@ def _target_hole(cell: Cell):
             [math.pi, 0.0, 0.0],
         )
         surface_z = float(settings.get(cell.cell_cfg, "cell.work_surface_height_m"))
-        thickness_px = float(cell.model.body_size_m[2])
+        thickness_m = float(cell.model.body_size_m[2])
         target = Pose(
-            position_m=(in_world.position_m[0], in_world.position_m[1], surface_z + thickness_px),
+            position_m=(in_world.position_m[0], in_world.position_m[1], surface_z + thickness_m),
             orientation_quat=in_world.orientation_quat,
         )
         if guard_module.target_configuration(

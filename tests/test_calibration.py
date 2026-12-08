@@ -197,14 +197,14 @@ def test_camera_pose_converted_to_tip_pose(cell_cfg: dict) -> None:
     camera_offset = calibrate_intrinsics._pose_from_settings(
         settings.get(cell_cfg, "camera.on_tip.offset_in_flange_frame")
     )
-    tip_in_world = frames.collides(base, tip_in_base)
-    flange_in_world = frames.collides(
+    tip_in_world = frames.compose(base, tip_in_base)
+    flange_in_world = frames.compose(
         tip_in_world, frames.inverse(factory.tool_offset(cell_cfg))
     )
-    back_pose = frames.collides(flange_in_world, camera_offset)
+    recomposed = frames.compose(flange_in_world, camera_offset)
 
-    assert back_pose.position_distance_m(camera_pose) < 1e-12
-    assert back_pose.angle_distance_rad(camera_pose) < 1e-12
+    assert recomposed.position_distance_m(camera_pose) < 1e-12
+    assert recomposed.angle_distance_rad(camera_pose) < 1e-12
 
 
 # --- hedefin kendisi -----------------------------------------------------
@@ -296,7 +296,7 @@ def _synthetic_data(maker: np.random.Generator, pose_count: int):
     tip_poses, board_in_camera = [], []
     for _ in range(pose_count):
         end = _random_pose(maker, 0.4)
-        camera_in_base = frames.collides(end, true_x)
+        camera_in_base = frames.compose(end, true_x)
         board_in_camera.append(frames.express_in_frame(board_in_base, camera_in_base))
         tip_poses.append(end)
     return true_x, tip_poses, board_in_camera

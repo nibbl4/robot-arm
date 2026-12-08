@@ -1,4 +1,4 @@
-"""Ayar dosyası yükleme. Kodda sabit sayı yok; hepsi buradan gelir."""
+"""Settings file loading. No numeric constants in code; they all come from here."""
 
 from __future__ import annotations
 
@@ -12,13 +12,14 @@ CONFIG_ROOT = REPO_ROOT / "config"
 
 
 class SettingsError(Exception):
-    """Ayar dosyası eksik, bozuk ya da beklenen anahtarı içermiyor."""
+    """A settings file is missing, broken or lacks an expected key."""
 
 
 def load(file_name: str) -> dict[str, Any]:
-    """config/ altındaki bir YAML dosyasını okur.
+    """Reads a YAML file under config/.
 
-    dosya_adi mutlak bir yol da olabilir; değilse config/ köküne göre çözülür.
+    file_name may also be an absolute path; otherwise it is resolved against the
+    config/ root.
     """
     path = Path(file_name)
     if not path.is_absolute():
@@ -35,10 +36,10 @@ def load(file_name: str) -> dict[str, Any]:
 
 
 def get(source: dict[str, Any], path: str) -> Any:
-    """İç içe anahtarı 'a.b.c' biçiminde okur; yoksa anlamlı hata verir.
+    """Reads a nested key written as 'a.b.c'; raises a meaningful error if missing.
 
-    Varsayılan değer kabul etmez — bilinçli bir karardır. Bir ayarın
-    varsayılanı varsa YAML dosyasında yazılı olmalıdır, koda gömülü değil.
+    It deliberately accepts no default. If a setting has a default, it belongs in
+    the YAML file, not buried in code.
     """
     node: Any = source
     walked: list[str] = []
@@ -51,10 +52,10 @@ def get(source: dict[str, Any], path: str) -> Any:
 
 
 def if_present(source: dict[str, Any], path: str, default: Any = None) -> Any:
-    """İsteğe bağlı anahtarı okur; yoksa verilen varsayılanı döndürür.
+    """Reads an optional key; returns the given default if it is missing.
 
-    Yalnızca gerçekten isteğe bağlı ayarlar için kullanılır (ör. eklem başına
-    limit daraltması). Zorunlu ayarlarda al() kullanılır.
+    Only for settings that really are optional (such as a per joint limit
+    tightening). Required settings use get().
     """
     try:
         return get(source, path)

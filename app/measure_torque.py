@@ -271,16 +271,16 @@ class TorqueMeter:
     def torque_nm(self, angles: Sequence[float]) -> float:
         """Kolun + braketin (URDF'ten) + aletin (analitik) toplam J2 torku."""
         total = _j2_torque_nm(self._client, self._robot, self._joints, angles)
-        load_height = self._tool_mass_kg + self._extra_load_kg
-        if load_height <= 0.0 or self._tool_com is None:
+        load_kg = self._tool_mass_kg + self._extra_load_kg
+        if load_kg <= 0.0 or self._tool_com is None:
             return total
 
         flange_in_base = analytic.forward(self._geom, angles)
-        flange_in_world = frames.collides(self._base, flange_in_base)
-        com = frames.collides(flange_in_world, self._tool_com)
+        flange_in_world = frames.compose(self._base, flange_in_base)
+        com = frames.compose(flange_in_world, self._tool_com)
         center, axis = self._j2_axis(angles[0])
         return total + _point_mass_torque_nm(
-            load_height, com.position_m, center, axis, self._gravity
+            load_kg, com.position_m, center, axis, self._gravity
         )
 
     def _j2_axis(self, q1: float) -> tuple[np.ndarray, np.ndarray]:
@@ -291,8 +291,8 @@ class TorqueMeter:
         return _j2_torque_nm(self._client, self._robot, self._joints, angles)
 
     def bracket_pose_in_world(self, angles: Sequence[float], radius_m: float) -> Pose:
-        flange_in_world = frames.collides(self._base, analytic.forward(self._geom, angles))
-        return frames.collides(
+        flange_in_world = frames.compose(self._base, analytic.forward(self._geom, angles))
+        return frames.compose(
             flange_in_world, Pose.from_rpy([radius_m, 0.0, 0.0], [0.0, 0.0, 0.0])
         )
 

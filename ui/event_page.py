@@ -35,12 +35,12 @@ class EventPage(Page):
     def __init__(
         self,
         hmi_cfg: Mapping[str, Any],
-        palet: Mapping[str, str],
+        palette: Mapping[str, str],
         max_quantity: int,
         parent=None,
     ) -> None:
         super().__init__("events", "Events", "events", (), parent)
-        self._r = palet
+        self._r = palette
         self._hmi_cfg = hmi_cfg
         self._max_rows = max_quantity
         self._rows: list[view.EventRow] = []

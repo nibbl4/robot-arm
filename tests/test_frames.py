@@ -61,13 +61,13 @@ def test_from_rpy_matches_pybullet(pose: Pose) -> None:
 
 
 @pytest.mark.parametrize("outer", _sample_poses())
-@pytest.mark.parametrize("intrinsics", _sample_poses())
-def test_compose_matches_pybullet(outer: Pose, intrinsics: Pose) -> None:
+@pytest.mark.parametrize("inner", _sample_poses())
+def test_compose_matches_pybullet(outer: Pose, inner: Pose) -> None:
     position, orientation = pb.multiplyTransforms(
-        outer.position_m, outer.orientation_quat, intrinsics.position_m, intrinsics.orientation_quat
+        outer.position_m, outer.orientation_quat, inner.position_m, inner.orientation_quat
     )
     assert _close_to(
-        frames.collides(outer, intrinsics),
+        frames.compose(outer, inner),
         Pose(position_m=tuple(position), orientation_quat=tuple(orientation)),
         threshold_value=_PB_THRESHOLD,
     )
@@ -85,7 +85,7 @@ def test_inverse_matches_pybullet(pose: Pose) -> None:
 
 @pytest.mark.parametrize("pose", _sample_poses())
 def test_pose_composed_with_inverse_is_identity(pose: Pose) -> None:
-    assert _close_to(frames.collides(pose, frames.inverse(pose)), frames.IDENTITY)
+    assert _close_to(frames.compose(pose, frames.inverse(pose)), frames.IDENTITY)
 
 
 @pytest.mark.parametrize("pose", _sample_poses())
@@ -93,7 +93,7 @@ def test_express_in_frame_inverts_compose(pose: Pose) -> None:
     """Bir pozu başka çerçeveye alıp geri getirmek başlangıcı verir."""
     border = Pose.from_rpy([0.2, -0.4, 0.7], [0.1, 0.8, -1.3])
     in_new_frame = frames.express_in_frame(pose, border)
-    assert _close_to(frames.collides(border, in_new_frame), pose)
+    assert _close_to(frames.compose(border, in_new_frame), pose)
 
 
 @pytest.mark.parametrize("pose", _sample_poses())

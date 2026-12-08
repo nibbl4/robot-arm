@@ -209,7 +209,7 @@ def test_detections_carry_no_pixel_data(cell) -> None:
         assert not any("pixel" in name for name in fields), fields
         # Konum metre cinsinden dünya koordinatıdır; piksel olsaydı yüzlerce
         # büyüklüğünde olurdu.
-        assert all(abs(compose) < 10.0 for compose in detection.pose_in_world.position_m)
+        assert all(abs(component) < 10.0 for component in detection.pose_in_world.position_m)
 
 
 # --- tespit doğruluğu ----------------------------------------------------
@@ -442,7 +442,7 @@ def test_fitted_position_better_than_raw_detection(cell, part_cfg: dict, vision_
         truths = {hole.name: hole for hole in part_scene.holes()}
         for matched in pose_fit.matches:
             true_xy = truths[matched.model.name].center_pose_in_world.position_m[:2]
-            wrapped = frames.collides(
+            wrapped = frames.compose(
                 pose_fit.part_pose_in_world,
                 Pose(
                     position_m=(*matched.model.center_xy_in_part_m, top_surface_z_in_part),
@@ -648,8 +648,8 @@ def _is_path_segment(read_values: tuple[str, ...], key: tuple[str, ...]) -> bool
     if not read_values or len(read_values) > len(key):
         return False
     return any(
-        key[head : head + len(read_values)] == read_values
-        for head in range(len(key) - len(read_values) + 1)
+        key[start_index : start_index + len(read_values)] == read_values
+        for start_index in range(len(key) - len(read_values) + 1)
     )
 
 

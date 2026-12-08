@@ -83,7 +83,7 @@ class Cell:
         return frames.express_in_frame(pose_in_world, self.robot_base_in_world())
 
     def base_to_world(self, pose_in_robot_base: Pose) -> Pose:
-        return frames.collides(self.robot_base_in_world(), pose_in_robot_base)
+        return frames.compose(self.robot_base_in_world(), pose_in_robot_base)
 
     def tip_pose_in_world(self) -> Pose:
         """Ucun (TCP) FİİLİ pozu, dünya çerçevesinde.

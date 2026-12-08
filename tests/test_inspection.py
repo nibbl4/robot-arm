@@ -85,6 +85,6 @@ def test_defective_part_fails_and_names_defect(environment, cell_cfg, scenario, 
 def test_packet_is_picklable(environment, cell_cfg):
     """Çocuk süreçten kuyrukla geçer; turşulanamazsa süreç sessizce ölür."""
     packet = _inspect_button(environment, "screw_not_drilled", cell_cfg)
-    back_pose = pickle.loads(pickle.dumps(packet))
-    assert back_pose.verdict == packet.verdict
-    assert (back_pose.annotated_frame_bgr == packet.annotated_frame_bgr).all()
+    restored = pickle.loads(pickle.dumps(packet))
+    assert restored.verdict == packet.verdict
+    assert (restored.annotated_frame_bgr == packet.annotated_frame_bgr).all()

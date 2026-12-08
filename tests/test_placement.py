@@ -78,10 +78,10 @@ def test_screen_and_part_transforms_are_inverses() -> None:
     ekranda "delik orada değil" diye görünür ve sebebi belli olmaz."""
     setup_state = _setup()
     for point_m in ((0.0, 0.0), (0.035, -0.020), (-0.050, 0.030)):
-        back_pose = placement.point_to_part(
+        restored = placement.point_to_part(
             setup_state, *placement.point_to_screen(setup_state, *point_m)
         )
-        assert back_pose == pytest.approx(point_m)
+        assert restored == pytest.approx(point_m)
 
 
 def test_invalid_size_gives_no_placement() -> None:

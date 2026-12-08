@@ -371,7 +371,7 @@ def _measure_fit(
         if nearest is not None and nearest.name == matched.model.name:
             result.identity_correct += 1
 
-        wrapped = frames.collides(
+        wrapped = frames.compose(
             pose_fit.part_pose_in_world,
             Pose(
                 position_m=(*matched.model.center_xy_in_part_m, top_surface_z_in_part),

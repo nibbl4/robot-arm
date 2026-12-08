@@ -187,9 +187,9 @@ def test_rotation(phone, tmp_path, degrees_value, expected_shape):
     # Kırmızı işaret sol üstteydi; döndürmeyle köşe değişir.
     red_pixels = (image[:, :, 2] > 200) & (image[:, :, 0] < 60)
     row, col = np.nonzero(red_pixels)
-    load_height, gen = image.shape[:2]
-    position = ("bottom" if row.mean() > load_height / 2 else "top",
-             "right" if col.mean() > gen / 2 else "left")
+    height, width = image.shape[:2]
+    position = ("bottom" if row.mean() > height / 2 else "top",
+             "right" if col.mean() > width / 2 else "left")
     assert position == {
         0: ("top", "left"),
         90: ("top", "right"),

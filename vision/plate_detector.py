@@ -839,5 +839,5 @@ class PlateDetector(Detector):
         surface = float(
             settings.get(self._cell_cfg, "cell.work_surface_height_m")
         )
-        thickness_px = float(settings.get(self._part_cfg, "part.body.size_m")[2])
-        return surface + thickness_px
+        thickness_m = float(settings.get(self._part_cfg, "part.body.size_m")[2])
+        return surface + thickness_m

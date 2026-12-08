@@ -525,7 +525,7 @@ def test_preview_class_colors_in_config(drawing_cfg) -> None:
     for category in (drawing.CLASS_PLATE, drawing.CLASS_CANDIDATE):
         color = drawing._color(drawing_cfg, category)
         assert len(color) == 3
-        assert all(0 <= compose <= 255 for compose in color)
+        assert all(0 <= component <= 255 for component in color)
 
 
 # --- çarpışma koruması: operatör onu GÖRÜYOR mu --------------------------

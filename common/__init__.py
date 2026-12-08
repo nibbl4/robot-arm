@@ -1,1 +1,1 @@
-"""Robot kol projesi ortak yardımcıları: ayar okuma, log, sürücü fabrikası."""
+"""Shared helpers: settings loading, logging and the driver factory."""

@@ -1,28 +1,29 @@
-"""Kalibrasyon dosyalarının okunması ve yazılması — PROJE.md §9.
+"""Reading and writing the calibration files (PROJE.md §9).
 
-Kalibrasyon sonuçları `config/` altındaki tarif dosyalarına KARIŞMAZ, ayrı
-`config/calib/` altında durur ve depoya girmez (.gitignore). Sebebi: tarif
-dosyaları kolun ve hücrenin tasarımıdır, her makinede aynıdır; kalibrasyon
-ise **o kameranın, o merceğin, o montajın** ölçülmüş hâlidir. İkisi
-karışırsa bir kişinin kalibrasyonu başkasının deposuna sızar ve sessizce
-yanlış ölçüm üretir.
+Calibration results are not mixed into the recipe files under `config/`. They
+live in `config/calib/` and are not committed (.gitignore). Recipe files
+describe the design of the arm and the cell and are the same on every machine;
+a calibration is the measured state of one camera, one lens and one mounting.
+If the two were mixed, one person's calibration would leak into another
+person's copy and silently produce wrong measurements.
 
-Üç dosya vardır:
+There are three files:
 
-  camera_intrinsics.yaml           merceğin kendi parametreleri (app/calibrate_intrinsics.py)
-  hand_eye.yaml              uç ile kamera arasındaki dönüşüm (app/calibrate_hand_eye.py)
-  check_reference.yaml   seans başı kontrolün karşılaştıracağı ÖLÇÜM
-                           (§9: "her seans başında 60 saniyelik kalibrasyon
-                           kontrol rutini... sapma büyümüşse mekanik oynamıştır")
+  camera_intrinsics.yaml   parameters of the lens itself (app/calibrate_intrinsics.py)
+  hand_eye.yaml            transform between tool tip and camera (app/calibrate_hand_eye.py)
+  check_reference.yaml     the measurement the start-of-session check compares against
+                           (§9: "a 60 second calibration check at the start of every
+                           session ... if the error has grown, something mechanical
+                           has moved")
 
-Üçüncüsü ilk ikisiyle AYNI ANDA yazılır ve sebebi şu: kontrolün ölçtüğü şey
-"bugünkü zincir kalibrasyon günündekinden ne kadar saptı" sorusudur. Referans
-başka bir gün alınırsa arada gerçekleşmiş bir kayma referansın içine girer ve
-kontrol onu bir daha göremez.
+The third one is written at the same time as the first two. The check asks how
+far today's chain has drifted from the day of calibration. If the reference were
+taken on another day, any drift in between would become part of the reference
+and the check could never see it again.
 
-Dosya yoksa None döner; çağıran taraf kalibre edilmemiş bir sistemle
-çalıştığını bilerek karar verir. Sessizce varsayılan değer uydurulmaz —
-kalibre edilmemiş bir kamerayla ölçüm yapmak, ölçüm yapmamaktan kötüdür.
+A missing file returns None, so the caller decides knowing that the system is
+not calibrated. No default value is invented: measuring with an uncalibrated
+camera is worse than not measuring.
 """
 
 from __future__ import annotations
@@ -46,13 +47,13 @@ def calib_root() -> Path:
     return Path(settings.CONFIG_ROOT) / "calib"
 
 
-# --- iç parametreler ------------------------------------------------------
+# --- intrinsics -----------------------------------------------------------
 
 
 def write_intrinsics(
     intrinsics: Intrinsics, residual_px: float, frame_count: int, path: Optional[Path] = None
 ) -> Path:
-    """İç parametreleri diske yazar ve yazılan yolu döndürür."""
+    """Writes the intrinsics to disk and returns the path written."""
     path = path or (calib_root() / INTRINSICS_FILE)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
@@ -82,12 +83,12 @@ def write_intrinsics(
 
 
 def read_intrinsics(path: Optional[Path] = None) -> Optional[Intrinsics]:
-    """Kalibre edilmiş iç parametreleri okur; dosya yoksa None.
+    """Reads the calibrated intrinsics; None if there is no file.
 
-    Çözünürlük de okunur ve KULLANILIR: kalibrasyon 640x480'de yapılıp
-    kamera 1280x960'ta çalıştırılırsa fx/fy/cx/cy'nin hepsi iki kat yanlış
-    olur. Bu sessiz hatayı çağıran tarafın yakalayabilmesi için değerler
-    olduğu gibi taşınır.
+    The resolution is read as well, and it matters: if calibration was done at
+    640x480 and the camera runs at 1280x960, fx/fy/cx/cy are all wrong by a
+    factor of two. The values are passed through as stored so the caller can
+    catch that silent error.
     """
     section = _read(path or (calib_root() / INTRINSICS_FILE), "camera_intrinsics")
     if section is None:
@@ -103,7 +104,7 @@ def read_intrinsics(path: Optional[Path] = None) -> Optional[Intrinsics]:
     )
 
 
-# --- el-göz ---------------------------------------------------------------
+# --- hand-eye -------------------------------------------------------------
 
 
 def write_hand_eye(
@@ -113,7 +114,7 @@ def write_hand_eye(
     frame_count: int,
     path: Optional[Path] = None,
 ) -> Path:
-    """Flanş ↔ kamera dönüşümünü diske yazar."""
+    """Writes the flange to camera transform to disk."""
     path = path or (calib_root() / HAND_EYE_FILE)
     path.parent.mkdir(parents=True, exist_ok=True)
     position = camera_pose_in_flange_frame.position_m
@@ -148,7 +149,7 @@ def write_hand_eye(
 
 
 def read_hand_eye(path: Optional[Path] = None) -> Optional[Pose]:
-    """Kameranın flanş çerçevesindeki ölçülmüş pozunu okur; dosya yoksa None."""
+    """Reads the measured camera pose in the flange frame; None if there is no file."""
     section = _read(path or (calib_root() / HAND_EYE_FILE), "hand_eye")
     if section is None:
         return None
@@ -158,14 +159,15 @@ def read_hand_eye(path: Optional[Path] = None) -> Optional[Pose]:
     )
 
 
-# --- sabit (tripoddaki) kameranın dünyadaki pozu ---------------------------
+# --- world pose of a fixed (tripod mounted) camera -------------------------
 
 
 def read_fixed_camera_pose(path: Path) -> Optional[Pose]:
-    """Tripoda sabitlenmiş kameranın DÜNYA çerçevesindeki pozunu okur; dosya yoksa None.
+    """Reads the world frame pose of a tripod mounted camera; None if there is no file.
 
-    Dosyayı `app/kalibrasyon_tripod.py` yazar (tahtanın köşesi dünya başlangıcı).
-    Yol çağırandan gelir: hangi kameranın dosyası olduğunu bu katman bilmez.
+    The tool that writes this file (tripod calibration, with the board corner as
+    the world origin) is not part of the repository yet. The path comes from the
+    caller: this layer does not know which camera the file belongs to.
     """
     section = _read(path, "camera_pose")
     if section is None:
@@ -176,7 +178,7 @@ def read_fixed_camera_pose(path: Path) -> Optional[Pose]:
     )
 
 
-# --- ortak ----------------------------------------------------------------
+# --- shared ---------------------------------------------------------------
 
 
 def _read(path: Path, key: str) -> Optional[dict]:
@@ -189,7 +191,7 @@ def _read(path: Path, key: str) -> Optional[dict]:
     return content[key]
 
 
-# --- seans başı kontrolün referansı --------------------------------------
+# --- reference for the start-of-session check -----------------------------
 
 
 def write_check_reference(
@@ -197,20 +199,21 @@ def write_check_reference(
     hand_eye_residual_m: float,
     path: Optional[Path] = None,
 ) -> Path:
-    """Kontrol pozlarını ve o pozlarda ÖLÇÜLEN işaret pozunu diske yazar.
+    """Writes the check poses and the marker pose measured at each of them.
 
-    Her kayıt bir sözlüktür::
+    Each record is a dictionary::
 
-        {"camera_pose_in_world": Poz, "marker_pose_in_world": Poz}
+        {"camera_pose_in_world": Pose, "marker_pose_in_world": Pose}
 
-    Kamera pozu da yazılır çünkü kontrol AYNI yerlerden bakmak zorunda: başka
-    bir açıdan ölçülen sapma, kaymayı değil bakış geometrisini gösterir.
-    Poz üretecinin (app/calibrate_intrinsics.py kamera_pozlari) yarın değişmesi
-    kontrolü bozmasın diye pozlar üretilmez, KAYDEDİLİR.
+    The camera pose is stored too because the check has to look from the same
+    places: an error measured from another angle shows the viewing geometry, not
+    the drift. The poses are saved rather than regenerated, so a later change to
+    the pose generator (camera_poses in app/calibrate_intrinsics.py) does not
+    break the check.
 
-    `hand_eye_residual_m` kalibrasyonun kendi saçılmasıdır ve eşiğin dayanağıdır:
-    kontrol eşiği bu sayının katıdır (config/cell.yaml calibration.check),
-    uydurulmuş bir sayı değil.
+    `hand_eye_residual_m` is the spread of the calibration itself and is what the
+    threshold rests on: the check threshold is a multiple of this number
+    (calibration.check in config/cell.yaml), not an invented one.
     """
     path = path or (calib_root() / CHECK_FILE)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -245,12 +248,11 @@ def write_check_reference(
 
 
 def read_check_reference(path: Optional[Path] = None) -> Optional[dict]:
-    """Kontrol referansını okur; dosya yoksa None.
+    """Reads the check reference; None if there is no file.
 
-    None dönmesi "kontrol geçti" DEĞİLDİR ve çağıran taraf bunu böyle
-    yorumlamak zorundadır: referansı olmayan bir kontrol hiçbir şey ölçmez.
-    Modül başlığındaki kural burada da geçerli — kalibre edilmemiş bir
-    sistemle ölçüm yapmak, ölçüm yapmamaktan kötüdür.
+    None does not mean "the check passed", and the caller has to treat it that
+    way: a check without a reference measures nothing. The rule from the module
+    header applies here too.
     """
     section = _read(path or (calib_root() / CHECK_FILE), "check_reference")
     if section is None:
@@ -274,25 +276,25 @@ def _read_pose(record: dict) -> Pose:
     )
 
 
-# --- tahtanın geometrisi --------------------------------------------------
+# --- board geometry -------------------------------------------------------
 
 
 def object_points(calib_cfg: dict) -> "np.ndarray":
-    """İç köşelerin TAHTA çerçevesindeki 3B konumları (z = 0).
+    """3D positions of the inner corners in the board frame (z = 0).
 
-    cv2.calibrateCamera / solvePnP'nin beklediği düzen: satır satır, (0,0)
-    köşesinden başlayarak. Bu sıralama findChessboardCorners'ın döndürdüğü
-    sırayla eşleşmek zorundadır; ikisi ayrışırsa kalibrasyon sessizce yanlış
-    çıkar ve hata piksel değil METRE mertebesinde olur.
+    This is the layout cv2.calibrateCamera and solvePnP expect: row by row,
+    starting at corner (0,0). The order has to match what findChessboardCorners
+    returns. If the two diverge, the calibration is silently wrong and the error
+    is of the order of metres, not pixels.
 
-    ORTAK YERDE DURMASININ SEBEBİ BU CÜMLE. Hesap 2026-09-06'ya kadar iki
-    yerdeydi (sim/scene.py ve seans kontrolü); ikisinin ayrışması yukarıdaki
-    hatayı üretirdi ve hiçbir test yakalamazdı — çünkü her iki taraf da kendi
-    içinde tutarlı kalırdı.
+    That is why it lives in a shared place. Until 2026-09-06 it was computed in
+    two places (sim/scene.py and the session check). Had the two diverged they
+    would have produced the error above and no test would have caught it, because
+    each side would still have been consistent with itself.
 
-    Simülasyondaki tahta nesnesi bunu kendi ayarından çağırır; gerçek hücrede
-    tahta nesnesi YOKTUR (operatör masaya koyar) ve ölçüm araçları aynı
-    fonksiyonu doğrudan çağırır.
+    The board object in the simulation calls this with its own settings. A real
+    cell has no board object (the operator puts the board on the table), so the
+    measurement tools call the same function directly.
     """
     col, row = (int(value) for value in settings.get(calib_cfg, "inner_corners"))
     square_m = float(settings.get(calib_cfg, "square_m"))

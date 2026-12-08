@@ -289,7 +289,7 @@ class TorqueSampledArm(SampledArm):
     def is_done(self) -> bool:
         rounds_done = self._arm.is_done()
         torques_nm, flange_in_world = self._reader.torque_and_configuration()
-        tool_in_world = frames.collides(flange_in_world, self._tool_offset_in_flange)
+        tool_in_world = frames.compose(flange_in_world, self._tool_offset_in_flange)
         position_m = tool_in_world.position_m
         self._measurement.sample_once(torques_nm, position_m[2], (position_m[0], position_m[1]))
         return rounds_done

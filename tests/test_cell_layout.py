@@ -269,9 +269,9 @@ def test_camera_setback_consistent_with_tool_length(
     """
     tool_cfg = settings.load(str(settings.get(cell_cfg, "tool.definition_file")))
     tool_length = float(settings.get(tool_cfg, "tool.tip_offset.position_m")[2])
-    back_pose = float(settings.get(design_cfg, "design.camera_bracket.axial_setback_m"))
-    assert back_pose == pytest.approx(tool_length, abs=1e-12), (
-        f"the design assumes the camera {back_pose} m behind the TCP but the tool is "
+    setback_m = float(settings.get(design_cfg, "design.camera_bracket.axial_setback_m"))
+    assert setback_m == pytest.approx(tool_length, abs=1e-12), (
+        f"the design assumes the camera {setback_m} m behind the TCP but the tool is "
         f"{tool_length} m long; scan "
         "distance and scale would shift"
     )

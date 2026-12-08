@@ -134,13 +134,13 @@ def tcp_cloud(
     henüz seçilmediği için bütün çember istenir.
     """
     r_lateral = float(settings.get(design, "camera_bracket.lateral_radius_m"))
-    back_pose = float(settings.get(design, "camera_bracket.axial_setback_m"))
+    setback_m = float(settings.get(design, "camera_bracket.axial_setback_m"))
     points = []
     for sx in (-1, 0, 1):
         for sy in (-1, 0, 1):
             points.append((sx * half_x, sy * half_y, 0.0))
             points.append((sx * half_x, sy * half_y, approach_m))
-    scan_z = camera_d - back_pose
+    scan_z = camera_d - setback_m
     for k in range(24):
         a = 2.0 * math.pi * k / 24.0
         points.append((-r_lateral * math.cos(a), -r_lateral * math.sin(a), scan_z))

@@ -150,7 +150,7 @@ def hole_pose(part_pose_in_world: Pose, hole: HoleModel, top_surface_z_in_part: 
         ),
         orientation_quat=(0.0, 0.0, 0.0, 1.0),
     )
-    return frames.collides(part_pose_in_world, hole_pose_in_part)
+    return frames.compose(part_pose_in_world, hole_pose_in_part)
 
 
 def _order_key(target: Target, area: str):

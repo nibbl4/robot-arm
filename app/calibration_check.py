@@ -231,7 +231,7 @@ class _CheckContext:
         self._gate = gate
         self._camera = camera
         self._cell_cfg = cell_cfg
-        self._inner = intrinsics
+        self._intrinsics = intrinsics
         self._inner_corners = inner_corners
         self._object_template = object_template
         self._camera_in_flange = camera_in_flange
@@ -317,16 +317,16 @@ class _CheckContext:
             calibrate_intrinsics._SUBPIXEL_CRITERIA,
         )
         solution = calibrate_hand_eye.board_pose_in_camera(
-            self._object_template, corners, self._inner
+            self._object_template, corners, self._intrinsics
         )
         if solution is None:
             return None
 
         # ZİNCİR: taban(ayar) · flanş(kol) · kamera(hand_eye.yaml) · işaret(solvePnP)
         marker_in_camera = frames.from_matrix(solution[0], np.asarray(solution[1]).ravel())
-        flange_in_world = frames.collides(self._base_in_world, flange_in_base)
-        camera_in_world = frames.collides(flange_in_world, self._camera_in_flange)
-        return frames.collides(camera_in_world, marker_in_camera)
+        flange_in_world = frames.compose(self._base_in_world, flange_in_base)
+        camera_in_world = frames.compose(flange_in_world, self._camera_in_flange)
+        return frames.compose(camera_in_world, marker_in_camera)
 
 
 # --- referansın üretilmesi ------------------------------------------------

@@ -135,14 +135,14 @@ class PyBulletCamera(Camera):
         # 200 mm'ye çıkar" gibi bir ayar değişikliği kamerayı da 140 mm
         # oynatıyordu — gerçekte braket yerinde durduğu hâlde.
         assert self._arm is not None
-        flange_pose_in_world = frames.collides(
+        flange_pose_in_world = frames.compose(
             self._robot_base_in_world(),
             self._arm.get_state().flange_pose_in_robot_base,
         )
         offset_in_flange_frame = self._pose_from_settings(
             settings.get(self._cell_cfg, "camera.on_tip.offset_in_flange_frame")
         )
-        return frames.collides(flange_pose_in_world, offset_in_flange_frame)
+        return frames.compose(flange_pose_in_world, offset_in_flange_frame)
 
     def capture_frame(self) -> Frame:
         if not self._is_open:
@@ -196,7 +196,7 @@ class PyBulletCamera(Camera):
 
         eye_position = camera_pose_in_world.position_m
         target = tuple(g + i for g, i in zip(eye_position, forward))
-        up = tuple(-compose for compose in down)
+        up = tuple(-component for component in down)
         return self._client.computeViewMatrix(
             cameraEyePosition=eye_position,
             cameraTargetPosition=target,

@@ -325,7 +325,7 @@ class Twin:
         # Braket taşınmaz: URDF'in uzvu olduğu için eklem açıları verilince
         # kendiliğinden doğru yere gider (adım 1c). Alet hâlâ ayrı gövdedir.
         if self._tool is not None:
-            tool_in_world = frames.collides(flange_in_world, self._tool_offset_in_flange)
+            tool_in_world = frames.compose(flange_in_world, self._tool_offset_in_flange)
             self._client.resetBasePositionAndOrientation(
                 self._tool, tool_in_world.position_m, tool_in_world.orientation_quat
             )
@@ -666,7 +666,7 @@ class SampledArm(RobotDriver):
         self._measurement.sample_once(
             angles,
             flange_in_world,
-            frames.collides(flange_in_world, self._tool_offset_in_flange),
+            frames.compose(flange_in_world, self._tool_offset_in_flange),
         )
         # False -> True geçişi bir hareketin bittiği andır. Örnek ÖNCE
         # alınır: hareketin son duruşu da segmente girsin.

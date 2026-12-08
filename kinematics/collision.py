@@ -337,7 +337,7 @@ class ArmModel:
 
         if self._bracket_offset is not None:
             center = np.asarray(
-                frames.collides(flange_pose, self._bracket_offset).position_m, dtype=float
+                frames.compose(flange_pose, self._bracket_offset).position_m, dtype=float
             )
             bodies.append(
                 Capsule(
@@ -349,7 +349,7 @@ class ArmModel:
             )
         if self._tool_offset is not None:
             end = np.asarray(
-                frames.collides(flange_pose, self._tool_offset).position_m, dtype=float
+                frames.compose(flange_pose, self._tool_offset).position_m, dtype=float
             )
             # Alet DÜZ UÇLUDUR (duz_uc=True) — Kapsul açıklamasındaki ölçüme
             # bakınız. Kapsül-kapsül karşılaştırmalarında yine kapsül gibi

@@ -529,11 +529,11 @@ def test_preview_packet_is_picklable() -> None:
     packet = _fake_preview(
         annotated_frame_bgr=np.zeros((4, 4, 3), dtype=np.uint8)
     )
-    back_pose = pickle.loads(pickle.dumps(packet))
+    restored = pickle.loads(pickle.dumps(packet))
 
-    assert back_pose.pose_name == packet.pose_name
-    assert back_pose.hole_candidates == packet.hole_candidates
-    assert back_pose.annotated_frame_bgr.shape == (4, 4, 3)
+    assert restored.pose_name == packet.pose_name
+    assert restored.hole_candidates == packet.hole_candidates
+    assert restored.annotated_frame_bgr.shape == (4, 4, 3)
 
 
 def test_preview_text_gives_rejected_candidate_size() -> None:
@@ -1066,10 +1066,10 @@ def test_size_warning_crosses_process_boundary() -> None:
     import pickle
 
     packet = _preview_with_edges(_size_warning(core.SIZE_DECIMAL_SLIP))
-    back_pose = pickle.loads(pickle.dumps(packet))
+    restored = pickle.loads(pickle.dumps(packet))
 
-    assert back_pose.size_warning.state == core.SIZE_DECIMAL_SLIP
-    assert back_pose.size_warning.measured_mm == (120.0, 80.0)
+    assert restored.size_warning.state == core.SIZE_DECIMAL_SLIP
+    assert restored.size_warning.measured_mm == (120.0, 80.0)
 
 
 # --- üzerine yazma, ekranda (Faz 18 PR 5) --------------------------------

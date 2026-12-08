@@ -37,9 +37,9 @@ def qt_cfg() -> dict:
 # --- WCAG kontrast hesabı (ölçüm aracı, üretim kodu değil) ---------------
 
 
-def _channel(compose: float) -> float:
+def _channel(component: float) -> float:
     """sRGB bileşenini doğrusallaştırır (WCAG 2.1 relative luminance)."""
-    return compose / 12.92 if compose <= 0.04045 else ((compose + 0.055) / 1.055) ** 2.4
+    return component / 12.92 if component <= 0.04045 else ((component + 0.055) / 1.055) ** 2.4
 
 
 def _luminance(hex_color: str) -> float:
@@ -93,8 +93,8 @@ _GRAPHIC_PAIRS = (
 @pytest.mark.parametrize("theme", [formatting.THEME_DARK, formatting.THEME_LIGHT])
 @pytest.mark.parametrize("text_ink,ground", _TEXT_PAIRS)
 def test_text_contrast_above_aa_limit(qt_cfg, theme, text_ink, ground) -> None:
-    palet = formatting.palet(qt_cfg, theme)
-    ratio = contrast(palet[text_ink], palet[ground])
+    palette = formatting.palette(qt_cfg, theme)
+    ratio = contrast(palette[text_ink], palette[ground])
     assert ratio >= _AA_LIMIT, (
         f"{theme}: contrast of {text_ink} on {ground} is {ratio:.2f}:1, AA limit {_AA_LIMIT}:1; "
         "this text is unreadable on the "
@@ -106,8 +106,8 @@ def test_text_contrast_above_aa_limit(qt_cfg, theme, text_ink, ground) -> None:
 @pytest.mark.parametrize("color,ground", _GRAPHIC_PAIRS)
 def test_graphic_contrast_above_limit(qt_cfg, theme, color, ground) -> None:
     """Çerçeve, odak halkası ve birincil düğme METİN DEĞİL: sınır 3:1."""
-    palet = formatting.palet(qt_cfg, theme)
-    ratio = contrast(palet[color], palet[ground])
+    palette = formatting.palette(qt_cfg, theme)
+    ratio = contrast(palette[color], palette[ground])
     assert ratio >= _GRAPHIC_LIMIT, (
         f"{theme}: contrast of {color} on {ground} is {ratio:.2f}:1, limit {_GRAPHIC_LIMIT}:1"
     )
@@ -123,11 +123,11 @@ def test_input_field_border_visible_in_light_theme(qt_cfg) -> None:
     İlk türetilen palet burada DÜŞTÜ (`#c2cad4`, 1.54:1) ve renk testin
     söylediği için koyulaştırıldı — "göze hoş geldi" diye değil.
     """
-    palet = formatting.palet(qt_cfg, formatting.THEME_LIGHT)
-    assert contrast(palet["surface"], palet["ground"]) < 1.2, (
+    palette = formatting.palette(qt_cfg, formatting.THEME_LIGHT)
+    assert contrast(palette["surface"], palette["ground"]) < 1.2, (
         "the fill difference is now visible; the basis of this test has changed"
     )
-    ratio = contrast(palet["border"], palet["ground"])
+    ratio = contrast(palette["border"], palette["ground"])
     assert ratio >= _GRAPHIC_LIMIT, (
         f"in the light theme the input border is {ratio:.2f}:1, limit {_GRAPHIC_LIMIT}:1; the "
         "operator cannot see "
@@ -149,8 +149,8 @@ def test_dark_theme_inherited_border_contrast_is_recorded(qt_cfg) -> None:
     ayrı bir şey: aşağıdaki sınır bugünkü değeri kilitliyor. Q8'de palet
     düzeltilince bu test kırmızı yanar ve o gün bilerek elden geçirilir.
     """
-    palet = formatting.palet(qt_cfg, formatting.THEME_DARK)
-    ratio = contrast(palet["border"], palet["ground"])
+    palette = formatting.palette(qt_cfg, formatting.THEME_DARK)
+    ratio = contrast(palette["border"], palette["ground"])
     assert ratio == pytest.approx(1.38, abs=0.01), (
         f"the inherited dark palette moved: {ratio:.2f}:1 (recorded 1.38:1)"
     )
@@ -164,8 +164,8 @@ def test_both_themes_have_same_color_names(qt_cfg) -> None:
 
     Bu test o düşmeyi ayar düzeyinde yakalıyor: pencere açılmadan.
     """
-    dark = set(formatting.palet(qt_cfg, formatting.THEME_DARK))
-    light = set(formatting.palet(qt_cfg, formatting.THEME_LIGHT))
+    dark = set(formatting.palette(qt_cfg, formatting.THEME_DARK))
+    light = set(formatting.palette(qt_cfg, formatting.THEME_LIGHT))
     assert dark == light, f"missing: {sorted(dark ^ light)}"
 
 
@@ -193,8 +193,8 @@ def test_dark_palette_taken_from_teaching_window(qt_cfg) -> None:
     #   birincil_yazi: birincil düğmenin yazı rengi (Faz 20); öğretme
     #           penceresinde düğme yazısı ayrı bir renk olarak tanımlı değil.
     added_later = {"success", "on_primary"}
-    palet = formatting.palet(qt_cfg, formatting.THEME_DARK)
-    for name, color in palet.items():
+    palette = formatting.palette(qt_cfg, formatting.THEME_DARK)
+    for name, color in palette.items():
         if name in added_later:
             continue
         assert color in source, (
@@ -210,12 +210,12 @@ def test_dark_palette_taken_from_teaching_window(qt_cfg) -> None:
 def test_qss_takes_colors_from_config(qt_cfg) -> None:
     """Üretilen metinde paletin renkleri geçmeli, gömülü hex OLMAMALI."""
     text = formatting.qss(qt_cfg, formatting.THEME_DARK)
-    palet = formatting.palet(qt_cfg, formatting.THEME_DARK)
+    palette = formatting.palette(qt_cfg, formatting.THEME_DARK)
 
-    assert palet["ground"] in text
-    assert palet["primary"] in text
+    assert palette["ground"] in text
+    assert palette["primary"] in text
     # Açık temanın rengi koyu stylesheet'inde görünmemeli.
-    assert formatting.palet(qt_cfg, formatting.THEME_LIGHT)["ground"] not in text
+    assert formatting.palette(qt_cfg, formatting.THEME_LIGHT)["ground"] not in text
 
 
 def test_qss_sets_touch_target_as_min_height(qt_cfg) -> None:
@@ -354,16 +354,16 @@ _HMI_TEXT_PAIRS = [
 
 
 def test_hmi_both_themes_have_same_color_names(hmi_cfg) -> None:
-    light = set(formatting.hmi_palet(hmi_cfg, formatting.THEME_LIGHT))
-    dark = set(formatting.hmi_palet(hmi_cfg, formatting.THEME_DARK))
+    light = set(formatting.hmi_palette(hmi_cfg, formatting.THEME_LIGHT))
+    dark = set(formatting.hmi_palette(hmi_cfg, formatting.THEME_DARK))
     assert light == dark, f"the themes differ: {sorted(light ^ dark)}"
 
 
 @pytest.mark.parametrize("theme", [formatting.THEME_LIGHT, formatting.THEME_DARK])
 @pytest.mark.parametrize("text_ink,ground", _HMI_TEXT_PAIRS)
 def test_hmi_text_contrast_above_aa_limit(hmi_cfg, theme, text_ink, ground) -> None:
-    palet = formatting.hmi_palet(hmi_cfg, theme)
-    ratio = contrast(palet[text_ink], palet[ground])
+    palette = formatting.hmi_palette(hmi_cfg, theme)
+    ratio = contrast(palette[text_ink], palette[ground])
     assert ratio >= _AA_LIMIT, f"{theme} {text_ink}/{ground}: {ratio:.2f}:1"
 
 
@@ -373,8 +373,8 @@ def test_hmi_button_border_above_graphic_limit(hmi_cfg, theme, ground) -> None:
     """Parmakla basılan yerin sınırı: WCAG 1.4.11 (3:1). Panel çizgileri
     BİLEREK soluk (`cizgi`, `line_thin`) — o ayrım dekoratif, tuş değil;
     ölçüldü: 1.68:1 ve test onları istemiyor."""
-    palet = formatting.hmi_palet(hmi_cfg, theme)
-    assert contrast(palet["control_line"], palet[ground]) >= _GRAPHIC_LIMIT
+    palette = formatting.hmi_palette(hmi_cfg, theme)
+    assert contrast(palette["control_line"], palette[ground]) >= _GRAPHIC_LIMIT
 
 
 def test_hmi_qss_requests_only_configured_font_weights(hmi_cfg) -> None:
@@ -399,11 +399,12 @@ def test_hmi_qss_requests_only_configured_font_weights(hmi_cfg) -> None:
 
 def test_hmi_qss_built_for_both_themes_with_config_colors(hmi_cfg) -> None:
     for theme in (formatting.THEME_LIGHT, formatting.THEME_DARK):
-        palet = formatting.hmi_palet(hmi_cfg, theme)
+        palette = formatting.hmi_palette(hmi_cfg, theme)
         text = formatting.hmi_qss(hmi_cfg, theme)
-        assert palet["panel"] in text and palet["bad"] in text
+        assert palette["panel"] in text and palette["bad"] in text
     # Açık temanın paneli koyu stil dosyasında görünmemeli.
-    assert formatting.hmi_palet(hmi_cfg, formatting.THEME_LIGHT)["panel"] not in formatting.hmi_qss(
+    light_panel = formatting.hmi_palette(hmi_cfg, formatting.THEME_LIGHT)["panel"]
+    assert light_panel not in formatting.hmi_qss(
         hmi_cfg, formatting.THEME_DARK
     )
 

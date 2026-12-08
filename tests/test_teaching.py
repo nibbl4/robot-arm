@@ -374,9 +374,9 @@ def test_written_recipe_can_be_read_back(tmp_path) -> None:
 
     file = tmp_path / "plate_v2.yaml"
     file.write_text(yaml.safe_dump(recipe, allow_unicode=True), encoding="utf-8")
-    back_pose = yaml.safe_load(file.read_text(encoding="utf-8"))
+    reloaded = yaml.safe_load(file.read_text(encoding="utf-8"))
 
-    model = part_model.load(back_pose)
+    model = part_model.load(reloaded)
 
     assert model.name == "plate_v2"
     assert len(model.holes) == 6
@@ -587,8 +587,8 @@ def test_tool_output_passes_pipeline(teaching_run, tmp_path) -> None:
     file = tmp_path / "plate_tool.yaml"
     teach_tool._write_recipe(file, recipe, teaching_run["result"], declaration)
 
-    back_pose = yaml.safe_load(file.read_text(encoding="utf-8"))
-    model = part_model.load(back_pose)
+    reloaded = yaml.safe_load(file.read_text(encoding="utf-8"))
+    model = part_model.load(reloaded)
 
     assert len(model.holes) == len(teaching_run["result"].holes)
     assert not model.hole("hole_0").target, "a declared pin must not be a target"

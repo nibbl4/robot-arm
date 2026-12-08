@@ -177,7 +177,7 @@ class InspectionWindow(QWidget):
         self._busy = False
 
         theme = formatting.select_theme(str(settings.get(qt_cfg, "theme")), _system_is_dark())
-        self._r = formatting.hmi_palet(hmi_cfg, theme)
+        self._r = formatting.hmi_palette(hmi_cfg, theme)
         self.setStyleSheet(formatting.hmi_qss(hmi_cfg, theme))
 
         dimension = lambda name: int(settings.get(hmi_cfg, f"dimensions.{name}"))  # noqa: E731

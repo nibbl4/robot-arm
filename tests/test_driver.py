@@ -220,14 +220,14 @@ def test_move_linear_stays_on_line(
 def _direct_error_m(start: Pose, target: Pose, point: Pose) -> float:
     """Noktanın başlangıç-hedef doğru parçasına dik uzaklığı."""
     direction = [s - b for b, s in zip(start.position_m, target.position_m)]
-    length_m = math.sqrt(sum(compose * compose for compose in direction))
+    length_m = math.sqrt(sum(component * component for component in direction))
     if length_m == 0.0:
         return point.position_distance_m(target)
-    unit = [compose / length_m for compose in direction]
+    unit = [component / length_m for component in direction]
     difference = [n - b for b, n in zip(start.position_m, point.position_m)]
     projected = sum(f * b for f, b in zip(difference, unit))
-    vertical_axis = [f - projected * b for f, b in zip(difference, unit)]
-    return math.sqrt(sum(compose * compose for compose in vertical_axis))
+    perpendicular = [f - projected * b for f, b in zip(difference, unit)]
+    return math.sqrt(sum(component * component for component in perpendicular))
 
 
 # --- dur ve uç ofseti ----------------------------------------------------

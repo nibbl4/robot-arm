@@ -211,10 +211,10 @@ def _measure_round(
         strategy.record_unsolved()
         return
 
-    back_pose = arm.forward_kinematics(solution)
+    reached = arm.forward_kinematics(solution)
     strategy.record_success(
-        position_error_m=back_pose.position_distance_m(target),
-        orientation_error_rad=back_pose.angle_distance_rad(target),
+        position_error_m=reached.position_distance_m(target),
+        orientation_error_rad=reached.angle_distance_rad(target),
         configuration_jump_rad=_configuration_jump_rad(solution, generated_configuration),
         radius_m=_radius_m(target),
     )
