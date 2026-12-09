@@ -16,7 +16,10 @@ on:
 
 jobs:
   pytest:
-    runs-on: ubuntu-latest
+    # Pinned to 24.04, not ubuntu-latest: on 2026-12-09 `ubuntu-latest` moved to 26.04, where
+    # actions/setup-python has no Python 3.9 build, and the job failed in 5 seconds before
+    # running anything. The project stays on 3.9 (see below), so the runner is pinned.
+    runs-on: ubuntu-24.04
 
     # Job level limit: step limits were not enough, and this was measured.
     #
