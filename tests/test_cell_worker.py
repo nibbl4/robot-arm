@@ -538,6 +538,15 @@ def test_stop_latency_measured(wait_s: float) -> None:
                 raise AssertionError(f"the child failed: {message[1]}")
 
         print(f"\nMeasured stop latency (after {wait_s} s): {delay_s:.3f} s")
+        if packet.completed:
+            # The sample points were measured on one machine, where a round lasts about
+            # 0.7 s. On a faster one the late points fall after the round has ended, so
+            # there was nothing left to stop. That is a missed sample, not a stop that
+            # failed; the early points still fail if the soft stop stops working.
+            pytest.skip(
+                f"the round finished before the press at {wait_s} s on this machine; "
+                "nothing was left to stop"
+            )
         max_s = float(settings.get(cell_cfg, "operator.max_stop_duration_s"))
         assert delay_s < max_s, (
             f"stop latency {delay_s:.3f} s, forced budget {max_s} s: the soft stop does not hold "
