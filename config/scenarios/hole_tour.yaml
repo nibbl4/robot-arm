@@ -1,78 +1,78 @@
-# Delik dolaşma senaryosu — PROJE.md §2'deki ürün tanımının kendisi.
+# Hole tour scenario, the product definition of PROJE.md §2 itself.
 #
-# Bu dosya KOD DEĞİL TARİFTİR (§4): yeteneklerin dizilimi. İkinci müşteride
-# yazılacak şey budur — çekirdek kod değişmez, bu dosya değişir.
+# This file is a recipe, not code (§4): a sequence of skills. It is what gets
+# written for the second customer; the core code does not change, this file does.
 #
-# Tarifte döngü ve koşul YOKTUR. "hedefleri_dolas" bir yetenektir, döngü
-# onun içindedir. Tarife döngü girdiği an YAML bir programlama diline
-# dönüşür ve "senaryo kod değil" iddiası çöker.
+# The recipe has no loops and no conditions. "visit_targets" is a skill and the
+# loop is inside it. The moment a loop enters the recipe, YAML turns into a
+# programming language and the claim "a scenario is not code" collapses.
 
 scenario:
   name: hole_tour
-  # HÜCREDEKİ PARÇAYLA AYNI OLMAK ZORUNDA (config/cell.yaml, hucre.parca).
-  # Burası tarifin beyanıdır — "hatta hangi ürün var"; cell.yaml ise sahneye
-  # o parçayı koyar. İkisi ayrışırsa hiçbir şey patlamaz: dedektör yanlış
-  # ölçüde bir plaka arar, kontur alan süzgecini geçemez ve tarama
-  # 'oturtma_gecersiz' der. Faz 8'de tam bu oldu — kol küçüldü, parça
-  # plaka_kucuk'e geçti, bu satır geride kaldı.
+  # Has to be the same as the part in the cell (config/cell.yaml, cell.part).
+  # This is the declaration of the recipe, "which product is on the line";
+  # cell.yaml puts that part into the scene. If the two diverge nothing blows up:
+  # the detector looks for a plate of the wrong size, the contour fails the area
+  # filter and the scan reports 'fit_invalid'. That is exactly what happened in
+  # phase 8: the arm shrank, the part became plate_small and this line stayed behind.
   part: parts/plate_small.yaml
 
   steps:
     - skill: scan_part
-      # Hangi tarama pozlarından bakılacak (cell.yaml'daki adlar).
-      # Birden çok poz olması tek bir bakış geometrisine körleşmemek için:
-      # plaka kenara yakın düştüğünde başka açıdan bakmak çözer.
+      # Which scan poses to look from (names in cell.yaml).
+      # More than one pose so as not to go blind to a single viewing geometry: when
+      # the plate lands near the edge, looking from another angle solves it.
       scan_poses: [scan_center, scan_side, scan_tilted]
-      # İlk poz hedef üretirse diğerlerine bakılmaz (çevrim süresi).
+      # If the first pose yields targets the others are not looked at (cycle time).
       first_success_is_enough: true
 
     - skill: tour_targets
       at_each_target:
         skill: touch
 
-        # Deliğin bu kadar üstünde yaklaşma noktası. İniş oradan DÜZ ÇİZGİ
-        # ile yapılır; serbest yolda uç plakanın üstünden geçebilir.
+        # Approach point this far above the hole. The descent from there is a straight
+        # line; on a free path the tip may sweep across the top of the plate.
         approach_height_m: 0.06
 
-        # Uç delik AĞZINDA durur, içine girmez (0.0). Vida sıkmıyoruz
-        # (§2), temas göstermek yeterli. Gerçek tornavida ucu takıldığında
-        # bu değer negatife çekilir.
+        # The tip stops at the hole mouth and does not enter it (0.0). We drive no
+        # screws (§2), showing contact is enough. When a real screwdriver tip is
+        # mounted this value goes negative.
         descent_depth_m: 0.0
 
-        # Temas anında bekleme. Simülasyonda 0: bitti_mi() zaten kolun
-        # sükûnete ermesini şart koşuyor. GERÇEK DONANIMDA sıfır bırakılmaz;
-        # basılmış kol duruş anında salınır.
+        # Wait at contact. 0 in simulation: is_done() already requires the arm to come
+        # to rest. On real hardware it is not left at zero; a printed arm oscillates
+        # as it stops.
         contact_dwell_s: 0.0
 
-        # Ucun yönelimi: roll=pi -> uç dik aşağı bakar (yatay plaka).
-        # Eğik parçada bu değerler delik ekseninden türetilmeli.
+        # Tip orientation: roll=pi -> the tip points straight down (horizontal plate).
+        # For a tilted part these values must be derived from the hole axis.
         tip_roll_pitch_rad: [3.14159265, 0.0]
 
-        # Yaw kolun uzanma yönüne göre HESAPLANIR. Keyfi değil: ters
-        # kinematik yerel bir çözücüdür, yaw hizalanmazsa bilek limite
-        # dayanıp çözüm bulunamaz (ölçüldü, cell.yaml'daki not).
+        # Yaw is computed from the direction the arm reaches. Not arbitrary: inverse
+        # kinematics is a local solver, and without aligning yaw the wrist hits a limit
+        # and no solution is found (measured, note in cell.yaml).
         auto_yaw: true
 
-  # Bir delik düşerse: atla_devam_et | durdur
+  # When a hole fails: skip_and_continue | stop
   on_error: skip_and_continue
 
-  # PROJE.md §4'ün üç hata sınıfı (Faz 11). Sınıflandırma burada, kodda
-  # değil: hangi hatanın operatörü çağıracağı işten işe değişir. Aynı
-  # `carpisma_riski` bir işte "atla, sonra bakarız", başka işte "kimse
-  # kola dokunmasın, gel bak" demektir.
+  # The three error classes of PROJE.md §4 (phase 11). The classification lives
+  # here, not in code: which error calls the operator differs from job to job. The
+  # same `collision_risk` means "skip, we look later" in one job and "nobody touch
+  # the arm, come and see" in another.
   #
-  # Burada adı geçmeyen sebep KURTARILABİLİR sayılır (skills/errors.py).
+  # A reason not named here counts as recoverable (skills/errors.py).
   error_classes:
-    # Atla, say, devam et. Sanayide olağan olaylar.
+    # Skip, count, continue. Ordinary events in industry.
     recoverable:
       - not_reached
       - could_not_retract
       - timeout
       - press_budget_exceeded
 
-    # OPERATÖRE SORULUR. Ortak yanları: tekrar denemek aynı sonucu verir,
-    # çünkü sebep hücrede duran fiziksel bir durumdur — erişilemeyen bir
-    # hedef, masada olmayan bir parça, yola girmiş bir engel.
+    # The operator is asked. What they share: retrying gives the same result,
+    # because the cause is a physical state in the cell: an unreachable target, a
+    # part that is not on the table, an obstacle that got into the path.
     intervention:
       - ik_unsolvable
       - limit_violation
@@ -81,64 +81,62 @@ scenario:
       - invalid_fit
       - collision_risk
 
-    # Dur ve kilitlen. Sürücüyle haberleşme bozulmuştur; sonraki her komut
-    # bilinmeyen bir kola gider.
+    # Stop and lock. Communication with the driver is broken; every later command
+    # goes to an arm in an unknown state.
     fatal:
       - driver_error
 
-  # Kapısız koşuda (app/scenario.py, CI, testler) müdahale sınıfı bir hatada
-  # ne yapılacağı. `atla` bugünkü davranıştır ve varsayılan öyle kalmalı:
-  # kapı eklenirken §3'ün ölçüm sayıları kıpırdamamalı.
+  # What to do on an intervention class error in a run without a gate
+  # (app/scenario.py, CI, tests). `skip` is today's behaviour and the default has
+  # to stay so: adding the gate must not move the measured numbers of §3.
   auto_answer: skip
 
-  # Operatör "yeniden dene" derse en fazla kaç kez. Sınırsız olsaydı
-  # `otomatik_cevap: yeniden_dene` yazan bir tarif çevrimi sonsuz döngüye
-  # sokardı. PROJE.md §4: "iki kez olmadıysa hata döner".
+  # At most how many times when the operator says "retry". Without a limit a
+  # recipe with `auto_answer: retry` would put the cycle into an endless loop.
+  # PROJE.md §4: "if it failed twice, an error is returned".
   max_retries: 2
 
-  # KURTARILABİLİR sınıfta operatöre sorulmadan kaç kez denenecek.
-  # §4 o sınıf için "tekrar dene, atla" diyor; 2026-09-09'a kadar kodda
-  # yalnız "atla" vardı.
+  # How many times a recoverable error is retried without asking the operator.
+  # §4 says "retry, skip" for that class; until 2026-09-09 the code only skipped.
   #
-  # 1 SEÇİLDİ ve gerekçesi ölçümden değil FİZİKTEN geliyor — simülasyon bu
-  # sayıyı ölçemez: sim belirlenimcidir, aynı komut aynı sonucu verir,
-  # dolayısıyla ikinci deneme birincisinin kopyasıdır ve hiçbir zaman
-  # kurtarmaz. Bugünkü koşuda zaten hiç kurtarılabilir hata çıkmıyor
-  # (100 tur / 300 iniş, 0 başarısız), yani sayı ne olursa olsun §3'ün
-  # ölçümleri değişmez — bu doğrulandı.
+  # 1 was chosen, and the reason comes from physics, not from measurement: the
+  # simulation cannot measure this number. It is deterministic, the same command
+  # gives the same result, so the second attempt copies the first and never
+  # rescues. Today's run produces no recoverable error at all (100 rounds / 300
+  # descents, 0 failures), so whatever the number, the measurements of §3 do not
+  # change; this was verified.
   #
-  # Gerçek kolda ise kurtarılabilir hataların çoğu GEÇİCİDİR: duruş
-  # salınımı, sönmemiş titreşim, biraz kaymış parça. 1 seçildi çünkü bedeli
-  # bilinen ve küçük (başarısız bir dokunuşun süresi kadar), kazancı ise
-  # ancak gerçek kolda ölçülebilir. Faz 16'da yeniden değerlendirilir.
+  # On a real arm most recoverable errors are transient: stopping oscillation,
+  # vibration that has not died out, a part that moved slightly. 1 was chosen
+  # because its cost is known and small (the duration of one failed touch), while
+  # its benefit can only be measured on a real arm. Revisit in phase 16.
   max_auto_attempts: 1
 
-  # ÇEVRİM SÜRESİ REGRESYON SINIRI — delik başına, saniye.
+  # Cycle time regression limit, seconds per hole.
   #
-  # BU BİR HEDEF DEĞİL. §3'ün "çevrim süresi hedefi" alanı boş ve öyle
-  # kalıyor: hedefi belirleyecek olan ilk gerçek işin şartnamesidir ve öyle
-  # bir iş henüz yok. Uydurulmuş bir hedef, tutulduğunda da tutulmadığında
-  # da hiçbir şey söylemez.
+  # This is not a target. The "cycle time target" field of §3 is empty and stays
+  # so: the target is set by the specification of the first real job, and there is
+  # no such job yet. An invented target says nothing whether it is met or not.
   #
-  # Buradaki sayı başka bir iş yapıyor: BOZULMAYI yakalıyor. Birinin
-  # doğrusal hızı düşürmesi, yaklaşma yüksekliğini artırması ya da yola
-  # bir adım eklemesi çevrim süresini uzatır ve bu bugün hiçbir yerde
-  # görünmez — ölçüm aracı sayıyı basar, kimse bakmaz.
+  # The number here does another job: it catches degradation. Someone lowering the
+  # linear speed, raising the approach height or adding a step to the path makes
+  # the cycle longer, and today that shows up nowhere: the measurement tool prints
+  # the number and nobody looks.
   #
-  # 7.5 ÖLÇÜLEREK KONDU. Bugünkü değer tur sayısına göre 6.65-6.81 s
-  # arasında oynuyor (yerleşim farkı; 1 tur 6.79, 10 tur 6.65, 100 tur
-  # 6.81). Sınır en kötü gözlemin ~%10 üstünde, yani gözlenen yayılımın
-  # (%2.4) dört katı pay bırakıyor: yerleşim gürültüsüne rahat, gerçek
-  # bir yavaşlamaya kapalı. Hız yarıya inse süre iki katına çıkar ve
-  # sınır bunu rahatça yakalar.
+  # 7.5 was set by measurement. Today's value moves between 6.65 and 6.81 s with
+  # the round count (placement differences; 1 round 6.79, 10 rounds 6.65, 100
+  # rounds 6.81). The limit is about 10% above the worst observation, four times
+  # the observed spread (2.4%): comfortable against placement noise, closed to a
+  # real slowdown. If the speed halved the time would double and the limit catches
+  # that easily.
   #
-  # SÜRE DUVAR SAATİ DEĞİL: sürücünün kendi zaman damgasından geliyor
-  # (skills/tour.py), yani simülasyonda adım sayısı x dt. Makineden ve
-  # CI yükünden bağımsız, tekrarlanabilir — iki ayrı koşu birebir aynı
-  # sayıyı verdi. Duvar saati olsaydı test CI'da kararsız olurdu.
+  # The time is not wall clock: it comes from the driver's own time stamp
+  # (skills/tour.py), that is step count x dt in simulation. Independent of the
+  # machine and of CI load and repeatable: two separate runs gave the exact same
+  # number. With wall clock the test would be flaky in CI.
   max_time_per_hole_s: 7.5
 
-  # Her turun sonunda kol başlangıç duruşuna döner. Bilinen bir noktadan
-  # başlamak ters kinematiği belirlenimci kılar; ölçümün tekrarlanabilirliği
-  # buna bağlı.
+  # At the end of each round the arm returns to the home posture. Starting from a
+  # known point makes inverse kinematics deterministic; the repeatability of the
+  # measurement depends on it.
   return_to_start_after_round: true

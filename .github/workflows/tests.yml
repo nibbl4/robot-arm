@@ -1,12 +1,12 @@
-# Regresyon testleri — PROJE.md §8 adım 7.
+# Regression tests, PROJE.md §8 step 7.
 #
-# "Her değişiklikte otomatik koşuyor." 577 test elle koşulduğu sürece
-# ekip büyüdükçe ilk kaybedilen şey budur.
+# "They run automatically on every change." As long as the tests are run by hand,
+# this is the first thing lost as the team grows.
 #
-# main'e push ve PR'larda koşar; §12 "her iş kendi dalında, PR ile birleşir"
-# diyor, dolayısıyla asıl kapı PR koşusudur.
+# Runs on pushes and pull requests to main; §12 says "every piece of work gets its
+# own branch and merges through a PR", so the real gate is the PR run.
 
-name: testler
+name: tests
 
 on:
   push:
@@ -18,45 +18,42 @@ jobs:
   pytest:
     runs-on: ubuntu-latest
 
-    # İŞ DÜZEYİNDE SINIR — adım sınırları yetmedi, ÖLÇÜLDÜ.
+    # Job level limit: step limits were not enough, and this was measured.
     #
-    # 2026-10-22: koşu "System libraries" (apt-get) adımında takıldı ve
-    # 4 SAAT 30 DAKİKA "in_progress" kaldı. Aynı dalın bir önceki koşusu
-    # 7m33s'de yeşil bitmişti, yani kod değil runner/apt sorunu.
+    # 2026-10-22: the run hung in the "System libraries" (apt-get) step and stayed
+    # "in_progress" for 4 hours 30 minutes. The previous run of the same branch had
+    # finished green in 7m33s, so the cause was the runner or apt, not the code.
     #
-    # Aşağıdaki `timeout-minutes` yalnız lint/test/ölçüm adımlarındaydı;
-    # apt, pip ve kurulum adımları çıplaktı ve GitHub'ın VARSAYILANINA
-    # (6 saat) biniyordu. "Takılan bir iş sessizce koşmaya devam eder,
-    # kimse fark etmez ve dakikalar boşa yanar" uyarısı aşağıda yazılıydı
-    # ama yalnız bir adımı koruyordu.
+    # The `timeout-minutes` below only covered the lint/test/measurement steps; the
+    # apt, pip and setup steps were bare and fell under GitHub's default (6 hours). The
+    # warning "a hung job keeps running silently, nobody notices and minutes are
+    # wasted" was written below, but it protected only one step.
     #
-    # 45 SEÇİLDİ, UYDURULMADI: adım bütçelerinin toplamı 35 dk (5+25+5),
-    # kurulum ölçülen hâliyle ~3 dk, bugüne kadarki en uzun YEŞİL koşu
-    # 7m33s. 45 meşru bir koşuyu kesmez, takılan bir işi 6 saat yerine
-    # 45 dakikada bitirir.
+    # 45 was chosen, not invented: the step budgets add up to 35 min (5+25+5), setup
+    # takes about 3 min as measured, and the longest green run so far is 7m33s. 45 does
+    # not cut a legitimate run, and ends a hung job in 45 minutes instead of 6 hours.
     timeout-minutes: 45
 
     steps:
       - uses: actions/checkout@v7
 
-      # Python 3.9: yereldeki 3.9.6 ile aynı aile (§14). Sürüm kararı
-      # pybullet'in 3.14 ile derlenmemesinden geliyor; CI'ı başka bir
-      # sürümde koşturmak, sınanan şeyle kullanılan şeyi ayırırdı.
+      # Python 3.9: the same family as the local 3.9.6 (§14). The version decision comes
+      # from pybullet not building with 3.14; running CI on another version would split
+      # what is tested from what is used.
       - uses: actions/setup-python@v7
         with:
           python-version: "3.9"
           cache: pip
 
-      # requirements.txt headless DEĞİL opencv-python sabitliyor ve
-      # `import cv2` libGL'i açıyor. Testler GUI kullanmıyor (cv2.imshow
-      # yalnız app/demo.py'de) ama kütüphane yine de yüklenmek zorunda.
-      # Paket adı Ubuntu 24.04'te libglib2.0-0t64, 22.04'te libglib2.0-0.
+      # requirements.txt pins opencv-python, not the headless build, and `import cv2`
+      # opens libGL. The tests use no GUI (cv2.imshow only in app/demo.py) but the library
+      # still has to load. The package is called libglib2.0-0t64 on Ubuntu 24.04 and
+      # libglib2.0-0 on 22.04.
       #
-      # Qt (PySide6-Essentials, Faz 17) libEGL, xkbcommon ve dbus'ı açılışta
-      # arar — offscreen platformda bile. Yoksa `import PySide6.QtWidgets`
-      # ImportError verir ve arayüz testleri CI'da SESSİZCE atlanırdı
-      # (testler skipif ile korunuyor), yani yeşil bir koşu hiçbir şey
-      # kanıtlamazdı.
+      # Qt (PySide6-Essentials, phase 17) looks for libEGL, xkbcommon and dbus at start-up,
+      # even on the offscreen platform. Without them `import PySide6.QtWidgets` raises
+      # ImportError and the interface tests would be skipped silently in CI (the tests are
+      # guarded with skipif), so a green run would prove nothing.
       - name: System libraries
         run: |
           sudo apt-get update
@@ -64,59 +61,58 @@ jobs:
             || sudo apt-get install -y libgl1 libglib2.0-0
           sudo apt-get install -y libegl1 libxkbcommon0 libdbus-1-3
 
-      # Linux'ta pybullet 3.2.7'nin cp39 manylinux wheel'i var, derleme yok.
-      # macOS'taki CFLAGS geçici çözümü burada gerekmez.
+      # On Linux pybullet 3.2.7 has a cp39 manylinux wheel, no build. The CFLAGS
+      # workaround of macOS is not needed here.
       - name: Dependencies
         run: pip install -r requirements.txt
 
-      # timeout-minutes ŞART: bu adım bir kez 20 dakika takıldı ve GitHub'ın
-      # varsayılan sınırı 6 saat. Takılan bir iş sessizce koşmaya devam eder,
-      # kimse fark etmez ve dakikalar boşa yanar.
+      # timeout-minutes is required: this step once hung for 20 minutes and GitHub's
+      # default limit is 6 hours. A hung job keeps running silently, nobody notices and
+      # minutes are wasted.
       #
-      # timeout -s ABRT: sınıra gelindiğinde SIGABRT gönderir ve
-      # PYTHONFAULTHANDLER açık olduğu için Python bütün thread'lerin yığın
-      # izini basar. "Takıldı" demek yetmez, NEREDE takıldığını söylemesi
-      # gerekir; adım süresi dolup öldürülürse o bilgi hiç elde edilemez.
-      # Sınır adım sınırından KÜÇÜK olmalı, yoksa iz basılmadan kesilir.
-      # Bu adım bir kez 20 dakika takıldı: TinyRenderer, kamera bir uzuv
-      # mesh'inin İÇİNDEYKEN getCameraImage'da kilitleniyordu. Sebep
-      # ayarlardaki montaj hatasıydı ve düzeltildi (cell.yaml, kamera ofseti
-      # artık flanşın 0.10 m yanında). Yığın izi yolu yine de duruyor: donma
-      # sessizce geri gelirse nerede olduğunu söylemesi gerekir.
-      # LINT TESTLERDEN ÖNCE: saniyeler sürüyor ve tanımsız ad / kullanılmayan
-      # import gibi şeyleri 65 saniyelik takımı beklemeden söylüyor.
-      # Kural seti ve line-length gerekçesi pyproject.toml'da.
+      # timeout -s ABRT: when the limit is reached it sends SIGABRT, and since
+      # PYTHONFAULTHANDLER is on, Python prints the stack trace of every thread. Saying
+      # "it hung" is not enough, it has to say where; if the step is killed when its time
+      # runs out that information is never obtained. The limit has to be smaller than the
+      # step limit, otherwise it is cut before the trace is printed.
+      # This step once hung for 20 minutes: TinyRenderer locked up in getCameraImage while
+      # the camera was inside a link mesh. The cause was a mounting error in the settings
+      # and it was fixed (cell.yaml, the camera offset is now 0.10 m to the side of the
+      # flange). The stack trace path stays anyway: if the freeze silently comes back it
+      # has to say where it is.
+      # Lint runs before the tests: it takes seconds and reports things like an undefined
+      # name or an unused import without waiting for the 65 second suite. The rule set and
+      # the line-length reasoning are in pyproject.toml.
       - name: Lint (ruff)
         timeout-minutes: 5
         run: ruff check .
 
-      - name: Testler
+      - name: Tests
         timeout-minutes: 25
         env:
           PYTHONFAULTHANDLER: "1"
-          # Qt ekransız koşar. Bu değişken olmadan PySide6 xcb eklentisini
-          # arar ve runner'da ekran olmadığı için pencere kuran testler
-          # düşer. Arayüz testlerinin GEREKTİĞİ gibi koştuğunu ayrıca
-          # sınıyoruz: tests/test_teaching_ui.py Qt yoksa atlar, ama
-          # CI'da atlamamalı.
+          # Qt runs without a screen. Without this variable PySide6 looks for the xcb plugin
+          # and, since the runner has no display, tests that create a window fail. That the
+          # interface tests run as they should is checked separately: tests/test_teaching_ui.py
+          # skips when Qt is missing, but in CI it must not skip.
           QT_QPA_PLATFORM: offscreen
         run: timeout -s ABRT 480 pytest tests/ -v --durations=20
 
-      # §3 ÖLÇÜMÜ — kayıt için, kapı için değil. Kapı zaten yukarıda:
-      # tests/test_measurement.py aynı aracı koşturup çıkış kodunu sınıyor.
+      # The §3 measurement, for the record, not for the gate. The gate is already above:
+      # tests/test_measurement.py runs the same tool and checks the exit code.
       #
-      # Bu adımın tek işi SAYIYI LOGA DÜŞÜRMEK. pytest çıktıyı yutuyor,
-      # dolayısıyla test yeşil olduğunda ölçülen sapmanın ne olduğu hiçbir
-      # yerde görünmüyordu — "geçti" ile "ne kadar geçti" farklı sorular.
+      # The only job of this step is to put the number into the log. pytest swallows the
+      # output, so when a test was green nowhere could one see what the measured error
+      # was: "it passed" and "by how much" are different questions.
       #
-      # Somut ihtiyaç: config/regression.yaml'daki sınırlar macOS'ta ölçülüp
-      # ~1.6 kat payla konuldu ve o payın içinde Linux farkının ne kadar yer
-      # kapladığı BİLİNMİYORDU. Bu adım her koşuda onu söyler; fark
-      # büyürse §3'e yazılır, sınır sessizce gevşetilmez.
+      # The concrete need: the limits in config/regression.yaml were measured on macOS and
+      # set with a margin of about 1.6, and how much of that margin the Linux difference
+      # takes up was not known. This step tells it on every run; if the difference grows
+      # it is written into §3 and the limit is not loosened silently.
       #
-      # 10 tur seçildi: tespit belirlenimci (§3, "Regresyon zırhı"), yani
-      # tur sayısı kuyruğun ne kadar örneklendiğini belirler, ortalamayı
-      # değil. Maliyeti birkaç saniye.
+      # 10 rounds were chosen: detection is deterministic (§3, "Regression armour"), so
+      # the round count decides how much of the tail is sampled, not the mean. The cost is
+      # a few seconds.
       - name: §3 measurement (record)
         timeout-minutes: 5
         run: python app/measure_detection.py --rounds 10

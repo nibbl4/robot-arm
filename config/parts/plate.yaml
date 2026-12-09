@@ -1,133 +1,138 @@
-# Delikli plaka — dedektörün bakacağı parça (PROJE.md §2).
-# Yeni bir parça tipi tanıtmak = bu dosyanın bir kopyasını düzenlemek.
-# Kod değişmez; "ustabaşı 10 dakikada tanıtır" hedefi budur.
+# Drilled plate, the part the detector looks at (PROJE.md §2).
+# Introducing a new part type means editing a copy of this file. The code does
+# not change; this is the "a foreman teaches it in 10 minutes" goal.
 #
-# Birimler: metre ve radyan.
+# Units: metres and radians.
 #
-# DOSYA İKİ BÖLÜMDÜR ve ayrım bilinçlidir (PROJE.md §4, Faz B):
+# The file has two sections and the split is deliberate (PROJE.md §4, phase B):
 #
-#   parca.*      PARÇANIN FİZİKSEL GERÇEĞİ. Operatör kumpasla ölçer ya da
-#                ürün bilgisinden beyan eder. Gerçek hücrede de aynen vardır.
-#   simulasyon.* YALNIZ SAHNE ÇİZİMİ VE TEST VERİSİ. Gerçek hücrede karşılığı
-#                yoktur — orada parçayı operatör masaya koyar, rengi neyse odur.
+#   part.*        The physical truth of the part. The operator measures it with a
+#                 caliper or declares it from product data. It exists unchanged
+#                 in a real cell.
+#   simulation.*  Only scene drawing and test data. It has no counterpart in a
+#                 real cell, where the operator puts the part on the table and
+#                 its colour is whatever it is.
 #
-# Ayrım olmadan öğretme modu (app/teach.py) yazılamaz: operatörün kumpasla
-# ölçemeyeceği bir alanı öğretme modu dolduramaz. Bir alanın hangi bölüme ait
-# olduğu sorusunun sınavı şudur: GERÇEK HÜCREDE BU SAYIYI KİM SÖYLER?
+# Without the split teaching mode (app/teach.py) cannot be written: it cannot
+# fill a field the operator cannot measure with a caliper. The test for which
+# section a field belongs to is: who states this number in a real cell?
 #
-# Çalışma yüzeyinin yüksekliği burada YOKTUR: o parçanın değil HÜCRENİN
-# bilgisidir ve config/cell.yaml'da hucre.calisma_yuzeyi_yuksekligi_m olarak
-# durur. Aynı plaka başka yükseklikteki bir masaya konabilir.
+# The height of the work surface is not here: it is knowledge of the cell, not
+# of the part, and lives in config/cell.yaml as cell.work_surface_height_m. The
+# same plate can be put on a table of another height.
 
 part:
   name: drilled_plate
 
   body:
-    # Plakanın tam boyu (yarısı değil). Kumpasla ölçülür.
+    # Full size of the plate (not half). Measured with a caliper.
     size_m: [0.24, 0.16, 0.006]
 
   holes:
     diameter_m: 0.012
-    # Delik derinliği ve vida başı çıkıntısı FİZİKSEL ölçülerdir, sahne
-    # süslemesi değil: dedektör ışını hangi düzlemle keseceğine bunlarla
-    # karar veriyor (vision/plate_detector.py _duzlem_yuksekligi_m).
-    # Gerçek kör delikte görünen koyu leke deliğin DİBİDİR ve eğik bakışta
-    # kayar; dolu delikte görünen ise vida başının ÜSTÜDÜR ve yüzeyin
-    # üstünde durur. Her ikisi de kumpasla ölçülür.
+    # Hole depth and screw head protrusion are physical dimensions, not scene
+    # decoration: the detector uses them to decide which plane to intersect the ray
+    # with (vision/plate_detector.py _plane_height_m).
+    # In a real blind hole the visible dark blob is the bottom of the hole and it
+    # shifts under an oblique view; in a filled hole what is visible is the top of
+    # the screw head, which stands above the surface. Both are measured with a
+    # caliper.
     depth_m: 0.004
     filled_protrusion_m: 0.002
 
-    # Delik merkezleri plaka çerçevesinde, plakanın merkezine göre.
-    # Izgara: satır/sütun sayısı ve aralık verilir, merkezler türetilir.
+    # Hole centres in the plate frame, relative to the plate centre.
+    # Grid: give row/column counts and spacing and the centres are derived.
     grid:
       row: 2
       col: 3
       row_spacing_m: 0.08
       col_spacing_m: 0.07
 
-    # Izgaradan üretilen deliklerin varsayılan tipi.
+    # Default type of the holes generated from the grid.
     default_kind: screw
 
-    # Tip tanımları. "hedef" = kol bu deliğe gider mi.
-    # BU KARAR BURADA VERİLİR, dedektörde değil (PROJE.md §4): dedektör
-    # ölçer, hangi deliğe gidileceği parça tarifinin bilgisidir. Gerçek
-    # plakada her delik vida deliği değildir; pim ve kablo geçişi de vardır.
+    # Type definitions. "target" means the arm visits the hole.
+    # This is decided here, not in the detector (PROJE.md §4): the detector
+    # measures, and which hole to visit is knowledge of the part recipe. Not every
+    # hole on a real plate is a screw hole; there are pin holes and cable passages.
     #
-    # Tip BEYAN EDİLEN bilgidir, ölçülen değil: pim deliği ile vida deliği
-    # optik olarak aynıdır. Öğretme modu konumları ölçer, tipleri operatöre
-    # sorar (Faz B, B2).
+    # The type is declared, not measured: a pin hole and a screw hole look alike.
+    # Teaching mode measures the positions and asks the operator for the types
+    # (phase B, B2).
     kinds:
       screw:  {target: true}
       pin:   {target: false}
       through: {target: false}
 
-    # Izgaradaki tek bir deliğin tipini değiştirir. (0,0) pim deliği:
-    # boş görünür ama kol oraya GİTMEZ. "Her delik vida değil" durumunu
-    # parçaya hiçbir şey eklemeden test eder.
+    # Changes the type of a single grid hole. (0,0) is a pin hole: it looks empty
+    # but the arm does not go there. This tests "not every hole is a screw" without
+    # adding anything to the part.
     special_kinds:
       - row_col: [0, 0]
         kind: pin
 
-    # Izgaraya girmeyen gerçek delikler. Boş bırakılabilir.
-    # Simetri kırmak amacıyla buraya delik EKLENMEZ — o iş yonelim_onceli'nin.
-    # Biçim: {ad, merkez_parcada_m: [x, y], tip, cap_m (opsiyonel), durum (opsiyonel)}
+    # Real holes outside the grid. May be left empty.
+    # No hole is added here to break symmetry; that is the job of orientation_prior.
+    # Format: {name, center_in_part_m: [x, y], kind, diameter_m (optional),
+    # state (optional)}
     #
-    # Öğretme modunun ürettiği tarifte delikler BU BİÇİMDE durur: ızgara
-    # null olur, ölçülen her delik burada açıkça listelenir. Gerçek plakada
-    # delikler ızgarada olmak zorunda değildir.
+    # A recipe produced by teaching mode keeps its holes in this form: the grid is
+    # null and every measured hole is listed explicitly. On a real plate the holes
+    # need not lie on a grid.
     extra_holes: []
 
-  # Parçanın hattaki beklenen yönelim aralığı — PARÇANIN GERÇEĞİ, sim ayarı
-  # değil. İki işi var:
+  # Expected orientation range of the part on the line. This is a truth about the
+  # part, not a simulation setting. It does two jobs:
   #
-  #   1. 180° SİMETRİ BELİRSİZLİĞİNİ KIRAR. Bu plakanın 2x3 ızgarası da,
-  #      240x160 dikdörtgen konturu da 180° dönme altında kendisiyle örtüşür;
-  #      yani görüntüde ayırt edici hiçbir şey yoktur. Parça fiziksel olarak
-  #      simetrikse kamera da simetrik görür — bunun görüntüden çözümü YOKTUR.
-  #      Çözüm bilgiden gelir: bantta besleme yönü bellidir, parça ters gelmez.
-  #      180° uzaktaki ikiz çözüm bu aralığın dışında kaldığı için elenir.
-  #      Bu yüzden parçaya simetri kırsın diye delik/pah AÇTIRILMAZ.
-  #   2. Sim yerleşimi de bu aralıktan seçer (aşağıda yaw aralığı yoktur;
-  #      aynı sayı iki yerde durmaz).
+  #   1. It breaks the 180° symmetry ambiguity. Both the 2x3 grid and the 240x160
+  #      rectangle outline of this plate coincide with themselves under a 180°
+  #      turn, so nothing in the image tells them apart. If the part is physically
+  #      symmetric the camera sees it as symmetric too, and the image offers no
+  #      solution. The solution comes from knowledge: the feed direction on the
+  #      belt is fixed and the part does not arrive reversed. The twin solution
+  #      180° away falls outside this range and is rejected. That is why no hole or
+  #      chamfer is cut into the part to break the symmetry.
+  #   2. The simulation placement also draws from this range (there is no yaw range
+  #      below; the same number does not live in two places).
   #
-  # Besleme yönü gerçekten bilinmiyorsa null yazılır; eşleştirici o zaman
-  # belirsizliği raporlar, uydurmaz.
+  # If the feed direction is really unknown, write null; the matcher then reports
+  # the ambiguity instead of inventing an answer.
   orientation_prior:
     yaw_range_rad: [-0.5, 0.5]
 
 
-# --- BURADAN AŞAĞISI SİMÜLASYONA AİTTİR --------------------------------------
+# --- Everything below belongs to the simulation ------------------------------
 #
-# Gerçek hücrede bu bölümün hiçbir karşılığı yoktur. sim/scene.py okur;
-# dedektör, eşleştirici ve görev katmanı BURAYA BAKMAZ. Bakarsa simülasyonda
-# çalışıp gerçekte çalışmayan bir sistem üretmiş oluruz.
+# Nothing in this section has a counterpart in a real cell. sim/scene.py reads
+# it; the detector, matcher and task layer do not look here. If they did we
+# would produce a system that works in simulation and not in reality.
 simulation:
   body:
-    color_rgba: [0.72, 0.73, 0.75, 1.0]   # açık gri, alüminyum benzeri
-    mass_kg: 0.0                        # 0 = sabit; elle konmuş parça kaymaz
+    color_rgba: [0.72, 0.73, 0.75, 1.0]   # light grey, aluminium like
+    mass_kg: 0.0                        # 0 = fixed; a hand placed part does not slide
 
   holes:
-    # Delikler gövde yüzeyine gömülü koyu silindirlerdir. Gerçek delikli
-    # mesh Faz 5'te CAD'den gelince yalnız bu blok değişecek.
+    # Holes are dark cylinders sunk into the body surface. When a real drilled mesh
+    # arrives from CAD in phase 5, only this block changes.
     color_rgba: [0.08, 0.08, 0.09, 1.0]
-    filled_color_rgba: [0.62, 0.52, 0.20, 1.0]   # pirinç vida başı
+    filled_color_rgba: [0.62, 0.52, 0.20, 1.0]   # brass screw head
 
-    # Izgaradaki hangi deliğin dolu olduğu. (satir, sutun) sıfırdan başlar.
-    # SAHNENİN TEST VERİSİDİR: gerçek üretimde hangi deliğin dolu olduğu
-    # önceden bilinmez, görüntüden gelir. Parça tarifinde durması "durumu
-    # biliyoruz" demek olurdu ve dedektörü sınamak yerine kandırırdık.
+    # Which grid hole is filled. (row, column) start at zero.
+    # This is test data of the scene: in real production the filled hole is not
+    # known in advance, it comes from the image. Keeping it in the part recipe would
+    # mean "we know the state", and we would be fooling the detector, not testing it.
     filled_ones:
       - [0, 1]
       - [1, 2]
 
-  # Parça masaya elle, gelişigüzel konur — fikstür yok (PROJE.md §2).
-  # Her koşuda bu aralıklardan rastgele bir poz seçilir. Gerçek hücrede
-  # parçayı operatör koyar; ışınlamanın karşılığı yoktur.
+  # The part is put on the table by hand, loosely, with no fixture (PROJE.md §2).
+  # Each run draws a random pose from these ranges. In a real cell the operator
+  # places the part; teleporting has no counterpart.
   placement:
     random:
       x_range_m: [0.50, 0.62]
       y_range_m: [-0.09, 0.09]
-      # yaw aralığı burada YOK: parca.yonelim_onceli.yaw_araligi_rad'dan gelir.
-    # Tohum: aynı sayı aynı yerleşimi üretir (tekrarlanabilir test).
-    # null yazılırsa her koşu farklı olur.
+      # No yaw range here: it comes from part.orientation_prior.yaw_range_rad.
+    # Seed: the same number produces the same placement (repeatable test).
+    # With null every run differs.
     seed: 20260817

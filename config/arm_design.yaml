@@ -1,372 +1,376 @@
-# Kolun TASARIM tarifi — urdf/arm.urdf bu dosyadan ÜRETİLİR.
+# Design description of the arm; urdf/arm.urdf is generated from this file.
 #
-# NEDEN URDF ELLE YAZILMIYOR: docs/CODING_RULES.md "kodda sabit sayı olmaz, hepsi
-# config/ altındaki YAML dosyalarında" diyor. Elle yazılmış bir URDF tam
-# olarak bunun ihlalidir ve daha kötüsü aynı uzuv uzunluğunu robot.yaml ile
-# ikinci kez tutar. xacro seçenek değil (ROS 2 kullanmıyoruz, docs/CODING_RULES.md).
+# Why the URDF is not hand written: docs/CODING_RULES.md says no numeric
+# constants in code, all of them in YAML files under config/. A hand written URDF
+# is exactly a violation of that, and worse, it holds the same link length a
+# second time next to robot.yaml. xacro is not an option (we do not use ROS 2,
+# docs/CODING_RULES.md).
 #
-# İki bölüm var ve ayrım bilinçlidir:
-#   tasarim.*  GİRDİ — görev zarfı ve tasarım kuralları. Elle yazılır.
-#   kol.*      ÇIKTI — app/derive_design.py'nin türettiği sayılar.
-#              ELLE DEĞİŞTİRİLMEZ; tests/test_design.py aracın bugün de aynı
-#              sayıları ürettiğini doğrular. Sürüklenirse test düşer.
+# There are two sections and the split is deliberate:
+#   design.*  Input: the task envelope and design rules. Written by hand.
+#   arm.*     Output: numbers derived by app/derive_design.py. Not edited by
+#             hand; tests/test_design.py checks that the tool still produces the
+#             same numbers today. If they drift the test fails.
 #
-# Birimler: metre ve radyan.
+# Units: metres and radians.
 
 design:
-  # Hangi parça için boyutlandırıldığı. Erişim bunun çıktısıdır.
+  # The part the arm was sized for. Reach is the output of this.
   part_file: parts/plate_small.yaml
 
   view_requirements:
-    # Yerleşim zarfının en dış noktası kareye bu kadar payla girmeli.
-    # ÖLÇÜLMÜŞ DAYANAK: bugünkü tarama_merkez pozunda ölçülen pay 59.0 px ve
-    # o pozda 600 delikte kaçırma sıfır. 40 px onun altında ama sıfırdan uzak.
+    # The outermost point of the placement envelope has to be inside the frame with
+    # this margin.
+    # Measured basis: at today's scan_center pose the measured margin is 59.0 px, and
+    # at that pose there were no misses in 600 holes. 40 px is below that but far
+    # from zero.
     min_edge_margin_px: 40.0
 
-    # Kısıt kamera YAW'INDAN BAĞIMSIZ uygulanır: zarfın çevrel yarıçapı her
-    # iki görüntü ekseninde de paya sığmalı.
+    # The constraint is applied independently of camera yaw: the circumradius of the
+    # envelope has to fit within the margin along both image axes.
     #
-    # Neden: bugün tarama pozlarının yaw'ı braket boşluğuna göre seçiliyor
-    # (cell.yaml). Yaw'a bağlı bir FOV payı, braket yüzünden yaw değiştiği gün
-    # sessizce daralır. Bedeli ölçüldü: hizalı kısıt 0.360 m kamera mesafesi
-    # isterken yaw'dan bağımsızı 0.489 m istiyor (ölçek 1.00'da).
+    # The reason: today the yaw of the scan poses is chosen by bracket clearance
+    # (cell.yaml). A field of view margin that depends on yaw would shrink silently
+    # the day the yaw changes because of the bracket. The cost was measured: the
+    # aligned constraint asks for 0.360 m camera distance, the yaw independent one
+    # for 0.489 m (at scale 1.00).
     yaw_independent: true
 
   placement:
-    # J1 sütunu + J2 gövdesinin yarıçapı. PASS-1 VARSAYIMI: basılmış küçük
-    # bir omuz gövdesi. Faz 8.2'de URDF çıkınca PyBullet ile ölçülüp
-    # düzeltilecek (bugünkü kamera braketi de böyle ölçülmüştü, cell.yaml).
+    # Radius of the J1 column + J2 housing. Pass 1 assumption: a small printed
+    # shoulder body. To be measured with PyBullet and corrected once the URDF exists
+    # in phase 8.2 (today's camera bracket was measured that way too, cell.yaml).
     body_radius_m: 0.060
-    # Gövde ile plakanın gezinme alanı arasındaki asgari boşluk.
+    # Minimum clearance between the body and the wander area of the plate.
     body_plate_clearance_m: 0.020
 
-    # Omuz (J2 ekseni) çalışma yüzeyinin en az bu kadar üstünde olmalı.
-    # ÖLÇÜLDÜ, seçilmedi: kısıt konmayınca eniyileme omuzu yüzeyin 45-60 mm
-    # üstüne indiriyor ve üst kol masayı sıyırıyor. Bedeli ölçüldü —
-    # 0.06 -> 0.15 m tabanı erişimi %8 artırıyor (0.301 -> 0.338 m).
+    # The shoulder (J2 axis) has to be at least this far above the work surface.
+    # Measured, not picked: without the constraint the optimiser lowers the shoulder
+    # to 45-60 mm above the surface and the upper arm scrapes the table. The cost was
+    # measured: a floor of 0.06 -> 0.15 m raises the reach by 8% (0.301 -> 0.338 m).
     min_shoulder_height_m: 0.150
 
   reach_band:
-    # Çalışma hacmindeki her nokta omuzdan bu oranlar arasında dursun.
-    # ust_oran: tam açılmada dirsek tekilliği ve kartezyen hız patlaması.
-    # alt_oran: tam katlanmada kol kendi üstüne kapanır.
+    # Every point of the working volume stays between these ratios from the shoulder.
+    # upper ratio: elbow singularity and cartesian speed blow up at full extension.
+    # lower ratio: at full fold the arm closes onto itself.
     lower_ratio: 0.35
     upper_ratio: 0.90
 
   links:
-    # J4 ekseni ile flanş yüzü arası. J5 tahriki ve rulmanı buraya sığmalı.
-    # PASS-1 VARSAYIMI; mekanik Faz 12'de kesinleşir.
+    # From the J4 axis to the flange face. The J5 drive and bearing have to fit here.
+    # Pass 1 assumption; the mechanics are settled in phase 12.
     wrist_m: 0.070
-    # Üst kol / ön kol oranı. 1.0 çalışma halkasını en geniş yapar ve
-    # katlanma sınırını en küçük tutar.
+    # Upper arm to forearm ratio. 1.0 makes the working ring widest and the folding
+    # limit smallest.
     upper_fore_ratio: 1.0
-    # Uzunluklar bu adıma yuvarlanır: basılmış parçada 0.1 mm'lik bir
-    # ayrıntının karşılığı yok, ama sayı belgede 12 basamak durmasın.
+    # Lengths are rounded to this step: a 0.1 mm detail means nothing on a printed
+    # part, and the number should not sit in a document with 12 digits.
     rounding_m: 0.001
 
   camera_bracket:
-    # Kamera merceğinin alet ekseninden radyal uzaklığı.
-    # ÖLÇÜLDÜ (PASS-2, 2026-09-05). Yöntem eskisiyle aynı: kamera gövdesi
-    # 29x29x55 mm kutu olarak modellenip beş duruşta (başlangıç + dört tarama
-    # adayı) kola en yakın mesafesi PyBullet ile tarandı.
+    # Radial distance of the camera lens from the tool axis.
+    # Measured (pass 2, 2026-09-05). Same method as before: the camera body was
+    # modelled as a 29x29x55 mm box and its closest distance to the arm swept with
+    # PyBullet in five postures (home + four scan candidates).
     #
-    #   50 mm ->  +6.5 mm   engel link_5 (bileğin kendi tüpü)
-    #   60 mm -> +16.5 mm   engel link_5
-    #   70 mm -> +26.5 mm   engel link_5          <- seçilen
-    #   80 mm -> +36.5 mm   engel link_5
-    #   90 mm -> +46.4 mm   engel link_3 (ön kol devraldı)
-    #  100 mm -> +52.3 mm   engel link_3
+    #   50 mm ->  +6.5 mm   obstacle link_5 (the wrist's own tube)
+    #   60 mm -> +16.5 mm   obstacle link_5
+    #   70 mm -> +26.5 mm   obstacle link_5          <- chosen
+    #   80 mm -> +36.5 mm   obstacle link_5
+    #   90 mm -> +46.4 mm   obstacle link_3 (the forearm took over)
+    #  100 mm -> +52.3 mm   obstacle link_3
     #
-    # 70 mm seçildi çünkü +26.5 mm, iiwa'da seçilen +24.4 mm ile aynı
-    # mertebede ve braket için yeterli. Daha büyüğü çalışma alanını yiyor:
-    # yarıçap arttıkça TCP tarama noktaları zarf merkezinden uzaklaşır ve
-    # gereken erişim büyür.
+    # 70 mm was chosen because +26.5 mm is of the same order as the +24.4 mm chosen
+    # on the iiwa and enough for the bracket. Larger eats working area: as the radius
+    # grows the TCP scan points move away from the envelope centre and the required
+    # reach grows.
     #
-    # DÜZELTME (2026-09-05, Faz 10 adım 0): YUKARIDAKİ TABLO 1 mm KARAMSAR.
-    # PyBullet, URDF'ten gelen SİLİNDİRLERİ varsayılan olarak 1 mm marjlı bir
-    # dışbükey gövdeye çeviriyor; bilinen ayrıklıklara karşı ölçüldü —
-    # kutularda sapma 0.000 mm, silindirlerde her mesafede tam -1.000 mm,
-    # `URDF_USE_IMPLICIT_CYLINDER` bayrağıyla yine 0.000 mm.
-    # Engel link_5 bir silindirdir, bu yüzden 50-80 mm satırlarının gerçeği
-    # +7.5 / +17.5 / +27.5 / +37.5 mm'dir. 90-100 mm satırlarında engel
-    # link_3'tür ve o bir KUTU, yani +46.4 / +52.3 doğrudur.
+    # Correction (2026-09-05, phase 10 step 0): the table above is 1 mm pessimistic.
+    # PyBullet turns cylinders from a URDF into a convex hull with a 1 mm margin by
+    # default. Measured against known separations: deviation 0.000 mm on boxes,
+    # exactly -1.000 mm on cylinders at every distance, and 0.000 mm again with the
+    # `URDF_USE_IMPLICIT_CYLINDER` flag. The obstacle link_5 is a cylinder, so the
+    # true values of the 50-80 mm rows are +7.5 / +17.5 / +27.5 / +37.5 mm. In the
+    # 90-100 mm rows the obstacle is link_3, a box, so +46.4 / +52.3 are right.
     #
-    # SEÇİM DEĞİŞMİYOR: sapma güvenli yönde (gerçek boşluk ölçülenden büyük)
-    # ve 70 mm hâlâ aynı gerekçelerle doğru. Kayda geçiyor çünkü dosya bu
-    # sayıları ölçülmüş gerçek diye sunuyor ve Faz 10'un taşınabilir modeli
-    # geometrik gerçeği hesaplayacak — fark bilinmezse model "PyBullet'e
-    # uymuyor" sanılırdı. Ölçüm aracı: app/measure_collision.py.
+    # The choice does not change: the deviation is on the safe side (real clearance
+    # larger than measured) and 70 mm is still right for the same reasons. It is on
+    # record because the file presents these numbers as measured truth, and the
+    # portable model of phase 10 will compute geometric truth: without knowing the
+    # difference one would think the model "does not match PyBullet". Measurement
+    # tool: app/measure_collision.py.
     #
-    # ENGELİN KİMLİĞİ ÖNEMLİ VE ESKİSİNDEN FARKLI. iiwa'da engel geniş bilek
-    # gövdesiydi (link_6); bizim bileğimiz 28 mm yarıçapında ince bir tüp,
-    # bu yüzden aynı boşluk 100 mm yerine 70 mm'de elde ediliyor. Sayıyı
-    # eski koldan taşımak 30 mm gereksiz erişim maliyeti olurdu.
+    # The identity of the obstacle matters and differs from before. On the iiwa it
+    # was the wide wrist body (link_6); our wrist is a thin tube of 28 mm radius, so
+    # the same clearance is reached at 70 mm instead of 100 mm. Carrying the number
+    # over from the old arm would have cost 30 mm of needless reach.
     lateral_radius_m: 0.070
-    # Kamera flanşın bu kadar gerisinde (alet ekseni boyunca).
+    # The camera sits this far behind the flange (along the tool axis).
     axial_setback_m: 0.060
 
-    # KAMERA GÖVDESİNİN KABA ÇARPIŞMA KUTUSU. Yukarıdaki bütün boşluk
-    # ölçümleri bu kutuyla yapıldı ama sayı hiçbir ayar dosyasında
-    # DURMUYORDU: yalnız yorumda ve ölçüm betiğinin içinde yaşıyordu.
-    # Yani ölçümün dayandığı geometri, ölçümü tekrarlayacak kişinin
-    # eline geçmiyordu.
+    # Rough collision box of the camera body. All clearance measurements above were
+    # made with this box, yet the number was in no settings file: it lived only in a
+    # comment and inside the measurement script. So whoever repeated the measurement
+    # did not get the geometry it rested on.
     #
-    # Sıra: [radyal, yanal, eksenel] — alet çerçevesinde sırasıyla x, y, z.
-    # 29x29 kesit gövdenin enidir, 55 mm mercek ekseni boyunca uzunluğudur.
-    # Kutunun merkezi kamera merceğinin başlangıç noktasındadır (yukarıdaki
-    # ölçümlerin varsaydığı düzen: 70 mm yarıçapta en yakın yüz alet
-    # ekseninden 70 - 29/2 = 55.5 mm uzakta kalır).
+    # Order: [radial, lateral, axial], x, y, z in the tool frame. The 29x29 cross
+    # section is the width of the body, 55 mm its length along the lens axis. The box
+    # centre is at the origin of the camera lens (the arrangement the measurements
+    # above assumed: at 70 mm radius the closest face stays 70 - 29/2 = 55.5 mm from
+    # the tool axis).
     body_size_m: [0.029, 0.029, 0.055]
 
-    # BRAKET + KAMERANIN KUTLESI. PASS-1 VARSAYIMI, olcum DEGIL: 29x29x55 mm
-    # bir kamera modulu (~0.04 kg) ile onu tasiyan basilmis braket (~0.04 kg).
-    # Faz 12'de CAD cikinca uzuv kutleleri gibi olculup degistirilecek.
+    # Mass of bracket + camera. A pass 1 assumption, not a measurement: a 29x29x55 mm
+    # camera module (~0.04 kg) and the printed bracket carrying it (~0.04 kg). Once
+    # CAD exists in phase 12 it will be measured and replaced like the link masses.
     #
-    # NEDEN SIFIR DEGIL: bu kutle bugune kadar HICBIR YERDE yoktu -- braket
-    # yalnizca olcum ikizinde, kutlesiz bir kutu olarak vardi. Yani §5'in yuk
-    # tablosu kolun fiilen tasidigi bir kutleyi hesaba katmiyordu ve iyimserdi.
-    # Kutle flanstan 70 mm RADYAL uzakta oldugu icin J2'ye katkisi durusa
-    # baglidir (kol bilek acisiyla doner); app/measure_torque.py bunu tarar.
+    # Why not zero: until now this mass was nowhere; the bracket existed only in the
+    # measurement twin, as a box without mass. So the load table of §5 left out a
+    # mass the arm actually carries, and was optimistic. Because the mass is 70 mm
+    # radially away from the flange, its contribution to J2 depends on posture (it
+    # turns with the wrist angle); app/measure_torque.py sweeps that.
     #
-    # KARAR TEK TAHMINE ASILI DEGIL: J2 torku 0.04 / 0.08 / 0.12 kg icin
-    # olculur ve ucu de PROJE.md §5'e yazilir.
+    # The decision does not hang on one guess: J2 torque is measured for 0.04 / 0.08
+    # / 0.12 kg and all three are written into PROJE.md §5.
     mass_kg: 0.08
 
   body:
-    # URDF'in çarpışma ve atalet gövdeleri bu kesitlerden ÜRETİLİR.
-    # PASS-1 VARSAYIMI: basılmış kutu profil. Faz 12'de CAD'den ölçülen
-    # kütle ve atalet ile değiştirilecek (PROJE.md §8: gerçek koldan ölçülen
-    # parametreler düzenli olarak modele geri yazılır).
-    pedestal_radius_m: 0.060        # tasarim.yerlesim.govde_yaricapi_m ile aynı olmalı
+    # The collision and inertia bodies of the URDF are generated from these cross
+    # sections. Pass 1 assumption: printed box profile. To be replaced in phase 12 by
+    # mass and inertia measured from CAD (PROJE.md §8: parameters measured on the
+    # real arm are regularly written back into the model).
+    pedestal_radius_m: 0.060        # must equal design.placement.body_radius_m
     upper_arm_section_m: [0.050, 0.040]
     forearm_section_m: [0.044, 0.036]
     wrist_radius_m: 0.028
-    # Basılmış parça içi boştur; katı PETG yoğunluğu (1270) buraya yazılamaz.
-    # Duvar + %20 dolgu için etkin yoğunluk.
+    # A printed part is hollow; the density of solid PETG (1270) cannot be used here.
+    # Effective density for walls + 20% infill.
     effective_density_kg_m3: 420.0
-    # Her eklemde motor + kayış kasnağı, nokta kütle olarak eklem merkezinde.
+    # Motor + belt pulley at every joint, as a point mass at the joint centre.
     motor_mass_kg: 0.28
-    # Bilekteki iki küçük eksen daha hafif tahrik edilir.
+    # The two small wrist axes get lighter drives.
     wrist_motor_mass_kg: 0.10
 
   drive:
-    # TAHRİK ARTIK TÜRETİLİYOR, ELLE YAZILMIYOR (2026-09-07, Faz 12 adım 0b).
+    # The drive is now derived, not hand written (2026-09-07, phase 12 step 0b).
     #
-    # NEDEN DEĞİŞTİ: `azami_kuvvet_nm` ve `azami_hiz_rad_s` iki BAĞIMSIZ elle
-    # yazılmış sayıydı. Oysa ikisi de TEK bir fiziksel seçimden gelir — motor
-    # ve redüksiyon oranı — ve zıt yönde hareket ederler: aynı motordan daha
-    # çok tork almak, aynı oranda hız kaybetmek demektir. İki ayrı sayı olarak
-    # durduklarında birbiriyle çelişen bir çift yazılabiliyordu (ör. "8:1'in
-    # torku, 4:1'in hızı") ve hiçbir şey itiraz etmezdi.
+    # Why it changed: `max_force_nm` and `max_velocity_rad_s` were two independent
+    # hand written numbers. Yet both come from one physical choice, motor and
+    # reduction ratio, and move in opposite directions: getting more torque from the
+    # same motor means losing speed by the same ratio. As two separate numbers a
+    # contradicting pair could be written (say "the torque of 8:1, the speed of 4:1")
+    # and nothing would object.
     #
-    # BEDELİ ÖLÇÜLMEMİŞ BİR TAKAS GİZLİYORDU. §5'in tork süpürmesi
-    # (app/measure_dynamic_torque.py) yalnız `kuvvet_pay_orani`'nı tarıyor, yani
-    # "torku artırdım, aşma ne oldu" diye soruyor. Ama tork ya daha büyük
-    # motorla (hız sabit, bedel PARA) ya da daha çok redüksiyonla (bedel HIZ)
-    # alınır; tablo sessizce birincisini varsayıyordu. İkincisinin bedeli hiç
-    # ölçülmedi — üstelik o bedelin bağlayıcı OLABİLDİĞİ ölçülmüştü
-    # (aşağıdaki hız notu: 0.6 rad/s'de tarama pozları 15 s'de tutturulamadı).
-    # Bu bloğun asıl işi, adım 0c'nin oran taramasını mümkün kılmaktır.
+    # It hid a trade whose cost was never measured. The torque sweep of §5
+    # (app/measure_dynamic_torque.py) varies only `force_margin_ratio`, that is it
+    # asks "I raised the torque, what happened to the overshoot". But torque comes
+    # either from a bigger motor (speed unchanged, cost money) or from more reduction
+    # (cost speed); the table silently assumed the first. The cost of the second was
+    # never measured, although it had been measured that it can be binding (the speed
+    # note below: at 0.6 rad/s the scan poses were not reached in 15 s). The real job
+    # of this block is to make the ratio sweep of step 0c possible.
 
-    # --- GİRDİ: motorun kendisi -------------------------------------------
-    # PASS-1 VARSAYIMI, Faz 13'te veri sayfasından yazılacak. Kaynağı eski
-    # yorumun kendi ifadesiydi: "NEMA17 5:1 -> 1.57 Nm, 8:1 -> 2.51 Nm",
-    # yani zımnen 0.314 Nm'lik bir motor.
+    # --- Input: the motor itself ------------------------------------------
+    # Pass 1 assumption, to be written from the datasheet in phase 13. The source was
+    # the old comment itself: "NEMA17 5:1 -> 1.57 Nm, 8:1 -> 2.51 Nm", that is
+    # implicitly a 0.314 Nm motor.
     motor_torque_nm: 0.314
-    # Güvenli adım hızı. NEMA17 200 adım/tur, ~10 tur/s.
+    # Safe step rate. NEMA17 200 steps/rev, ~10 rev/s.
     motor_max_rev_s: 10.0
 
-    # --- GİRDİ: eklem başına redüksiyon -----------------------------------
-    # Bugün hepsi 8:1 ve bu bir SEÇİM DEĞİL, eski tek-değerli ayarın birebir
-    # karşılığıdır: türetme bugünkü URDF'i BİREBİR üretmeli ki §3'ün bütün
-    # ölçümleri karşılaştırılabilir kalsın.
+    # --- Input: reduction per joint ---------------------------------------
+    # Today all are 8:1, and that is not a choice but the exact counterpart of the
+    # old single valued setting: the derivation has to reproduce today's URDF exactly
+    # so that all measurements of §3 stay comparable.
     #
-    # Eklem başına ayrışması Faz 12 adım 0c'nin işi ve tam olarak bu bloğun
-    # var olma sebebi: J2 en çok torku isteyen eklem, j5 ise neredeyse hiç.
-    # Tek oran yazmak, en zoruna göre alınan motoru beş kere satın almaktır.
+    # Splitting it per joint is the job of phase 12 step 0c and exactly why this
+    # block exists: J2 asks for the most torque, j5 for almost none. Writing one ratio
+    # means buying five times the motor sized for the hardest joint.
     #
-    # MEKANİK SINIR (kayıt): tek kademe kayışla ~6:1'in üstü zorlaşıyor —
-    # GT2'de 20 diş -> 120 diş zaten ⌀76 mm bir kasnak. 16:1 gibi oranlar
-    # İKİ KADEME ister. Ucuz planet redüktör seçenek DEĞİL: boşluğu 0.5-1.5°,
-    # PROJE.md §13'ün türettiği sınır ise 0.076°.
+    # Mechanical limit (record): above ~6:1 a single belt stage gets difficult; with
+    # GT2, 20 -> 120 teeth is already a ⌀76 mm pulley. Ratios like 16:1 need two
+    # stages. A cheap planetary gearbox is not an option: its backlash is 0.5-1.5°,
+    # while the limit derived in PROJE.md §13 is 0.076°.
     gear_ratio:
       j1: 8.0
       j2: 8.0
       j3: 8.0
       j4: 8.0
       j5: 8.0
-      j6: 8.0        # yalnız rpr bileğinde kullanılır
+      j6: 8.0        # used only in the rpr wrist
 
-    # --- GİRDİ: yuvarlama ve sınır ----------------------------------------
-    # Uzuv boylarındaki `yuvarlama_m` ile aynı gerekçe: türetilen sayı
-    # belgede 12 basamak durmasın. 0.314 x 8 = 2.512 -> 2.5 Nm.
+    # --- Input: rounding and limit ----------------------------------------
+    # Same reason as `rounding_m` for the link lengths: the derived number should not
+    # sit in a document with 12 digits. 0.314 x 8 = 2.512 -> 2.5 Nm.
     rounding_nm: 0.1
     rounding_rad_s: 0.1
 
-    # Türetilen hız tavanı bu sayıyla SINIRLANIR.
+    # The derived speed ceiling is limited by this number.
     #
-    # HIZ ÖLÇÜLEREK DÜZELTİLMİŞTİ (2026-09-05). İlk değer 2.0 rad/s idi ve
-    # BAĞLAYICI ÇIKTI: config/robot.yaml `hiz_pay_orani` (0.30) ile fiilen
-    # 0.6 rad/s oluyor, kol tarama pozlarına 15 s'lik zaman aşımı içinde
-    # yetişemiyordu (20-58 mm eksik kalıyordu). Torkun etkisi ölçüldü ve
-    # YOKTU: 2.5 / 6.0 / 20.0 Nm üçü de aynı sapmayı veriyor, yalnız hız
-    # değişince sapma 58 mm'den 2.5 mm'ye iniyor.
+    # The speed was corrected by measurement (2026-09-05). The first value was
+    # 2.0 rad/s and it turned out binding: with `velocity_margin_ratio` (0.30) of
+    # config/robot.yaml it becomes 0.6 rad/s, and the arm did not reach the scan
+    # poses within the 15 s timeout (20-58 mm short). The effect of torque was
+    # measured and there was none: 2.5 / 6.0 / 20.0 Nm all give the same error, and
+    # only changing the speed takes it from 58 mm to 2.5 mm.
     #
-    # BU SAYI ÖLÇÜLMEMİŞ BİR MARJDIR ve öyle işaretleniyor: motordan türetilen
-    # tavan 2*pi*10/8 = 7.85 rad/s, buradaki 6.0 onun %76'sı. Aradaki farkın
-    # neyi koruduğu hiç ölçülmedi. Kaldırılmadı — §14'ün (2026-09-06)
-    # `kuvvet_pay_orani` kararıyla aynı gerekçe: ölçülmemiş bir güvenlik
-    # marjını ölçmeden harcamak, simülasyonda kazanıp gerçekte kaybetmektir.
-    # Adım 0c'nin oran taraması bu marjı FİYATLANDIRACAK.
+    # This number is an unmeasured margin and marked as such: the ceiling derived
+    # from the motor is 2*pi*10/8 = 7.85 rad/s, and 6.0 here is 76% of it. What the
+    # difference protects was never measured. It was not removed, for the same reason
+    # as the `force_margin_ratio` decision in §14 (2026-09-06): spending an
+    # unmeasured safety margin without measuring it means winning in simulation and
+    # losing in reality. The ratio sweep of step 0c will put a price on this margin.
     #
-    # DİKKAT: yüksek redüksiyonda BAĞLAYICI OLAN BU DEĞİL motordur. 16:1'de
-    # türetilen tavan zaten 3.93 rad/s, yani 6.0 sınırı hiç devreye girmez.
+    # Note: at high reduction this is not what binds, the motor is. At 16:1 the
+    # derived ceiling is already 3.93 rad/s, so the 6.0 limit never applies.
     max_speed_limit_rad_s: 6.0
 
-    # --- ÇIKTI ------------------------------------------------------------
-    # Eklem başına hız ve kuvvet, kinematics/generate_urdf.py tarafından yukarıdaki
-    # girdilerden HESAPLANIR ve doğrudan URDF'e yazılır:
+    # --- Output -----------------------------------------------------------
+    # Speed and force per joint are computed by kinematics/generate_urdf.py from the
+    # inputs above and written straight into the URDF:
     #
-    #     kuvvet(j) = yuvarla(motor_tork_nm * reduksiyon[j])
-    #     hiz(j)    = min(yuvarla(2*pi * motor_azami_tur_s / reduksiyon[j]),
-    #                     azami_hiz_siniri_rad_s)
+    #     force(j) = round(motor_torque_nm * reduction[j])
+    #     speed(j) = min(round(2*pi * motor_max_rev_s / reduction[j]),
+    #                    max_velocity_limit_rad_s)
     #
-    # Sonuç bu dosyaya KOPYALANMIYOR — `kol.uzuvlar`dan farkı bilinçli:
-    # o türetme pahalı (geometri araması), bu ise üç çarpma. Kopyalanan sayı
-    # er geç ayrışır (config/robot.yaml'daki "aynı sayı iki yerde durmasın"
-    # notu). tests/test_urdf.py türetmeyi URDF'in kendisine karşı bağlıyor.
+    # The result is not copied into this file, deliberately unlike `arm.links`: that
+    # derivation is expensive (a geometry search), this one is three multiplications.
+    # A copied number diverges sooner or later (the "no number lives in two places"
+    # note in config/robot.yaml). tests/test_urdf.py binds the derivation to the URDF
+    # itself.
     #
-    # config/robot.yaml'daki hiz_pay_orani (0.30) ve kuvvet_pay_orani (0.80)
-    # bunları AYRICA daraltır; buradakiler URDF'in ham limitleridir.
+    # velocity_margin_ratio (0.30) and force_margin_ratio (0.80) in
+    # config/robot.yaml narrow these further; the values here are the raw URDF limits.
     #
-    # Torkun dayanağı ÖLÇÜLDÜ: URDF'ten PyBullet ile hesaplanan J2 yerçekimi
-    # torku, kol tam yatay öne uzanmışken 1.664 Nm. NEMA17 5:1 (1.57 Nm)
-    # YETMİYOR; 8:1 (2.51 Nm) 1.51 kat marj veriyor. Kamera braketi ve
-    # erişilebilir en kötü duruş hesaba katılınca 2.2534 Nm'ye çıkıyor ve
-    # marj 0.888'e — TAVANIN ÜSTÜNE — düşüyor (PROJE.md §5). Motorları §5'in
-    # kendi kuralına göre geriye almak bunu 1.086-1.582'ye çıkarıyor;
-    # bakınız motor_yerlesimi.
+    # The basis of the torque was measured: the J2 gravity torque computed from the
+    # URDF with PyBullet, arm stretched fully forward, is 1.664 Nm. NEMA17 5:1
+    # (1.57 Nm) is not enough; 8:1 (2.51 Nm) gives a 1.51x margin. With the camera
+    # bracket and the worst reachable posture it rises to 2.2534 Nm and the margin
+    # drops to 0.888, over the ceiling (PROJE.md §5). Moving the motors back as §5's
+    # own rule says raises it to 1.086-1.582; see motor_placement.
 
-    # MOTORUN DURDUĞU YER, SÜRDÜĞÜ EKLEMDEN AYRIDIR.
+    # Where a motor sits is separate from the joint it drives.
     #
-    # NEDEN EKLENDİ (2026-09-07, Faz 12 adım 0a): URDF her motoru kendi
-    # ekleminin merkezine nokta kütle olarak koyuyordu (govde.motor_kutlesi_kg
-    # açıklaması). PROJE.md §5 "Mekanik" ise bunun tersini şart koşuyor:
-    # "Motorlar mümkün olduğunca tabana yakın, KAYIŞ REDÜKSİYONLA sürülür."
-    # Yani model kendi şartnamesini ihlal ediyordu ve §5'in ölçtüğü 2.252 Nm,
-    # yapmayacağımızı yazdığımız bir montajın torkuydu.
+    # Why it was added (2026-09-07, phase 12 step 0a): the URDF put every motor as a
+    # point mass at the centre of its own joint (the note on body.motor_mass_kg).
+    # PROJE.md §5 "Mechanics" requires the opposite: "motors as close to the base as
+    # possible, driven through belt reduction". So the model violated its own
+    # specification, and the 2.252 Nm measured in §5 was the torque of an assembly we
+    # had written we would not build.
     #
-    # Kaldıraç x ağırlık (bu dosyadaki kütlelerle, kol yatay uzanmışken):
-    #     j3 motoru  0.28 kg @ 0.153 m  ->  0.420 Nm
-    #     j4 motoru  0.10 kg @ 0.306 m  ->  0.300 Nm
-    #     j5 motoru  0.10 kg @ 0.306 m  ->  0.300 Nm
-    # (j5 j4 ile AYNI yerdedir: j5'in eklem başlangıcı link_4'e göre sıfırdır.)
+    # Lever x weight (with the masses of this file, arm stretched horizontally):
+    #     j3 motor  0.28 kg @ 0.153 m  ->  0.420 Nm
+    #     j4 motor  0.10 kg @ 0.306 m  ->  0.300 Nm
+    #     j5 motor  0.10 kg @ 0.306 m  ->  0.300 Nm
+    # (j5 is at the same place as j4: the joint origin of j5 relative to link_4 is
+    # zero.)
     #
-    # BİÇİM: <sürülen eklem>: <motorun oturduğu eklemin çerçevesi>. Kütle,
-    # adı verilen eklemin SÜRDÜĞÜ uzvun başlangıcına konur — yani "j3: j2"
-    # demek "J3'ün motoru üst kolun omuz ucunda oturur, J3'ü kayışla sürer"
-    # demektir. Adı verilen eklem, sürülen eklemin kendisi ya da ondan ÖNCE
-    # gelen bir eklem olmak zorundadır; sonrası fiziksel olarak anlamsızdır
-    # (motor süreceği eklemin ötesinde duramaz) ve üretici bunu reddeder.
+    # Format: <driven joint>: <frame of the joint where the motor sits>. The mass goes
+    # to the origin of the link driven by the named joint, so "j3: j2" means "the J3
+    # motor sits at the shoulder end of the upper arm and drives J3 by belt". The
+    # named joint has to be the driven joint itself or one before it; anything after
+    # is physically meaningless (a motor cannot sit beyond the joint it drives) and
+    # the generator rejects it.
     #
-    # BUGÜNKÜ DEĞER KİMLİKTİR VE BU BİLİNÇLİDİR. Mekanizma önce ÖLÇÜM
-    # DEĞİŞTİRMEDEN eklendi: kimlik yerleşimi eski URDF'i birebir üretir
-    # (tests/test_urdf.py), yani §3'ün bütün sayıları karşılaştırılabilir
-    # kalır. Yerleşim seçimi app/measure_torque.py --motor-yerlesimi ile
-    # ÖLÇÜLDÜKTEN sonra değiştirilecek; bugün değiştirmek ölçümü değil
-    # varsayımı değiştirmek olurdu (§14, 2026-09-06 ile aynı gerekçe).
+    # Today's value is the identity, deliberately. The mechanism was first added
+    # without changing measurements: the identity placement reproduces the old URDF
+    # exactly (tests/test_urdf.py), so all numbers of §3 stay comparable. The
+    # placement will be changed after it has been measured with
+    # app/measure_torque.py --motor-placement; changing it today would change the
+    # assumption, not the measurement (same reason as §14, 2026-09-06).
     #
-    # KAYIŞLA UZAKTAN SÜRMENİN BEDELİ VAR ve peşinen kayda geçiyor: J3'ü J2
-    # çerçevesinden sürmek iki ekseni EŞLER (paralelkenar etkisi — J2 dönünce
-    # J3 de döner). Ya avara kasnakla mekanik olarak sıfırlanır ya da eklem
-    # eşlemesinde doğrusal bir terimle karşılanır. Terim doğrusal olduğu için
-    # kapalı form IK bundan etkilenmez (kinematics/analytic.py).
+    # Driving from a distance by belt has a cost, recorded in advance: driving J3 from
+    # the J2 frame couples the two axes (parallelogram effect: turning J2 turns J3
+    # too). It is either cancelled mechanically with an idler pulley or covered by a
+    # linear term in the joint mapping. Because the term is linear, closed form IK is
+    # not affected (kinematics/analytic.py).
     motor_placement:
       j1: j1
       j2: j2
       j3: j3
       j4: j4
       j5: j5
-      j6: j6        # yalnız rpr bileğinde kullanılır
+      j6: j6        # used only in the rpr wrist
 
   joint_margin:
-    # Ölçülen çalışma aralığının üstüne konan pay. Limit, ölçülen aralığın
-    # tam sınırına konmaz: IK ara noktalarda bir tık dışarı taşabilir.
+    # Margin put on top of the measured working range. A limit is not placed exactly
+    # on the measured range: IK may step slightly outside it at way points.
     angle_margin_rad: 0.35
-    # J5 için ayrı: tarama pozlarının yaw çeşitliliği buradan gelir ve
-    # bugünkü küme J5'ten 130.2 derece istiyor (cell.yaml'dan hesaplandı).
-    j5_min_rad: 2.618        # 150 derece
+    # Separate for J5: the yaw variety of the scan poses comes from here, and today's
+    # set asks 130.2 degrees of J5 (computed from cell.yaml).
+    j5_min_rad: 2.618        # 150 degrees
 
-# --- BURADAN AŞAĞISI TÜRETİLMİŞTİR (app/derive_design.py) --------------------
+# --- Everything below is derived (app/derive_design.py) ----------------------
 arm:
   name: small_arm_v1
 
-  # pr  -> J4 pitch + J5 roll            = 5 eksen  (BUGÜN İNŞA EDİLEN)
-  # rpr -> J4 roll + J5 pitch + J6 roll  = 6 eksen  (küresel bilek, ileride)
+  # pr  -> J4 pitch + J5 roll            = 5 axes  (what is being built today)
+  # rpr -> J4 roll + J5 pitch + J6 roll  = 6 axes  (spherical wrist, later)
   #
-  # 6 eksene geçiş bir FLANŞ EKLENTİSİ DEĞİL, bilek modülü değişimidir:
-  # flanşa fazladan bir pitch eklemek küresel bilek vermez ve kapalı form
-  # IK'i kaybettirir. Bedeli açık: tool0'ın yeri değişir, §3 ölçümleri
-  # yeniden koşulur — ama alet dosyaları ve kodun tek satırı değişmez.
+  # Going to 6 axes is not a flange add on but a change of wrist module: adding one
+  # more pitch to the flange does not give a spherical wrist and loses closed form
+  # IK. The cost is plain: tool0 moves and the measurements of §3 are rerun, but
+  # the tool files and not one line of code change.
   wrist: pr
 
-  # ÖLÇÜLDÜ/TÜRETİLDİ, seçilmedi (app/derive_design.py, 2026-09-05).
-  # Türetme zinciri: delik örüntüsü + yerleşim toleransı -> zarf -> kamera
-  # bakış mesafesi (0.244 m) -> TCP nokta bulutu -> taban yerleşimi taraması
-  # -> iki uzuv boyu -> uzuvlara bölme.
+  # Measured/derived, not picked (app/derive_design.py, 2026-09-05).
+  # Derivation chain: hole pattern + placement tolerance -> envelope -> camera
+  # viewing distance (0.244 m) -> TCP point cloud -> base placement sweep -> two
+  # link lengths -> split into links.
   #
-  # KARŞILAŞTIRMA (aynı araç, aynı kurallar):
-  #   tam boy plaka (240x160), bugünkü hücre yerleşimi   0.988 m
-  #   tam boy plaka (240x160), türetilmiş yerleşim       0.614 m
-  #   küçük plaka  (120x80),  türetilmiş yerleşim        0.376 m   <- bu kol
-  # Yani eski 0.93-0.99 m rakamının 1.6 katı görevden değil, robotun zeminde
-  # durup masaya uzanmasından geliyordu.
+  # Comparison (same tool, same rules):
+  #   full size plate (240x160), today's cell layout    0.988 m
+  #   full size plate (240x160), derived layout         0.614 m
+  #   small plate     (120x80),  derived layout         0.376 m   <- this arm
+  # So a factor of 1.6 in the old 0.93-0.99 m figure came not from the task but
+  # from the robot standing on the floor and reaching onto the table.
   #
-  # 0.376, kararlaştırılmış 0.34 m hedefinin %11 üstündedir. Fark tek bir
-  # düzeltmeden geliyor ve gerçektir: iki uzuvlu bölümün ulaşması gereken yer
-  # TCP değil BİLEK noktasıdır, alet dik aşağı bakarken bilek TCP'nin 70 mm
-  # üstündedir. İlk model bunu atlamış, 0.338 m demişti; aracın kendi
-  # tutarlılık kontrolü iki noktanın çözülemediğini söyleyince bulundu.
+  # 0.376 is 11% above the agreed 0.34 m target. The difference comes from a single
+  # correction and is real: what the two link section has to reach is not the TCP
+  # but the wrist point, and with the tool pointing straight down the wrist is 70 mm
+  # above the TCP. The first model skipped this and said 0.338 m; it was found when
+  # the tool's own consistency check reported two points as unsolvable.
   links:
-    pedestal_m: 0.150      # taban yüzeyi -> J2 ekseni
+    pedestal_m: 0.150      # base surface -> J2 axis
     upper_arm_m: 0.153    # J2 -> J3
     forearm_m: 0.153     # J3 -> J4
-    wrist_m: 0.070      # J4 -> tool0 yüzü
+    wrist_m: 0.070      # J4 -> tool0 face
 
-  # Limitler ÖLÇÜLEN çalışma aralığının üstüne pay konarak yazıldı; tersi,
-  # sonradan ölçüme uydurulacak bir sayı uydurmak olurdu.
+  # Limits were written by adding margin to the measured working range; the other
+  # way round would be inventing a number to be fitted to the measurement later.
   #
-  # BURADAKİ SAYILAR FİİLEN KULLANILABİLEN AÇILAR DEĞİLDİR. config/robot.yaml
-  # `limitler.konum_pay_orani` (0.98) bunları sıfıra doğru daraltır; türetme
-  # o payı geri alarak yazar (böler). Ölçülmüş gerekçe: `tarama_yan` pozu
-  # j4'ten 105.1 derece istiyor, pay hesaba katılmadan yazılan 105.5 derecelik
-  # limit 0.98 ile 103.4'e inip pozu çözümsüz bırakıyordu.
-  # Ölçülen ham aralıklar (pay öncesi):
+  # The numbers here are not the angles actually usable. `limits.position_margin_ratio`
+  # (0.98) of config/robot.yaml narrows them towards zero; the derivation writes
+  # them with that margin taken back (divided out). Measured reason: the `scan_side`
+  # pose asks 105.1 degrees of j4, and a 105.5 degree limit written without the
+  # margin came down to 103.4 with 0.98 and left the pose unsolvable.
+  # Measured raw ranges (before margin):
   #   j1 +-35.4  j2 -13.1..+81.4  j3 +50.9..+136.5  j4 -29.1..+85.5  j5 0.0
-  # (PASS-2: kamera braketi 50 -> 70 mm olcuLdukten sonra. Erisim degismedi,
-  #  yalnizca j2 ve j4 birkac derece genisledi — tasarim degisikligie karsi kararli.)
+  # (Pass 2: after the camera bracket was measured at 50 -> 70 mm. The reach did not
+  #  change, only j2 and j4 widened by a few degrees: stable against design changes.)
   #
-  # j5'in ölçülen aralığı SIFIRDIR ve bu doğrudur: iniş hedeflerinde alet
-  # yaw'ı kolun uzanma yönüyle hizalanır (skills/motion.py) ve flanştaki
-  # sabit Rz(pi) sayesinde bu tam olarak j5=0'a düşer. Aralığı belirleyen
-  # tarama pozlarının yaw çeşitliliğidir; bugünkü küme j5'ten 130.2 derece
-  # istiyor, tasarim.eklem_payi.j5_asgari_rad 150 derece veriyor.
-  # KOL eklemleri — her iki bilek tipinde ortaktır.
+  # The measured range of j5 is zero and that is correct: at descent targets the
+  # tool yaw is aligned with the direction the arm reaches (skills/motion.py), and
+  # thanks to the fixed Rz(pi) in the flange this lands exactly on j5=0. What sets
+  # the range is the yaw variety of the scan poses; today's set asks 130.2 degrees
+  # of j5 and design.joint_margin.j5_min_rad gives 150 degrees.
+  # Arm joints, common to both wrist types.
   joints:
     - {name: j1, axis: [0, 0, 1], lower_limit_rad: -0.9880, upper_limit_rad:  0.9880}
     - {name: j2, axis: [0, 1, 0], lower_limit_rad: -0.5892, upper_limit_rad:  1.8055}
     - {name: j3, axis: [0, 1, 0], lower_limit_rad:  0.5516, upper_limit_rad:  2.7887}
 
-  # BİLEK MODÜLÜ. Ayrı durmasının sebebi eksenlerin değişmesi: pr'de j4 bir
-  # PITCH eksenidir, rpr'de bir ROLL eksenidir. Yani 6 eksene geçiş flanşa
-  # eklenen bir eksen değil, bileğin komple değişmesidir — tek liste ikisini
-  # birden taşıyamaz. Bu, modülerliğin dürüst sınırının ayar dosyasındaki
-  # karşılığıdır (kol.bilek notuna bakınız).
+  # Wrist module. It is separate because the axes change: in pr j4 is a pitch axis,
+  # in rpr it is a roll axis. So going to 6 axes is not one axis added to the flange
+  # but a complete change of wrist, and one list cannot hold both. This is the
+  # honest limit of modularity as it appears in the settings file (see the note on
+  # arm.wrist).
   #
-  # rpr limitleri ÖLÇÜLMEMİŞTİR ve öyle işaretlidir: 6 eksenli bilek bugün
-  # inşa edilmiyor, ölçüm de koşulmuyor. Üreticinin o dalı ürettiği test
-  # ediliyor, sayıların doğruluğu değil. Gerçekten kurulacağı gün
-  # app/derive_design.py rpr için yeniden koşulur.
+  # The rpr limits are not measured and are marked so: the 6 axis wrist is not being
+  # built today and no measurement is run. What is tested is that the generator
+  # produces that branch, not that the numbers are right. The day it is really
+  # built, app/derive_design.py is run again for rpr.
   wrist_joints:
     pr:
       - {name: j4, axis: [0, 1, 0], lower_limit_rad: -0.5175, upper_limit_rad:  1.8796}
@@ -376,7 +380,7 @@ arm:
       - {name: j5, axis: [0, 1, 0], lower_limit_rad: -2.0944, upper_limit_rad:  2.0944}
       - {name: j6, axis: [0, 0, 1], lower_limit_rad: -2.6180, upper_limit_rad:  2.6180}
 
-  # Kolun bilinen bir başlangıç duruşu. j2+j3+j4 = pi, yani alet dik aşağı;
-  # kol çalışma hacminin ortasına bakar. Ters kinematik daima kolun o anki
-  # duruşundan tohumlanır, bu yüzden başlangıcın makul olması gerekir.
+  # A known home posture of the arm. j2+j3+j4 = pi, so the tool points straight
+  # down and the arm faces the middle of the working volume. Inverse kinematics is
+  # always seeded from the current posture, so home has to be sensible.
   start_joint_angles_rad: [0.0, 0.6981, 1.3963, 1.0472, 0.0]

@@ -1,7 +1,7 @@
-# Faz 1 bağımlılıkları. Sürümler sabitlenmiştir (PROJE.md §6).
-# macOS'ta pybullet hazır wheel bulunmadığı için kaynaktan derlenir; gömülü
-# eski zlib modern SDK ile çakıştığından derleme şu ortam değişkenleriyle
-# yapılır:
+# Dependencies of phase 1. Versions are pinned (PROJE.md §6).
+# On macOS there is no ready pybullet wheel, so it is built from source; the
+# embedded old zlib clashes with the modern SDK, so the build is done with these
+# environment variables:
 #   CFLAGS="-Dfdopen=fdopen" CXXFLAGS="-Dfdopen=fdopen" pip install -r requirements.txt
 pybullet==3.2.7
 numpy==2.0.2
@@ -9,20 +9,21 @@ opencv-python==5.0.0.93
 PyYAML==6.0.3
 pytest==8.4.2
 
-# Lint (Faz 18 PR 6g). Kural seti ve line-length gerekçesi pyproject.toml'da;
-# 100 uydurulmadı, gövdenin kendi %99.5'i (92 karakter) ölçülerek seçildi.
+# Lint (phase 18 PR 6g). The rule set and the line-length reasoning are in
+# pyproject.toml; 100 was not invented, it was chosen by measuring the body's own
+# 99.5% (92 characters).
 ruff==0.14.0
 
-# Operatör arayüzü (Faz 17, PROJE.md §14 2026-09-09). Qt yalnız ui/
-# altında kullanılır; yetenek ve görüntü katmanları onu tanımaz.
+# Operator interface (phase 17, PROJE.md §14 2026-09-09). Qt is used only under
+# ui/; the skill and vision layers do not know it.
 #
-# "PySide6" DEĞİL "PySide6-Essentials" ve fark ölçüldü:
-#   PySide6-Essentials   106 MB indirme (QtCore/QtGui/QtWidgets — kullandığımız her şey)
-#   PySide6              üstüne pyside6-addons, TEK BAŞINA 450+ MB
-# Addons'ın getirdiği şeyler QtWebEngine (gömülü Chromium), Qt3D, Charts,
-# Multimedia. Hücre bilgisayarında hiçbiri koşmayacak; indirmesi CI'da her
-# koşuda ödenen bir bedel ve her biri gereksiz saldırı yüzeyi.
+# "PySide6-Essentials", not "PySide6", and the difference was measured:
+#   PySide6-Essentials   106 MB download (QtCore/QtGui/QtWidgets, everything we use)
+#   PySide6              on top of it pyside6-addons, 450+ MB on its own
+# What addons brings is QtWebEngine (embedded Chromium), Qt3D, Charts, Multimedia.
+# None of them will run on the cell computer; downloading them is a price paid on
+# every CI run and each one is needless attack surface.
 #
-# Python 3.9.6 ile kurulduğu ve QT_QPA_PLATFORM=offscreen altında
-# QApplication açtığı DOĞRULANDI (sürüm sabitlenmeden önce, §6).
+# That it installs with Python 3.9.6 and opens a QApplication under
+# QT_QPA_PLATFORM=offscreen was verified (before the version was pinned, §6).
 PySide6-Essentials==6.10.3

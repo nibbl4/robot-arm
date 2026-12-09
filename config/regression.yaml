@@ -1,98 +1,99 @@
-# REGRESYON SINIRLARI — testlerin karşılaştırdığı eşikler.
+# Regression limits: the thresholds the tests compare against.
 #
-# NE DEĞİLDİR: bunlar bir KALİTE hedefi değildir. §3'ün hedefleri ayrı yerde
-# durur (`vision.yaml` → `olcum.hedef_*`). Buradaki sayıların tek görevi
-# BOZULMAYI YAKALAMAKTIR: doğruluğu düşüren bir değişiklik bugün hiçbir yerde
-# görünmeden geçebiliyordu.
+# These are not quality targets. The targets of §3 live elsewhere
+# (`vision.yaml` → `measurement.target_*`). The only job of the numbers here is
+# to catch degradation: until now a change that lowered accuracy could pass
+# without showing up anywhere.
 #
-# NEDEN AYRI DOSYA: 2026-09-21'e kadar bu eşikler test kodunda sabitti
-# (`tests/test_detector.py` `_ORTALAMA_ESIK_MM = 0.30` gibi). docs/CODING_RULES.md
-# "kodda sabit sayı olmaz" diyor ve kural test tarafında uygulanmamıştı.
-# Kalıp zaten vardı: çevrim süresi sınırı `scenarios/hole_tour.yaml`'da
-# duruyor.
+# Why a separate file: until 2026-09-21 these thresholds were constants in test
+# code (for example `_MEAN_THRESHOLD_MM = 0.30` in `tests/test_detector.py`).
+# docs/CODING_RULES.md says no numeric constants in code, and the rule had not
+# been applied on the test side. The pattern already existed: the cycle time
+# limit lives in `scenarios/hole_tour.yaml`.
 #
-# ÖLÇÜLEN BOŞLUK (2026-09-21, bu dosya yazılmadan önce):
-#   ham tespit ortalaması   ölçülen 0.047 mm  ·  eşik 0.30 mm  ·  pay 6.4x
-#   ham tespit en kötüsü    ölçülen 0.210 mm  ·  eşik 1.00 mm  ·  pay 4.8x
-#   oturtma artığı          ölçülen 0.020 mm  ·  MUTLAK EŞİK YOKTU
-# Yani dedektörün doğruluğu 5-6 kat bozulabilir ve CI yeşil kalırdı.
+# Measured gap (2026-09-21, before this file was written):
+#   raw detection mean    measured 0.047 mm  ·  threshold 0.30 mm  ·  margin 6.4x
+#   raw detection worst   measured 0.210 mm  ·  threshold 1.00 mm  ·  margin 4.8x
+#   fit residual          measured 0.020 mm  ·  there was no absolute threshold
+# So detector accuracy could degrade 5 to 6 times and CI would stay green.
 #
-# BİR TEST BU SINIRLARA TAKILDIĞINDA SORULACAK SORU "sınırı yükseltelim mi"
-# DEĞİLDİR: ne bozuldu ve neden. Sınır ancak ölçüm günlüğüyle birlikte,
-# §3'e yeni satır eklenerek değişir.
+# When a test hits one of these limits the question is not "shall we raise the
+# limit" but what broke and why. A limit changes only together with the
+# measurement log, with a new line added to §3.
 
 detector:
-  # BELİRLENİMCİLİK ÖLÇÜLDÜ (2026-09-21), varsayılmadı — sıkı sınır koymanın
-  # ön koşulu buydu:
-  #   aynı yerleşim, 5 tekrar    fark 3.97e-11 m (4e-8 mm, float gürültüsü)
-  #   ayrı SÜREÇ, aynı dizi      17 anlamlı basamağın tamamı AYNI
-  #   iki ayrı koşu, 3 yerleşim  altı ondalık basamağa kadar aynı
-  # Yerleşim üreteci ayardan tohumlanıyor (`sim/scene.py`, `random.Random`),
-  # dolayısıyla dizi de tekrarlanabilir.
+  # Determinism was measured (2026-09-21), not assumed; it was the precondition
+  # for setting tight limits:
+  #   same placement, 5 repeats        difference 3.97e-11 m (4e-8 mm, float noise)
+  #   separate process, same sequence  all 17 significant digits identical
+  #   two separate runs, 3 placements  identical to six decimal places
+  # The placement generator is seeded from the settings (`sim/scene.py`,
+  # `random.Random`), so the sequence is repeatable too.
   #
-  # ÖLÇÜLMEYEN TEK ŞEY: macOS (TinyRenderer) ile Linux CI arasındaki fark.
-  # Yerelde ölçülemez. Sınırlar bu yüzden ~1.6 kat payla kondu; CI ilk
-  # koşuda farkı söyleyecek ve fark çıkarsa §3'e YAZILACAK, gizlenmeyecek.
+  # The one thing not measured: the difference between macOS (TinyRenderer) and
+  # Linux CI. It cannot be measured locally. The limits therefore carry a margin
+  # of about 1.6x; CI will report the difference on its first run, and if there is
+  # one it gets written into §3, not hidden.
 
   fixed_placement:
-    # `tests/test_detector.py` parça tarifinin gezinme zarfından üç
-    # belirlenimci yerleşim türetiyor (merkez / yakın köşe / uzak köşe).
-    # Ölçülenler (2026-09-21, küçük makine):
+    # `tests/test_detector.py` derives three deterministic placements from the
+    # wander envelope of the part recipe (centre / near corner / far corner).
+    # Measured (2026-09-21, small machine):
     #
-    #   merkez       ortalama 0.0332  en kötü 0.0423  artık 0.0330
-    #   yakın köşe   ortalama 0.0583  en kötü 0.1356  artık 0.0674
-    #   uzak köşe    ortalama 0.0647  en kötü 0.1772  artık 0.0779
+    #   centre        mean 0.0332  worst 0.0423  residual 0.0330
+    #   near corner   mean 0.0583  worst 0.1356  residual 0.0674
+    #   far corner    mean 0.0647  worst 0.1772  residual 0.0779
     #
-    # Sapmanın merkezden köşeye doğru BÜYÜMESİ tesadüf değil: bütün alan
-    # eşikleri `projeksiyon.piksel_basina_metre`'nin tek skalerine yaslanıyor
-    # ve o skaler "düzlem kameraya dik" varsayıyor (o fonksiyonun kendi
-    # docstring'i "eğik bakışta kenarlara doğru sapar" diyor). Burası o
-    # varsayımın bedelinin ilk kez sayıyla göründüğü yer.
-    max_mean_error_mm: 0.10   # ölçülen en kötü 0.0647 · pay 1.55x
-    max_worst_error_mm: 0.28    # ölçülen en kötü 0.1772 · pay 1.58x
+    # The error growing from centre to corner is no coincidence: all area thresholds
+    # rest on the single scalar of `projection.metres_per_pixel`, which assumes the
+    # plane is perpendicular to the camera (that function's own docstring says it
+    # drifts towards the edges under an oblique view). This is where the price of
+    # that assumption first showed up as a number.
+    max_mean_error_mm: 0.10   # worst measured 0.0647 · margin 1.55x
+    max_worst_error_mm: 0.28    # worst measured 0.1772 · margin 1.58x
 
-    # Oturtma artığının MUTLAK sınırı. Bugüne kadar yalnız göreli bir test
-    # vardı ("oturtulmuş < ham") ve o, kimlik kaybını YAKALAMAZ: yaw önceli
-    # kaldırıldığında ham tespit bit düzeyinde aynı kalmış, oturtulmuş sapma
-    # 0.0196 mm'den 37.58 mm'ye çıkmıştı. Göreli test bunu görmezdi.
-    max_residual_rms_mm: 0.13        # ölçülen en kötü 0.0779 · pay 1.67x
+    # Absolute limit of the fit residual. Until now there was only a relative test
+    # ("fitted < raw"), and that does not catch a loss of identity: with the yaw
+    # prior removed, raw detection stayed identical bit for bit while the fitted
+    # error went from 0.0196 mm to 37.58 mm. The relative test would not have seen it.
+    max_residual_rms_mm: 0.13        # worst measured 0.0779 · margin 1.67x
 
-  # Parlaklık gradyanı altında sapma. §3'teki dayanıklılık tablosunun
-  # SESSİZ satırı buydu: gradyan 0.4'te delik SAYISI doğru kalıyor ama
-  # konumlar 2.48 mm kayıyordu — bütçenin %83'ü, ve sayıya bakan operatör
-  # hiçbir şeyin bozulmadığını sanıyordu.
+  # Error under a brightness gradient. This was the silent row of the robustness
+  # table in §3: at gradient 0.4 the hole count stayed correct but the positions
+  # shifted by 2.48 mm, 83% of the budget, and an operator looking at the count
+  # thought nothing was broken.
   #
-  # 2026-09-22'de yüzey parlaklığı uzamsal alana çevrilince 2.480 -> 0.121 mm
-  # oldu ve kopma noktası 0.4'ten 0.7'ye çıktı. Sınır ikisinin ARASINDA
-  # seçildi: eski kod bu testi geçemez, yenisi 4 kat marjla geçer.
+  # On 2026-09-22 surface brightness became a spatial field: 2.480 -> 0.121 mm and
+  # the breaking point moved from 0.4 to 0.7. The limit was chosen between the two:
+  # the old code cannot pass this test, the new one passes with a 4x margin.
   #
-  # Sentetik karede sınanAMAZ ve denendi: elle çizilen plakada geçiş tek
-  # piksellik olduğu için eski kod da aynı sapmayı veriyor. Bu yüzden test
-  # render'lı (`tests/test_detector.py`).
+  # It cannot be tested on a synthetic frame, and that was tried: on a hand drawn
+  # plate the transition is a single pixel, so the old code gives the same error.
+  # That is why the test renders (`tests/test_detector.py`).
   gradient:
     severity: 0.4
     max_worst_error_mm: 0.50
 
   random_placement:
-    # Ardışık rastgele yerleşimler (tohumlu dizi). Sabit yerleşimden daha
-    # gevşek, çünkü zarfın her yerini deniyor ve kuyruk buradan geliyor:
-    # §3'ün 100 turluk / 600 delikli koşusunda en kötü 0.210 mm ölçüldü.
-    max_worst_error_mm: 0.35    # ölçülen en kötü 0.210 · pay 1.67x
+    # Consecutive random placements (seeded sequence). Looser than the fixed
+    # placements because it tries the whole envelope and the tail comes from there:
+    # the worst in the 100 round / 600 hole run of §3 was 0.210 mm.
+    max_worst_error_mm: 0.35    # worst measured 0.210 · margin 1.67x
 
 scenario:
-  # Uç indiğinde sapma — §3'ün BİRİNCİL ölçütü. 2026-09-05'te 60 dokunuşta
-  # 0.366 ortalama / 0.506 en kötü ölçüldü. Sınır test kodunda 1.0 idi;
-  # sayı değişmedi, yalnız yeri değişti.
+  # Error when the tip is down, the primary criterion of §3. On 2026-09-05, 60
+  # touches measured 0.366 mean / 0.506 worst. The limit in the test code was 1.0;
+  # the number did not change, only its place.
   #
-  # Bu sınır dedektörünkiler kadar daraltılMADI ve sebebi ölçülmüş: uç
-  # sapmasını artık KOL domine ediyor (görüntü bileşeni 0.021 mm, kol
-  # bileşeni 0.359 mm — §3). Kol bileşeni servo takip hatasıdır ve
-  # dedektöre yapılan hiçbir düzeltme onu kıpırdatmaz.
+  # This limit was not tightened like the detector ones, for a measured reason:
+  # tip error is now dominated by the arm (vision component 0.021 mm, arm
+  # component 0.359 mm, §3). The arm component is servo tracking error, and no fix
+  # to the detector moves it.
   max_tip_error_mm: 1.00
 
 teaching:
-  # Öğretilen delik konumlarının GERÇEĞE karşı sapması (uçtan uca öğretme
-  # koşusu). Ölçülen 0.070 ortalama / 0.185 en kötü. Sayılar test kodundan
-  # taşındı, değiştirilmedi.
+  # Error of the taught hole positions against ground truth (end to end teaching
+  # run). Measured 0.070 mean / 0.185 worst. The numbers were moved from test code
+  # and not changed.
   max_mean_error_mm: 0.30
   max_worst_error_mm: 0.60

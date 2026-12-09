@@ -1,517 +1,525 @@
-# Görüntü işleme ayarları (PROJE.md §4).
+# Image processing settings (PROJE.md §4).
 #
-# Buradaki değerler ALGILAMA ayarlarıdır. Parçanın fiziksel ölçüleri
-# (delik çapı, derinliği, plaka boyutu) config/parts/*.yaml içindedir ve
-# burada tekrarlanmaz.
+# The values here are perception settings. The physical dimensions of the part
+# (hole diameter, depth, plate size) are in config/parts/*.yaml and are not
+# repeated here.
 #
-# TEMEL KURAL: piksel cinsinden hiçbir eşik yazılmaz. Dedektör beklenen
-# büyüklükleri fiziksel ölçüden ve projeksiyon ölçeğinden türetir
-# (vision/projection.py: piksel_basina_metre). Kamera yükseldiğinde ya da
-# delik çapı değiştiğinde burada tek bir sayı elle güncellenmez.
+# Basic rule: no threshold is written in pixels. The detector derives expected
+# sizes from physical dimensions and the projection scale
+# (vision/projection.py: metres_per_pixel). When the camera is raised or the hole
+# diameter changes, not one number here is updated by hand.
 
 detector:
   kind: plate_opencv
 
   plate:
-    # Plaka konturu YALNIZCA "nerede delik arayayım" maskesi olarak kullanılır.
-    # Delik konumları buradan türetilmez: plaka 6 mm kalın olduğu için eğik
-    # bakışta yan duvarı da siluete giriyor ve kontur uzak kenarda ~2.5 mm
-    # dışarı kayıyor (hesaplandı). O yanlılığın deliklere bulaşmaması için
-    # her delik bağımsız olarak dünyaya taşınır.
+    # The plate contour is used only as a "where do I look for holes" mask. Hole
+    # positions are not derived from it: the plate is 6 mm thick, so under an oblique
+    # view its side wall enters the silhouette and the contour shifts about 2.5 mm
+    # outwards on the far edge (computed). To keep that bias out of the holes, every
+    # hole is carried to world coordinates on its own.
     #
-    # Eşik: plaka masadan açık, Otsu iki kümeyi ayırır. Bugün tek geçerli
-    # değer budur ve dedektör bunu DOĞRULAR: başka bir şey yazılırsa
-    # DedektorHatasi verir, sessizce Otsu'ya düşmez.
+    # Threshold: the plate is lighter than the table and Otsu separates the two
+    # clusters. This is the only valid value today and the detector checks it: any
+    # other value raises DetectorError instead of silently falling back to Otsu.
     thresholding: otsu
-    # Bulunan konturun alanı, beklenen plaka alanının bu oranları arasında
-    # olmalı. Beklenen alan parça ölçüsünden ve ölçekten hesaplanır.
+    # The area of the found contour has to be between these ratios of the expected
+    # plate area. The expected area is computed from part dimensions and scale.
     min_area_ratio: 0.35
     max_area_ratio: 2.5
-    # Maske, delikler kenara denk gelirse kırpılmasın diye bu kadar genişletilir.
-    # Delik çapının katı olarak verilir; piksele dedektör çevirir.
+    # The mask is widened by this much so that holes falling on the edge are not cut.
+    # Given as a multiple of the hole diameter; the detector converts it to pixels.
     mask_margin_hole_diameters: 1.5
-    # Plaka bulunamazsa tüm görüntüde delik aranır. Kapanma ya da kenardan
-    # taşma durumunda tespiti tamamen kaybetmemek için.
+    # If the plate is not found, holes are searched in the whole image, so that
+    # detection is not lost entirely under occlusion or when it leaves the frame.
     search_whole_image_if_missing: true
 
   hole:
-    # Işının kesileceği düzlem:
-    #   agiz -> üst yüzey
-    #   dip  -> üst yüzey eksi delik derinliği
+    # The plane the ray is intersected with:
+    #   mouth  -> top surface
+    #   bottom -> top surface minus hole depth
     #
-    # 'agiz' varsayılandır ve ÖLÇÜLEREK seçildi: 90 tespit üzerinde agiz
-    # ortalama 0.78 / en kötü 1.01 mm, dip ise 1.07 / 2.39 mm veriyor.
+    # 'mouth' is the default and was chosen by measurement: over 90 detections mouth
+    # gives 0.78 mm mean / 1.01 mm worst, bottom 1.07 / 2.39 mm.
     #
-    # Planlarken deliğin gömülü olduğu, dolayısıyla görünen koyu lekenin
-    # deliğin DİBİ olduğu ve eğik bakışta kayacağı varsayılmıştı. Sahne
-    # (sim/scene.py) aslında üst yüzü plaka yüzeyiyle hizalı bir koyu disk
-    # çiziyor; ortada kayacak bir derinlik yok, o yüzden düzeltme uygulamak
-    # hatayı azaltmıyor, artırıyor.
+    # When planning it was assumed that the hole is sunk, so the visible dark blob is
+    # the bottom of the hole and shifts under an oblique view. The scene
+    # (sim/scene.py) actually draws a dark disc whose top face is flush with the plate
+    # surface; there is no depth to shift, so applying the correction raises the error
+    # instead of lowering it.
     #
-    # 'dip' seçeneği duruyor çünkü GERÇEK kör delikte leke gerçekten diptedir
-    # ve o zaman doğru seçim odur. Geçişte yalnız bu satır değişir.
+    # The 'bottom' option stays because in a real blind hole the blob really is at the
+    # bottom, and then it is the right choice. Switching changes only this line.
     projection_plane: mouth
 
-    # Eleme ölçütleri. Beklenen alan, delik çapından ve ölçekten hesaplanır.
+    # Rejection criteria. The expected area is computed from hole diameter and scale.
     min_area_ratio: 0.30
     max_area_ratio: 3.0
 
-    # Solidity = alan / dışbükey zarf alanı. Hem merdiven basamaklarına hem
-    # perspektife dayanıklıdır; birincil şekil ölçütü budur.
+    # Solidity = area / convex hull area. Robust against both stair steps and
+    # perspective; this is the primary shape criterion.
     min_solidity: 0.85
 
-    # Yüzey parlaklığı TEK SAYI DEĞİL, uzamsal bir alan olarak ölçülür ve
-    # bu pencere o alanın çözünürlüğüdür: görüntü bu kenarlı bloklara
-    # bölünür, her blokta maske içindeki piksellerin 75. persentili alınır.
+    # Surface brightness is measured not as a single number but as a spatial field,
+    # and this window is the resolution of that field: the image is split into blocks
+    # of this edge length, and in each block the 75th percentile of the pixels inside
+    # the mask is taken.
     #
-    # NEDEN (ölçüldü 2026-09-09, §3 dayanıklılık tablosu): tek bir 75.
-    # persentil, bir ucu diğerinden koyu olan plakayı tarif edemez. Gradyan
-    # 0.4'te delik SAYISI doğru kalıyor ama konumlar 2.48 mm kayıyordu —
-    # bütçenin %83'ü, ve sayıya bakan operatör hiçbir şeyin bozulmadığını
-    # sanıyordu. Bu bozunuma özel bir yama değil: "plaka her yerde aynı
-    # parlaklıkta" varsayımı gerçek hücrede de yanlıştır.
+    # Why (measured 2026-09-09, robustness table of §3): a single 75th percentile
+    # cannot describe a plate darker at one end than the other. At gradient 0.4 the
+    # hole count stayed correct but positions shifted by 2.48 mm, 83% of the budget,
+    # and an operator looking at the count thought nothing was broken. This is not a
+    # patch for one degradation: the assumption "the plate is equally bright
+    # everywhere" is wrong in a real cell too.
     #
-    # PİKSEL DEĞİL, DELİK ÇAPININ KATI — docs/CODING_RULES.md piksel cinsinden eşik
-    # yasaklıyor ve haklı: ölçek değişince (küçük makineye geçildiğinde
-    # 0.78 -> 0.54 mm/piksel) piksel sayısı anlamını kaybeder, fiziksel ölçü
-    # kaybetmez. `maske_payi_delik_capi_kati` ile aynı kalıp.
+    # A multiple of the hole diameter, not pixels: docs/CODING_RULES.md forbids pixel
+    # thresholds, and rightly: when the scale changes (0.78 -> 0.54 mm/pixel on the
+    # move to the small machine) a pixel count loses its meaning, a physical size does
+    # not. Same pattern as `mask_margin_hole_diameters`.
     #
-    # 4.0 SÜPÜRÜLEREK seçildi (§3 tablosu): kat 2.0 -> gradyan kopması 0.4,
-    # 3.0 -> 0.4, **4.0 -> 0.7**, 6.0 -> 0.5. Altta yatan denge şu —
-    # pencere delik çapının birkaç katı olduğunda bir blokun
-    # ancak ~beşte birini delik kaplayabiliyor, yani 75. persentil hâlâ
-    # yüzeyi ölçüyor. Daha küçük pencere gradyanı daha iyi izler ama blok
-    # başına yüzey pikseli azalır; daha büyüğü tek sayıya yaklaşır.
+    # 4.0 was chosen by a sweep (table in §3): factor 2.0 -> gradient breaks at 0.4,
+    # 3.0 -> 0.4, 4.0 -> 0.7, 6.0 -> 0.5. The underlying balance: when the window is a
+    # few hole diameters wide, a hole can cover only about a fifth of a block, so the
+    # 75th percentile still measures the surface. A smaller window follows the
+    # gradient better but leaves fewer surface pixels per block; a larger one
+    # approaches a single number.
     brightness_window_hole_diameters: 4.0
 
-    # Leke ayıklama: plaka yüzeyinin bu oranından koyu pikseller aday lekedir.
-    # Ölçülen değerler (plaka yüzeyi 174 gri): boş delik 17 (oran 0.10),
-    # dolu delik 110 (oran 0.63). 0.80 ikisini de yakalar, plakayı almaz.
+    # Blob extraction: pixels darker than this ratio of the plate surface are
+    # candidate blobs. Measured (plate surface 174 grey): empty hole 17 (ratio 0.10),
+    # filled hole 110 (ratio 0.63). 0.80 catches both and does not take the plate.
     blob_threshold_ratio: 0.80
 
-    # Boş/dolu ayrımı: lekenin ortalama parlaklığı, plaka yüzeyininkine oranla
-    # bu eşiğin altındaysa delik boş (koyu), üstündeyse dolu (vida başı).
-    # Ölçülen iki küme 0.10 ve 0.63'te; eşik aradaki boşluğun ortasındadır.
+    # Empty/filled split: if the mean brightness of the blob relative to the plate
+    # surface is below this threshold the hole is empty (dark), above it filled (screw
+    # head). The two measured clusters are at 0.10 and 0.63; the threshold is in the
+    # middle of the gap.
     #
-    # ORAN KULLANILMASI KASITLI, AMA "AYDINLATMA DEĞİŞSE DE ORAN KORUNUR"
-    # YANLIŞ — ve bu satır 2026-10-20'ye kadar onu olgu olarak yazıyordu.
-    # Ölçüm yalanladı (§3 dayanıklılık tablosu, 2026-09-09): gama
-    # aydınlatma 0.6'da 6 deliğin 6'sı kayboluyordu. Sebep çift: normalize
-    # oran gama altında 1'e sıkışıyor VE yüzey 255'e doyunca payda kısılıyor,
-    # yani delik `leke_esigi`nin üstünde kalıp hiç leke üretmiyor.
+    # Using a ratio is deliberate, but "the ratio holds when lighting changes" is
+    # wrong, and until 2026-10-20 this line stated it as fact. Measurement refuted it
+    # (robustness table of §3, 2026-09-09): at gamma brightening 0.6 all 6 of 6 holes
+    # disappeared. The cause is twofold: under gamma the normalised ratio is squeezed
+    # towards 1, and once the surface saturates at 255 the denominator is clipped, so
+    # the hole stays above `blob_threshold` and produces no blob at all.
     #
-    # PR 2'den (uzamsal parlaklık alanı) sonra BELİRTİ DEĞİŞTİ: delik artık
-    # kaybolmuyor, doygunlukta YANLIŞ LEKE çıkıyor (§3, 2026-09-22). Yani
-    # oranın kırılma biçimi değişti, kırılmadığı gösterilmedi.
+    # After PR 2 (spatial brightness field) the symptom changed: the hole no longer
+    # disappears, a false blob appears at saturation (§3, 2026-09-22). So the way the
+    # ratio breaks changed; it was not shown that it does not break.
     #
-    # Oran yine de korunuyor: alternatifi mutlak gri eşiği ve o aydınlatmaya
-    # DAHA duyarlı. Düzeltmenin yönü PR 3'ün konusu ve eşiği uydurulmayacak,
-    # `tani.doygunluk_orani` ölçümünden seçilecek.
+    # The ratio is still kept: the alternative is an absolute grey threshold, which is
+    # more sensitive to lighting. The direction of the fix is the subject of PR 3, and
+    # its threshold will not be invented but chosen from the `diagnostics` saturation ratio
+    # measurement.
     empty_brightness_ratio: 0.35
 
-    # Bu güvenin altındaki tespitler üst katmana bildirilir ama hedef
-    # listesine girmez. Güven, şekil ve boyut ölçütlerine ne kadar uyduğundan
-    # hesaplanır.
+    # Detections below this confidence are reported upwards but do not enter the
+    # target list. Confidence is computed from how well shape and size criteria fit.
     min_confidence: 0.5
 
-  # Teşhis — ÖLÇÜLÜR VE BİLDİRİLİR, HİÇBİR KARARA GİRMEZ.
+  # Diagnostics: measured and reported, part of no decision.
   #
-  # Buradaki sayılar operatör ekranına gider (Faz 18 PR 4: "operatör
-  # kameranın gördüğünü görür"). Tek bir eşiği, elemeyi ya da
-  # sınıflandırmayı beslemezler; beslemedikleri için de §3 rakamları bu
-  # blok eklendiğinde bit düzeyinde kıpırdamadı.
+  # The numbers here go to the operator screen (phase 18 PR 4: "the operator sees
+  # what the camera sees"). They feed no threshold, rejection or classification,
+  # and because they feed none, the figures of §3 did not move a single bit when
+  # this block was added.
   diagnostics:
-    # Doygunluk oranı: plaka maskesinin yüzde kaçı bu değere DAYANMIŞ.
+    # Saturation ratio: what share of the plate mask has hit this value.
     #
-    # 255 YAZILMADI: gama ve nicemleme sonrası 8-bit sensörler tam 255'e
-    # nadiren oturur; 250 "fiilen kırpılmış"ı yakalar, 255 çoğu kırpılmayı
-    # kaçırırdı.
+    # Not 255: after gamma and quantisation 8 bit sensors rarely sit exactly at 255;
+    # 250 catches "effectively clipped", 255 would miss most clipping.
     #
-    # NEDEN BİLDİRİLİYOR (ölçüldü 2026-09-22, §3 dayanıklılık tablosu):
-    # gama aydınlatma 0.6'da delikler artık kaybolmuyor ama yanlış tespit
-    # çıkıyor. Sebebin doygunluk olduğundan şüpheleniliyor ve şüphe
-    # ölçülmeden düzeltilmeyecek — bu sayı o ölçümün aletidir. Dedektörün
-    # doygunlukta NE YAPTIĞI ayrı bir işin konusu (PR 3).
+    # Why it is reported (measured 2026-09-22, robustness table of §3): at gamma
+    # brightening 0.6 holes no longer disappear but false detections appear.
+    # Saturation is suspected, and the suspicion will not be fixed before being
+    # measured; this number is the instrument of that measurement. What the detector
+    # does at saturation is a separate piece of work (PR 3).
     saturation_threshold: 250
 
 matcher:
-  # Tespit takımını parça modeline oturtan katman (vision/matcher.py).
-  # Deliklere kimlik veren yer burasıdır: dedektör isimsiz leke döndürür,
-  # eşleştirici "bu leke pim_0_0" der.
+  # The layer that fits the set of detections to the part model (vision/matcher.py).
+  # This is where holes get their identity: the detector returns unnamed blobs, the
+  # matcher says "this blob is pin_0_0".
 
-  # Bir tespitin modeldeki deliğe "aynı delik" sayılması için azami uzaklık.
-  # Hem inlier ölçütü hem geçerlilik eşiğidir. Delik yarıçapından (6 mm)
-  # küçük tutulur: yarıçaptan büyük olsaydı komşu deliğe kayan bir eşleşme de
-  # kabul edilirdi. Ölçülen tespit sapması 0.082 mm ort / 0.393 mm en kötü;
-  # 3 mm bunun ~8 katı, yani gürültüye rahat, komşuya kapalı.
+  # Largest distance for a detection to count as "the same hole" as a model hole.
+  # Both the inlier criterion and the validity threshold. Kept smaller than the
+  # hole radius (6 mm): larger than the radius, a match sliding to the neighbouring
+  # hole would be accepted too. The measured detection error is 0.082 mm mean /
+  # 0.393 mm worst; 3 mm is about 8 times that, comfortable against noise and closed
+  # to the neighbour.
   max_residual_m: 0.003
 
-  # Yaw çözülebilmesi için en az iki nokta gerekir; tek noktadan yönelim
-  # çıkmaz. Daha yükseğe çekmek zayıf görüntüde oturtmayı reddettirir.
+  # Solving yaw needs at least two points; one point gives no orientation. Raising
+  # it makes the fit be rejected on a weak image.
   min_detections: 2
 
-  # Modeldeki deliklerin en az bu oranı eşleşmezse oturtma reddedilir —
-  # "yanlış parça geldi" sinyali budur. 0.6: 6 delikten en az 4'ü bulunmalı.
-  # Ayrı bir yanlış-ürün dedektörüne gerek kalmaması bu satır sayesinde.
+  # If fewer than this share of the model holes match, the fit is rejected: this is
+  # the "wrong part arrived" signal. 0.6: at least 4 of 6 holes have to be found.
+  # Thanks to this line no separate wrong product detector is needed.
   min_inlier_ratio: 0.6
 
-  # Hipotez ön elemesi: iki nokta arasındaki mesafe dönmeyle değişmez, bu
-  # yüzden mesafeleri uyuşmayan çiftler hiç denenmez. Pay, azami_artik_m'nin
-  # bu katıdır — iki uçtaki nokta da kayabileceği için 2.0 doğal sınırdır.
+  # Pre filter of hypotheses: the distance between two points does not change under
+  # rotation, so pairs whose distances disagree are never tried. The margin is this
+  # multiple of max_residual_m; since both end points can shift, 2.0 is the natural
+  # limit.
   hypothesis_distance_factor: 2.0
 
-  # Belirsizlik: aynı tespitleri BAŞKA deliklere atayan rakip bir çözümün oyu,
-  # kazananın bu oranına ulaşırsa kimlik güvenilmez sayılır ve raporlanır.
-  # 1.0 = ancak tam eşitlikte belirsiz. Simetrik parçada yönelim önceli
-  # yoksa tam olarak bu durum oluşur.
+  # Ambiguity: if the vote of a rival solution assigning the same detections to
+  # other holes reaches this share of the winner's, the identity is considered
+  # unreliable and reported. 1.0 = ambiguous only on an exact tie. A symmetric part
+  # without an orientation prior produces exactly this.
   ambiguity_ratio: 1.0
 
 targets:
-  # Kolun delikleri hangi sırayla dolaşacağı.
-  #   model_adi -> tarif dosyasındaki ad sırası (belirlenimci, okunur)
-  #   konum     -> dünya x-y sırası
-  # Kol yolunu kısaltan bir eniyileme HENÜZ YOK; çevrim süresi ölçülüp
-  # değdiği görülünce eklenir, tahminle değil.
+  # The order in which the arm visits the holes.
+  #   model_name -> name order of the recipe file (deterministic, readable)
+  #   position   -> world x-y order
+  # There is no optimisation shortening the arm path yet; it will be added once
+  # cycle time has been measured and shown to be worth it, not on a guess.
   sort_by: model_name
 
 measurement:
-  # Bir tespit, gerçek deliğe ancak bu kadar yakınsa "aynı delik" sayılır.
-  # DİKKAT: bu bir KALİTE ölçütü değil, EŞLEME ölçütüdür. Gevşek olması
-  # kasıtlıdır; sadece "bu tespit hangi deliğe ait" sorusunu cevaplar.
-  # Kalite ayrı raporlanır. Bu ikisi karıştırılırsa kötü bir dedektör her
-  # tespiti bir deliğe eşleyip iyi görünür.
-  # Delik yarıçapının katı olarak verilir.
+  # A detection counts as "the same hole" only if it is this close to a true hole.
+  # Note: this is a pairing criterion, not a quality criterion. It is loose on
+  # purpose and only answers "which hole does this detection belong to". Quality is
+  # reported separately. Mixing the two would let a bad detector pair every
+  # detection with a hole and look good.
+  # Given as a multiple of the hole radius.
   match_radius_factor: 1.0
 
-  # Kaç tur ölçülecek. Her turda plaka yeni bir rastgele poza ışınlanır.
+  # How many rounds are measured. Each round teleports the plate to a new random
+  # pose.
   round_count: 100
 
-  # Kabul hedefi (PROJE.md §3). Hata bütçesinden geliyor: 12 mm delik ve
-  # ~6 mm pim toplam 3.0 mm radyal boşluk bırakır, bu boşluk tespit hatası
-  # ile kol doğruluğu arasında paylaşılır.
+  # Acceptance target (PROJE.md §3). It comes from the error budget: a 12 mm hole
+  # and a ~6 mm pin leave 3.0 mm of radial clearance in total, shared between
+  # detection error and arm accuracy.
   target_mean_error_mm: 1.0
   target_worst_error_mm: 1.5
 
 robustness:
-  # Dedektörün NEREDE KOPTUĞUNU ölçen aracın ayarları
-  # (app/measure_robustness.py). Üretim yolunda okunmaz.
+  # Settings of the tool that measures where the detector breaks
+  # (app/measure_robustness.py). Not read on the production path.
   #
-  # NEDEN: bugünkü bütün eşikler PyBullet'ın gürültüsüz, gölgesiz, tek
-  # parçalı sahnesine göre ayarlı. Gerçek kamera geldiğinde (Faz 15) hangi
-  # sürprizin çıkacağını önceden bilmek, o gün "kalibrasyon mu yanlış,
-  # mercek mi kötü, kod mu eksik" sorusunu aynı anda sormaktan ucuzdur.
+  # Why: all thresholds today are tuned to PyBullet's scene without noise, shadow or
+  # clutter. Knowing beforehand which surprise the real camera will bring (phase 15)
+  # is cheaper than asking "is calibration wrong, is the lens bad, or is code
+  # missing" all at once that day.
   #
-  # BULGULAR DÜZELTME DEĞİL KAYIT ÜRETİR. Hangi bozunumun düzeltileceği
-  # ayrı ve sonraki karardır; ölçmeden düzeltmek, simülasyonda kazanıp
-  # gerçekte kaybetmektir.
+  # The findings produce a record, not a fix. Which degradation to fix is a
+  # separate, later decision; fixing without measuring means winning in simulation
+  # and losing in reality.
 
-  # Her şiddet seviyesinde kaç yerleşim denenir. Düşük tutuldu çünkü süpürme
-  # altı bozunum x altı seviye demek ve kare başına ~0.57 s (ölçüldü).
-  # Aranan şey kesin bir olasılık değil, KOPMA NOKTASININ mertebesi.
+  # How many placements are tried at each severity level. Kept low because the sweep
+  # means six degradations x six levels at about 0.57 s per frame (measured). What
+  # is sought is not an exact probability but the order of the breaking point.
   round_count: 3
 
-  # Kopma ölçütü. Sapma sınırı §3'ün hedefinden gelir (olcum.hedef_*),
-  # burada tekrar yazılmaz — iki sayı ayrışırsa hangisinin geçerli olduğu
-  # bilinmez. Kaçırılan delik ise tek başına kopmadır: kol o deliğe hiç
-  # gitmez ve sapma ölçüsünde bu HİÇ görünmez.
+  # Breaking criterion. The error limit comes from the target of §3
+  # (measurement.target_*) and is not written again here; if two numbers diverged
+  # nobody would know which holds. A missed hole is a break on its own: the arm
+  # never goes to that hole, and the error measure never shows it.
   max_missed: 0
   max_false_detections: 0
 
-  # Bu bozunumlarda delik KAYBI beklenen sonuçtur, kusur değil: örtülen ya
-  # da kadraj dışına çıkan delik gerçekten görünmüyor ve görünmeyeni
-  # bulmadı diye dedektöre "koptu" demek yanlış olur. Onlarda kopma
-  # ölçütü YANLIŞ TESPİT ile SAPMADIR — yani görünmeye devam eden
-  # deliklerin hâlâ doğru okunup okunmadığı.
+  # For these degradations losing holes is the expected outcome, not a defect: a
+  # covered hole or one out of frame really is not visible, and it would be wrong to
+  # tell the detector it "broke" for not finding the invisible. For them the
+  # breaking criterion is false detections and error, that is whether the holes
+  # still visible are still read correctly.
   #
-  # Kaçırılan yine de tabloya yazılır: kaçından kaçının kaybolduğu, kolun
-  # o turda kaç deliğe gideceğini söyler.
+  # Missed holes are written into the table anyway: how many of how many were lost
+  # tells how many holes the arm would visit that round.
   invisibility_expected: [occlusion, framing_shift]
 
-  # Süpürülen şiddetler. Sıfırıncı (ya da gama için 1.0) seviye REFERANSTIR:
-  # bozunumsuz koşu da aynı yoldan geçsin ki karşılaştırma anlamlı olsun.
+  # Swept severities. Level zero (1.0 for gamma) is the reference: the undegraded
+  # run goes through the same path so that the comparison means something.
   degradations:
-    # En karanlık kenarda kalan parlaklık düşüşü (oran).
+    # Brightness drop left at the darkest edge (ratio).
     brightness_gradient: [0.0, 0.2, 0.4, 0.5, 0.6, 0.7, 0.8]
 
-    # Gama üssü; 1.0 = değişiklik yok. İki yön AYRI süpürülür — tek
-    # listede karışsalardı "ilk kopmada dur" mantığı anlamını yitirirdi.
+    # Gamma exponent; 1.0 = no change. The two directions are swept separately; mixed
+    # in one list, the "stop at the first break" logic would lose its meaning.
     #
-    # Oransal eşiklerin (leke_esik_orani, bos_parlaklik_orani) buna
-    # dayanması BEKLENİYORDU; ölçüm beklentiyi YALANLADI ve iki yönün
-    # ayrı süpürülmesi tam bu yüzden işe yaradı: karartma 4.0'a kadar
-    # dayanıyor, aydınlatma 0.6'da kopuyor. Ayrıntı `bos_parlaklik_orani`
-    # açıklamasında.
+    # The ratio thresholds (blob_threshold_ratio, empty_brightness_ratio) were
+    # expected to withstand this; measurement refuted the expectation, and sweeping
+    # the two directions separately paid off exactly here: darkening holds up to 4.0,
+    # brightening breaks at 0.6. Details in the note on `empty_brightness_ratio`.
     gamma_darken: [1.0, 1.5, 2.0, 2.5, 3.0, 4.0]
     gamma_brighten: [1.0, 0.85, 0.7, 0.6, 0.5, 0.4]
 
-    # Tepe noktasında eklenen parlaklık (gri seviye, 0-255).
+    # Brightness added at the peak (grey level, 0-255).
     glare: [0, 40, 80, 120, 160, 200]
 
-    # Gauss gürültüsünün standart sapması (gri seviye).
+    # Standard deviation of the Gaussian noise (grey level).
     gaussian_noise: [0, 5, 10, 20, 30, 45, 60]
 
-    # Örtü karesinin kenarı, karenin kısa kenarının oranı olarak.
+    # Edge of the occluding square, as a share of the short edge of the frame.
     occlusion: [0.0, 0.1, 0.2, 0.3, 0.4, 0.5]
 
-    # Kadraj kayması METRE cinsindendir ve GÖRÜNTÜYE UYGULANMAZ: parça
-    # dünyada kaydırılır. Pikselleri ötelemek, boşalan yere olmayan bir
-    # içerik uydurmak olurdu; parçayı gerçekten kadrajın dışına itmek ise
-    # kameranın göreceği şeyin ta kendisidir.
+    # The framing shift is in metres and is not applied to the image: the part is
+    # moved in the world. Shifting pixels would invent content that is not there in
+    # the emptied area; really pushing the part out of frame is exactly what the
+    # camera would see.
     framing_shift: [0.0, 0.02, 0.04, 0.06, 0.08, 0.10]
 
-    # Gerçek kameranın üç kusuru (Faz 20). Simülasyon bunların hiçbirini
-    # üretmediği için bugüne kadar HİÇ ölçülmediler.
+    # Three flaws of a real camera (phase 20). The simulation produces none of them,
+    # so until now they were never measured.
     #
-    # Gauss çekirdeğinin sigması (piksel). 0 = yok.
+    # Sigma of the Gaussian kernel (pixels). 0 = none.
     blur: [0.0, 0.5, 1.0, 1.5, 2.0, 3.0]
 
-    # JPEG kalite kaybı: kalite = 100 - değer. 0 = yok.
+    # JPEG quality loss: quality = 100 - value. 0 = none.
     jpeg_compression: [0, 20, 40, 60, 80, 90]
 
-    # Fıçı bükülmesi, -k1. Telefon kameralarında tipik 0.05-0.3.
-    # İKİ AYRI SORU: `mercek_bukulmesi` dedektör bükülmeyi BİLMİYOR (kalibrasyon
-    # yok); `mercek_bukulmesi_kalibreli` biliyor. İkisi arasındaki fark,
-    # iç kalibrasyonun (app/calibrate_intrinsics.py) neye değdiğidir.
+    # Barrel distortion, -k1. Typically 0.05-0.3 on phone cameras.
+    # Two separate questions: `lens_distortion` is the detector not knowing about the
+    # distortion (no calibration); `lens_distortion_calibrated` is knowing it. The
+    # difference between them is what intrinsic calibration
+    # (app/calibrate_intrinsics.py) is worth.
     lens_distortion: [0.0, 0.05, 0.1, 0.2, 0.3]
     lens_distortion_calibrated: [0.0, 0.05, 0.1, 0.2, 0.3]
 
 teaching:
-  # Öğretme modu (app/teach.py, PROJE.md §2 madde 8): operatör kumpasla
-  # ölçtüğünü beyan eder, sistem delik KONUMLARINI ölçer.
+  # Teaching mode (app/teach.py, PROJE.md §2 item 8): the operator declares what was
+  # measured with a caliper, the system measures the hole positions.
 
-  # Her tarama pozunda kaç kare alınacak. Tek kareden delik konumu okumak
-  # gürültülüdür (ölçüldü: ham tespit 0.078 mm ort / 0.297 mm en kötü);
-  # ortalama bunu √n ile düşürür.
+  # Frames taken at each scan pose. Reading a hole position from one frame is noisy
+  # (measured: raw detection 0.078 mm mean / 0.297 mm worst); averaging lowers that
+  # by √n.
   #
-  # Kare başına ~0.65 s (macOS, yazılım oluşturucu). Üç tarama pozu × 4 kare
-  # = 12 kare, yaklaşık 8 saniye. "10 dakika" bütçesinin yanında ihmal
-  # edilebilir; darboğaz operatörün kumpasla ölçmesidir, sistem değil.
+  # About 0.65 s per frame (macOS, software renderer). Three scan poses × 4 frames
+  # = 12 frames, about 8 seconds. Negligible next to the "10 minutes" budget; the
+  # bottleneck is the operator measuring with a caliper, not the system.
   frames_per_pose: 4
 
-  # Önizlemenin bakacağı tarama pozu (config/cell.yaml -> tarama.pozlar).
+  # The scan pose the preview looks from (config/cell.yaml -> scan.poses).
   #
-  # ADIYLA seçiliyor, "listenin ilki" diye DEĞİL: pozların sırası bir gün
-  # değişirse önizleme sessizce başka bir açıdan bakmaya başlardı ve
-  # operatör ölçümün kullanacağı kadrajı gördüğünü sanırdı.
+  # Chosen by name, not as "the first of the list": if the order of the poses
+  # changed one day, the preview would silently look from another angle while the
+  # operator believed it showed the framing the measurement will use.
   #
-  # tarama_merkez seçildi çünkü yaw'ı 0 ve plakaya en dik bakan poz o
-  # (cell.yaml: ölçek 0.542 mm/piksel, yan pozlarda 0.586). Operatörün
-  # kadrajı ve ışığı değerlendireceği kare en az çarpık olan olmalı.
+  # scan_center was chosen because its yaw is 0 and it looks most squarely at the
+  # plate (cell.yaml: scale 0.542 mm/pixel, 0.586 for the side poses). The frame on
+  # which the operator judges framing and lighting should be the least distorted.
   preview_pose: scan_center
 
-  # Ölçüm bu sürede bitmezse arayüz vazgeçer ve ölçüm sürecini sonlandırır.
-  # Bir kalite eşiği DEĞİL, takılma sınırıdır: ölçülen süre 7.2 s (12 kare,
-  # üç tarama pozu) ve sınır onun ~8 katı. Gerekçesi CI'daki timeout ile
-  # aynı — takılan bir iş sessizce koşmaya devam eder, operatör pencereye
-  # bakıp bekler ve neyin olduğunu hiç öğrenemez.
+  # If the measurement does not finish in this time, the interface gives up and ends
+  # the measurement process. Not a quality threshold but a hang limit: the measured
+  # time is 7.2 s (12 frames, three scan poses) and the limit is about 8 times that.
+  # Same reason as the timeout in CI: a hung job keeps running silently, the
+  # operator watches the window, waits and never learns what happened.
   #
-  # SÜRE TOPLAMDIR: "Ölç"e basıldığı andan sonuca kadar, kurulum dahil.
-  # 2026-09-25'e kadar kod bunu YAPMIYORDU — sayaç her ilerleme mesajında
-  # sıfırlanıyordu, yani sınır mesajlar arası boşluktu ve 12 ilerleme
-  # mesajıyla gerçek tavan ~720 saniyeydi. Belge doğruydu, kod düzeltildi
-  # (Faz 18 PR 6b, arayuz/isci._suresi_doldu).
+  # It is a total: from the moment "Measure" is pressed to the result, setup
+  # included. Until 2026-09-25 the code did not do this: the counter was reset on
+  # every progress message, so the limit was the gap between messages and with 12
+  # progress messages the real ceiling was about 720 seconds. The document was
+  # right and the code was fixed (phase 18 PR 6b, `_expired` in ui/worker.py).
   max_measurement_time_s: 60
 
-  # Önizleme bu sürede gelmezse arayüz vazgeçer.
+  # If the preview does not arrive in this time, the interface gives up.
   #
-  # ÖLÇÜMÜN SINIRINDAN AYRI ve daha kısa, çünkü iş de daha küçük: ölçüm üç
-  # poz gezip 12 kare alıyor (7.2 s ölçüldü), önizleme tek poz tek kare.
-  # Aynı 60 saniyeyi önizlemeye de vermek takılmayı görünmez kılardı —
-  # operatör pencereye bakıp bekler ve neyin olduğunu öğrenemez.
+  # Separate from and shorter than the measurement limit because the job is smaller:
+  # measurement visits three poses and takes 12 frames (7.2 s measured), preview is
+  # one pose and one frame. Giving the preview the same 60 seconds would make a hang
+  # invisible.
   #
-  # 20 s: ölçülen önizleme süresinin (~2-4 s, kurulum hariç) birkaç katı.
-  # Bir kalite eşiği DEĞİL, takılma sınırı. Bu da TOPLAM süredir
-  # (azami_olcum_suresi_s'in notu burada da geçerli).
+  # 20 s: a few times the measured preview time (~2-4 s without setup). Not a
+  # quality threshold but a hang limit. This is a total time too (the note on
+  # max_measurement_s applies here as well).
   max_preview_time_s: 20
 
-  # "Durdur"a basıldıktan sonra yumuşak durdurmanın cevap vermesi için
-  # tanınan süre. Aşılırsa arayüz ölçüm sürecini ZORLA sonlandırır
-  # (ui/worker.py, kademenin ikinci basamağı).
+  # Time given to the soft stop to answer after "Stop" is pressed. If exceeded, the
+  # interface ends the measurement process by force (ui/worker.py, the second step
+  # of the escalation).
   #
-  # Yumuşak durdurma kolu hareket YOKLAMA DÖNGÜSÜNÜN İÇİNDE durduruyor
-  # (skills/waiting.py) ve kare döngüsünde de yokluyor
-  # (yetenek/ogretme.turlari_topla). Üst sınırı belirleyen şey hareket değil
-  # KAMERA: `getCameraImage` çağrısının ORTASINDA kapı yoklanamıyor ve
-  # 640x480 bir kare 565 ms sürüyor (PROJE.md §8).
+  # Soft stop halts the arm inside the motion polling loop (skills/waiting.py) and
+  # is also polled in the frame loop (skills/teaching.collect_rounds). What sets the
+  # upper bound is not motion but the camera: the gate cannot be polled in the
+  # middle of a `getCameraImage` call, and a 640x480 frame takes 565 ms
+  # (PROJE.md §8).
   #
-  # ÖLÇÜLDÜ (2026-09-24, uçtan uca, gerçek süreç). Durdurmaya basıldığı an
-  # kare içinde nereye denk gelirse gecikme o kadar:
-  #   0.052 · 0.219 · 0.333 · 0.465 · 0.498 s  (beş farklı an)
-  # Yani gecikme = o anki kare render'ının KALANI ve üst sınır bir kare.
+  # Measured (2026-09-24, end to end, real process). The delay depends on where in
+  # the frame the press lands:
+  #   0.052 · 0.219 · 0.333 · 0.465 · 0.498 s  (five different moments)
+  # So the delay is what is left of the current frame render, bounded by one frame.
   #
-  # 5.0 saniye, ölçülen üst sınırın (~0.63 s) yaklaşık 8 katı —
-  # azami_olcum_suresi_s'in (60 s, ölçülen 7.2 s) seçtiği oranın aynısı.
-  # Bir kalite eşiği DEĞİL: bu süre dolarsa yumuşak durdurma tutmamış
-  # demektir ve süreç zorla sonlandırılır.
+  # 5.0 seconds is about 8 times the measured upper bound (~0.63 s), the same ratio
+  # max_measurement_s uses (60 s, 7.2 s measured). Not a quality threshold: if it
+  # expires the soft stop did not take hold and the process is ended by force.
   max_stop_duration_s: 5.0
 
-  # Tip atanmayan deliklerin tipi. Arayüzün açılır listesinde de, komut
-  # satırının --varsayilan-tip bayrağında da varsayılan budur ve TEK yerde
-  # durur: ayrışsalardı aynı parça iki yoldan farklı öğretilirdi.
+  # Type of holes with no type assigned. It is the default both in the drop down of
+  # the interface and in the --default-kind flag of the command line, and lives in
+  # one place: if they diverged the same part would be taught differently by the two
+  # routes.
   #
-  # 'vida' olması hedef seçimini belirler: yalnız hedef=true tipler kola
-  # verilir (skills/targets.py). Varsayılan yanlışlıkla hedef=false bir
-  # tip olsaydı öğretilen plakada kol HİÇBİR deliğe gitmezdi ve bu hiçbir
-  # yerde hata olarak görünmezdi — senaryo sessizce "0 dokunuş" derdi.
+  # Being 'screw' decides target selection: only types with target=true are given to
+  # the arm (skills/targets.py). If the default were by mistake a target=false type,
+  # the arm would visit no hole on the taught plate, and nothing would report an
+  # error: the scenario would silently say "0 touches".
   default_hole_kind: screw
 
-  # Yeni parçaya konacak delik tipi kataloğu. 2026-09-09'a kadar
-  # app/teach.py içinde SABİT bir sözlüktü; arayüzün açılır listesi de aynı
-  # katalogu göstereceği için ayara taşındı (üçüncü kopya çıkmasın).
+  # Catalogue of hole types put into a new part. Until 2026-09-09 it was a constant
+  # dictionary in app/teach.py; it moved into settings because the drop down of the
+  # interface shows the same catalogue (so that no third copy appears).
   #
-  # 'hedef' KOLUN o deliğe gidip gitmeyeceğini söyler ve bir TARİF kararıdır,
-  # dedektörün değil: pim deliği ile vida deliği optik olarak AYNIDIR
-  # (sim/scene.py ikisini bilerek aynı çiziyor). Ayrımı görüntü yapamaz.
+  # 'target' says whether the arm visits the hole, and is a recipe decision, not the
+  # detector's: a pin hole and a screw hole look the same (sim/scene.py draws them
+  # alike on purpose). The image cannot tell them apart.
   #
-  # Operatör bu listeden seçer, yeni tip yazamaz: tip adı tarife girer ve
-  # oradan hedef seçimine (skills/targets.py) bağlanır. Serbest metin,
-  # kolun hiç gitmediği bir delik tipini sessizce üretirdi.
+  # The operator picks from this list and cannot type a new one: the type name goes
+  # into the recipe and from there to target selection (skills/targets.py). Free
+  # text would silently create a hole type the arm never visits.
   hole_kinds:
     screw:  {target: true}
     pin:   {target: false}
     through: {target: false}
 
-  # Bir küme, turların en az bu oranında görülmemişse ATILIR. Tek karede
-  # beliren bir yansıma ya da gölge de küme kurar; gerçek delik her turda
-  # görünür. Bu eleme olmadan tarife hayalet delik girer ve kol boşluğa iner.
+  # A cluster not seen in at least this share of the rounds is discarded. A
+  # reflection or shadow appearing in one frame also forms a cluster; a real hole
+  # shows up in every round. Without this filter a ghost hole enters the recipe and
+  # the arm descends into empty space.
   #
-  # 0.8: 12 turun en az 10'unda görülmeli. Kenardaki bir delik bazı tarama
-  # pozlarında kadraj dışında kalabildiği için 1.0 değil.
+  # 0.8: has to be seen in at least 10 of 12 rounds. Not 1.0 because a hole near the
+  # edge can fall out of frame in some scan poses.
   min_sighting_ratio: 0.8
 
-  # Kabul eşikleri. ÖLÇÜLDÜKTEN sonra yazıldı (Faz B, B3) — ölçüm günlüğü:
-  #   3 tarama pozu × 4 kare = 12 tur, 6 delik, elenen küme 0
-  #   azami saçılma        0.084 mm
-  #   azami çap farkı      1.299 mm  (beyan 12.0 mm, ölçülen ~13.3 mm)
-  #   öğretme doğruluğu    0.070 mm ort · 0.185 mm en kötü (gerçeğe karşı)
-  #   uçtan uca (20 tur)   0.109 mm ort · 0.161 mm en kötü
-  #                        elle yazılmış tarifle 0.060 / 0.112 mm
+  # Acceptance thresholds. Written after measuring (phase B, B3). Measurement log:
+  #   3 scan poses × 4 frames = 12 rounds, 6 holes, 0 clusters discarded
+  #   max spread            0.084 mm
+  #   max diameter gap      1.299 mm  (declared 12.0 mm, measured ~13.3 mm)
+  #   teaching accuracy     0.070 mm mean · 0.185 mm worst (against ground truth)
+  #   end to end (20 rounds) 0.109 mm mean · 0.161 mm worst
+  #                          0.060 / 0.112 mm with the hand written recipe
   #
-  # Eşiklerin görevi "öğretme iyi mi" demek değil, BOZULMAYI yakalamaktır;
-  # o yüzden ölçülenin birkaç katıdırlar. İyi olup olmadığı §3'te tartışılır.
+  # The job of the thresholds is not to say "is teaching good" but to catch
+  # degradation, which is why they are a few times the measured values. Whether it
+  # is good is discussed in §3.
   thresholds:
-    # Turların ortalamadan RMS uzaklığı. Büyükse sebep titreşim, kötü
-    # aydınlatma ya da kayan parçadır — ortalama almak onu gizler.
+    # RMS distance of the rounds from the mean. If large, the cause is vibration, bad
+    # lighting or a sliding part; averaging hides it.
     #
-    # Ölçülenin ~6 katı. ÜST SINIRI eslestirici.azami_artik_m'nin YARISIDIR
-    # (1.5 mm) ve bu keyfi değil: kümeleme tek geçişlidir, saçılma eşiğin
-    # yarısını aşarsa tek bir delik ölçümlerin geliş sırasına göre birden
-    # çok kümeye bölünebilir (vision/teaching.py, birlestir docstring'i).
+    # About 6 times the measured value. Its upper bound is half of
+    # matcher.max_residual_m (1.5 mm), and that is not arbitrary: clustering is single
+    # pass, and if the spread exceeds half the threshold one hole can be split into
+    # several clusters depending on the order of the measurements
+    # (vision/teaching.py, docstring of merge).
     max_spread_mm: 0.5
 
-    # PLAKA BOYU ÇAPRAZ KONTROLÜ (Faz 18 PR 5). Beyan edilen boy ile karede
-    # bulunan en büyük konturun ORANINA bakılır — farkına değil, çünkü 10 kat
-    # sapma 120 mm'lik bir plakada da 12 mm'lik bir plakada da aynı ondalık
-    # hatasıdır. REDDETMEZ, UYARIR: kontrol yalnız plaka BULUNAMADIĞINDA
-    # koşuyor ve orada zaten reddedilmiş bir ölçüm var; buradan çıkan tek şey
-    # operatöre sebebini söyleyen bir cümle.
+    # Plate size cross check (phase 18 PR 5). Looks at the ratio of the declared size
+    # to the largest contour found in the frame, not the difference, because a factor
+    # of 10 is the same decimal mistake on a 120 mm plate and on a 12 mm one. It does
+    # not reject, it warns: the check runs only when the plate was not found, where
+    # there is already a rejected measurement; all this adds is a sentence telling the
+    # operator why.
     #
-    # 0.25 — "10 kat" saydığımız aralık 7.5x ile 12.5x arası. Gevşek olması
-    # şart: ölçülen kontur plakanın kendisi değil, perspektifte görünen ve
-    # eşiklemeyle kenarları biraz şişmiş hâlidir. Dar bir aralık, ondalık
-    # hatasını tam yakalaması gereken yerde kaçırırdı.
+    # 0.25: the range we count as "10 times" is 7.5x to 12.5x. It has to be loose: the
+    # measured contour is not the plate itself but its perspective view with edges
+    # slightly swollen by thresholding. A narrow range would miss the decimal mistake
+    # exactly where it should catch it.
     size_ratio_tolerance: 0.25
 
-    # Beyanın konturla "uyuştuğu" sayılan aralık: 0.85x - 1.15x. Bu dal
-    # operatöre beyanın SORUN OLMADIĞINI söyler ve onu kadraja/ışığa yollar;
-    # ölçünün doğru olduğunu ELEMEK, yanlış olduğunu söylemek kadar değerli.
+    # The range in which the declaration counts as "agreeing" with the contour: 0.85x
+    # to 1.15x. This branch tells the operator the declaration is not the problem and
+    # sends them to framing and lighting; ruling out a wrong dimension is as valuable
+    # as saying it is wrong.
     #
-    # Çap kontrolünün (azami_cap_farki_mm) sistematik %11 şişmeye karşı
-    # gevşek tutulmasıyla aynı sebep: plaka konturu da alan tabanlı bir
-    # eşiklemeden çıkıyor ve birkaç piksel şişik.
+    # Same reason the diameter check (max_diameter_difference_mm) is loose against a
+    # systematic 11% swelling: the plate contour also comes from area based
+    # thresholding and is a few pixels fat.
     size_match_tolerance: 0.15
 
-    # Ölçülen çap ile operatörün kumpas değeri arasındaki fark. Çapraz
-    # kontrol: uyuşmuyorsa ya masada yanlış parça var ya ölçek yanlış.
-    # REDDETMEZ, UYARIR.
+    # Difference between the measured diameter and the operator's caliper value. A
+    # cross check: if they disagree, either the wrong part is on the table or the
+    # scale is wrong. Does not reject, warns.
     #
-    # 2.5 mm gevşek görünüyor ve öyle OLMALI: çap ölçümü sistematik olarak
-    # ŞİŞİK. Leke alanından hesaplanıyor, leke eşiği (0.80) ise delik
-    # kenarındaki gölgeyi de içeri alıyor — 12.0 mm'lik delik 13.3 mm
-    # ölçülüyor, yani %11 yanlılık ölçüldü. Eşiği ölçülen saçılmaya göre
-    # daraltmak bu sabit yanlılığı her koşuda yanlış alarma çevirirdi.
-    # Eşik sistematiğin ~2 katıdır; gerçek bir uyuşmazlık (yanlış parça)
-    # bunun çok üstünde çıkar.
+    # 2.5 mm looks loose and has to be: the diameter measurement is systematically
+    # fat. It is computed from blob area, and the blob threshold (0.80) takes in the
+    # shadow at the hole edge: a 12.0 mm hole measures 13.3 mm, a measured 11% bias.
+    # Tightening the threshold to the measured spread would turn this constant bias
+    # into a false alarm on every run. The threshold is about 2 times the systematic
+    # error; a real disagreement (wrong part) comes out far above it.
     #
-    # Çapın tarife GİRMEDİĞİNİ hatırlamak önemli: oraya operatörün kumpas
-    # değeri yazılır. Bu sayı yalnızca uyarı üretir.
+    # Remember that the diameter does not enter the recipe: the operator's caliper
+    # value is written there. This number only produces a warning.
     max_diameter_difference_mm: 2.5
 
-    # Bu sayının altında delik bulunduysa öğretme reddedilir. Tek delikten
-    # yönelim çözülemez; eşleştirici çalışamaz (common/part_model.py).
+    # If fewer holes than this are found, teaching is rejected. Orientation cannot be
+    # solved from one hole and the matcher cannot work (common/part_model.py).
     min_holes: 2
 
 quality:
-  # Kalite hükmü (skills/quality.py): parçanın GEÇTİ / KALDI / TEKRAR BAK
-  # kararı. Dedektör ölçer, eşleştirici kimlik verir, hüküm buradaki
-  # toleranslardan çıkar. Hiçbiri piksel değildir; hepsi milimetredir.
+  # Quality verdict (skills/quality.py): the PASS / FAIL / LOOK AGAIN decision on a
+  # part. The detector measures, the matcher gives identity, and the verdict comes
+  # from the tolerances here. None of them is in pixels; all are in millimetres.
   #
-  # ÖLÇÜLDÜ (simülasyon, app/measure_quality.py, 2026-11-19, sağlam parça,
-  # 20 tur x 6 delik): konum kayması (deliği dışarıda bırakan ölçüm)
-  # ort 0.054 / en kötü 0.174 mm; ölçülen
-  # çap 13.17-13.63 mm (ort 13.32). Eşikler bu gürültünün üstünde seçildi.
-  # GERÇEK KAMERA bu gürültüyü büyütecek; telefon bağlanınca aynı araç
-  # yeniden koşulup eşikler yeniden seçilecek. Şimdiki değerler
-  # simülasyonda geçerlidir, gerçekte DEĞİL.
+  # Measured (simulation, app/measure_quality.py, 2026-11-19, good part, 20 rounds x
+  # 6 holes): position shift (measured leaving the hole out) 0.054 mm mean /
+  # 0.174 mm worst; measured diameter 13.17-13.63 mm (mean 13.32). The thresholds
+  # were chosen above this noise. A real camera will raise the noise; once the phone
+  # is connected the same tool is run again and the thresholds chosen anew. The
+  # present values hold in simulation, not in reality.
   #
-  # Bir deliğin tarifteki yerinden azami kayması. Eşleştirici zaten 3 mm
-  # ötesini "eşleşmedi" sayar (eslestirici.azami_artik_m); bu sayı onun
-  # ALTINDA olmalıdır, yoksa kaymış delik hiç kayma değil "yok" görünür.
-  # Bu bir ÜRÜN kararıdır (hangi kayma kabul edilir), ölçüm değil; gürültünün
-  # (0.174 mm) yaklaşık 1.7 katı seçildi.
+  # Largest shift of a hole from its place in the recipe. The matcher already counts
+  # anything beyond 3 mm as "unmatched" (matcher.max_residual_m); this number has to
+  # be below that, otherwise a shifted hole would show up not as shifted but as
+  # "missing". This is a product decision (which shift is acceptable), not a
+  # measurement; it was set at about 1.7 times the noise (0.174 mm).
   max_shift_m: 0.0003
 
-  # Dedektörün ölçtüğü çap, gerçek çaptan SİSTEMATİK büyük çıkıyor: leke
-  # eşiği deliğin kenarındaki gölgeyi de içine alıyor (13.32 / 12 = 1.11).
-  # Çap bu katsayıyla düzeltilip beyan edilenle karşılaştırılır; yoksa %11'lik
-  # sabit sapma, toleransın büyük kısmını yer ve sağlam delik kusura yaklaşır.
+  # The diameter the detector measures comes out systematically larger than the real
+  # one: the blob threshold takes in the shadow at the hole edge (13.32 / 12 =
+  # 1.11). The diameter is corrected with this factor and compared with the declared
+  # one; otherwise a constant 11% offset would eat most of the tolerance and bring a
+  # good hole close to a defect.
   diameter_measurement_factor: 1.11
 
-  # Düzeltilmiş çapın beyan edilenden azami göreli sapması (0.05 = %5).
-  # Sağlam parçada ölçülen yayılım -1.1% .. +2.3% idi.
+  # Largest relative deviation of the corrected diameter from the declared one
+  # (0.05 = 5%). The spread measured on a good part was -1.1% .. +2.3%.
   max_diameter_error_ratio: 0.05
 
-  # Aynı çaptaki deliklerin ortancası referans alınır; bulanıklık gibi her
-  # deliği aynı oranda şişiren bozulma sağlam parçayı reddettirmesin. Grupta
-  # en az bu kadar delik yoksa ortanca güvenilmez, mutlak çapa düşülür.
+  # The median of holes of the same diameter is taken as reference, so that a
+  # degradation swelling every hole equally, such as blur, does not reject a good
+  # part. If the group has fewer holes than this, the median is not trusted and the
+  # absolute diameter is used.
   min_diameter_peers: 3
 
-  # Katsayılı mutlak çapa göre GEVŞEK sınır. İki işe yarar: bütün delikler
-  # birden yanlış delinmişse komşu karşılaştırması bunu göremez, bu sınır
-  # görür; grubunda komşusu olmayan tek delik için (ör. tek pimli delik) tek
-  # sınırdır. Yukarıdaki 0.05 yalnız komşu ortancasına karşı geçerlidir.
-  # Geniş tutuldu çünkü bulanıklık her deliği şişirir.
+  # A loose limit against the absolute diameter with the factor. It serves two
+  # purposes: if all holes are drilled wrong together, comparing neighbours cannot
+  # see it and this limit does; and for a hole with no neighbour in its group (such
+  # as the single pin hole) it is the only limit. The 0.05 above applies only
+  # against the neighbour median. Kept wide because blur swells every hole.
   max_absolute_diameter_error_ratio: 0.25
 
-  # Plakanın bu orandan fazlası beyaza dayanmışsa hüküm TEKRAR BAK olur.
-  # ÖLÇÜLDÜ (simülasyon, 8 kare/koşul): doygunluk sağlam görüntüde, gürültü,
-  # bulanıklık, gama ve gradyan altında TAM SIFIR; yalnız parlamada çıkıyor
-  # (parlama 60: 0, parlama 80: %1.3-5.4, parlama 120: %20-37). Parlama 80'de
-  # boş pim deliği pimli göründü ve parçanın %20'sine yanlışlıkla GEÇTİ
-  # denmişti. Eşik sıfırın hemen üstünde.
+  # If more than this share of the plate has hit white, the verdict is LOOK AGAIN.
+  # Measured (simulation, 8 frames per condition): saturation is exactly zero on a
+  # clean image and under noise, blur, gamma and gradient; it appears only with
+  # glare (glare 60: 0, glare 80: 1.3-5.4%, glare 120: 20-37%). At glare 80 the
+  # empty pin hole looked pinned and 20% of those parts were wrongly passed. The
+  # threshold sits just above zero.
   max_saturation_ratio: 0.005
 
-  # Delik kusurlarının (kayma / çap / yanlış içerik) bu oranı ya da fazlası
-  # BİRDEN görülürse sebep parça değil ölçümdür: hüküm TEKRAR BAK olur.
-  # 0.5 = altı delikten üçü. Bulanıklık 3 pikselde bütün boş delikler dolu
-  # okundu; kalibrasyonsuz mercekte yarısı kaymış göründü (ölçüldü).
+  # If this share or more of the hole defects (shift / diameter / wrong content)
+  # appear at once, the cause is the measurement, not the part: the verdict is LOOK
+  # AGAIN. 0.5 = three of six holes. At 3 pixels of blur all empty holes read as
+  # filled; with an uncalibrated lens half of them looked shifted (measured).
   global_error_ratio: 0.5
 
-  # Tipe göre deliğin İÇİNİN beklenen durumu. bos: karanlık, içi boş.
-  # dolu: parlak, içinde pim ya da vida başı var. Pim deliğinde pim
-  # TAKILI olmalı; vida deliği vidalanmayı bekliyor, boş olmalı.
+  # Expected state of the inside of a hole by type. empty: dark, nothing in it.
+  # filled: bright, with a pin or screw head in it. A pin hole must have its pin
+  # fitted; a screw hole is waiting to be screwed and must be empty.
   expected_state:
     screw: empty
     pin: filled
     through: empty
 
-  # Kayıp bir model deliğinin yakınında eşleşmemiş bir leke varsa delik
-  # "açılmamış" değil "kaymış" sayılır; bu, aramanın yarıçapıdır.
+  # If there is an unmatched blob near a missing model hole, the hole counts as
+  # "shifted", not "not drilled"; this is the radius of that search.
   missing_search_radius_m: 0.006
 
-  # `app/measure_quality.py --tarama` bu koşulları sırayla koşar: bozulmuş
-  # görüntüde kalite hükmü hâlâ doğru mu? Her koşul tek satır özet verir.
-  # Şiddetler dayaniklilik.bozunumlar ile aynı birimdedir.
+  # `app/measure_quality.py --sweep` runs these conditions in turn: is the quality
+  # verdict still right on a degraded image? Each condition gives one summary line.
+  # Severities are in the same units as robustness.degradations.
   degradation_sweep:
     - {name: gaussian_noise, severity: 10}
     - {name: gaussian_noise, severity: 20}

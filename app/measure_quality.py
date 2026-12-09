@@ -165,7 +165,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--rounds", type=int, default=10, help="rounds per scenario")
     parser.add_argument(
-        "--scan", action="store_true",
+        "--sweep", action="store_true",
         help=(
             "run the quality.degradation_sweep conditions of vision.yaml in turn and print one "
             "summary line per condition"
@@ -196,7 +196,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         if not _go_to_scan_pose(arm, robot_cfg, cell_cfg):
             log.error(_logger, "scan_pose_not_reached")
             return 1
-        if not options.scan:
+        if not options.sweep:
             results, residual, diameter = _run_scenarios(
                 camera, detector, scene, model, vision_cfg, options.rounds, None
             )

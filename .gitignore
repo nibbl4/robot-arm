@@ -7,11 +7,12 @@ config/calib/*.yaml
 # macOS
 .DS_Store
 
-# Öğretme, var olan bir tarifin üstüne yazmadan önce yedek alır
-# (skills/teaching.backup_path). Yedek operatörün geri dönüş yolu, depoya
-# girecek bir ürün değil.
-config/parts/*.yedek
+# Teaching takes a backup before overwriting an existing recipe
+# (skills/teaching.backup_path). The backup is the operator's way back, not a
+# product to enter the repository.
+config/parts/*.bak
 
-# Kalici log (common/log.py, Faz 18 PR 6f). Saha kaydidir, depoya girecek
-# bir urun degil; saklama suresi config/cell.yaml -> log.dosya.saklama_gun.
+# Persistent log (common/log.py, phase 18 PR 6f). It is a field record, not a
+# product to enter the repository; the retention period is
+# config/cell.yaml -> log.file.retention_days.
 logs/

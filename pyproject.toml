@@ -1,26 +1,25 @@
-# Lint ayarı. Tek kişilik projede bu, üç ay sonra kendi koduna bakan kişinin
-# sigortası (Faz 18 PR 6g).
+# Lint configuration. In a one person project this is the safety net of whoever
+# looks at their own code three months later (phase 18 PR 6g).
 
 [tool.ruff]
-# Depodaki yorumlayıcı ile aynı: pybullet 3.14'te derlenmiyor (§14).
+# Same interpreter as the repository: pybullet does not build on 3.14 (§14).
 target-version = "py39"
 
-# 100 UYDURULMADI, ÖLÇÜLDÜ: 31 746 satırlık gövdede medyan 37, %99 90,
-# %99.5 92, en uzun 126 karakter. Yani sınır kodun kendi alışkanlığının
-# ÜSTÜNDE duruyor ve yalnız aykırıları işaretliyor. Ruff'ın varsayılanı
-# (88) 263 ihlal verirdi; o, biçim düzeltmesi değil kitlesel yeniden
-# biçimlendirme olurdu ve bu PR'ın "rakamlar kıpırdamadı" savunmasını
-# bulanıklaştırırdı.
+# 100 was not invented, it was measured: over a body of 31 746 lines the median is
+# 37, 99% is 90, 99.5% is 92 and the longest is 126 characters. So the limit stands
+# above the code's own habit and flags only the outliers. Ruff's default (88) would
+# give 263 violations; that would be mass reformatting, not a style fix, and it
+# would blur the defence of this PR that "the numbers did not move".
 line-length = 100
 
 [tool.ruff.lint]
-# DAR KÜME, bilinçli: E (pycodestyle), F (gerçek hatalar: tanımsız ad,
-# kullanılmayan import), I (import sırası). Stil zorlayan kural setleri
-# (N, D, ANN...) bu turda YOK -- kod Türkçe adlandırma kullanıyor ve
-# yerleşik stil kurallarının çoğu onunla kavga eder.
+# A narrow set, on purpose: E (pycodestyle), F (real errors: undefined name, unused
+# import), I (import order). Rule sets that enforce style (N, D, ANN...) are not
+# here for this round; most built in style rules would clash with the naming
+# conventions of this codebase.
 select = ["E", "F", "I"]
 
 [tool.ruff.lint.per-file-ignores]
-# app/ araçları depo kökünü sys.path'e ekledikten SONRA import ediyor; bu
-# bilinçli ve dosyalarda zaten `# noqa: E402` ile işaretli.
+# The tools in app/ import after adding the repository root to sys.path; this is
+# deliberate and already marked with `# noqa: E402` in the files.
 "app/*.py" = ["E402"]
