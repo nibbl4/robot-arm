@@ -59,7 +59,7 @@ class _FakePhone:
                             _, jpeg = cv2.imencode(".jpg", image)
                             veri = jpeg.tobytes()
                             self.wfile.write(
-                                b"--kare\r\nContent-Type: image/jpeg\r\n"
+                                b"--frame\r\nContent-Type: image/jpeg\r\n"
                                 + f"Content-Length: {len(veri)}\r\n\r\n".encode()
                                 + veri
                                 + b"\r\n"
@@ -137,7 +137,7 @@ def test_stalled_stream_makes_capture_fail(phone, tmp_path):
     with PhoneCamera(_cfg(phone.url, tmp_path)) as camera:
         camera.capture_frame()
         phone.streaming.clear()
-        time.sleep(1.0)  # kare_zaman_asimi_s = 0.6
+        time.sleep(1.0)  # frame_timeout_s = 0.6
         with pytest.raises(DriverError, match="stopped"):
             camera.capture_frame()
         phone.streaming.set()

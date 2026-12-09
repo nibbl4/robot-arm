@@ -19,7 +19,7 @@ Metres and radians everywhere in code and configuration. The operator interface
 converts to millimetres and degrees at the presentation layer only.
 
 Every coordinate carries its frame in its name, for example
-`parca_pozu_kamerada` (part pose in the camera frame).
+`part_pose_in_camera` (part pose in the camera frame).
 
 ## Layering
 

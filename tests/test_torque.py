@@ -92,7 +92,7 @@ def test_derived_plane_checked_against_commanded_target():
 # --- grouping of excursions below the plane ------------------------------
 
 
-_MERGE_RADIUS_M = 0.0015  # hareket.konum_tolerans_m
+_MERGE_RADIUS_M = 0.0015  # motion.position_tolerance_m
 
 
 def _measurement(target_z_m=0.306, ceiling_nm=2.0, saturation_threshold=0.999,

@@ -510,7 +510,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     cell_cfg["simulation"]["gui"] = False
     cell_cfg["simulation"]["real_time"] = False
 
-    from common import factory  # noqa: PLC0415 - PyBullet'i erken yuklememek icin
+    from common import factory  # noqa: PLC0415 - so that PyBullet is not loaded early
 
     arm = factory.make_robot_driver(robot_cfg, cell_cfg)
     arm.connect()

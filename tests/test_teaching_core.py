@@ -780,7 +780,7 @@ def test_generated_marker_is_first_header_line(tmp_path) -> None:
 def test_unreadable_file_treated_as_hand_written(tmp_path) -> None:
     """In doubt the heavy side is chosen: falling on the wrong side erases the file."""
     path = tmp_path / "broken.yaml"
-    path.write_bytes(b"\xff\xfe\x00bozuk")
+    path.write_bytes(b"\xff\xfe\x00broken")
 
     assert core.recipe_status(path) == core.RECIPE_HAND_WRITTEN
 

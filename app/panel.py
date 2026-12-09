@@ -501,7 +501,7 @@ class Panel:
             return True
         return False
 
-    # --- sunum -----------------------------------------------------------
+    # --- presentation -----------------------------------------------------------
 
     def _present_screen(self, outcome, summary, round_number: int) -> None:
         view = None

@@ -1,1 +1,1 @@
-"""vision paketi."""
+"""The vision package."""

@@ -262,7 +262,7 @@ def test_failed_retract_still_reports_error(cfgs) -> None:
     assert result.tip_pose_in_world is not None
 
 
-# --- hedefleri_dolas -----------------------------------------------------
+# --- tour_targets -------------------------------------------------------
 
 
 class FakeTarget:

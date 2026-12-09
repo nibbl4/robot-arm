@@ -271,7 +271,7 @@ def test_motor_placement_moves_mass_conserving_it(design_cfg: dict) -> None:
     motor = float(settings.get(body, "motor_mass_kg"))
     wrist_motor = float(settings.get(body, "wrist_motor_mass_kg"))
 
-    # j3'un motoru link_3'ten, j4'unki link_4'ten CIKIP link_2'ye eklenmeli.
+    # The j3 motor must leave link_3 and the j4 motor link_4, and both be added to link_2.
     assert relocated["link_2"] - identity["link_2"] == pytest.approx(motor + wrist_motor, abs=1e-9)
     assert identity["link_3"] - relocated["link_3"] == pytest.approx(motor, abs=1e-9)
     assert identity["link_4"] - relocated["link_4"] == pytest.approx(wrist_motor, abs=1e-9)
@@ -441,7 +441,7 @@ def test_ratio_sweep_goes_through_generator() -> None:
         "the ratio sweep does not pass the URDF through the generator; a second drive model may "
         "have been written"
     )
-    # Tahrik formulunun kopyasi ARACA yazilmamis olmali.
+    # The drive formula must not have been copied into the tool.
     assert "motor_torque_nm" not in source, (
         "the drive formula was copied into the tool; the single source is kinematics/generate_urdf"
     )

@@ -211,7 +211,7 @@ def test_camera_pose_converted_to_tip_pose(cell_cfg: dict) -> None:
     assert recomposed.angle_distance_rad(camera_pose) < 1e-12
 
 
-# --- hedefin kendisi -----------------------------------------------------
+# --- the target itself -----------------------------------------------------
 
 
 def test_object_points_match_inner_corner_count(cell) -> None:

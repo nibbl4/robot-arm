@@ -31,7 +31,7 @@ _POLL_S = 0.1
 
 class InspectionWorker(QThread):
     ready = Signal(float, object)  # setup_s, scenario names (list)
-    result = Signal(object)  # DenetimPaketi
+    result = Signal(object)  # InspectionPacket
     failed = Signal(str)
     recipe_changed = Signal(str, int)  # recipe name, hole count
 
