@@ -12,7 +12,7 @@ shown.
 from __future__ import annotations
 
 import time
-from typing import Any, Mapping, Optional
+from typing import Any, Mapping
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QBrush, QColor

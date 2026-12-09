@@ -191,7 +191,7 @@ def hmi_qss(hmi_cfg: Mapping[str, Any], theme: str) -> str:
         f"QFrame#bar QLabel {{ color: {r['bar_text']}; }}",
         f"QFrame#bar QLabel#barTitle {{ font-size: {heading_px('body')}px; font-weight: 600; }}",
         f"QFrame#bar QLabel#barSecondary {{ color: {r['bar_secondary']}; font-size: {heading_px('small')}px; }}",
-        f"QFrame#bar QLabel#barValue {{ font-weight: 500; }}",
+        "QFrame#bar QLabel#barValue { font-weight: 500; }",
         f"QFrame#barSeparator {{ background: {r['bar_separator']}; }}",
     ]
     for tone, (ground, text_ink) in TONES.items():
@@ -281,7 +281,7 @@ def hmi_qss(hmi_cfg: Mapping[str, Any], theme: str) -> str:
         f"QLabel#simLabel {{ color: {r['text_secondary']}; font-size: {heading_px('small')}px; font-weight: 600; }}",
         f"QComboBox#simSelector {{ background: {r['raised']}; border: 1px solid {r['control_line']}; border-radius: {corner}px;"
         f" padding: 0 10px; color: {r['text']}; }}",
-        f"QComboBox#simSelector::drop-down {{ border: 0; width: 26px; }}",
+        "QComboBox#simSelector::drop-down { border: 0; width: 26px; }",
         f"QComboBox#simSelector QAbstractItemView {{ background: {r['raised']}; color: {r['text']};"
         f" selection-background-color: {r['accent']}; selection-color: {r['on_accent']}; border: 1px solid {r['control_line']}; }}",
         f"QToolTip {{ background: {r['bar']}; color: {r['bar_text']}; border: 0; padding: 4px 8px; }}",
