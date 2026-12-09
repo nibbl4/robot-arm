@@ -12,7 +12,7 @@ import pytest
 from common import settings
 from driver.base import Pose
 from skills import quality
-from tests.test_matcher import TOP_SURFACE_Z_M, _detection, _model, _move_points
+from tests.test_matcher import _model, _move_points
 from vision import matcher
 from vision.detector import KIND_HOLE, Detection
 

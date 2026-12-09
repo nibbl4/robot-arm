@@ -23,3 +23,6 @@ select = ["E", "F", "I"]
 # The tools in app/ import after adding the repository root to sys.path; this is
 # deliberate and already marked with `# noqa: E402` in the files.
 "app/*.py" = ["E402"]
+# ui/formatting.py builds the Qt style sheet as one f-string per rule. Each string is one
+# CSS rule and reads best on one line; wrapping them would only scatter the rules.
+"ui/formatting.py" = ["E501"]
