@@ -1,489 +1,499 @@
-# Mekanik ve Elektronik Yapım Belgesi
+# Mechanical and Electronics Build Document
 
-Faz 12-13'ün çalışma belgesi. PROJE.md §5 **ne** istediğini söylüyor; bu belge
-**neyi neyden, hangi ölçüde** yapacağımızı söylüyor.
+The working document of phases 12-13. PROJE.md §5 says what is required; this
+document says what is made of what, and to which size.
 
-**BİRİM NOTU.** Bu belge atölye belgesidir, ölçüler **mm** ve **derece**.
-Ayar dosyaları (docs/CODING_RULES.md kuralı) metre ve radyanda kalır; her yerde parantez
-içinde config karşılığı verilir.
+UNIT NOTE. This is a workshop document, dimensions are in mm and degrees. The
+settings files (the rule of docs/CODING_RULES.md) stay in metres and radians;
+the config counterpart is given in parentheses everywhere.
 
-**HER SAYI ETİKETLİ.** Projenin kuralı: ölçülmüş sayı ile tahmin aynı
-tabloda eşit görünmez.
+EVERY NUMBER IS LABELLED. The rule of the project: a measured number and an
+estimate do not appear equal in the same table.
 
-| Etiket | Anlamı |
+| Label | Meaning |
 |---|---|
-| **(Ö)** | Ölçülmüş — depoda kaydı ve aracı var |
-| **(H)** | Burada hesaplandı — formülü yazılı, kontrol edilebilir |
-| **(V)** | Veri sayfasından okunacak — **henüz bilinmiyor** |
-| **(T)** | Tahmin / PASS-1 varsayımı — ölçülmedi, ölçülecek |
+| **(M)** | Measured: a record and a tool exist in the repository |
+| **(C)** | Calculated here: the formula is written and can be checked |
+| **(D)** | To be read from the datasheet: not known yet |
+| **(E)** | Estimate / pass-1 assumption: not measured, to be measured |
 
 ---
 
-## 1. Kolun ölçüleri
+## 1. Dimensions of the arm
 
-Hepsi `config/kol_tasarimi.yaml`'dan. Elle yazılmadı, `app/tasarim_turet.py`
-türetti **(Ö)**.
+All of them come from `config/arm_design.yaml`. They were not written by hand,
+`app/derive_design.py` derived them **(M)**.
 
-| Ne | mm | config |
+| What | mm | config |
 |---|---|---|
-| Taban yüzeyi → J2 ekseni (kaide) | **150** | `kol.uzuvlar.kaide_m` |
-| J2 → J3 (üst kol) | **153** | `kol.uzuvlar.ust_kol_m` |
-| J3 → J4 (ön kol) | **153** | `kol.uzuvlar.on_kol_m` |
-| J4 → flanş yüzü (bilek) | **70** | `kol.uzuvlar.bilek_m` |
-| Flanş → TCP (vidalama ucu) | **60** | `config/tools/vidalama_ucu.yaml` |
-| **Toplam uzanma (omuzdan)** | **376** | türetildi |
+| Base surface → J2 axis (pedestal) | **150** | `arm.links.pedestal_m` |
+| J2 → J3 (upper arm) | **153** | `arm.links.upper_arm_m` |
+| J3 → J4 (forearm) | **153** | `arm.links.forearm_m` |
+| J4 → flange face (wrist) | **70** | `arm.links.wrist_m` |
+| Flange → TCP (screwdriver tip) | **60** | `config/tools/screwdriver_tip.yaml` |
+| **Total reach (from the shoulder)** | **376** | derived |
 
-Kesitler (basılmış gövde varsayımı, `tasarim.govde`):
+Sections (printed body assumption, `design.body`):
 
-| Parça | Kesit mm | config |
+| Part | Section mm | config |
 |---|---|---|
-| Kaide / omuz gövdesi | ⌀120 (yarıçap 60) | `kaide_yaricapi_m: 0.060` |
-| Üst kol | 50 × 40 | `ust_kol_kesiti_m` |
-| Ön kol | 44 × 36 | `on_kol_kesiti_m` |
-| Bilek tüpü | ⌀56 (yarıçap 28) | `bilek_yaricapi_m: 0.028` |
+| Pedestal / shoulder body | ⌀120 (radius 60) | `pedestal_radius_m: 0.060` |
+| Upper arm | 50 × 40 | `upper_arm_section_m` |
+| Forearm | 44 × 36 | `forearm_section_m` |
+| Wrist tube | ⌀56 (radius 28) | `wrist_radius_m: 0.028` |
 
-Eklem limitleri, fiilen kullanılabilir aralık (`konum_pay_orani: 0.98` sonrası) **(Ö)**:
+Joint limits, the range actually usable (after `position_margin_ratio: 0.98`) **(M)**:
 
-| Eklem | Tip | Aralık (derece) |
+| Joint | Type | Range (degrees) |
 |---|---|---|
-| J1 | yaw (dikey eksen) | ±55.5 |
-| J2 | pitch (omuz) | −33.1 … +101.4 |
-| J3 | pitch (dirsek) | +31.0 … +156.6 |
-| J4 | pitch (bilek) | −29.0 … +105.5 |
-| J5 | roll (alet) | ±150.0 |
+| J1 | yaw (vertical axis) | ±55.5 |
+| J2 | pitch (shoulder) | −33.1 … +101.4 |
+| J3 | pitch (elbow) | +31.0 … +156.6 |
+| J4 | pitch (wrist) | −29.0 … +105.5 |
+| J5 | roll (tool) | ±150.0 |
 
 ---
 
-## 2. Kütle bütçesi ve J2 torku
+## 2. Mass budget and J2 torque
 
-Bütün mekanik kararların bağlı olduğu tek tablo. Kütleler `tasarim.govde`'den,
-basılmış parçalar için **etkin yoğunluk 420 kg/m³ (T)**.
+The one table that all the mechanical decisions hang on. The masses come from
+`design.body`; for printed parts the effective density is 420 kg/m³ **(E)**.
 
-| Parça | Kütle kg | J2'ye uzaklık mm | J2 torku Nm **(H)** |
+| Part | Mass kg | Distance to J2 mm | J2 torque Nm **(C)** |
 |---|---|---|---|
-| Üst kol (basılmış) | 0.129 | 76.5 | 0.097 |
-| J3 motoru | 0.280 | 153 | 0.420 |
-| Ön kol (basılmış) | 0.102 | 229.5 | 0.230 |
-| Bilek tüpü | 0.072 | 341 | 0.241 |
-| J4 + J5 motorları | 0.200 | 306 | 0.600 |
-| Kamera braketi | 0.080 **(T)** | ~376 | 0.295 |
-| Alet (vidalama ucu) | 0.090 | ~376 | 0.332 |
-| | | **toplam** | **2.215** |
+| Upper arm (printed) | 0.129 | 76.5 | 0.097 |
+| J3 motor | 0.280 | 153 | 0.420 |
+| Forearm (printed) | 0.102 | 229.5 | 0.230 |
+| Wrist tube | 0.072 | 341 | 0.241 |
+| J4 + J5 motors | 0.200 | 306 | 0.600 |
+| Camera bracket | 0.080 **(E)** | about 376 | 0.295 |
+| Tool (screwdriver tip) | 0.090 | about 376 | 0.332 |
+| | | total | 2.215 |
 
-**Bu hesap depodaki ölçümü üretiyor** ve belgenin güvenilirlik sınaması budur:
-`app/tork_olcum.py` 273 duruşta erişilebilir en kötü torku **2.2534 Nm (Ö)**
-buluyor; elle kaldıraç hesabı 2.215 Nm diyor. Fark %1.7 — model tutuyor.
+This calculation reproduces the measurement in the repository, and that is the
+reliability test of this document: `app/measure_torque.py` finds the worst
+reachable torque over 273 poses as 2.2534 Nm **(M)**; the hand lever
+calculation says 2.215 Nm. The difference is 1.7%, so the model holds.
 
-Tavan ve marj **(Ö)**, `kuvvet_pay_orani: 0.80` ile:
+Ceiling and margin **(M)**, with `force_margin_ratio: 0.80`:
 
-| Redüksiyon | J2 tavanı Nm | En kötü tork Nm | Marj |
+| Reduction | J2 ceiling Nm | Worst torque Nm | Margin |
 |---|---|---|---|
-| **8:1 (bugünkü varsayım)** | 2.00 | 2.2534 | **0.888 — TAVANIN ÜSTÜNDE** |
-| 8:1, J3 motoru omuza alınmış | 2.00 | 1.8409 | 1.086 |
-| **12:1, J3 motoru omuza alınmış** | **3.04** | 1.8409 | **1.65** |
-| 16:1, J3 motoru omuza alınmış | 4.00 | 1.8409 | 2.17 |
+| 8:1 (today's assumption) | 2.00 | 2.2534 | 0.888, above the ceiling |
+| 8:1, J3 motor moved to the shoulder | 2.00 | 1.8409 | 1.086 |
+| 12:1, J3 motor moved to the shoulder | 3.04 | 1.8409 | 1.65 |
+| 16:1, J3 motor moved to the shoulder | 4.00 | 1.8409 | 2.17 |
 
-Buradaki tek karar **12:1**. Gerekçesi §9'da; kısaca: 8:1'de uç plakaya
-2.935 mm bastırıyor (bütçe 2.0 mm), 12:1'de 0.505 mm ve bedeli çevrim
-süresinde +%2.9 **(Ö)**.
+The one decision here is 12:1. Its reasoning is in §9; in short: at 8:1 the tip
+presses 2.935 mm into the plate (budget 2.0 mm), at 12:1 0.505 mm, and the cost
+is +2.9% in cycle time **(M)**.
 
 ---
 
-## 3. Yapı kararı: metal çekirdek, basılmış kabuk
+## 3. Structural decision: metal core, printed shell
 
-PROJE.md §5: *"Yük akışındaki her eleman metal: miller, rulmanlar, kayışlar.
-Plastik yalnızca bağlantı braketi."* Bugünkü model (her şey basılmış kutu
-profil) bunu ihlal ediyor. Karar:
+PROJE.md §5: *"Every element in the load path is metal: shafts, bearings,
+belts. Plastic is only the connecting bracket."* Today's model (everything a
+printed box profile) violates this. The decision:
 
-> **Yük yolu = alüminyum düz levha + çelik mil. Plastik = kapak, ara parça,
-> kablo kanalı, kayış muhafazası. Plastik hiçbir yükü taşımaz.**
+> The load path = aluminium flat plate + steel shaft. Plastic = covers,
+> spacers, cable channels, belt guards. Plastic carries no load.
 
-### Metal NEREYE konur — ve nereye konmaz
+### Where metal goes, and where it does not
 
-| Yer | Metal? | Gerekçe (sayıyla) |
+| Place | Metal? | Reasoning (with numbers) |
 |---|---|---|
-| **Omuz (J2) yan levhaları** | **EVET, 4 mm Al** | Rulman yuvası + 149 N kayış kuvveti + motor ısısı burada. İki levha ≈ 0.15 kg ve kütlesi J2 ekseninin üstünde → J2 torkuna katkısı **0.029 Nm (H)**, yani bedava |
-| **Kaide / J1 levhaları** | **EVET, 4-5 mm Al** | J1 ekseninin altında, J2 torkuna katkısı **sıfır** |
-| Miller, rulmanlar, kasnaklar, kayışlar | EVET | §5 şartı |
-| **Üst kol / ön kol boyunca levha** | **HAYIR** | Kazancı yok, bedeli var — aşağıda |
-| Bilek tüpü | HAYIR | Yük küçük, paketleme sıkışık |
+| Shoulder (J2) side plates | Yes, 4 mm Al | The bearing seat + the 149 N belt force + the motor heat are here. Two plates are about 0.15 kg and their mass is above the J2 axis, so the contribution to J2 torque is 0.029 Nm (C), that is, free |
+| Pedestal / J1 plates | Yes, 4-5 mm Al | Below the J1 axis, the contribution to J2 torque is zero |
+| Shafts, bearings, pulleys, belts | Yes | The §5 condition |
+| A plate along the upper arm / forearm | No | It gains nothing and costs something, see below |
+| Wrist tube | No | The load is small, packaging is tight |
 
-**Uzuvların içine metal koymak neden reddedildi.** İki sayı:
+Why metal inside the links was rejected. Two numbers:
 
-1. **Kazanç yok.** Basılmış 50×40 kutu kesitin eğilme rijitliği
-   EI ≈ 350 N·m² **(H)** (E = 2 GPa **(V)**, 3 mm duvar). Ucunda 4 N yükle
-   153 mm'lik konsolun çökmesi **0.013 mm (H)**. Toplam hata bütçesi 3.0 mm.
-   *(PROJE.md §10 kesit eğilmesi için 0.17 mm diyor; iki sayı farklı yük
-   varsayımından geliyor ve Faz 12 adım 1'de uzlaştırılmalı. Hangisi
-   olursa olsun bütçenin %6'sının altında.)*
-2. **Bedeli var.** İki uzvu da 3 mm levhayla kaplamak +0.275 Nm **(H)** J2
-   torku demek. 8:1'de bu marjı 1.086'dan **0.94'e** düşürür — tavanın altına
-   iner. 12:1'de taşınabilir ama hiçbir şey satın almıyor.
+1. There is no gain. The bending stiffness of a printed 50×40 box section is
+   EI ≈ 350 N·m² **(C)** (E = 2 GPa **(D)**, 3 mm wall). With a 4 N load at the
+   tip the deflection of a 153 mm cantilever is 0.013 mm **(C)**. The total
+   error budget is 3.0 mm. (PROJE.md §10 says 0.17 mm for section bending; the
+   two numbers come from different load assumptions and should be reconciled in
+   phase 12 step 1. Whichever it is, it is under 6% of the budget.)
+2. It has a cost. Covering both links with a 3 mm plate means +0.275 Nm **(C)**
+   of J2 torque. At 8:1 this lowers the margin from 1.086 to 0.94, below the
+   ceiling. At 12:1 it is bearable but buys nothing.
 
-**Sonuç:** metal, kaldıracı olmayan yere konur. Omuz ve kaide metal; kollar
-basılmış kalır.
+Result: metal goes where there is no lever. The shoulder and pedestal are
+metal; the arms stay printed.
 
-### Isıl genleşme kuralı — plastik iki ucundan sıkılmaz
+### Thermal expansion rule: plastic is not clamped at both ends
 
-Alüminyum 23 µm/m/K, ABS ~90 µm/m/K **(V)**. 153 mm parçada 40 °C ısınmada:
+Aluminium is 23 µm/m/K, ABS about 90 µm/m/K **(D)**. On a 153 mm part with a
+heating of 40 °C:
 
-| Malzeme | Uzama **(H)** |
+| Material | Elongation **(C)** |
 |---|---|
-| Alüminyum | 0.14 mm |
+| Aluminium | 0.14 mm |
 | ABS | 0.55 mm |
-| **fark** | **0.41 mm** |
+| difference | 0.41 mm |
 
-0.41 mm, J2'ye ayrılan 0.5 mm'lik hata payının tamamı kadardır. Plastik
-parça metale **iki ucundan sıkı cıvatalanmaz**: tek noktadan sabitlenir,
-ikinci delik boşluklu (slot) olur.
+0.41 mm is the whole of the 0.5 mm error allowance set aside for J2. A plastic
+part is not bolted tightly to metal at both ends: it is fixed at one point and
+the second hole is a slot.
 
 ---
 
-## 4. Baskı planı — ne neyden, hangi ayarla
+## 4. Print plan: what from what, with which settings
 
-Yazıcı: **Creality K1C** — 220 × 220 × 250 mm, kapalı gövde, 300 °C,
-sertleştirilmiş nozzle.
+Printer: Creality K1C, 220 × 220 × 250 mm, enclosed, 300 °C, hardened nozzle.
 
-### Hacim kontrolü
+### Volume check
 
-153 mm eksen aralığı, uçlardaki rulman yuvası ve kasnak payıyla fiziksel
-parçada ~200-210 mm. Tabla köşegeni **311 mm (H)** → **yatık olarak tek
-parça çıkıyor**. Parça bölünmüyor, yani her ek arayüzün boşluk bütçesinden
-yiyeceği pay doğmuyor (PROJE.md §14, "AR4 tabanı alınmıyor" gerekçesi).
+The 153 mm axis spacing, with the bearing seat at the ends and the pulley
+allowance, is about 200-210 mm in the physical part. The bed diagonal is 311 mm
+**(C)**, so it comes out as a single piece lying down. The part is not split,
+so the share that every joint interface would take from the backlash budget does
+not arise (PROJE.md §14, the reasoning of "an AR4 base is not taken").
 
-### Malzeme seçimi
+### Material choice
 
-Belirleyici olan **kırılma değil sürünme (creep)**: J2 duruşu *sürekli*
-tutuyor, motor sürekli tutma torku veriyor ve kabul ölçütü 30 dk sonunda
-**motor ≤ 60 °C (Ö)**. PETG'nin cam geçişi ~80 °C **(V)** — 60 °C'de sürekli
-gerilme altında akar.
+What decides is not breaking but creep: J2 holds the pose continuously, the
+motor gives continuous holding torque, and the acceptance criterion is motor
+≤ 60 °C after 30 min **(M)**. The glass transition of PETG is about 80 °C
+**(D)**; at 60 °C it flows under continuous stress.
 
-| Parça | Malzeme | Neden |
+| Part | Material | Why |
 |---|---|---|
-| Omuz modülü kapakları, motor yuvası çevresi | **ASA veya ABS-CF** | Tg ~105 °C **(V)**; 60 °C'de payı var |
-| Üst kol, ön kol | **ASA** | Uzun süreli yük taşır (kendi ağırlığı) |
-| Bilek tüpü, flanş | ASA | Alet ve kamera braketi burada |
-| Kamera braketi | PETG | Yük yok, ısı yok, basması kolay |
-| Kapak, kablo kanalı, kayış muhafazası, jig | PETG veya PLA | Taşıyıcı değil |
-| **Redüktör dişlisi, sikloidal/harmonik** | **BASILMAZ** | PROJE.md §5: plastikte boşluk yapar, aşınır |
+| Shoulder module covers, around the motor seat | ASA or ABS-CF | Tg about 105 °C **(D)**; it has headroom at 60 °C |
+| Upper arm, forearm | ASA | Carries a long term load (its own weight) |
+| Wrist tube, flange | ASA | The tool and the camera bracket are here |
+| Camera bracket | PETG | No load, no heat, easy to print |
+| Cover, cable channel, belt guard, jig | PETG or PLA | Not load bearing |
+| Reducer gear, cycloidal/harmonic | NOT PRINTED | PROJE.md §5: in plastic it develops backlash and wears |
 
-K1C'nin kapalı gövdesi ASA/ABS için yeterli; **aktif ısıtmalı hazne yok**,
-o yüzden tabla 100 °C + brim + kapak kapalı. PA-CF (karbon naylon) daha
-rijit ama nem çekiyor ve K1C'de kurutucu yok — **şimdilik listede değil**.
+The enclosed body of the K1C is enough for ASA/ABS; there is no actively heated
+chamber, so the bed is 100 °C + brim + the lid closed. PA-CF (carbon nylon) is
+stiffer but absorbs moisture and the K1C has no dryer: not on the list for now.
 
-### Baskı ayarları (yapısal parçalar)
+### Print settings (structural parts)
 
-| Ayar | Değer | Neden |
+| Setting | Value | Why |
 |---|---|---|
-| Nozzle | **0.6 mm sertleştirilmiş** | Katman aderansı duvardan gelir; 0.4 ile aynı duvarı basmak 1.5 kat uzun sürer |
-| Duvar | **≥ 3 mm** (0.6 nozzle ile 5 hat) | Rijitlik duvarda, dolguda değil |
-| Dolgu | %25-30, gyroid | Burulmaya dolgu da katkı yapar |
-| Katman | 0.25-0.3 mm | Kalın katman = iyi kaynak |
-| Üst/alt | 5 kat | Cıvata başının oturduğu yüzey |
-| Hız | **≤ 120 mm/s** | K1C 600 mm/s yapabilir; burada amaç hız değil kaynak |
+| Nozzle | 0.6 mm hardened | Layer adhesion comes from the wall; printing the same wall with 0.4 takes 1.5 times longer |
+| Wall | ≥ 3 mm (5 lines with a 0.6 nozzle) | Stiffness is in the wall, not in the infill |
+| Infill | 25-30%, gyroid | Infill contributes to torsion too |
+| Layer | 0.25-0.3 mm | Thick layer = good welding |
+| Top/bottom | 5 layers | The surface the bolt head sits on |
+| Speed | ≤ 120 mm/s | The K1C can do 600 mm/s; the aim here is welding, not speed |
 
-### Baskı YÖNÜ bir yapı kararıdır, dilimleyici ayarı değil
+### Print DIRECTION is a structural decision, not a slicer setting
 
-Basılmış parça katmanlar arasında zayıftır. Kural:
+A printed part is weak between layers. The rule:
 
-- **Uzun uzuvlar YATIK basılır.** Katman düzlemleri uzuv eksenini içerir →
-  eğilme katmanları düzlem içinde zorlar, ayırmaz.
-- **Dikey (Z) basılmış uzuv yasaktır.** Katman düzlemleri eksene dik olur ve
-  eğilme gerilmesi katmanları doğrudan ayırmaya çalışır.
-- **Rulman yuvası ve cıvata delikleri katmana dik yüklenmeyecek şekilde
-  yönlendirilir** — ya da o yüzey metal levhaya gelir (tercih edilen).
+- Long links are printed lying down. The layer planes contain the link axis, so
+  bending stresses the layers in plane and does not separate them.
+- A link printed vertically (Z) is forbidden. The layer planes are
+  perpendicular to the axis and the bending stress tries to separate the layers
+  directly.
+- The bearing seat and bolt holes are oriented so that they are not loaded
+  perpendicular to the layers, or that surface goes onto a metal plate (the
+  preferred way).
 
-### Plastikte bağlantı
+### Connections in plastic
 
-| Ne | Nasıl |
+| What | How |
 |---|---|
-| Cıvata yuvası | **M3/M4 pirinç ısı-geçme somun (heat-set insert)** — plastiğe diş açılmaz |
-| Yük taşıyan bağlantı | Yok. Yük metalden metale gider |
-| Metal-plastik arayüz | Tek nokta sabit + boşluklu ikinci delik (§3 ısıl kural) |
+| Bolt seat | M3/M4 brass heat-set insert: no thread is cut in the plastic |
+| Load carrying connection | None. The load goes from metal to metal |
+| Metal-plastic interface | One fixed point + a slotted second hole (the thermal rule of §3) |
 
 ---
 
-## 5. Metal parça listesi
+## 5. Metal parts list
 
-### Levhalar (lazer/su jeti kesim, 2D — en ucuz metal parça)
+### Plates (laser/waterjet cut, 2D: the cheapest metal part)
 
-| Parça | Malzeme | Adet | Not |
+| Part | Material | Qty | Note |
 |---|---|---|---|
-| Omuz (J2) yan levhası | Al 6061, **4 mm** | 2 | Rulman yuvası + kayış gergi + motor yuvası |
-| Kaide / J1 levhası | Al 6061, **5 mm** | 2 | Alt ve üst rulman taşıyıcı |
-| Dirsek (J3) yan levhası | Al 6061, **3 mm** | 2 | Yükü düşük, levha ince |
-| Ara germe pulu / gergi plakası | Al, 3 mm | 4-6 | Kayış gerginliği ayarı |
+| Shoulder (J2) side plate | Al 6061, 4 mm | 2 | Bearing seat + belt tensioner + motor seat |
+| Pedestal / J1 plate | Al 6061, 5 mm | 2 | Lower and upper bearing carrier |
+| Elbow (J3) side plate | Al 6061, 3 mm | 2 | Low load, thin plate |
+| Tensioning shim / tensioner plate | Al, 3 mm | 4-6 | Belt tension adjustment |
 
-2D kontur + delik olduğu için torna-freze gerekmiyor. Fusion'dan DXF çıkar,
-kesim servisine gider.
+Since it is 2D contour + holes no turning or milling is needed. A DXF comes
+out of Fusion and goes to the cutting service.
 
-### Miller ve rulmanlar
+### Shafts and bearings
 
-Burulma rijitliği **bağlayıcı kısıt** ve çap seçimini o belirliyor.
-Mil burulma rijitliği k = G·J/L, G = 79 GPa, J = πd⁴/32 **(H)**:
+Torsional stiffness is a binding constraint and it decides the diameter choice.
+Shaft torsional stiffness k = G·J/L, G = 79 GPa, J = πd⁴/32 **(C)**:
 
-| Çap | 80 mm boyda k (Nm/rad) | 40 mm boyda k |
+| Diameter | k at 80 mm length (Nm/rad) | k at 40 mm length |
 |---|---|---|
-| 8 mm | **397** | 795 |
-| 10 mm | **970** | 1940 |
-| 12 mm | **2010** | 4020 |
-| 15 mm | **4908** | 9816 |
-| **20 mm** | **15516** | 31032 |
+| 8 mm | 397 | 795 |
+| 10 mm | 970 | 1940 |
+| 12 mm | 2010 | 4020 |
+| 15 mm | 4908 | 9816 |
+| 20 mm | 15516 | 31032 |
 
-Kabul ölçütü **≥ 1700 Nm/rad (Ö)** ve bu *toplam* zincir içindir — mil,
-kayış, kasnak bağlantısı ve rulman ön yükü **seri** bağlıdır
-(1/k_toplam = Σ1/kᵢ). Yani mil tek başına 1700 vermesi **yetmez**, çok
-üstünde olmalı.
+The acceptance criterion is ≥ 1700 Nm/rad **(M)** and it is for the total
+chain: shaft, belt, pulley connection and bearing preload are in series
+(1/k_total = Σ1/kᵢ). So it is not enough for the shaft alone to give 1700, it
+has to be far above.
 
-Çap, **standart rulman iç çapına** göre seçilir — 16 mm gibi bir mil için
-metrik rulman yoktur (iç çaplar 15 / 17 / 20).
+The diameter is chosen according to the standard bearing bore: there is no
+metric bearing for a shaft like 16 mm (the bores are 15 / 17 / 20).
 
-| Eklem | Mil | Rulman | Ölçü mm | k (80 mm boyda) **(H)** |
+| Joint | Shaft | Bearing | Size mm | k (at 80 mm length) **(C)** |
 |---|---|---|---|---|
-| J1 | **mil yok, ⌀40 göbek** | 6808-2RS × 2 | 40×52×7 | büyük çap = rijit |
-| **J2** | **20 mm** | 6904-2RS × 2 | 20×37×9 | **15516 Nm/rad** |
+| J1 | no shaft, ⌀40 hub | 6808-2RS × 2 | 40×52×7 | a large diameter = stiff |
+| J2 | 20 mm | 6904-2RS × 2 | 20×37×9 | 15516 Nm/rad |
 | J3 | 15 mm | 6902-2RS × 2 | 15×28×7 | 4908 Nm/rad |
 | J4 | 10 mm | 6800-2RS × 2 | 10×19×5 | 970 Nm/rad |
 | J5 | 8 mm | 688-2RS × 2 | 8×16×5 | 397 Nm/rad |
-| Avara kasnak | 5 mm | 695-2RS × 2-4 | 5×13×4 | paralelkenar iptali (§9) |
+| Idler pulley | 5 mm | 695-2RS × 2-4 | 5×13×4 | parallelogram cancellation (§9) |
 
-**J1'de mil yoktur, göbek vardır** ve bu bilinçli: J1'in esas yükü burulma
-değil **devrilme momenti**. Toplam dönen kütle ~2.0 kg, yatay ağırlık merkezi
-~150 mm → 2.94 Nm **(H)**. **40 mm aralıklı iki 6808** ile her birine 73 N
-radyal yük düşer — o rulman için önemsiz. Belirleyici olan rulman kapasitesi
-değil **aralık**: aralık yarıya inerse kuvvet iki katına çıkar.
+J1 has a hub and not a shaft, and this is deliberate: the main load on J1 is
+not torsion but the overturning moment. The total rotating mass is about 2.0 kg
+and the horizontal centre of gravity about 150 mm, giving 2.94 Nm **(C)**. With
+two 6808 bearings 40 mm apart, a radial load of 73 N falls on each, which is
+trivial for that bearing. What decides is not bearing capacity but the spacing:
+if the spacing halves the force doubles.
 
-**J2'de 20 mm, mukavemet için değil rijitlik için.** Mukavemet zaten fazlasıyla
-var: 8 mm çelik mil 3.04 Nm'de 30 MPa görüyor, akma ~400 MPa **(H)**, yani
-13 kat marj. Bağlayıcı olan §9'un rijitlik bütçesi.
+J2 has 20 mm for stiffness and not for strength. There is plenty of strength
+already: an 8 mm steel shaft sees 30 MPa at 3.04 Nm, with a yield of about 400
+MPa **(C)**, a 13 times margin. What binds is the stiffness budget of §9.
 
-### Kasnak ve kayış — 12:1, iki kademe
+### Pulley and belt: 12:1, two stages
 
-Tek kademe kayışla ~6:1 üstü zorlaşıyor **(Ö)**, o yüzden iki kademe.
-12:1 = **3:1 × 4:1**. GT2 (2 mm hatve) bölüm çapı = diş×2/π **(H)**:
+Above about 6:1 a single belt stage becomes difficult **(M)**, so two stages.
+12:1 = 3:1 × 4:1. For GT2 (2 mm pitch) the pitch diameter = teeth×2/π **(C)**:
 
-| Kademe | Kasnak | Bölüm çapı mm | Merkez mesafesi **(H)** | Kayış | **Kayış kuvveti (H)** |
+| Stage | Pulleys | Pitch diameter mm | Centre distance **(C)** | Belt | Belt force **(C)** |
 |---|---|---|---|---|---|
-| 1 (motor → ara mil) | 20T → 60T | 12.73 → 38.20 | 58.6 mm | GT2 **6 mm**, 200 mm kapalı (100T) | **49 N** |
-| 2 (ara mil → J2) | 20T → 80T | 12.73 → 50.93 | 67.3 mm | GT2 **9 mm**, 240 mm kapalı (120T) | **149 N** |
+| 1 (motor → intermediate shaft) | 20T → 60T | 12.73 → 38.20 | 58.6 mm | GT2 6 mm, 200 mm closed (100T) | 49 N |
+| 2 (intermediate shaft → J2) | 20T → 80T | 12.73 → 50.93 | 67.3 mm | GT2 9 mm, 240 mm closed (120T) | 149 N |
 
-**İkinci kademede 6 mm GT2 bitiyor.** 149 N, 6 mm kesit için sürekli çalışma
-gerilmesinin üstünde — kesin sınır Gates tablosundan okunacak **(V)** — ama
-mertebe açık. İkinci kademe **9 mm GT2** ya da **HTD-3M 9/15 mm**.
+In the second stage 6 mm GT2 runs out. 149 N is above the continuous working
+stress for a 6 mm section (the exact limit will be read from the Gates table
+**(D)**) but the order of magnitude is clear. The second stage is 9 mm GT2 or
+HTD-3M 9/15 mm.
 
-İki kademenin toplam ekseni **126 mm (H)**; omuz modülünün uzunluk bütçesi
-budur ve CAD'in asıl paketleme problemi.
+The total axis of the two stages is 126 mm **(C)**; this is the length budget
+of the shoulder module and the real packaging problem of CAD.
 
-**Kasnak milde set vidasıyla tutulmaz.** Set vidası mile oturana kadar
-kaybedilen hareket doğrudan 0.076°'lik boşluk bütçesinden çıkar.
-**Sıkıştırmalı göbek (clamping hub) veya kama.**
+The pulley is not held on the shaft with a set screw. The motion lost until the
+set screw seats on the shaft comes directly out of the 0.076° backlash budget.
+A clamping hub or a key.
 
-### Bağlantı elemanları
+### Fasteners
 
-| Ne | Ölçü |
+| What | Size |
 |---|---|
-| Cıvata | M3 ve M4 imbus, çeşitli boy |
-| Pirinç ısı-geçme somun | M3, M4 |
-| Mil bileziği (shaft collar) | 8 / 10 / 15 / 20 mm |
-| Sıkıştırmalı göbek | kasnak çapına göre |
+| Bolt | M3 and M4 socket head, various lengths |
+| Brass heat-set insert | M3, M4 |
+| Shaft collar | 8 / 10 / 15 / 20 mm |
+| Clamping hub | according to the pulley bore |
 
 ---
 
-## 6. Yerçekimi dengeleyici — artık seçenek değil
+## 6. Gravity balancer: no longer an option
 
-PROJE.md §5 iki şeyi birden söylüyor ve aradaki çelişki belgede yazılı değil:
+PROJE.md §5 says two things at once and the contradiction between them is not
+written in the document:
 
-1. *"Donanımsal acil stop: motor gücünü yazılımdan bağımsız keser"*
-2. J2'nin yerçekimi torku 1.84-2.25 Nm **(Ö)**
+1. *"Hardware emergency stop: it cuts motor power independently of software"*
+2. The gravity torque of J2 is 1.84-2.25 Nm **(M)**
 
-Step motorun gücü kesilince tutma torku **sıfırdır**. Yani bugünkü
-şartnamede **acil stop = kolun plakanın üstüne çökmesi**. Dengeleyici, ısıl
-bir iyileştirme değil **acil stopun ön koşulu**.
+When power to a stepper motor is cut the holding torque is zero. So in today's
+specification an emergency stop means the arm collapsing onto the plate. The
+balancer is not a thermal improvement but a precondition of the emergency stop.
 
-Tip seçimi sayıyla kendini seçiyor **(H)** (2.25 Nm'yi dengelemek için):
+The type choice makes itself by numbers **(C)** (to balance 2.25 Nm):
 
-| Çözüm | Gereken büyüklük | Bedeli |
+| Solution | Size needed | Cost |
 |---|---|---|
-| Karşı ağırlık, J2'den 80 mm geride | **2.87 kg** | Kolun tamamından ağır; J1 rulmanına ve atalete biniyor |
-| Karşı ağırlık, 150 mm geride | 1.53 kg | Hâlâ paketlenemez |
-| **Gaz yayı / çekme yayı, 30 mm kolda** | **75 N** | ~0.1 kg. Gaz yayının kuvveti sabit, tork cos(θ) ile değişir |
+| Counterweight, 80 mm behind J2 | 2.87 kg | Heavier than the whole arm; it loads the J1 bearing and the inertia |
+| Counterweight, 150 mm behind | 1.53 kg | Still cannot be packaged |
+| Gas spring / extension spring, 30 mm lever | 75 N | About 0.1 kg. The force of a gas spring is constant, the torque varies with cos(θ) |
 
-**Seçim: çekme yayı, sıfır-serbest-boy geometrisiyle.** Yay, J2 ekseninden
-geçen bir hatta bağlanırsa momenti neredeyse tam cos(θ) ile değişir, yani
-yerçekimini bütün açılarda izler. Gaz yayı daha basit ama sabit kuvvetli;
-cos(θ) uyumu için kam gerekir.
+The choice: an extension spring, with zero-free-length geometry. If the spring
+is attached along a line through the J2 axis its moment varies almost exactly
+with cos(θ), that is, it follows gravity at all angles. A gas spring is simpler
+but has a constant force; a cam is needed for the cos(θ) match.
 
-**Yan kazancı ölçülü:** dengeleyici sürekli tutma akımını düşürür → motor
-sıcaklığı düşer → 60 °C ölçütü kolaylaşır → plastiğin sürünme riski düşer.
-PROJE.md §13 bunu zaten böyle yazıyor.
+The side gain is measured: the balancer lowers the continuous holding current →
+the motor temperature falls → the 60 °C criterion gets easier → the creep risk
+of the plastic falls. PROJE.md §13 already says this.
 
 ---
 
-## 7. Elektronik
+## 7. Electronics
 
-PROJE.md §5'in bağlayıcı şartları (değişmez), üstüne parça sınıfı:
+The binding conditions of PROJE.md §5 (they do not change), with a part class on top:
 
-### Motor ve sürücü
+### Motor and driver
 
-| Ne | Seçim | Gerekçe |
+| What | Choice | Reasoning |
 |---|---|---|
-| Motor | NEMA17, tutma torku ~0.45 Nm, 24 V | Model 0.314 Nm **(T)** ile koşuyor (deratelenmiş değer) |
-| **J2 sürücüsü** | **TMC5160** | Bağlayıcı olan tepe değil **sürekli tutma akımı**: 8:1'de anma torkunun %60-70'i, 12:1'de ~%40 **(Ö)** |
-| J1, J3-J5 sürücüsü | TMC2209 (UART) | Yük düşük |
-| Mikroadım | 1/16 veya 1/32 | Çözünürlük için değil, titreşim için |
+| Motor | NEMA17, holding torque about 0.45 Nm, 24 V | The model runs with 0.314 Nm **(E)** (the derated value) |
+| J2 driver | TMC5160 | What binds is not the peak but the continuous holding current: 60-70% of rated torque at 8:1, about 40% at 12:1 **(M)** |
+| J1, J3-J5 driver | TMC2209 (UART) | The load is low |
+| Microstepping | 1/16 or 1/32 | For vibration, not for resolution |
 
-**Çözünürlük kontrolü (H):** tam adım 1.8°, 12:1'de çıkışta 0.15° →
-376 mm kaldıraçta **0.98 mm**. 3.0 mm bütçenin üçte biri. Mikroadım bunu
-böler ama yük altında gerçek konumu **çıkış enkoderi** söyler.
+Resolution check **(C)**: a full step is 1.8°, at 12:1 0.15° at the output → 0.98
+mm at a 376 mm lever. A third of the 3.0 mm budget. Microstepping divides this
+but under load the real position is told by the output encoder.
 
-### Enkoder — çözünürlük değil DOĞRULUK sorun
+### Encoder: accuracy is the issue, not resolution
 
-§5: *"Her eklemin **çıkışında** mutlak konum geri beslemesi."*
+§5: *"Absolute position feedback at the output of every joint."*
 
-Sınıf: manyetik mutlak enkoder + diametral mıknatıs (AS5047P / AS5048A /
-MT6701 sınıfı), eklem çıkış miline oturur.
+The class: a magnetic absolute encoder + a diametral magnet (the AS5047P /
+AS5048A / MT6701 class), seated on the joint output shaft.
 
-| | Açı | 376 mm'de **(H)** | 0.50 mm'lik J2 payına göre |
+| | Angle | At 376 mm **(C)** | Against the 0.50 mm allowance of J2 |
 |---|---|---|---|
-| 14 bit çözünürlük | 0.022° | 0.14 mm | **rahat geçiyor** |
-| Kalibre edilmemiş doğruluk | 0.2-0.5° **(V)** | 1.3-3.3 mm | **payın 3-7 katı — BÜTÇEYİ PATLATIYOR** |
+| 14 bit resolution | 0.022° | 0.14 mm | passes comfortably |
+| Uncalibrated accuracy | 0.2-0.5° **(D)** | 1.3-3.3 mm | 3-7 times the allowance, blows the budget |
 
-**Eşik testi şu:** kabul ölçütü boşluk ≤ **0.076° (Ö)**. Veri sayfasındaki
-kalibre edilmemiş hata bundan büyükse — ki büyük olacak — **eksen başına
-düzeltme tablosu zorunlu**. O hata büyük ölçüde tekrarlanabilir (mıknatıs
-eksen kaçıklığı + doğrusal olmama), yani kalibre edilebilir.
+The threshold test is this: the acceptance criterion is backlash ≤ 0.076°
+**(M)**. If the uncalibrated error in the datasheet is larger than this, and it
+will be, a correction table per axis is compulsory. That error is largely
+repeatable (magnet axis offset + nonlinearity), that is, it can be calibrated.
 
-**Bunun plana etkisi:** enkoder kalibrasyonu Faz 16'ya **ayrı bir iş olarak**
-girmeli, kabul eşiği "düzeltme sonrası artık hata ≤ 0.076°". Bugün planda yok.
+The effect of this on the plan: encoder calibration has to enter phase 16 as a
+separate job, with the acceptance threshold "residual error after correction
+≤ 0.076°". Today it is not in the plan.
 
-### Kontrol kartı
+### Control board
 
-| Ne | Seçim | Gerekçe |
+| What | Choice | Reasoning |
 |---|---|---|
-| MCU | STM32G4 veya F4 (Nucleo ile başla) | §5: adım üretimi **timer + DMA**, yazılım döngüsüyle değil |
-| Enkoder hattı | **SPI, 1 MHz, kısa ekranlı kablo — önce bunu dene** | §5 uzun mesafede **I2C'yi** yasaklıyor, SPI'yi değil. Mesafe ~400 mm, sınırda |
-| Tutmazsa | Eklem başına küçük MCU + **CAN** | Ölçmeden CAN'a geçmek, ölçülmemiş bir maliyeti peşin ödemek olur |
-| Bilgisayar ↔ kart | USB CDC | 5 eklem × 8 bayt + başlık ≈ **6.4 kB/s (H)** @ 100 Hz. Bant genişliği sorun değil, **jitter** sorun |
+| MCU | STM32G4 or F4 (start with a Nucleo) | §5: step generation with timer + DMA, not with a software loop |
+| Encoder line | SPI, 1 MHz, a short shielded cable: try this first | §5 forbids I2C over long distances, not SPI. The distance is about 400 mm, borderline |
+| If it does not hold | A small MCU per joint + CAN | Moving to CAN without measuring would mean paying an unmeasured cost up front |
+| Computer ↔ board | USB CDC | 5 joints × 8 bytes + header ≈ 6.4 kB/s **(C)** at 100 Hz. Bandwidth is not the problem, jitter is |
 
-### Güç ve güvenlik
+### Power and safety
 
-| Ne | Seçim | Gerekçe |
+| What | Choice | Reasoning |
 |---|---|---|
-| Motor hattı | **24 V, ~200 W** | 24 V yüksek hızda torku korur |
-| Lojik hattı | 5 V, ayrı regülatör | §5: hatlar ayrı, **tek noktada ortak toprak** |
-| Acil stop | Röle/kontaktör, **yalnız motor hattını** keser | Lojik ayakta kalır → **mutlak enkoder konumu kaybolmaz**, stoptan sonra homing gerekmez |
-| Fren | Dengeleyici yay (§6) | Aksi hâlde acil stopta kol düşer |
-| Limit anahtarı | Eksen başına 1, normalde kapalı | Mutlak enkoder varken referans için değil, **sınır** için |
-| Kablolama | Hareketli hatlar konnektörlü, zincir içinde | §5: servislenebilir olacak |
+| Motor line | 24 V, about 200 W | 24 V keeps the torque at high speed |
+| Logic line | 5 V, a separate regulator | §5: the lines are separate, with a common ground at a single point |
+| Emergency stop | Relay/contactor, cuts only the motor line | The logic stays up, so the absolute encoder position is not lost and no homing is needed after the stop |
+| Brake | The balancer spring (§6) | Otherwise the arm falls at emergency stop |
+| Limit switch | 1 per axis, normally closed | With an absolute encoder it is for the limit, not for the reference |
+| Wiring | Moving lines have connectors, inside a chain | §5: it will be serviceable |
 
 ---
 
-## 8. Kabul ölçütleri ve ölçüm düzeneği
+## 8. Acceptance criteria and the measurement fixture
 
-Faz 12 adım 1'in dört ölçütü **(Ö)**, artı önerdiğim beşinci:
+The four criteria of phase 12 step 1 **(M)**, plus a fifth I propose:
 
-| # | Ölçüt | Açı/sayı | **TCP'de (H)** | Nasıl ölçülür |
+| # | Criterion | Angle/number | At the TCP **(C)** | How it is measured |
 |---|---|---|---|---|
-| 1 | Burulma rijitliği ≥ 1700 Nm/rad | — | **0.41 mm** | Kol yatayken uca **0.5 kg** as (=1.844 Nm), komparatörle çökmeyi oku |
-| 2 | Boşluk ≤ 0.076° | 1.33 mrad | **0.50 mm** | §9 protokolü: aynı poza iki yönden 30 kez gel, fark |
-| 3 | Motor ≤ 60 °C, 30 dk tutmada | — | — | IR termometre veya termokupl, gövdeye |
-| 4 | Kesit eğilmesi | hesaplanan 0.17 mm / 0.013 mm **(H)** | — | Aynı 0.5 kg yükle, uzvun ortasından |
-| **5** | **Sürünme (creep)** — ÖNERİLEN, planda yok | — | — | **3. ölçümün aynı koşusunda**: komparatörü t=0 ve t=30 dk'da oku. Bedava |
+| 1 | Torsional stiffness ≥ 1700 Nm/rad | n/a | 0.41 mm | With the arm horizontal hang 0.5 kg at the tip (= 1.844 Nm), read the deflection with a dial indicator |
+| 2 | Backlash ≤ 0.076° | 1.33 mrad | 0.50 mm | The protocol of §9: approach the same pose 30 times from two directions, take the difference |
+| 3 | Motor ≤ 60 °C, holding for 30 min | n/a | n/a | IR thermometer or thermocouple, on the housing |
+| 4 | Section bending | computed 0.17 mm / 0.013 mm **(C)** | n/a | With the same 0.5 kg load, from the middle of the link |
+| 5 | Creep: PROPOSED, not in the plan | n/a | n/a | In the same run as measurement 3: read the dial indicator at t=0 and t=30 min. Free |
 
-**5 neden gerekiyor:** diğer dördü **anlık** ölçüm. Yük altında 30 dakikada
-0.1 mm kayan bir modül dördünü de geçer ve gerçekte işe yaramaz. Isıl test
-zaten 30 dakika koşuyor; tek maliyeti komparatörü orada bırakmak.
+Why 5 is needed: the other four are instantaneous measurements. A module that
+drifts 0.1 mm in 30 minutes under load passes all four and is no use in
+reality. The thermal test already runs for 30 minutes; the only cost is leaving
+the dial indicator there.
 
-### Alet listesi
+### Tool list
 
-| Alet | Ne için |
+| Tool | What for |
 |---|---|
-| Komparatör 0.01 mm + manyetik ayak | Ölçüt 1, 2, 4, 5. **0.01 mm, 0.50 mm'lik boşluğu %2 çözünürlükle ölçüyor (H)** |
-| Kalibre ağırlık 0.5 kg | Ölçüt 1 ve 4 (1.844 Nm üretir) |
-| Kumpas 0.01 mm | Baskı toleransı, TCP ofseti |
-| IR termometre veya termokupl | Ölçüt 3 |
-| **Mantık analizörü** | PROJE.md §6: *"Faz 13 — atlamayın"*. Adım sinyali jitter'ı |
-| Ayarlı tork anahtarı (küçük) | Kayış gerginliği tekrarlanabilir olsun |
+| Dial indicator 0.01 mm + magnetic base | Criteria 1, 2, 4, 5. 0.01 mm measures the 0.50 mm backlash with 2% resolution **(C)** |
+| Calibrated weight 0.5 kg | Criteria 1 and 4 (it produces 1.844 Nm) |
+| Caliper 0.01 mm | Print tolerance, TCP offset |
+| IR thermometer or thermocouple | Criterion 3 |
+| Logic analyzer | PROJE.md §6: "phase 13, do not skip". Step signal jitter |
+| An adjustable torque wrench (small) | So that belt tension is repeatable |
 
 ---
 
-## 9. Gerekçeler — isteyen okur
+## 9. Reasoning: for the reader who wants it
 
-### Neden 12:1
+### Why 12:1
 
-`app/tork_dinamik_olcum.py --oran`, 20 tur / 60 iniş **(Ö)**:
+`app/measure_dynamic_torque.py --ratio`, 20 rounds / 60 descents **(M)**:
 
-| Oran | J2 tavanı | Fiili hız | Aşma en derin | Bastırma bütçesine göre (2.0 mm) | Tur süresi |
+| Ratio | J2 ceiling | Effective speed | Overshoot deepest | Against the damping budget (2.0 mm) | Round time |
 |---|---|---|---|---|---|
-| 8:1 | 2.00 Nm | 1.80 rad/s | **2.935 mm** | **%147 — AŞIYOR** | 22.25 s |
-| **12:1** | 3.04 | 1.56 | **0.505 mm** | **%25** | 22.89 s (**+%2.9**) |
-| 16:1 | 4.00 | 1.17 | 0.122 mm | %6 | 24.75 s (+%11) |
-| 20:1 | 5.04 | 0.93 | ~0 | ~%0 | 26.70 s (+%20) |
+| 8:1 | 2.00 Nm | 1.80 rad/s | 2.935 mm | 147%, EXCEEDS | 22.25 s |
+| 12:1 | 3.04 | 1.56 | 0.505 mm | 25% | 22.89 s (+2.9%) |
+| 16:1 | 4.00 | 1.17 | 0.122 mm | 6% | 24.75 s (+11%) |
+| 20:1 | 5.04 | 0.93 | about 0 | about 0% | 26.70 s (+20%) |
 
-24:1'e kadar hiçbir oranda tarama hatası yok; korkulan hız bedeli
-**başarısızlık olarak gelmedi, çevrim süresi olarak geldi**. 12:1 neredeyse
-bedava. 16:1'e çıkmak kasnak değişimidir, parça değişimi değil — kapı açık
-bırakılır.
+Up to 24:1 there is no scan error at any ratio; the feared speed cost did not
+arrive as a failure, it arrived as cycle time. 12:1 is almost free. Going up to
+16:1 is a pulley change and not a part change: the door is left open.
 
-### Rijitlik bir BÜTÇE, tek sayı değil
+### Stiffness is a BUDGET, not a single number
 
-1700 Nm/rad **toplam** zincir için. Terimler seri: mil + kayış + kasnak
-bağlantısı + rulman ön yükü + levha. Dört terim eşit paylaşsa her biri
-4 × 1700 = **6800 Nm/rad** olmalı **(H)** — ve bu, 16 mm mil ile 80 mm
-boyda rahatça karşılanıyor (20 mm mil → 15516), kayışta ise ⌀50.93 kasnakta
-**~10500 N/mm** eksenel yay sabiti ister **(H)**. Bu zor.
+1700 Nm/rad is for the total chain. The terms are in series: shaft + belt +
+pulley connection + bearing preload + plate. If four terms shared equally each
+would have to be 4 × 1700 = 6800 Nm/rad **(C)**, and this is easily met with a
+16 mm shaft at 80 mm length (20 mm shaft → 15516); for the belt it asks about
+10500 N/mm of axial spring constant on a ⌀50.93 pulley **(C)**. This is hard.
 
-20 mm J2 mili bu bütçeyi tek başına **fazlasıyla** karşılıyor (15516 vs 6800),
-yani zincirin pahalı terimi mil değil **kayış**.
+The 20 mm J2 shaft meets this budget by itself with a wide margin (15516 vs
+6800), so the expensive term of the chain is not the shaft but the belt.
 
-**Bu yüzden şu ölçüm Faz 12'den önce koşulmalı:** 1700, J2'nin **tam
-torkunda** 0.5 mm çökme kabulünden geliyor. Ama yerçekimi torkunun büyük
-kısmı **tekrarlanabilir** — kalibrasyonla alınır. Hata yapan şey, çalışma
-hacmi içinde torkun **değişen** kısmıdır. `app/tork_olcum.py` 273 duruşu
-zaten tarıyor; torkun en büyüğü değil **aralığı** raporlanırsa gereken
-rijitlik ciddi şekilde düşebilir.
+This is why the following measurement must be run before phase 12: the 1700
+comes from the acceptance of a 0.5 mm deflection at the FULL torque of J2. But
+most of the gravity torque is repeatable and is removed by calibration. What
+causes error is the part of the torque that varies inside the working volume.
+`app/measure_torque.py` already sweeps 273 poses; if the range of the torque
+and not its maximum is reported, the required stiffness can fall considerably.
 
-**Ölçülene kadar 1700'e göre tasarlanır.** Bu bir gevşetme izni değil,
-koşulacak bir ölçüm. Simülasyonda kazanıp gerçekte kaybetmemek için
-(PROJE.md §14 kuralı) sayı önce ölçülür, sonra harcanır.
+Until it is measured the design follows 1700. This is not permission to loosen
+it, it is a measurement to be run. So as not to win in simulation and lose in
+reality (the rule of PROJE.md §14) the number is measured first and spent after.
 
-### J3 motorunu omuza almanın bedeli
+### The cost of moving the J3 motor to the shoulder
 
-J3'ü J2 çerçevesinden kayışla sürmek iki ekseni **eşler** (paralelkenar
-etkisi: J2 dönünce J3 de döner) **(Ö)**. İki çözüm:
+Driving J3 by belt from the J2 frame couples the two axes (parallelogram
+effect: when J2 turns, J3 turns too) **(M)**. Two solutions:
 
-1. **Avara kasnakla mekanik olarak sıfırla** — malzeme listesinde 695-2RS
-   bu iş için.
-2. Eklem eşlemesinde doğrusal bir terimle karşıla — terim doğrusal olduğu
-   için **kapalı form IK bundan etkilenmez** (`kinematics/analitik.py`),
-   karşılığı Faz 14'ün MCU eşlemesine yazılır.
+1. Cancel it mechanically with an idler pulley: the 695-2RS in the parts list
+   is for this job.
+2. Absorb it in the joint mapping with a linear term. Because the term is
+   linear, the closed form IK is not affected (`kinematics/analytic.py`); its
+   counterpart is written into the MCU mapping of phase 14.
 
 ---
 
-## 10. Açık kalan kararlar
+## 10. Decisions left open
 
-| # | Soru | Kim/ne karar verir |
+| # | Question | Who/what decides |
 |---|---|---|
-| 1 | Etkin yoğunluk gerçekten 420 kg/m³ mü **(T)** | **Test kuponu bas + tart.** §2'nin bütün tablosu buna asılı |
-| 2 | ASA mı ABS-CF mi | Kupon basımı: hangisi K1C'de çarpılmadan çıkıyor |
-| 3 | 2. kademe kayış: 9 mm GT2 mi HTD-3M mi | Gates tablosundan 149 N sınırı **(V)** |
-| 4 | Enkoder parçası ve kalibre edilmemiş hatası | Veri sayfası **(V)**, sonra düzeltme tablosu ölçümü |
-| 5 | Enkoder hattı SPI mi CAN mı | SPI'yi kur, mantık analizörüyle **ölç** |
-| 6 | Dengeleyici: çekme yayı geometrisi | CAD; yay bağlantısı omuz gövdesinin içinden geçiyor, sonradan eklenemez |
-| 7 | 12:1 mi 16:1 mi | 12:1'le başla; kasnak değişimiyle yükseltilebilir |
+| 1 | Is the effective density really 420 kg/m³ **(E)** | Print a test coupon + weigh it. The whole table of §2 hangs on this |
+| 2 | ASA or ABS-CF | Coupon printing: which comes out of the K1C without warping |
+| 3 | 2nd stage belt: 9 mm GT2 or HTD-3M | The 149 N limit from the Gates table **(D)** |
+| 4 | The encoder part and its uncalibrated error | Datasheet **(D)**, then a measurement of the correction table |
+| 5 | Encoder line SPI or CAN | Build SPI, measure with the logic analyzer |
+| 6 | Balancer: the extension spring geometry | CAD; the spring attachment passes through the shoulder body and cannot be added later |
+| 7 | 12:1 or 16:1 | Start with 12:1; it can be raised with a pulley change |
 
 ---
 
-## 11. Sıra
+## 11. Order
 
-1. **Kupon ölçümleri — para harcanmadan, CAD'den önce.** Etkin yoğunluk
-   (tart), katman yönüne göre eğilme, 30 dk yük altında sürünme. Çıkan
-   sayılar `config/kol_tasarimi.yaml`'a yazılır ve §3 regresyonu yeniden
-   koşulur. **420 kayarsa marj tablosu da kayar.**
-2. **Omuz (J2) modülü CAD'i** — 12:1 iki kademe, metal yan levha, dengeleyici
-   yay bağlantısı dahil. Çıktısı: DXF (kesim servisine) + STL (yazıcıya).
-3. **Tek eksen test standı** — J2 modülü + motor + sürücü + enkoder. Beş
-   kabul ölçütü burada ölçülür. Sonuçlar PROJE.md §9'un boşluk tablosuna.
-4. **Kart tasarımı** — pinout'u bilinen bir mekanizmaya göre çizmek,
-   tahmine göre çizmekten ucuz. §5'in teslim şartı: çalışan kart, pinout,
-   protokol belgesi.
+1. Coupon measurements, before any money is spent and before CAD. Effective
+   density (weigh), bending by layer direction, creep over 30 min under load. The
+   resulting numbers are written into `config/arm_design.yaml` and the §3
+   regression is run again. If 420 drifts, the margin table drifts too.
+2. The CAD of the shoulder (J2) module: 12:1 two stages, a metal side plate, the
+   balancer spring attachment included. Output: DXF (to the cutting service) +
+   STL (to the printer).
+3. A single axis test stand: the J2 module + motor + driver + encoder. The five
+   acceptance criteria are measured here. The results go to the backlash table
+   of PROJE.md §9.
+4. Board design: drawing the pinout for a known mechanism is cheaper than
+   drawing it for a guess. The delivery condition of §5: a working board,
+   the pinout, a protocol document.
