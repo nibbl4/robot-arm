@@ -1,3040 +1,2506 @@
-# Robot Kol Projesi — El Kitabı
+# Robot Arm Project: Handbook
 
-> Bu dosya projenin tek referans noktasıdır. Depoda `docs/PROJE.md` olarak durur.
-> Bir karar değiştiğinde önce burası güncellenir, sonra kod yazılır.
-> Projeyi devralan biri — ya da altı ay sonra bu kişinin kendisi — bu dosyayı
-> baştan sona okuyup çalışmaya başlayabilmelidir.
+> This file is the single reference point of the project. It lives in the repository as `docs/PROJE.md`.
+> When a decision changes, this file is updated first and the code is written after.
+> Someone taking over the project, or the same person six months from now, should be able to read this file
+> from start to finish and begin working.
 
 | | |
 |---|---|
-| **Başlangıç** | 2026-08-17 (karar defterindeki ilk kayıt) |
-| **Yürüten** | Tek kişi — takvim ve roller buna göre (§10, §11) |
-| **Kalan süre** | 6-9 ay; yarısından fazlası ölçülmemiş donanım tahmini (§10) |
-| **Depo** | https://github.com/nibbl4/robot-kol (özel) |
-| **Son güncelleme** | 2026-09-05 |
+| Start | 2026-08-17 (first entry of the decision log) |
+| Run by | One person; the schedule and roles are set accordingly (§10, §11) |
+| Time left | 6-9 months; more than half of it is an unmeasured hardware estimate (§10) |
+| Repository | https://github.com/nibbl4/robot-arm |
+| Last updated | 2026-09-05 |
 
 ---
 
-## 1. Neden bu projeyi yapıyoruz
+## 1. Why we are doing this project
 
-Amacımız robot kol yapmak değil. Robot kol araç.
+The goal is not to build a robot arm. The arm is a tool.
 
-**Asıl amaç:** Sanayide pahalı mekanik donanımı — fikstür, konumlama sistemleri, hassas kol, ayrı ölçme istasyonu — yazılımla ikame eden bir yetenek geliştirmek ve bunu tekrar tekrar satılabilir bir yazılım çekirdeğine dönüştürmek.
+The real goal: develop a capability that replaces expensive mechanical hardware in industry (fixtures, positioning systems, a precise arm, a separate measuring station) with software, and turn it into a software core that can be sold again and again.
 
-Müşteriye söyleyeceğimiz cümle:
+The sentence we would tell a customer:
 
-> **"Aynı işi daha ucuz donanımla yapıyoruz, farkı yazılım kapatıyor."**
+> "We do the same job with cheaper hardware, and software closes the gap."
 
-Bu tezin somut karşılıkları:
+Concrete counterparts of this thesis:
 
-| Klasik çözüm | Bizim çözümümüz |
+| Classical solution | Our solution |
 |---|---|
-| Her parça için özel fikstür | Kamera ile konum tespiti |
-| Kuvvet-tork sensörü | Motor akımı + yaylı uç |
-| Pahalı, yüksek hassasiyetli kol | Ucuz kol + görsel geri besleme |
-| Ayrı ölçme istasyonu | Hücre içinde kontrol |
-| Ürün değişince entegratör çağırmak | Ustabaşının 10 dakikada tanıtması |
+| A custom fixture for every part | Position detection with a camera |
+| Force-torque sensor | Motor current + a spring loaded tip |
+| Expensive, high precision arm | Cheap arm + visual feedback |
+| Separate measuring station | Inspection inside the cell |
+| Calling the integrator when the product changes | The foreman teaches it in 10 minutes |
 
-Bu proje bu tezin ispatıdır.
+This project is the proof of that thesis.
 
-### Projeden çıkacak üç şey
+### Three things the project should leave behind
 
-1. **Yetkinlik** — gerçek bir robotik sistemi uçtan uca kurmuş olmak: kinematik, kalibrasyon, görüntü işleme, gerçek zamanlı gömülü, entegrasyon. Bu projede hepsi tek kişide birikiyor (§11).
-2. **Yeniden kullanılabilir yazılım çekirdeği** — donanımdan bağımsız, ayar dosyasıyla yeni işe uyarlanabilir.
-3. **İspat** — çalışan bir hücre, ölçülmüş sayılar, video. Müşteriye, hibeye, yatırımcıya gösterilecek şey.
-
----
-
-## 2. Ne yapıyoruz — bitmiş ürün tanımı
-
-Üzerinde delikler bulunan bir plaka masaya **gelişigüzel** konur. Elle. Yamuk, kaydırılmış, her seferinde farklı yerde.
-
-Sistem şunu yapar:
-
-1. Plakanın konumunu ve açısını kamera ile bulur
-2. Üzerindeki delikleri tespit eder
-3. Her deliği sınıflandırır: boş / dolu / hatalı
-4. Boş delikleri sıraya dizer
-5. Kol sırayla her deliğin üstüne gider, iner, temas eder, kalkar
-6. Her inişte merkezden sapmayı ölçüp kaydeder
-7. Ekranda gösterir: bulunan delik sayısı, işlenen, atlanan ve sebebi, ortalama sapma, çevrim süresi
-8. Operatör yeni bir plaka tipini 10 dakika içinde tanıtabilir *(yarım: araç var — `app/ogretme.py` — ama 12 bayraklı komut satırı; ekrandan yapılması **Faz 17**)*
-
-**Vida fiilen sıkılmaz.** Sıkma dışındaki her şey gerçektir.
-
-### Neden vida sıkmıyoruz
-
-Sattığımız yetenek sıkma değil. Tornavida, tork kontrolü, vida besleyici — bunlar çözülmüş, satın alınabilir şeyler. Kimsenin çözemediği kısım **fikstürsüz, her seferinde farklı duran parçada deliği bulup üstüne hatasız gitmek**. Demomuz bunu gösteriyor. Ayrıca sıkma olmadığı için demo sonsuz tekrarlanabilir: sarf malzeme yok, parça bozulmuyor, fuarda sekiz saat döner.
-
-### Kapsam
-
-**Kapsam içi:** 5 eksenli, 3D baskı gövdeli kol. Görüntü işleme ile parça ve delik tespiti, kalibrasyon, hareket kontrolü, operatör arayüzü, simülasyon ortamı.
-
-**Kapsam dışı:** Gerçek vida sıkma ve tork kontrolü, vida besleme, yapıştırıcı uygulama, CE sertifikasyonu, seri üretim.
-
-**Sonraki fazlara bırakılanlar:** Tornavida ucu, bilek ekseni ilavesi, farklı uç elemanlar, gerçek müşteri hücresine aktarım.
-
-> **Kapsam kuralı:** Bu listenin dışında hiçbir şey yapılmaz. "Şunu da ekleyelim" bu tür projelerin katilidir. Yeni fikir çıkarsa Bölüm 14'teki fikir defterine yazılır, bu faza alınmaz.
+1. Competence: having built a real robotic system end to end, covering kinematics, calibration, image processing, real time embedded work and integration. In this project all of it accumulates in one person (§11).
+2. A reusable software core: independent of the hardware and adaptable to a new job through a settings file.
+3. Proof: a working cell, measured numbers, a video. Something to show to a customer, a grant body or an investor.
 
 ---
 
-## 3. Başarı ölçütleri
+## 2. What we are building: the finished product definition
 
-### Birincil ölçüt
+A plate with holes in it is put on the table loosely, by hand. Crooked, shifted, in a different place every time.
 
-**Uç indiğinde delik merkezinden sapma** — 100 denemenin ortalaması ve en kötü değeri, milimetre cinsinden, ölçülmüş veriyle.
+The system does the following:
 
-Bu sayıyı gözle "tuttu galiba" diye değil, ölçerek üretiyoruz. "Simülasyonda mükemmel çalışıyor" cümlesi kimseye bir şey söylemez; "100 denemede ortalama 0.6 mm, en kötü 1.4 mm" cümlesi her şeyi söyler.
+1. Finds the position and angle of the plate with the camera
+2. Detects the holes on it
+3. Classifies every hole: empty / filled / faulty
+4. Puts the empty holes in order
+5. The arm goes above each hole in turn, descends, makes contact and lifts
+6. At every descent it measures the deviation from the centre and records it
+7. Shows on screen: the number of holes found, processed, skipped and why, the mean deviation, the cycle time
+8. The operator can teach a new plate type within 10 minutes (half done: the tool exists, `app/teach.py`, but it is a command line with 12 flags; doing it from the screen is phase 17)
 
-#### Ölçülen: tespit sapması (simülasyon)
+No screw is actually driven. Everything other than driving is real.
 
-Nihai ölçüt uç indiğinde oluşan sapmadır ve iki bileşenden gelir: **tespit
-hatası** ile **kol doğruluğu**. Bugün ölçülen yalnız birincisidir; ikincisi
-gerçek kol gelince Faz 16'da eklenecek. Hata bütçesi: 12 mm delik ve ~6 mm pim
-toplam 3.0 mm radyal boşluk bırakır, bu boşluk iki bileşen arasında paylaşılır.
+### Why we do not drive screws
 
-| Tarih | Koşul | Ortalama | Medyan | En kötü | Kaçırılan | Yanlış sınıf. |
+What we sell is not driving. The screwdriver, torque control and screw feeder are solved problems that can be bought. The part nobody has solved is finding the hole on a part that sits with no fixture, differently every time, and going onto it without error. Our demo shows that. Also, because nothing is driven, the demo can be repeated endlessly: no consumables, no part is spoiled, it runs eight hours at a trade fair.
+
+### Scope
+
+In scope: a 5 axis arm with a 3D printed body. Part and hole detection by image processing, calibration, motion control, the operator interface, the simulation environment.
+
+Out of scope: real screw driving and torque control, screw feeding, glue application, CE certification, series production.
+
+Left to later phases: the screwdriver tip, adding a wrist axis, different end effectors, transfer to a real customer cell.
+
+> Scope rule: nothing outside this list is done. "Let's add this too" is what kills projects of this kind. A new idea is written into the idea book in section 14 and is not taken into the current phase.
+
+---
+
+## 3. Success criteria
+
+### Primary criterion
+
+Deviation from the hole centre when the tip comes down: the mean and the worst value over 100 trials, in millimetres, with measured data.
+
+We produce this number by measuring, not by eye with a "looks like it held". The sentence "it works perfectly in simulation" tells nobody anything; "0.6 mm mean and 1.4 mm worst over 100 trials" tells everything.
+
+#### Measured: detection error (simulation)
+
+The final criterion is the deviation when the tip comes down, and it comes from two components: detection error and arm accuracy. Today only the first is measured; the second will be added in phase 16 when the real arm exists. Error budget: a 12 mm hole and a ~6 mm pin leave 3.0 mm of radial clearance in total, and this clearance is shared between the two components.
+
+| Date | Condition | Mean | Median | Worst | Missed | Misclassified |
 |---|---|---|---|---|---|---|
-| 2026-08-22 | Uçta kamera, 3 tarama pozu, 100 tur / 600 delik | **0.082 mm** | 0.069 mm | **0.393 mm** | 0 | 0 |
-| 2026-08-22 | Aynı koşu, **modele oturtulmuş** delik konumu | **0.039 mm** | — | **0.121 mm** | 0 | 0 |
-| 2026-09-05 | Kamera flanşın **yanına** taşındı, 100 tur / 600 delik | **0.080 mm** | 0.069 mm | **0.384 mm** | 0 | 0 |
-| 2026-09-05 | Aynı koşu, **modele oturtulmuş** delik konumu | **0.038 mm** | — | **0.108 mm** | 0 | 0 |
-| 2026-09-05 | **Küçük makine** (kendi kolumuz + 0.50 ölçekli plaka), 100 tur / 600 delik | **0.047 mm** | 0.042 mm | **0.210 mm** | 0 | 0 |
-| 2026-09-05 | Aynı koşu, **modele oturtulmuş** delik konumu | **0.020 mm** | — | **0.054 mm** | 0 | 0 |
+| 2026-08-22 | Camera on the tip, 3 scan poses, 100 rounds / 600 holes | 0.082 mm | 0.069 mm | 0.393 mm | 0 | 0 |
+| 2026-08-22 | Same run, hole position fitted to the model | 0.039 mm | — | 0.121 mm | 0 | 0 |
+| 2026-09-05 | Camera moved to the side of the flange, 100 rounds / 600 holes | 0.080 mm | 0.069 mm | 0.384 mm | 0 | 0 |
+| 2026-09-05 | Same run, hole position fitted to the model | 0.038 mm | — | 0.108 mm | 0 | 0 |
+| 2026-09-05 | Small machine (our own arm + 0.50 scale plate), 100 rounds / 600 holes | 0.047 mm | 0.042 mm | 0.210 mm | 0 | 0 |
+| 2026-09-05 | Same run, hole position fitted to the model | 0.020 mm | — | 0.054 mm | 0 | 0 |
 
-Son iki satır **bir öngörünün sınanmasıdır**, yeni bir ölçüm değil. Küçük
-makineye geçerken `config/cell.yaml` şunu yazıyordu: ölçek 0.78'den
-0.54 mm/piksele iyileşiyor (1.4 kat) çünkü aynı delik örüntüsüne daha
-yakından bakılıyor, *"tespit sapmasının benzer oranda düşmesi BEKLENİR ve
-§3'te sınanacak — düşmezse değişen tek şey ölçek olmadığı için başka bir şey
-kaymış demektir."* Ölçüldü: sapma 1.7 kat (ortalama), 1.8 kat (en kötü) düştü.
-Öngörü tuttu, yani değişen gerçekten yalnız ölçekti.
+The last two rows are the test of a prediction, not a new measurement. When moving to the small machine, `config/cell.yaml` stated that the scale improves from 0.78 to 0.54 mm/pixel (1.4 times) because the same hole pattern is viewed from closer, and that "the detection error is expected to drop by a similar ratio and will be tested in §3; if it does not, then the scale is not the only thing that changed and something else has shifted." Measured: the error dropped 1.7 times (mean) and 1.8 times (worst). The prediction held, so what changed really was only the scale.
 
-İkinci satır model eşleştirmesinin kazancıdır: delik konumu tek tespitin
-gürültüsünden değil, bütün deliklerden en küçük karelerle çözülen parça
-pozundan türetilir. Rastgele hata ~√n azalır (6 delik → 2.4 kat; ölçülen
-2.1 kat ortalamada, 3.2 kat en kötüde).
+The second row of each pair is the gain of model matching: the hole position is derived not from the noise of a single detection but from the part pose solved from all holes by least squares. Random error falls by about √n (6 holes → 2.4 times; measured 2.1 times on the mean, 3.2 times on the worst).
 
-#### Ölçülen: UÇ İNDİĞİNDE SAPMA — birincil ölçüt
+#### Measured: deviation when the tip comes down (the primary criterion)
 
-Kol artık hedeflere fiilen gidiyor (`app/senaryo.py`). §3'ün birincil ölçütü
-ilk kez uçtan uca ölçüldü: **100 tur, 300 iniş, sıfır başarısızlık.**
+The arm now actually goes to the targets (`app/scenario.py`). The primary criterion of §3 was measured end to end for the first time: 100 rounds, 300 descents, zero failures.
 
-| Tarih | Ölçü | Ortalama | Medyan | En kötü |
+| Date | Measure | Mean | Median | Worst |
 |---|---|---|---|---|
-| 2026-08-23 | **Toplam sapma (uç ↔ gerçek delik)** | **0.059 mm** | 0.058 mm | **0.163 mm** |
-| 2026-08-23 | → hedef bileşeni (görüntü) | 0.034 mm | — | 0.102 mm |
-| 2026-08-23 | → kol bileşeni (kinematik + kontrol) | 0.073 mm | — | 0.093 mm |
-| 2026-09-05 | **Toplam sapma — küçük makine** (100 tur / 300 iniş, 0 başarısız) | **0.375 mm** | 0.364 mm | **0.611 mm** |
-| 2026-09-05 | → hedef bileşeni (görüntü) | 0.021 mm | — | 0.057 mm |
-| 2026-09-05 | → kol bileşeni (kinematik + kontrol) | 0.359 mm | — | 0.598 mm |
+| 2026-08-23 | Total deviation (tip ↔ true hole) | 0.059 mm | 0.058 mm | 0.163 mm |
+| 2026-08-23 | → target component (image) | 0.034 mm | — | 0.102 mm |
+| 2026-08-23 | → arm component (kinematics + control) | 0.073 mm | — | 0.093 mm |
+| 2026-09-05 | Total deviation, small machine (100 rounds / 300 descents, 0 failed) | 0.375 mm | 0.364 mm | 0.611 mm |
+| 2026-09-05 | → target component (image) | 0.021 mm | — | 0.057 mm |
+| 2026-09-05 | → arm component (kinematics + control) | 0.359 mm | — | 0.598 mm |
 
-**BİLEŞENLERİN AĞIRLIĞI TERSİNE DÖNDÜ.** 2026-08-23'te iki bileşen aynı
-mertebedeydi; küçük makinede görüntü 1.6 kat iyileşirken (0.034 → 0.021 mm)
-kol 4.9 kat kötüleşti (0.073 → 0.359 mm) ve sapmayı artık kol domine ediyor.
-Sebep boyuttur: aynı kartezyen hareket, küçük kolda daha büyük eklem açısı
-ister, yani servo takip hatası TCP'ye daha büyük büyütmeyle yansır. Bütçenin
-(3.0 mm) kullanımı %5.4'ten **%20.4**'e çıktı — hâlâ rahat, ama iyileştirme
-çabası artık görüntüye değil KOLA harcanmalı.
+The weight of the components reversed. On 2026-08-23 the two components were of the same order; on the small machine the image improved 1.6 times (0.034 → 0.021 mm) while the arm got 4.9 times worse (0.073 → 0.359 mm), and the arm now dominates the deviation. The cause is size: the same cartesian motion needs a larger joint angle on the small arm, so the servo tracking error (how far a joint lags behind its commanded angle) is magnified more when it reaches the TCP (the tool centre point, the working point at the tip). Use of the budget (3.0 mm) rose from 5.4% to 20.4%. That is still comfortable, but improvement effort should now go to the arm, not to the image.
 
-Bileşenlere ayırmak şart: sapma büyüdüğünde nereye bakılacağı ancak böyle
-bilinir. Toplamın bileşenlerden küçük çıkması tuhaf değil — iki hata farklı
-yönlerde ve kısmen birbirini götürüyor.
+The split into components is necessary: it is the only way to know where to look when the deviation grows. It is not odd that the total comes out smaller than the components: the two errors point in different directions and partly cancel.
 
-**Hata bütçesinin kullanımı:** 12 mm delik ve ~6 mm pim 3.0 mm radyal boşluk
-bırakıyor. En kötü durumda bunun **%20.4'ü** kullanılıyor (küçük makine;
-eski kolda %5.4 idi).
+Use of the error budget: a 12 mm hole and a ~6 mm pin leave 3.0 mm of radial clearance. In the worst case 20.4% of it is used (small machine; it was 5.4% on the old arm).
 
-> **UYARI — bu sayılar simülasyondandır.** Boşluk, esneme, sürtünme ve ısıl
-> kayma modellenmiyor (§8), yani basılmış kolun tam olarak zayıf olduğu her
-> şey. Kol bileşeni gerçek donanımda büyüyecek; bütçedeki %95 pay tam da
-> onun için duruyor. Buradaki değer bir üst sınır değil, **alt sınırdır**.
+> Warning: these numbers come from simulation. Backlash (play inside gears and joints), flexing, friction and thermal drift are not modelled (§8), which is exactly everything a printed arm is weak in. The arm component will grow on real hardware; the 95% share in the budget stands for exactly that. The value here is not an upper bound, it is a lower bound.
 
-#### Ölçülen: kimlik ve hedef doğruluğu
+#### Measured: identity and target accuracy
 
-Asıl kazanç sapmada değil **kimlikte**. Aynı koşuda:
+The real gain is not in the deviation but in identity. In the same run:
 
-| Ölçüt | Değer |
+| Criterion | Value |
 |---|---|
-| Kimlik atama doğruluğu | **%100** (600/600) |
-| Geçersiz oturtma / belirsizlik | 0 / 0 |
-| Eksik delik ve sahte tespit | 0 / 0 |
-| Üretilen hedef | 300 (100 tur × 3) |
-| **Hedef hatası** (pim ya da dolu deliğe gidilmesi) | **0** |
+| Identity assignment accuracy | 100% (600/600) |
+| Invalid fit / ambiguity | 0 / 0 |
+| Missing holes and false detections | 0 / 0 |
+| Targets produced | 300 (100 rounds × 3) |
+| Target error (going to a pin hole or a filled hole) | 0 |
 
-Hedef sayısının 6 değil 3 olması doğrudur: 6 delikten biri pim deliği
-(hedef değil), ikisi dolu. Bu ayrımı dedektör yapamaz — pim ile vida deliği
-optik olarak aynıdır; ayrımı yapan parça tarifidir.
+That there are 3 targets and not 6 is correct: of the 6 holes one is a pin hole (not a target) and two are filled. The detector cannot make this distinction, since a pin hole and a screw hole look the same optically; the part recipe makes it.
 
-`oturt()` süresi 0.72 ms; dedektörün 5.96 ms'sinin yanında ölçülemeyecek
-kadar küçük.
+`fit_pose()` takes 0.72 ms, too small to measure next to the detector's 5.96 ms.
 
-Koşumu: `python app/olcum.py`. Plaka her turda ayar dosyasındaki aralıktan
-seçilen rastgele bir poza konur (fikstür yok). Ölçek 0.78-1.01 mm/piksel,
-yani sapma piksel altı doğrulukta.
+Run it with `python app/measure_detection.py`. In every round the plate is put at a random pose drawn from the range in the settings file (no fixture). The scale is 0.78-1.01 mm/pixel, so the deviation is at sub pixel accuracy.
 
-~~Aynı koşuda plakanın kendi konum sapması **3.0 mm** çıkıyor. Bu bir hata
-değil, beklenen bir yanlılık: plaka 6 mm kalın olduğu için eğik bakışta yan
-duvarı da siluete giriyor ve kontur dışarı kayıyor.~~
+~~In the same run the plate's own position deviation comes out at 3.0 mm. This is not an error but an expected bias: because the plate is 6 mm thick, under an oblique view its side wall also enters the silhouette and the contour shifts outwards.~~
 
-**Düzeltme (2026-08-22, ölçüldü):** Yukarıdaki açıklama YANLIŞTI. O 3.0 mm'nin
-tamamı z ekseninden geliyordu ve bir **karşılaştırma hatasıydı**: dedektör
-plaka pozunu delik ağzının bulunduğu ÜST YÜZEYDE raporlar, gerçek değer ise
-parça MERKEZİDİR — arada tam yarım kalınlık (3.0 mm) vardır. Ölçüm 3B mesafe
-aldığı için bu farkı "sapma" sanıyordu.
+Correction (2026-08-22, measured): the explanation above was wrong. All of that 3.0 mm came from the z axis and was a comparison error: the detector reports the plate pose on the top surface, where the hole mouths are, while the true value is the centre of the part, exactly half a thickness (3.0 mm) away. The measurement took a 3D distance and mistook this difference for deviation.
 
-Bileşenlere ayrılınca (15 yerleşim):
+Split into components (15 placements):
 
-| Bileşen | Değer |
+| Component | Value |
 |---|---|
-| 3B mesafe | 3.000 mm |
-| → dikey (z) bileşen | 3.000 mm — yarım kalınlık, ölçüm hatası değil |
-| → **yatay (x-y) bileşen** | **0.008 mm** |
-| Plaka açı hatası | 0.005° ortalama, 0.058° en kötü |
+| 3D distance | 3.000 mm |
+| → vertical (z) component | 3.000 mm, half a thickness, not a measurement error |
+| → horizontal (x-y) component | 0.008 mm |
+| Plate angle error | 0.005° mean, 0.058° worst |
 
-Yani kontur yanlılığı yok denecek kadar küçük. Ölçüm kodu artık yatay
-bileşeni raporluyor (`app/olcum.py`), 100 turda **0.011 mm**.
+So the contour bias is negligible. The measurement code now reports the horizontal component (`app/measure_detection.py`): 0.011 mm over 100 rounds.
 
-Bunun bir sonucu var: konturdan türetilen delik konumları da ölçüldü ve
-**0.009 mm ortalama / 0.165 mm en kötü** çıktı — doğrudan tespitten (0.078 /
-0.297) daha iyi. Yani "delik konumları konturdan türetilmez" kararının
-ÖLÇÜM gerekçesi geçersizdir; karar §14'te yeni gerekçesiyle güncellendi.
+There is a consequence: hole positions derived from the contour were measured too, and came out at 0.009 mm mean / 0.165 mm worst, better than direct detection (0.078 / 0.297). So the measurement basis of the decision "hole positions are not derived from the contour" is invalid; the decision was updated in §14 with its new reasoning.
 
-#### Ölçülen: FK/IK geri hesaplama hatası (§8 adım 2)
+#### Measured: FK/IK back calculation error (§8 step 2)
 
-Yukarıdaki "kol bileşeni" sayısı, çözücünün **kendisi** ne kadar iyi
-sorusunu cevaplamaz: yalnız hücrenin küçük bir bölgesinde, kolun hedefe zaten
-yakın olduğu anlarda ölçülür. §8 adım 2 bunu ayrı sorar ve `app/kinematik_olcum.py`
-ölçer: eklem limitleri içinde rastgele bir duruş üretilir, o duruşun TCP pozu
-ileri kinematikle hesaplanır (**hedefin erişilebilir olduğu böylece kesindir**),
-ters kinematik o pozu çözer, çözüm geri hesaplanıp hedefle karşılaştırılır.
+The "arm component" number above does not answer the question of how good the solver itself is: it is measured only in a small region of the cell, at moments when the arm is already close to the target. §8 step 2 asks this separately and `app/measure_kinematics.py` measures it: a random posture within the joint limits is generated, the TCP pose of that posture is computed by forward kinematics (so it is certain that the target is reachable), inverse kinematics solves that pose, and the solution is computed back and compared with the target.
 
-Sonuç tek bir sayı değildir — çözücünün nereden başladığına bağlıdır:
+The result is not a single number; it depends on where the solver starts from:
 
-| Tarih | Çözücü | Tohumlama | Çözümsüz | Konum ort. | Konum en kötü | Duruş sıçraması |
+| Date | Solver | Seeding | Unsolved | Position mean | Position worst | Posture jump |
 |---|---|---|---|---|---|---|
-| 2026-09-04 | PyBullet (sayısal, 7 eksen) | **uzak** | **%47.5** | 0.173 mm | **1.280 mm** | 3.01 rad |
-| 2026-09-04 | PyBullet (sayısal, 7 eksen) | **yakın** | **%9.0** | 0.189 mm | 0.982 mm | 0.034 rad |
-| 2026-09-05 | **Kapalı form (kendi kolumuz, 5 eksen)** | **uzak** | **%0.0** | 1e-5 mm | **7e-5 mm** | **0 rad** |
-| 2026-09-05 | **Kapalı form (kendi kolumuz, 5 eksen)** | **yakın** | **%0.0** | 1e-5 mm | **7e-5 mm** | **0 rad** |
+| 2026-09-04 | PyBullet (numerical, 7 axes) | far | 47.5% | 0.173 mm | 1.280 mm | 3.01 rad |
+| 2026-09-04 | PyBullet (numerical, 7 axes) | near | 9.0% | 0.189 mm | 0.982 mm | 0.034 rad |
+| 2026-09-05 | Closed form (our own arm, 5 axes) | far | 0.0% | 1e-5 mm | 7e-5 mm | 0 rad |
+| 2026-09-05 | Closed form (our own arm, 5 axes) | near | 0.0% | 1e-5 mm | 7e-5 mm | 0 rad |
 
-1000 tur, tohum 20260904. Son iki satır 4 ayrı tohumla tekrarlandı (8000
-hedef) ve hepsinde aynı çıktı. Hedef duruşun kendisiyle tohumlama ölçülmez:
-o, cevabı çözücüye söylemektir.
+1000 rounds, seed 20260904. The last two rows were repeated with 4 separate seeds (8000 targets) and gave the same output in all. Seeding with the target posture itself is not measured: that would be telling the solver the answer.
 
-**2026-09-04'ün üç bulgusundan ikisi ÇÜRÜDÜ, biri düzeltildi:**
+Of the three findings of 2026-09-04, two were refuted and one was fixed:
 
-1. ~~Erişilebilir olduğu kesin olan pozların yarısı çözülemiyor.~~ **Çürüdü.**
-   Bu bir kol kusuru değil, sayısal çözücünün kusuruymuş. Kapalı formda
-   "çözücü pes etti" diye bir hâl yoktur: ya çözüm vardır ya hedef gerçekten
-   erişilemezdir. 8000 hedefin 8000'i çözüldü.
-2. ~~Tohum, sapmadan çok başarıyı belirliyor.~~ **Çürüdü.** Kapalı formda tohum
-   çözümün varlığını hiç etkilemiyor. Duruş sıçraması da sıfır çıkıyor, yani
-   soğuk tohum bile hedefi ÜRETEN duruşun kendisini buluyor. Sebebi ölçülmedi,
-   türetildi: j3'ün limit aralığı `[0.5516, 2.7887]` tamamen pozitif olduğu
-   için dirsek aşağı dalı hiçbir zaman limitlerin içine düşmüyor ve poz
-   verilince duruş tek türlü kalıyor. **6. eksen eklenirse bu bulgu geçersiz
-   olur** ve duruş seçimi açık bir karar hâline gelir.
-3. **Uç ofseti sapmayı gizlice büyütüyor** — geçerliydi ve **düzeltildi**
-   (2026-09-05, Faz 8). Sürücünün IK kabul kontrolü artık flanşa değil TCP'ye
-   bakıyor (`sim/pybullet_driver.py`). Eski hâlinde flanş 0.83 mm / 7.50 mrad
-   sapmışken ucun sapması 1.28 mm ölçülmüştü ve yapısal tavan
-   `1 mm + 0.06 m × 0.020 rad = 2.2 mm` idi, yani bütçenin %73'ü.
+1. ~~Half of the poses known to be reachable cannot be solved.~~ Refuted. This was not a fault of the arm but of the numerical solver. In closed form there is no state of "the solver gave up": either a solution exists or the target really is unreachable. 8000 of 8000 targets were solved.
+2. ~~The seed decides success more than it decides the error.~~ Refuted. In closed form the seed has no effect on whether a solution exists. The posture jump also comes out zero, that is even a cold seed finds the very posture that produced the target. The reason was derived, not measured: the limit range of j3, `[0.5516, 2.7887]`, is entirely positive, so the elbow down branch never falls inside the limits and the posture stays unique once the pose is given. If a 6th axis is added this finding becomes invalid and the choice of posture becomes an explicit decision.
+3. The tip offset silently enlarges the error. This was valid and was fixed (2026-09-05, phase 8). The driver's IK acceptance check now looks at the TCP, not at the flange. In the old form, with the flange off by 0.83 mm / 7.50 mrad, the tip error was measured at 1.28 mm and the structural ceiling was `1 mm + 0.06 m × 0.020 rad = 2.2 mm`, which is 73% of the budget.
 
-**Bu sayılar çözücünün kendi tutarlılığıdır**, kolun doğruluğu değil. Kapalı
-formda 7e-5 mm çıkması "kolumuz mikron hassasiyetinde" demek DEĞİLDİR; yalnız
-"FK ile IK aynı geometriyi kullanıyor" demektir. Kolun gerçek doğruluğu
-kontrolcüyle birlikte ölçülür (yukarıdaki uç sapması tablosu: 0.351 mm kol
-bileşeni) ve gerçek donanımda kalibre edilmiş uzuv uzunluklarıyla Faz 7'de
-yeniden ölçülür (§9).
+These numbers are the solver's own consistency, not the accuracy of the arm. Coming out at 7e-5 mm in closed form does not mean "our arm is micron accurate"; it only means "FK and IK use the same geometry". The real accuracy of the arm is measured together with the controller (the tip deviation table above: 0.351 mm arm component) and will be measured again with calibrated link lengths on real hardware in phase 7 (§9).
 
-#### Ölçülen: DOĞRUSAL YOLU İZLEME — küçük kolun yeni sınırı
+#### Measured: following the linear path, the new limit of the small arm
 
-Deliğe iniş ve kalkış düz çizgi olmak zorunda (§14, 2026-08-23). Kolun bu
-çizgiyi ne kadar izleyebildiği ilk kez 2026-09-05'te ölçüldü ve **küçük kola
-geçerken ortaya çıkan yeni bir sınır** olduğu görüldü.
+The descent to and the rise from a hole have to be a straight line (§14, 2026-08-23). How well the arm can follow this line was measured for the first time on 2026-09-05, and it showed that a new limit appears when moving to the small arm.
 
-0.094 m dik iniş, ara nokta adımı 2 mm, doğrudan sapma (yol ekseninden dik
-uzaklık):
+0.094 m vertical descent, way point step 2 mm, off line deviation (perpendicular distance from the path axis):
 
-| Yol hızı | 0.020 | 0.030 | 0.040 | 0.050 | 0.060 | 0.070 | 0.0875 |
+| Path speed (m/s) | 0.020 | 0.030 | 0.040 | 0.050 | 0.060 | 0.070 | 0.0875 |
 |---|---|---|---|---|---|---|---|
-| Sapma (mm) | 1.55 | 1.55 | 1.59 | 1.58 | **3.14** | **7.81** | **15.93** |
+| Deviation (mm) | 1.55 | 1.55 | 1.59 | 1.58 | 3.14 | 7.81 | 15.93 |
 
-Son sütun eski ayarın (`dogrusal_hiz_m_s: 0.25`, KUKA iiwa'dan devralınmış)
-verdiği hızdır. **Diz 0.05-0.06 m/s arasındadır.**
+The last column is the speed given by the old setting (`linear_speed_m_s: 0.25`, inherited from the KUKA iiwa). The knee is between 0.05 and 0.06 m/s.
 
-Dizin sebebi **tork ya da kontrolcü kazancı değildir** ve bu ölçülerek elendi:
-kuvvet payını %80'den %100'e çıkarmak sapmayı 15.94'ten 15.96 mm'ye taşıdı
-(yani hiç); kazancı 1.0'dan 2.0/4.0'a çıkarmak sapmayı düşürmedi ve varışı
-bozdu. Kalan açıklama **eklemler arası koordinasyon**: dik inişte j2 açılırken
-j4 aynı oranda kapanmak zorunda, bağımsız PD kontrolcülerde j4 geride kalıyor
-ve uç yarıçap yönünde içeri kayıyor. 0.0875 m/s'de ölçülen kayma 14.2 mm ve
-tamamı radyal.
+The cause of the knee is not torque or controller gain, and this was eliminated by measurement: raising the force margin from 80% to 100% moved the deviation from 15.94 to 15.96 mm (that is, not at all); raising the gain from 1.0 to 2.0/4.0 did not lower the deviation and broke arrival. The remaining explanation is coordination between joints: in a vertical descent j4 has to close at the same rate as j2 opens, and with independent PD controllers (each joint corrected on its own, with no knowledge of the others) j4 lags and the tip slides inwards in the radial direction. The slide measured at 0.0875 m/s is 14.2 mm and entirely radial.
 
-**Çalışma zarfının iç kenarı kötü şartlanmıştır.** Bütün delik zarfı
-(x 0.117..0.247 m) tarandı; yol geri kalması:
+The inner edge of the working envelope is badly conditioned. The whole hole envelope (x 0.117..0.247 m) was swept; path lag:
 
-| x (taban ekseninden) | 0.117 | 0.143 | 0.169 | 0.195 | 0.221 | 0.247 |
+| x (from the base axis) | 0.117 | 0.143 | 0.169 | 0.195 | 0.221 | 0.247 |
 |---|---|---|---|---|---|---|
-| Geri kalma (mm) | **11.4** | 2.5 | 2.0 | 2.0 | 2.7 | 4.0 |
+| Lag (mm) | 11.4 | 2.5 | 2.0 | 2.0 | 2.7 | 4.0 |
 
-Uç taban ekseninin üstüne yaklaştıkça bir mm'lik dikey iniş için gereken eklem
-hareketi büyüyor. Bu bir arıza değil, kolun gerçeğidir — 20 turluk senaryo
-koşusunda düşen tek dokunuş tam orada oldu (x = 0.114). Hız bu yüzden zarfın
-**en kötü noktasına** göre seçildi (0.06 m/s), ortalamasına göre değil.
+As the tip comes closer to above the base axis, the joint motion needed for one mm of vertical descent grows. This is not a fault but how the arm is: the only touch that failed in the 20 round scenario run happened exactly there (x = 0.114). The speed was therefore chosen for the worst point of the envelope (0.06 m/s), not for its average.
 
-**Yan bulgu — varış ölçütü hızdan bağımsız olmalı.** `konum_tolerans_m` 3 mm
-iken ölçülen varış sapması 0.3 mm'ydi, ama bu tolerans sayesinde değil kolun
-tesadüfen hedefe dalıp orada sönümlenmesi sayesindeydi. Yavaşlatılınca kol
-sürünerek yaklaşıyor, hız sükûnet eşiğinin altına **1.8 mm uzaktayken**
-düşüyor ve "vardım" deniyor. Tolerans 1.5 mm'ye çekilince varış her yerde
-0.23-0.62 mm'ye indi. Ölçüt gevşek bırakılırsa sonucu şans belirler.
+Side finding: the arrival criterion must not depend on speed. With `position_tolerance_m` at 3 mm the measured arrival deviation was 0.3 mm, but not thanks to the tolerance: the arm happened to dive onto the target and settle there. When slowed down the arm creeps in, the speed drops below the rest threshold while 1.8 mm away, and it says "arrived". With the tolerance pulled to 1.5 mm, arrival came down to 0.23-0.62 mm everywhere. If the criterion is left loose, chance decides the result.
 
-#### Ölçülen: ÇARPIŞMA BOŞLUKLARI — görev yolu ve eklem zarfı (Faz 10)
+#### Measured: collision clearances, task path and joint envelope (phase 10)
 
-Araç `app/carpisma_olcum.py`. Boşluklar üretim sahnesinde değil, aynı
-ayarlardan kurulan ayrı bir DIRECT ikizde ölçülür; ikizin ayrışmadığı her
-örnekte flanş pozu karşılaştırılarak sınanır (sınır 1e-9 m). Üretim sahnesi
-kıpırdatılmaz — ölçüm aracı ölçtüğü şeyi değiştirmez.
+The tool is `app/measure_collision.py`. Clearances are measured not in the production scene but in a separate DIRECT twin (a PyBullet instance without a window) built from the same settings; in every sample where the twin diverges the flange pose is compared and checked (limit 1e-9 m). The production scene is not moved: a measuring tool does not change what it measures.
 
-**Görev yolu: 100 tur, 552.738 örnek (her sim adımı), 0 başarısız tur.**
+Task path: 100 rounds, 552,738 samples (every sim step), 0 failed rounds.
 
-| Çift | En dar boşluk |
+| Pair | Tightest clearance |
 |---|---|
-| **alet ↔ parça** | **−3.124 mm** (temas — görevin kendisi, aşağıya bakınız) |
-| alet ↔ masa | +2.876 mm |
-| **link_1 ↔ parça** | **+22.124 mm** ← gerçek anlamda en dar |
-| link_1 ↔ link_5 | +25.0 mm ← en dar kendi kendine çarpışma boşluğu |
+| tool ↔ part | −3.124 mm (contact: the task itself, see below) |
+| tool ↔ table | +2.876 mm |
+| link_1 ↔ part | +22.124 mm (the tightest in the real sense) |
+| link_1 ↔ link_5 | +25.0 mm (the tightest self collision clearance) |
 | link_1 ↔ link_4 | +25.806 mm |
 | link_1 ↔ link_3 | +26.714 mm |
-| link_5 ↔ braket | +27.5 mm |
-| braket ↔ parça | +30.802 mm |
-| braket ↔ masa | +30.9 mm |
+| link_5 ↔ bracket | +27.5 mm |
+| bracket ↔ part | +30.802 mm |
+| bracket ↔ table | +30.9 mm |
 
-**Görev yolu çarpışmıyor.** Kamera braketinin +27.5 mm'lik boşluğu Faz 8'de
-yalnız DÖRT DURUŞTA ölçülmüştü; artık bütün yörünge boyunca doğrulandı.
+The task path does not collide. The +27.5 mm clearance of the camera bracket had been measured in only four postures in phase 8; it is now verified along the whole trajectory.
 
-**Tek negatif sayı görevin kendisidir.** `inis_derinligi_m: 0.0`, yani
-komutlanan yol plaka yüzeyinin altına hiç inmez; uç yüzeye dokunur (§2: vida
-sıkılmıyor). Ölçülen −3.124 mm bu yüzden çarpışma değil **bastırma
-derinliğidir** ve tamamı kolun komutunu aşmasıdır. Varış toleransının
-(`konum_tolerans_m` 1.5 mm) iki katı.
+The one negative number is the task itself. `descent_depth_m: 0.0`, so the commanded path never goes below the plate surface; the tip touches the surface (§2: no screw is driven). The measured −3.124 mm is therefore not a collision but the press depth, and all of it is the arm overshooting its command. It is twice the arrival tolerance (`position_tolerance_m`, 1.5 mm).
 
-**Bu sayı bugüne kadar görünmüyordu, iki ayrı sebeple:**
+This number was not visible until now, for two separate reasons:
 
-1. `tool0` linkinin çarpışma gövdesi yok ve tornavida ucunun `carpisma:`
-   bölümü (config/tools/vidalama_ucu.yaml) hiç okunmamıştı. Uç, plakanın
-   içinden serbestçe geçiyordu ve hiçbir temas hiçbir yerde görünmüyordu.
-2. Birincil ölçüt yalnız YATAY: `yetenek/hareket.py` `_yatay_uzaklik_m`
-   x-y ölçer. Gerekçe HEDEFİN z'sinin bilinen bir büyüklük olmasıydı; ama
-   kolun VARDIĞI z'nin hatası ayrı bir şeydir ve temas kuvvetini belirleyen
-   odur. Dikey bileşen (3.1 mm) yatay kol bileşeninin (0.488 mm en kötü)
-   **6 katı.**
+1. The `tool0` link has no collision body, and the `collision:` section of the screwdriver tip (config/tools/screwdriver_tip.yaml) had never been read. The tip passed freely through the plate and no contact was visible anywhere.
+2. The primary criterion is only horizontal: `_horizontal_distance_m` in `skills/motion.py` measures x-y. The reasoning was that the z of the target is a known quantity; but the error of the z the arm arrives at is a separate matter, and it is what determines the contact force. The vertical component (3.1 mm) is 6 times the horizontal arm component (0.488 mm worst).
 
-Ucu üretim sahnesinde fiziksel bir gövdeye kavuşturmak bilinçli olarak
-YAPILMADI: o, bu bölümdeki bütün §3 sayılarını değiştirirdi ve temas zaten
-istenen davranıştır. Bastırma derinliği bunun yerine ölçülür ve Faz 10'un
-korumasında bir bütçe olarak tutulur.
+Giving the tip a physical body in the production scene was deliberately not done: it would have changed all the §3 numbers in this section, and contact is the wanted behaviour anyway. The press depth is instead measured and kept as a budget in the phase 10 guard.
 
-#### Ölçülen: PLAKA YERLEŞİM ZARFI TASARIM KURALININ TAM SINIRINDA
+#### Measured: the plate placement envelope is exactly at the limit of the design rule
 
-100 turluk çarpışma ölçümünde en dar GERÇEK çift `link_1 <-> parça` çıktı
-(+22.124 mm), yani plaka kaide sütununa yaklaşıyor. O sayı bir **tesadüftür**:
-o turlarda çekilen rastgele yerleşimlerin en kötüsü. Zarfın garantisi ayrı
-bir sorudur ve çekilişten bağımsız hesaplanır.
+In the 100 round collision measurement the tightest real pair was `link_1 <-> part` (+22.124 mm), that is the plate comes close to the pedestal column. That number is a coincidence: it is the worst of the random placements drawn in those rounds. The guarantee of the envelope is a separate question and is computed independently of the draw.
 
-| Ölçü | Değer |
+| Measure | Value |
 |---|---|
-| Zarfın **garantili** en kötü boşluğu | **20.168 mm** |
-| Tasarımın istediği pay (`govde_plaka_boslugu_m`) | 20.000 mm |
-| **Pay** | **0.168 mm** (istenenin %0.8'i) |
+| Guaranteed worst clearance of the envelope | 20.168 mm |
+| Margin the design asks for (`body_plate_clearance_m`) | 20.000 mm |
+| Margin left | 0.168 mm (0.8% of what was asked) |
 
-En kötü yerleşim: x = 0.152 (zarfın tabana en yakın kenarı), yaw = +0.5 rad
-(besleme yönü aralığının ucu), yani zarfın köşesi.
+The worst placement: x = 0.152 (the edge of the envelope nearest the base), yaw = +0.5 rad (the end of the feed direction range), that is a corner of the envelope.
 
-**Yerleşim kendi kuralını sağlıyor ama tam sınırında.** Kısıtı belirleyen
-dört sayı ÜÇ AYRI DOSYADA duruyordu ve hiçbiri diğerini kontrol etmiyordu:
-plaka gövde boyutu, zarfın x/y aralığı, besleme yönü yaw aralığı
-(hepsi `config/parts/*.yaml`) ve kaide yarıçapı + istenen pay
-(`config/kol_tasarimi.yaml`).
+The placement satisfies its own rule but sits exactly at the limit. The four numbers that set the constraint were in three separate files and none of them checked another: the plate body size, the x/y range of the envelope, the yaw range of the feed direction (all in `config/parts/*.yaml`), and the pedestal radius + requested margin (`config/arm_design.yaml`).
 
-Herhangi biri kıpırdadığında plaka kaide sütununa girer ve **hiçbir şey
-patlamaz**: simülasyonda plaka sütunun içinden geçer (çarpışma kontrolü
-yok), gerçek hücrede operatör plakayı oraya fiziksel olarak koyamaz ve
-sistem sebebini söyleyemez.
+When any of them moves, the plate enters the pedestal column and nothing blows up: in simulation the plate passes through the column (there is no collision check), and in a real cell the operator physically cannot put the plate there and the system cannot say why.
 
-`tests/test_hucre_yerlesimi.py` dördünü birden bağlar. Testin kendisi de
-sınandı — yedi ayrı mutasyonun yedisi de yakalanıyor: plaka 120×80 → 130×90,
-zarf x_min 0.152 → 0.147, yaw ±0.5 → ±0.7 rad, kaide 60 → 62 mm, robot
-tabanı z 0.30 → 0.31, masa 300 → 320 mm (yüzey güncellenmeden), masa
-600×500 → 300×200 mm. Geçen bir test, koruduğunu iddia ettiği şeyi
-koruduğunu kanıtlamaz; bu yüzden ayrıca ölçüldü.
+`tests/test_cell_layout.py` binds all four together. The test itself was also tested: all seven separate mutations are caught: plate 120×80 → 130×90, envelope x_min 0.152 → 0.147, yaw ±0.5 → ±0.7 rad, pedestal 60 → 62 mm, robot base z 0.30 → 0.31, table 300 → 320 mm (without updating the surface), table 600×500 → 300×200 mm. A test that passes does not prove that it protects what it claims to protect; that is why this was measured separately.
 
-**Aynı test yükseklik üçlüsünü de bağlıyor.** `calisma_yuzeyi_yuksekligi_m`,
-masa kutusunun üst yüzeyi ve `robot_tabani_dunyada` z'si aynı sayı olmak
-zorunda; `tests/test_dedektor.py` ilk ikisini bağlıyordu, üçüncüsü serbestti.
-Ayrışırsa robot masanın içine ya da havaya monte edilmiş olur ve §3'ün bütün
-sapma ölçümleri sessizce kayar.
+The same test also binds the height triple. `work_surface_height_m`, the top surface of the table box and the z of `robot_base_in_world` have to be the same number; `tests/test_detector.py` bound the first two and the third was free. If they diverge the robot is mounted inside the table or in the air, and all the deviation measurements of §3 shift silently.
 
-**Masa (600×500 mm) ise bol.** Plakanın en geniş yayılımı x ≤ 0.284,
-y ≤ 0.117 m; masa fazlasıyla yetiyor. Türetilseydi küçülürdü, bir kısıt
-gevşetmezdi — bu yüzden türetme ertelendi ve yerine kırılabilir olan kısıt
-bağlandı.
+The table (600×500 mm) is generous. The widest spread of the plate is x ≤ 0.284, y ≤ 0.117 m; the table is more than enough. If derived it would shrink, it would not loosen any constraint, so the derivation was postponed and the constraint that can break was bound instead.
 
-#### Ölçülen: DİKEY SAPMA — ucun plakaya bastırması (2026-09-06)
+#### Measured: vertical deviation, the tip pressing into the plate (2026-09-06)
 
-§3'ün birincil ölçütü kurulduğundan beri **yalnız yataydı**
-(`yetenek/hareket.py`, `_yatay_uzaklik_m`). Gerekçesi hedefin z'sinin ölçülen
-değil bilinen bir büyüklük olmasıydı — ama o gerekçe HEDEFİN z'si içindir,
-kolun VARDIĞI z'nin hatası için değil. İkisi ayrı şeylerdir ve ikincisi hiç
-ölçülmemişti. Aletin çarpışma gövdesi de hiçbir sahnede olmadığı için uç,
-plakanın içinden serbestçe geçiyordu.
+Since the primary criterion of §3 was set up it has been horizontal only (`skills/motion.py`, `_horizontal_distance_m`). The reasoning was that the z of the target is a known quantity, not a measured one; but that reasoning is for the z of the target, not for the error of the z the arm arrives at. The two are separate and the second had never been measured. Since the collision body of the tool was in no scene, the tip also passed freely through the plate.
 
-Ölçülünce (`inis_derinligi_m: 0.0`, yani komutlanan yol plaka yüzeyinin
-altına HİÇ inmez — bulunan her sayı kolun komutunu aşmasıdır):
+Once measured (`descent_depth_m: 0.0`, so the commanded path never goes below the plate surface, and every number found is the arm overshooting its command):
 
-| Ölçü | Değer |
+| Measure | Value |
 |---|---|
-| Oturmuş dikey sapma (100 iniş) | **−0.113 mm ort / −0.211 mm en derin** |
-| Geçici aşma (552.738 örnek) | **1.010 mm ort / 3.124 mm en derin** |
-| Geri çıkış (dalıp toparlanma) | 0.893 mm ort / 2.067 mm en büyük |
+| Settled vertical deviation (100 descents) | −0.113 mm mean / −0.211 mm deepest |
+| Transient overshoot (552,738 samples) | 1.010 mm mean / 3.124 mm deepest |
+| Coming back out (diving and recovering) | 0.893 mm mean / 2.067 mm largest |
 
-Yani kol dibe dalıp geri çıkıyor; **aşma, oturmuş hatanın 15 katı.** Yatay kol
-bileşeni (0.488 mm en kötü) ile karşılaştırıldığında aşma **6 katı**. Gerçek
-hücrede karşılığı, ucun plakaya 2-3 mm zorla bastırmasıdır: basılmış kol
-eğilir, plaka kayar ya da motor kilitlenir.
+So the arm dives to the bottom and comes back; the overshoot is 15 times the settled error. Compared with the horizontal arm component (0.488 mm worst) the overshoot is 6 times. In a real cell it corresponds to the tip pressing 2-3 mm into the plate by force: a printed arm bends, the plate slides or the motor stalls.
 
-İki bağımsız ölçüm yolu birbirini doğruluyor: `app/senaryo.py` (komutlanan
-hedef ↔ varılan TCP) −0.113/−0.211 mm, `app/carpisma_olcum.py` (alet gövdesi ↔
-plaka kutusu) 0.117/0.231 mm.
+Two independent measurement paths confirm each other: `app/scenario.py` (commanded target ↔ reached TCP) gives −0.113/−0.211 mm, and `app/measure_collision.py` (tool body ↔ plate box) gives 0.117/0.231 mm.
 
-#### Ölçülen: AŞMANIN SEBEBİ — J2'nin TORKU BİTİYOR
+#### Measured: the cause of the overshoot, J2 runs out of torque
 
-> **BU BÖLÜM CIVATALI TEMAS DÜZELTMESİNDEN ÖNCE ÖLÇÜLDÜ.** Süpürme
-> 2026-09-06'da `app/tork_dinamik_olcum.py` ile yeniden koşuldu; ana bulgu
-> (J2 doyuyor, tork bağlayıcı) AYAKTA, ama aşağıdaki üç sonuç ÇÜRÜDÜ:
-> 3.5 Nm'deki "diz", 0.897 mm'lik "indirgenemez taban" ve J3'ün %74'ü.
-> Kayıt olduğu için silinmedi; yenisi aşağıda, *"J2 TORKU DÜZELTMEDEN SONRA
-> YENİDEN SÜPÜRÜLDÜ"* başlığında.
+> This section was measured before the bolted contact fix. The sweep was run again on 2026-09-06 with `app/measure_dynamic_torque.py`; the main finding (J2 saturates, torque is binding) stands, but the following three results were refuted: the "knee" at 3.5 Nm, the "irreducible floor" of 0.897 mm and J3 at 74%. It was not deleted because it is a record; the new one is below, under the heading "J2 torque swept again after the fix".
 
-Sebep varsayılmadı, tek değişkenli süpürmeyle elendi (5 tur / 15 iniş):
+The cause was not assumed; it was eliminated by one variable sweeps (5 rounds / 15 descents):
 
-| Değiştirilen | Aşma ortalaması | Sonuç |
+| What was changed | Overshoot mean | Result |
 |---|---|---|
-| adım boyu 1 / 2 / 5 mm | 0.941 / 1.010 / 0.792 | **yay sagittası ELENDİ** |
-| iniş hızı ×0.5 / ×1 / ×2 | 0.283 / 1.010 / 1.279 | hızla ölçekleniyor |
-| konum kazancı 0.3 / 1.0 / 2.0 | 0.322 / 1.010 / (kol salınıyor) | kazançla ölçekleniyor |
-| **tork payı 0.40 / 0.80 / 1.00** | **25.703 / 1.010 / 0.570** | **en güçlü etki** — ama 0.40 bir ölçüm DEĞİL, kolun çökmesidir (aşağıda) |
+| step length 1 / 2 / 5 mm | 0.941 / 1.010 / 0.792 | arc sagitta eliminated |
+| descent speed ×0.5 / ×1 / ×2 | 0.283 / 1.010 / 1.279 | scales with speed |
+| position gain 0.3 / 1.0 / 2.0 | 0.322 / 1.010 / (arm oscillates) | scales with gain |
+| torque margin 0.40 / 0.80 / 1.00 | 25.703 / 1.010 / 0.570 | strongest effect, but 0.40 is not a measurement, it is the arm collapsing (below) |
 
-Tork bilinçli olarak yeniden sınandı: `config/robot.yaml` onu ölçerek elemişti
-("2.5 / 5 / 10 / 30 Nm dördü de birebir aynı") ama o ölçüm **oturmuş hata**
-içindi. Aşma için tam tersi çıktı. **Devralınan eleme, eleme sayılmaz.**
+Torque was deliberately tested again: `config/robot.yaml` had eliminated it by measurement ("2.5 / 5 / 10 / 30 Nm all four exactly the same"), but that measurement was for the settled error. For the overshoot the opposite came out. An inherited elimination does not count as an elimination.
 
-**Bağıntı mekanizmaya çevrildi — J2 doyuyor.** İniş boyunca eklem torkları
-sınırlarına oranlanarak ölçüldü:
+The correlation was turned into a mechanism: J2 saturates. Along the descent the joint torques were measured relative to their limits:
 
-| `kuvvet_pay_orani` | J2 sınırı | J2'nin doyumda geçirdiği örnek | Aşma |
+| `force_margin_ratio` | J2 limit | Samples J2 spent saturated | Overshoot |
 |---|---|---|---|
-| **0.80 (bugün)** | 2.0 Nm | **384 / 687 (%56)** | **2.493 mm** |
-| 1.00 | 2.5 Nm | 172 (%25) | 1.283 mm |
-| 1.40 | 3.5 Nm | 31 (%5) | 0.897 mm |
+| 0.80 (today) | 2.0 Nm | 384 / 687 (56%) | 2.493 mm |
+| 1.00 | 2.5 Nm | 172 (25%) | 1.283 mm |
+| 1.40 | 3.5 Nm | 31 (5%) | 0.897 mm |
 | 2.00 | 5.0 Nm | 0 | 0.897 mm |
 | 3.00 | 7.5 Nm | 0 | 0.897 mm |
 
-Başka hiçbir eklem doymuyor (J3 en fazla %74, J4 %7, J1 ve J5 sıfır).
-~~J3 %74~~ — yeniden ölçümde %0.5 çıktı.
+No other joint saturates (J3 at most 74%, J4 7%, J1 and J5 zero). ~~J3 74%~~: it came out at 0.5% in the new measurement.
 
-**İki sonuç birden — İKİSİ DE SONRADAN ÇÜRÜDÜ:**
+Two conclusions at once, both of them later refuted:
 
-1. ~~**Aşmanın 1.596 mm'si (%64) torktandır** ve tork bağlayıcı olmaktan
-   ~3.5 Nm'de çıkıyor — bugünkü iznin **1.75 katı**.~~ Tork bağlayıcı
-   olmaktan hiçbir yerde çıkmıyor; eğri sürekli, diz yok.
-2. ~~**Kalan 0.897 mm tork DEĞİLDİR**: sonsuz torkta bile duruyor. Kaynağı
-   servo/basamak dinamiğidir ve ayrı bir iştir.~~ Böyle bir taban yok:
-   7.5 Nm'de aşma 0.0002 mm. O kalıntı cıvatalı temasın kendisiymiş.
+1. ~~1.596 mm of the overshoot (64%) is due to torque, and it stops being torque bound at about 3.5 Nm, 1.75 times today's allowance.~~ Torque does not stop being binding anywhere; the curve is continuous, there is no knee.
+2. ~~The remaining 0.897 mm is not torque: it persists even at infinite torque. Its source is servo/step dynamics and it is a separate job.~~ There is no such floor: at 7.5 Nm the overshoot is 0.0002 mm. That remainder was the bolted contact itself.
 
-**Bu bir kontrol ayarı sorunu değil, §5'teki şartnamenin davranışa
-yansımasıdır.** §5 J2 marjını aletle birlikte **1.00x** olarak kaydetmişti;
-bu, kâğıt üstünde dar olmaktan ibaret değilmiş — kol kendi ağırlığını tutmaya
-torkunun neredeyse tamamını harcadığı için inişi frenleyemiyor. Bedeli temas
-noktasında 2.5 mm, yani 3.0 mm'lik hata bütçesinin **%83'ü**.
+This is not a control tuning problem; it is the specification of §5 showing up in behaviour. §5 had recorded the J2 margin with the tool as 1.00x; that turned out to be more than narrow on paper: since the arm spends almost all of its torque holding its own weight, it cannot brake the descent. The cost is 2.5 mm at the contact point, which is 83% of the 3.0 mm error budget.
 
-#### Denenip işe yaramayan iki çözüm (ikisi de ölçülerek reddedildi)
+#### Two fixes tried that did not work (both rejected by measurement)
 
-Faz 10'un planı yavaşlama profili öngörüyordu. **İkisi de ölçüldü ve
-tutmadı**; kod depoda bırakılmadı.
+The plan of phase 10 foresaw a slowing profile. Both were measured and did not hold; the code was not left in the repository.
 
-1. **Ara nokta zamanlamasına yamuk profil.** Yolun son N mm'sinde
-   zaman→mesafe eşlemesi rampaya çevrildi:
-   `yavaşlama 0 / 5 / 10 / 20 mm -> aşma 2.298 / 2.351 / 2.358 / 2.358 mm`.
-   Hiçbir etkisi yok. Sebebi ölçüldü: `_motor_hedefi_gonder` her ara noktada
-   servoya `maxVelocity = maks_hiz x hiz_olcegi` veriyor, yani servo her
-   2 mm'lik basamağa TAM HIZLA saldırıyor; ara noktanın ne zaman verildiği
-   bunu değiştirmiyor. Kol daima bir ara nokta geride (ölçüldü: 1.920 mm ≈
-   bir adım).
-2. **Servonun hız sınırına rampa.** Yolun sonuna doğru `maxVelocity`
-   küçültüldü: `5 mm -> hiçbir iniş tamamlanmadı · 10 mm -> aşma 7.057 mm,
-   15 inişin 6'sı · 20 mm -> 15 inişin 3'ü`. Daha kötü. Yavaşlayan kol
-   sükûnet eşiğini konum eşiğinden önce sağlıyor ve hedefe varamadan hareket
-   bitiyor — `config/robot.yaml`'ın zaten kayıtlı olduğu hata.
+1. A trapezoid profile on way point timing. In the last N mm of the path the time→distance mapping was turned into a ramp: `slowing 0 / 5 / 10 / 20 mm -> overshoot 2.298 / 2.351 / 2.358 / 2.358 mm`. No effect at all. The reason was measured: at every way point `_send_motor_target` gives the servo `maxVelocity = max_speed x speed_scale`, so the servo attacks every 2 mm step at full speed; when the way point is given does not change this. The arm is always one way point behind (measured: 1.920 mm, about one step).
+2. A ramp on the servo's speed limit. Towards the end of the path `maxVelocity` was reduced: `5 mm -> no descent completed · 10 mm -> overshoot 7.057 mm, 6 of 15 descents · 20 mm -> 3 of 15 descents`. Worse. A slowing arm satisfies the rest threshold before the position threshold, and the move ends without reaching the target; this is the error already recorded in `config/robot.yaml`.
 
-**Ders:** "yavaşlat" bu mimaride bir çözüm değil. Kol frenleyemiyorsa sebep
-komutun hızı değil, frenleyecek torkun olmamasıdır.
+Lesson: "slow it down" is not a solution in this architecture. If the arm cannot brake, the cause is not the speed of the command but the lack of torque to brake with.
 
-#### Ölçülen: SAPMANIN YARISI BİR MODELLEME HATASIYMIŞ (2026-09-06)
+#### Measured: half of the deviation turned out to be a modelling error (2026-09-06)
 
-Faz 10 adım 1c'de kamera braketi URDF'e kütlesiyle girince **görev kırıldı**:
-9 inişin 6'sı düştü, 0.10 kg'da hiçbiri tamamlanamadı. İlk açıklama tork
-yetersizliğiydi ve makuldü — §5'in marjı zaten 1.00x idi. **Yanlıştı.**
+In phase 10 step 1c, when the camera bracket entered the URDF with its mass, the task broke: 6 of 9 descents failed, and at 0.10 kg none could be completed. The first explanation was insufficient torque and it was plausible, since the margin in §5 was already 1.00x. It was wrong.
 
-Sebep, tek değişkenli kontrol koşularıyla arandı:
+The cause was searched for with one variable control runs:
 
-| Koşu | Sonuç |
+| Run | Result |
 |---|---|
-| Braket sahnede yok | 9/9 iniş tamam |
-| Braket var, **kütle 0** | 9/9 tamam — sayılar braketsizle **bit düzeyinde aynı** |
-| Braket 0.08 kg | 3/9 |
-| + tahrik 2.5 → 3.5 Nm | 3/9 (bastırma düzeliyor, inişler düzelmiyor) |
-| + hız 3 kat yavaş | kurtarmıyor, çevrim iki katına çıkıyor |
-| + kazanç 2x / 4x | kurtarmıyor (4x daha kötü) |
-| + zaman aşımı 15 → 60 s | aynı 9.674 mm'de duruyor |
+| Bracket not in the scene | 9/9 descents complete |
+| Bracket present, mass 0 | 9/9 complete; the numbers are bit for bit identical to the run without the bracket |
+| Bracket 0.08 kg | 3/9 |
+| + drive 2.5 → 3.5 Nm | 3/9 (pressing improves, descents do not) |
+| + speed 3 times slower | does not rescue it, the cycle doubles |
+| + gain 2x / 4x | does not rescue it (4x is worse) |
+| + timeout 15 → 60 s | stays at the same 9.674 mm |
 
-Düşen harekette **hiçbir eklem doymuyordu** (en yüksek %52.5). j4 hedefin
-71.87 mrad gerisinde **kararlı bir dengede** duruyor ve uyguladığı 0.049 Nm,
-braketin j4'e bindirdiği yerçekimi yüküne (0.055 Nm) eşit.
+In the failing move no joint saturated (highest 52.5%). j4 sits in a stable equilibrium 71.87 mrad behind the target, and the 0.049 Nm it applies equals the gravity load the bracket puts on j4 (0.055 Nm).
 
-**Ayırt eden ölçüm masaydı.** Aynı hedef, aynı kazanç, aynı URDF:
+What told the cases apart was the table. Same target, same gain, same URDF:
 
-    ham PyBullet, masa sahnede DEĞİL      ->  0.000 mm
-    masa sahnede, süzgeç yok              ->  9.674 mm  (j4 71.87 mrad geride)
-    link_1 <-> masa çarpışması süzüldü    ->  0.000 mm
+    raw PyBullet, table not in the scene      ->  0.000 mm
+    table in the scene, no filter             ->  9.674 mm  (j4 71.87 mrad behind)
+    link_1 <-> table collision filtered       ->  0.000 mm
 
-**PyBullet URDF silindirlerine 1 mm marj koyuyor** — bu adım 0'da zaten
-ölçülmüştü — ve kaide sütunu bir silindir. Yani robot, **cıvatalandığı masaya
-sürekli 1 mm gömülü** duruyordu. Temasın kuvveti sıfır görünür ve
-`getContactPoints` onu zararsız gösterir; ama kalıcı temas kısıtı motor
-kısıtlarıyla aynı çözücüde çözülür ve çözücünün artığını büyütür. **O artık
-flanştaki YÜKLE ölçeklenir**, bu yüzden braket eklenince varış toleransını
-aştı.
+PyBullet puts a 1 mm margin on URDF cylinders (this had already been measured in step 0), and the pedestal column is a cylinder. So the robot stood permanently 1 mm sunk into the table it is bolted to. The force of the contact looks like zero and `getContactPoints` shows it as harmless; but a permanent contact constraint is solved in the same solver as the motor constraints and enlarges the solver's residual. That residual scales with the load on the flange, which is why it exceeded the arrival tolerance once the bracket was added.
 
-Gerçek görülmüştü ama bağlanmamıştı: ikizin adım 0'da ölçtüğü yapısal çift
-listesinde `link_1 <-> masa` ZATEN vardı ("hiçbir duruşta ayrılmıyor").
+The fact had been seen but not connected: the list of structural pairs the twin measured in step 0 already contained `link_1 <-> table` ("never separates in any posture").
 
-**Düzeltme fizikseldir, bir eşik ayarı değil:** cıvatalı bağlantı bir temas
-çifti değildir (`sim/pybullet_driver.py`, `_civatali_temaslari_ele`).
-Süzülecek uzuvlar elle yazılmaz — başlangıç duruşunda montaj kutusuna değenler
-taranır ve loga yazılır.
+The fix is physical, not a threshold setting: a bolted joint is not a contact pair (`sim/pybullet_driver.py`, `_filter_bolted_contacts`). The links to filter are not written by hand: in the home posture the ones touching the mounting box are scanned for and written to the log.
 
-##### §3'ün birincil ölçütü: 100 tur / 300 iniş, düzeltmeden SONRA
+##### The primary criterion of §3: 100 rounds / 300 descents, after the fix
 
-| Ölçü | Eski (100 tur, braketsiz) | **Yeni (100 tur, braketli + düzeltme)** |
+| Measure | Old (100 rounds, no bracket) | New (100 rounds, with bracket + fix) |
 |---|---|---|
-| Uç indiğinde toplam sapma | 0.375 / 0.611 mm | **0.0498 / 0.5722 mm** |
-| → görüntü bileşeni | 0.021 / 0.057 | 0.0185 / 0.0493 |
-| → **kol bileşeni** | 0.359 / 0.598 | **0.0319 / 0.5553** |
-| ~~Dikey en derin bastırma~~ | ~~3.124 mm~~ | ~~**0.810 mm**~~ **BU SATIR YANLIŞ: bir ORTALAMAYI bir EN DERİN ile karşılaştırıyor — aşağıdaki düzeltmeye bakınız** |
-| Çevrim süresi | 6.81 s/delik | 6.69 s/delik |
-| Başarısız iniş / yanlış delik | 0 / 0 | **0 / 0** |
+| Total deviation when the tip comes down | 0.375 / 0.611 mm | 0.0498 / 0.5722 mm |
+| → image component | 0.021 / 0.057 | 0.0185 / 0.0493 |
+| → arm component | 0.359 / 0.598 | 0.0319 / 0.5553 |
+| ~~Vertical deepest press~~ | ~~3.124 mm~~ | ~~0.810 mm~~ This row is wrong: it compares a mean with a deepest value; see the correction below |
+| Cycle time | 6.81 s/hole | 6.69 s/hole |
+| Failed descent / wrong hole | 0 / 0 | 0 / 0 |
 
-Bütçe kullanımı (3.0 mm): ortalamada %20.4 → **%1.7**, en kötüde %20.4 → %19.1.
+Budget use (3.0 mm): on the mean 20.4% → 1.7%, on the worst 20.4% → 19.1%.
 
-**"SAPMAYI KOL DOMİNE EDİYOR" SONUCU ÇÜRÜDÜ.** Ortalamada kol bileşeni
-0.359 → 0.032 mm'ye indi ve görüntü bileşeniyle (0.019 mm) aynı mertebeye
-geldi. Yani "iyileştirme çabası göze değil kola harcanmalı" önceliği bu
-artefaktın eseriymiş. **En kötü durum ise iyileşmedi** (0.598 → 0.555 mm):
-kuyruğu yapan şey cıvatalı temas değil, başka bir şey — ve o henüz
-bulunmadı. Ortalama ile en kötünün 17 kat ayrışması yeni bir sorudur.
+The conclusion "the arm dominates the deviation" was refuted. On the mean the arm component fell from 0.359 to 0.032 mm and came to the same order as the image component (0.019 mm). So the priority "improvement effort should go to the arm, not to the eye" was the work of this artefact. The worst case did not improve (0.598 → 0.555 mm): what makes the tail is not the bolted contact but something else, and that has not been found yet. The 17 times gap between the mean and the worst is a new question.
 
-**Ders (genelleştirilebilir):** simülasyonun "zararsız" gösterdiği bir temas
-zararsız olmayabilir. Kuvveti sıfır olan bir kısıt bile çözücünün artığını
-büyütür ve o artık yükle ölçeklenir — yani arıza, yük değiştiği gün başka bir
-şeyin suçu gibi görünür.
+A lesson that generalises: a contact that simulation shows as harmless may not be harmless. Even a constraint with zero force enlarges the solver's residual, and that residual scales with load, so the fault looks like the fault of something else the day the load changes.
 
-#### Ölçülen: J2 TORKU DÜZELTMEDEN SONRA YENİDEN SÜPÜRÜLDÜ (2026-09-06)
+#### Measured: J2 torque swept again after the fix (2026-09-06)
 
-Yukarıdaki tork süpürmesi (`kuvvet_pay_orani` 0.40..3.00) **cıvatalı temas
-düzeltmesinden ÖNCE** koşulmuştu ve sonucu §5'e bağlayıcı bir şartname satırı
-olarak yazılmıştı: *"J2 için ölçülmüş alt sınır 3.5 Nm."* O satır Faz 12/13'te
-motor seçecek. Düzeltme aşmayı doğrudan etkilediği için süpürme geçersiz hâle
-geldi ve **yeniden koşuldu.**
+The torque sweep above (`force_margin_ratio` 0.40..3.00) was run before the bolted contact fix and its result had been written into §5 as a binding specification line: "measured lower bound for J2 is 3.5 Nm". That line will choose the motor in phases 12/13. Since the fix directly affects the overshoot, the sweep became invalid and was run again.
 
-Süpürmeyi yapan araç depoya girmemişti — §5'in kendi kaydettiği hatanın
-tekrarı (*"ölçen araç depoya girmemişti ve yeniden ölçmek için elde
-tekrarlanabilir hiçbir şey yoktu"*). Bu yüzden önce araç yazıldı:
-**`app/tork_dinamik_olcum.py`**. Duruş ve uygulanan motor torku üretim
-istemcisinden **adım atmadan** okunur (`getJointStates` simülasyonu
-ilerletmez); tavan, sürücünün özel alanından değil URDF'in eklem `effort`
-değerinden türetilir ve türetmenin doğruluğu koşu boyunca sınanır — uygulanan
-tork tavanı aşarsa ölçüm durur.
+The tool that ran the sweep had not entered the repository, a repeat of the fault §5 itself recorded ("the tool that measured had not entered the repository and there was nothing repeatable at hand to measure again"). So the tool was written first: `app/measure_dynamic_torque.py`. The posture and the applied motor torque are read from the production client without stepping (`getJointStates` does not advance the simulation); the ceiling is derived not from a private field of the driver but from the joint `effort` value of the URDF, and the correctness of the derivation is checked throughout the run: if the applied torque exceeds the ceiling the measurement stops.
 
-**20 tur / 60 iniş, her pay için ayrı sahne:**
+20 rounds / 60 descents, a separate scene for each margin:
 
-| `kuvvet_pay_orani` | J2 tavanı | J2 doyum oranı | Aşma ort. | **Aşma en derin** | Oturmuş en derin | İniş |
+| `force_margin_ratio` | J2 ceiling | J2 saturation share | Overshoot mean | Overshoot deepest | Settled deepest | Descents |
 |---|---|---|---|---|---|---|
-| 0.40 | 1.0 Nm | %100 | — | — | — | **0** |
-| **0.80 (bugün)** | **2.0 Nm** | **%21.9** | 0.810 mm | **2.935 mm** | −0.668 mm | 60 |
-| 1.00 | 2.5 Nm | %12.1 | 0.356 mm | 1.380 mm | −0.374 mm | 60 |
-| 1.40 | 3.5 Nm | %4.8 | 0.082 mm | **0.411 mm** | −0.0001 mm | 60 |
-| 2.00 | 5.0 Nm | %1.5 | 0.006 mm | 0.063 mm | −0.0002 mm | 60 |
-| 3.00 | 7.5 Nm | %0.2 | 0.000 mm | **0.0002 mm** | −0.0002 mm | 60 |
+| 0.40 | 1.0 Nm | 100% | — | — | — | 0 |
+| 0.80 (today) | 2.0 Nm | 21.9% | 0.810 mm | 2.935 mm | −0.668 mm | 60 |
+| 1.00 | 2.5 Nm | 12.1% | 0.356 mm | 1.380 mm | −0.374 mm | 60 |
+| 1.40 | 3.5 Nm | 4.8% | 0.082 mm | 0.411 mm | −0.0001 mm | 60 |
+| 2.00 | 5.0 Nm | 1.5% | 0.006 mm | 0.063 mm | −0.0002 mm | 60 |
+| 3.00 | 7.5 Nm | 0.2% | 0.000 mm | 0.0002 mm | −0.0002 mm | 60 |
 
-**BAĞINTI AYAKTA — mekanizma düzeltmenin eseri değilmiş.** Tork tavanı
-yükseldikçe hem doyum hem aşma tek yönlü düşüyor. Yani "J2 doyuyor, kol
-frenleyemiyor" açıklaması cıvatalı temas artefaktından bağımsız olarak
-geçerli.
+The correlation stands, and the mechanism was not the work of the fix. As the torque ceiling rises, both saturation and overshoot fall in one direction. So the explanation "J2 saturates, the arm cannot brake" holds independently of the bolted contact artefact.
 
-**AMA ÜÇ SONUÇ ÇÜRÜDÜ:**
+But three conclusions were refuted:
 
-1. ~~"Tork bağlayıcı olmaktan ~3.5 Nm'de çıkıyor."~~ **Çıkmıyor.** 3.5 Nm'de
-   J2 hâlâ inişin %4.8'inde doymuş ve aşma 0.411 mm. 5.0 Nm'ye çıkmak aşmayı
-   6.6 kat daha düşürüyor (0.411 → 0.063). **Diz yok**; eğri sürekli.
-   Sonuç: ne kadar tork alınacağı bir EŞİK sorusu değil, bir **bütçe**
-   sorusudur ve §5 buna göre yeniden yazıldı.
-2. ~~"Kalan 0.897 mm tork DEĞİLDİR: sonsuz torkta bile duruyor. Kaynağı
-   servo/basamak dinamiğidir ve ayrı bir iştir."~~ **Böyle bir taban yok.**
-   7.5 Nm'de aşma **0.0002 mm**'ye iniyor. O 0.897 mm'lik "indirgenemez
-   kalıntı" cıvatalı temasın kendisiymiş — yani §10'a ayrı bir iş kalemi
-   olarak yazılacak bir şey YOK.
-3. ~~"J3 en fazla %74 doyuyor."~~ Bugün ölçülen **%0.5**. Doyan tek eklem
-   J2'dir ve bu her koşuda yeniden yazılıyor, varsayılmıyor (0.80'de
-   j1 %0.1 · **j2 %21.9** · j3 %0.5 · j4 %0 · j5 %0).
+1. ~~"Torque stops being binding at about 3.5 Nm."~~ It does not. At 3.5 Nm J2 is still saturated for 4.8% of the descent and the overshoot is 0.411 mm. Going to 5.0 Nm lowers the overshoot a further 6.6 times (0.411 → 0.063). There is no knee; the curve is continuous. Consequence: how much torque to get is not a threshold question but a budget question, and §5 was rewritten accordingly.
+2. ~~"The remaining 0.897 mm is not torque: it persists even at infinite torque. Its source is servo/step dynamics and it is a separate job."~~ There is no such floor. At 7.5 Nm the overshoot falls to 0.0002 mm. That "irreducible remainder" of 0.897 mm was the bolted contact itself, so there is nothing to write into §10 as a separate work item.
+3. ~~"J3 saturates at most 74%."~~ Measured today: 0.5%. The only saturating joint is J2, and this is rewritten in every run, not assumed (at 0.80: j1 0.1% · j2 21.9% · j3 0.5% · j4 0% · j5 0%).
 
-**`pay = 0.40` BİR ÖLÇÜM DEĞİL, BİR ÇÖKMEDİR.** 1.0 Nm tavanla kol kendi
-ağırlığını tutamıyor (yerçekimi torku 1.9-2.3 Nm, yukarıdaki yük tablosu):
-tarama pozuna gidemiyor, hedef üretilmiyor, **hiçbir iniş olmuyor**. Çöken kol
-düzlemin altına geçtiği için ölçüm aracı bunu ilk sürümünde 12.46 mm'lik bir
-"aşma" olarak raporladı. O sayı bir bastırma değil, kolun düşmesidir; aşma
-sütununa yazılırsa torkun etkisi olduğundan büyük görünür. Araç artık iniş
-tamamlanmamışsa aşma raporlamıyor (`olculemedi=hicbir_inis_tamamlanmadi`).
-**§3'ün ESKİ süpürme tablosundaki `0.40 -> 25.703 mm` satırı aynı sınıftandır
-ve orada böyle bir uyarı yoktur.**
+`margin = 0.40` is not a measurement, it is a collapse. With a 1.0 Nm ceiling the arm cannot hold its own weight (gravity torque 1.9-2.3 Nm, the load table above): it cannot go to the scan pose, no target is produced, no descent happens. Because the collapsed arm went below the plane, the first version of the measuring tool reported this as a 12.46 mm "overshoot". That number is not a press, it is the arm falling; if it is written into the overshoot column the effect of torque looks bigger than it is. The tool no longer reports overshoot when no descent was completed (`not_measured=no_descent_completed`). The `0.40 -> 25.703 mm` row in the old sweep table of §3 is of the same kind, and carries no such warning there.
 
-#### DÜZELTME: "dikey en derin bastırma 3.124 -> 0.810 mm" bir ORTALAMAYI bir EN DERİN ile karşılaştırıyor
+#### Correction: "vertical deepest press 3.124 -> 0.810 mm" compares a mean with a deepest value
 
-Yukarıdaki düzeltme-sonrası tablo *"Dikey en derin bastırma | 3.124 mm |
-**0.810 mm**"* diyor ve bundan 3.9 katlık bir iyileşme okunuyor. **İki hücre
-aynı büyüklük değil.** 3.124 mm, düzeltme öncesi ölçülen geçici aşmanın **en
-derin** değeridir (yukarıda, "Geçici aşma (552.738 örnek) 1.010 mm ort /
-3.124 mm en derin"). 0.810 ise aşmanın **ortalaması** mertebesindedir.
+The after fix table above says "Vertical deepest press | 3.124 mm | 0.810 mm" and a 3.9 times improvement is read from it. The two cells are not the same quantity. 3.124 mm is the deepest value of the transient overshoot measured before the fix (above, "Transient overshoot (552,738 samples) 1.010 mm mean / 3.124 mm deepest"). 0.810 is of the order of the mean of the overshoot.
 
-Eşit uzunlukta, düzeltme sonrası yeniden ölçüldü — `app/carpisma_olcum.py
---tur 100`, 300 iniş (159 temas inişi + 141 dalıp üstünde biten):
+Measured again after the fix on equal terms, `app/measure_collision.py --rounds 100`, 300 descents (159 contact descents + 141 ending on a dive and recovery):
 
-| Ölçü (100 tur / 300 iniş) | Düzeltme öncesi | **Düzeltme sonrası** |
+| Measure (100 rounds / 300 descents) | Before the fix | After the fix |
 |---|---|---|
-| Geçici aşma — ortalama | 1.010 mm | **0.750 mm** |
-| Geçici aşma — **en derin** | 3.124 mm | **3.571 mm** |
-| Oturmuş bastırma — ortalama | 0.117 mm | **0.271 mm** |
-| Oturmuş bastırma — **en derin** | 0.231 mm | **1.252 mm** |
+| Transient overshoot, mean | 1.010 mm | 0.750 mm |
+| Transient overshoot, deepest | 3.124 mm | 3.571 mm |
+| Settled press, mean | 0.117 mm | 0.271 mm |
+| Settled press, deepest | 0.231 mm | 1.252 mm |
 
-**BASTIRMA İYİLEŞMEDİ.** Eşdeğer sayılarla bakıldığında en derin aşma %14
-ARTTI (3.124 → 3.571) ve oturmuş bastırmanın en derini 5.4 kat kötüleşti
-(0.231 → 1.252). İyileşen tek şey aşmanın ortalamasıdır (1.35 kat).
+The press did not improve. With equivalent numbers the deepest overshoot rose by 14% (3.124 → 3.571) and the deepest settled press got 5.4 times worse (0.231 → 1.252). The only thing that improved is the mean of the overshoot (1.35 times).
 
-Bu, düzeltmenin işe yaramadığı anlamına gelmez — §3'ün birincil ölçütü olan
-YATAY sapma gerçekten 7 kat iyileşti ve o tablo ayakta. Anlamı şudur:
-**düzeltme yatay sapmayı iyileştirdi, dikey bastırmayı iyileştirmedi**, ve
-bastırmanın sebebi (J2'nin doyması) hâlâ orada duruyor. Karşılaştırma
-düzeltilmeseydi §5'in tork satırı gereksiz yere gevşetilebilirdi.
+This does not mean the fix did not work: the horizontal deviation, the primary criterion of §3, really improved 7 times and that table stands. What it means is that the fix improved the horizontal deviation and did not improve the vertical press, and the cause of the press (J2 saturating) is still there. Had the comparison not been corrected, the torque line of §5 could have been loosened needlessly.
 
-> **Ders — bu belgede ikinci kez:** bir tabloda yan yana duran iki sayı, aynı
-> ADI taşıdığı için aynı ŞEY olmuyor. Birincisi tek turdan alınmış ortalamaydı
-> (2026-09-05, öğretme artığı); bu ikincisi ortalama ile en kötünün
-> karışmasıdır. İkisinde de sayı doğruydu, karşılaştırma yanlıştı.
+> Lesson, the second time in this document: two numbers standing side by side in a table are not the same thing just because they carry the same name. The first was a mean taken from a single round (2026-09-05, the teaching residual); this second one mixes a mean with a worst. In both the number was right and the comparison was wrong.
 
-#### Ölçülen: TAŞINABİLİR ÇARPIŞMA MODELİ (Faz 10 adım 2)
+#### Measured: the portable collision model (phase 10 step 2)
 
-`kinematics/carpisma.py` PyBullet'siz çalışır — koruma gerçek kolda da aynı
-cevabı vermek zorunda (§4). Gövdeler kapsül, engeller yönlenmiş kutudur ve
-model **bilinçli olarak karamsardır**: kutu kesitli uzuvlar çevrel yarıçapla
-sarılır (link_2 +7.0, link_3 +6.4 mm), kapsül-kutu mesafesinden örnekleme
-payı düşülür. O pay bir tahmin değil **kanıtlanmış alt sınırdır**: mesafe
-fonksiyonu doğru parçası boyunca 1-Lipschitz'tir.
+`kinematics/collision.py` runs without PyBullet; the guard has to give the same answer on the real arm too (§4). The bodies are capsules, the obstacles are oriented boxes, and the model is deliberately pessimistic: links with a box section are wrapped by their circumscribed radius (link_2 +7.0, link_3 +6.4 mm), and a sampling margin is subtracted from the capsule to box distance. That margin is not a guess but a proven lower bound: the distance function is 1-Lipschitz along a line segment.
 
-Doğrulama `app/carpisma_olcum.py --modeli-dogrula` ile, ikizin gerçeğine karşı
-(500 rastgele duruş, 4454 çift karşılaştırması):
+Validation with `app/measure_collision.py --validate-model`, against the truth of the twin (500 random postures, 4454 pair comparisons):
 
-| Ölçüt | Sonuç |
+| Criterion | Result |
 |---|---|
-| **Yanlış-temiz** (model temiz der, PyBullet çarpışma der) | **0** |
-| Karar bandında (±5 mm) en iyimser fark | **−0.012 mm** — model hep altta |
-| Derin girmede en iyimser fark | +21.3 mm (zararsız: ikisi de çarpışma der) |
-| Ortalama karamsarlık | 12.6 mm |
+| False clear (the model says clear, PyBullet says collision) | 0 |
+| Most optimistic gap in the decision band (±5 mm) | −0.012 mm; the model is always below |
+| Most optimistic gap in deep penetration | +21.3 mm (harmless: both say collision) |
+| Mean pessimism | 12.6 mm |
 
-Derin girmedeki fark GERÇEKTİR ve beklenir: nokta-kutu ölçüsü "en yakın yüze
-uzaklık", PyBullet'inki temas normali boyunca ayırma mesafesidir. Tek bir
-sayıya bakılsaydı model "iyimser" sanılırdı; **bölge ayrımı bu yüzden ölçüm
-aracına yazıldı.**
+The gap in deep penetration is real and expected: the point to box measure is "distance to the nearest face", while PyBullet's is the separation distance along the contact normal. Looking at a single number the model would have been taken for "optimistic"; that is why the split by region was written into the measuring tool.
 
-Model yapısal çiftleri zincirden TÜRETİR (uç noktası paylaşımı) ve türetilen
-küme, PyBullet'in 200 duruş tarayarak ÖLÇTÜĞÜ yedi çiftlik kümeyle **birebir
-aynı** çıkıyor — `link_1 <-> masa` dahil.
+The model derives the structural pairs from the chain (end point sharing), and the derived set comes out exactly the same as the seven pair set that PyBullet measured by sweeping 200 postures, `link_1 <-> table` included.
 
-**Alet düz uçlu silindir olarak modellendi, kapsül değil** ve bu da ölçülerek
-öğrenildi: kapsülün küresel ucu TCP'nin 8 mm altına sarkıyor, uç plakaya
-değdiğinde model "alet masanın 1 mm içinde" diyordu (plaka 6 mm kalın) ve
-koruma HER inişi reddediyordu. Sarkma gerçek değil, gövdenin yanlış
-modellenmesiydi.
+The tool was modelled as a flat ended cylinder, not a capsule, and this too was learned by measuring: the spherical end of a capsule hangs 8 mm below the TCP, so when the tip touched the plate the model said "the tool is 1 mm inside the table" (the plate is 6 mm thick) and the guard rejected every descent. The overhang was not real; the body had been modelled wrongly.
 
-#### Ölçülen: KORUMA (Faz 10 adım 3)
+#### Measured: the guard (phase 10 step 3)
 
-Koruma komut verilmeden önce yolu tarar; riskliyse kol hiç kıpırdamaz ve sebep
-`carpisma_riski` olur. Çiftler ikiye ayrılır çünkü **temas görevin kendisidir**:
-hiç değmemesi gerekenler (uzuv↔mobilya, uzuv↔uzuv, braket↔her şey, alet↔masa)
-ve alet↔parça. İkincisi taramadan ÇIKARILMAZ — plaka **delikli** modellenir ve
-muafiyet yalnız hedef deliğin ağzıdır.
+The guard sweeps the path before the command is given; if it is risky the arm does not move at all and the reason is `collision_risk`. The pairs are split in two because contact is the task itself: those that should never touch (link↔furniture, link↔link, bracket↔everything, tool↔table) and tool↔part. The second is not removed from the sweep: the plate is modelled with holes, and the exemption is only the mouth of the target hole.
 
-Muafiyet silindiri **oturtulmuş deliğin** üstüne kuruludur, komutlanan hedefin
-değil. Fark kritiktir: hedefe göre kurulsaydı silindir hedefle birlikte kayar
-ve kontrol hiçbir şey yakalamazdı.
+The exemption cylinder is built above the fitted hole, not above the commanded target. The difference is critical: if built from the target the cylinder would slide with the target and the check would catch nothing.
 
-**Pay ölçülerek seçildi.** Önce pay sıfıra konup 20 tur koşuldu ve modelin
-görev yolunda gördüğü en dar boşluk kaydedildi: **5.000 mm** (`alet ↔ masa`;
-plaka 6 mm kalın, örnekleme payı 1 mm — yani yapısal bir sayı). Pay bunun
-berisine, **2 mm**'ye kondu.
+The margin was chosen by measurement. First the margin was set to zero and 20 rounds were run, and the tightest clearance the model saw on the task path was recorded: 5.000 mm (`tool ↔ table`; the plate is 6 mm thick and the sampling margin 1 mm, so it is a structural number). The margin was set short of that, at 2 mm.
 
-| Ölçü | 100 tur |
+| Measure | 100 rounds |
 |---|---|
-| Denetlenen hareket | 1000 |
-| **Reddedilen hareket** | **0** |
-| Görev yolunda gözlenen en dar boşluk | 4.762 mm (`alet ↔ masa`) |
-| Korumanın çevrim süresine etkisi | 6.69 s/delik (öncesi 6.69) |
+| Moves checked | 1000 |
+| Moves rejected | 0 |
+| Tightest clearance observed on the task path | 4.762 mm (`tool ↔ table`) |
+| Effect of the guard on cycle time | 6.69 s/hole (6.69 before) |
 
-Maliyeti ayrıca ölçüldü: delik başına **61 ms** (serbest hareket 5.3 ms,
-doğrusal hareket başına IK 4.0 + tarama 23.9 ms), yani çevrimin **binde 9'u**.
+The cost was measured separately: 61 ms per hole (free motion 5.3 ms, linear motion IK 4.0 + sweep 23.9 ms per move), that is 9 parts per thousand of the cycle.
 
-**Bastırma bütçesi ayrı bir kuraldır** çünkü bastırma hareket sırasında oluşur
-ve yol taramasıyla önceden görülemez. İniş bittikten sonra ölçülen dikey sapma
-bütçeyle karşılaştırılır — ek yoklama maliyeti yoktur, o sayı zaten okunuyordu.
-Bütçe 2 mm; ölçülen en derin bastırma 0.810 mm (300 iniş) ve düzeltme
-öncesindeki 3.124 mm'yi yakalayacak kadar dar. `tests/test_koruma.py` üç sayıyı
-birbirine bağlar: komutlanan derinlik + ölçülen aşma ≤ bütçe.
+The press budget is a separate rule because pressing happens during the move and cannot be seen beforehand by a path sweep. After the descent ends, the measured vertical deviation is compared with the budget; there is no extra probing cost, since that number was already being read. The budget is 2 mm; the deepest measured press is 0.810 mm (300 descents) and the budget is narrow enough to catch the 3.124 mm from before the fix. `tests/test_guard.py` binds three numbers to each other: commanded depth + measured overshoot ≤ budget.
 
-**Koruma KASTEN BOZULARAK sınandı** — geçen bir test, koruduğunu iddia ettiği
-şeyi koruduğunu kanıtlamaz (adım 1'in dersi):
+The guard was tested by deliberately breaking things: a test that passes does not prove that it protects what it claims to protect (the lesson of step 1):
 
-| Senaryo | Beklenen | Sonuç |
+| Scenario | Expected | Result |
 |---|---|---|
-| Hedef delik örüntüsünün dışına kaydırıldı (dolu yüzeye iniş) | reddedilmeli | ☑ `carpisma_riski` |
-| Yol üstüne yapay engel kondu | görülmeli | ☑ engel çiftiyle reddedildi |
-| Görev hedefine normal dokunuş | reddedilMEmeli | ☑ geçiyor |
+| Target shifted outside the hole pattern (descent onto a filled surface) | should be rejected | ☑ `collision_risk` |
+| An artificial obstacle put on the path | should be seen | ☑ rejected with the obstacle pair |
+| Normal touch at a task target | should not be rejected | ☑ passes |
 
-**Neyi kapsamadığı açıkça yazılıdır:** masadaki yabancı cisim, plakanın kayması
-ve motor stall'ı bu koruma tarafından ÖNLENMEZ — hareket öncesi kontrol yalnız
-modellediği dünyayı bilir. Bunların sigortası akım/kuvvet ölçümüdür ve §5'in
-elektroniğine aittir (Faz 13/14). Yazılımda önlendiğini iddia etmek,
-simülasyonu kandırmak olurdu.
+What it does not cover is written down plainly: a foreign object on the table, the plate sliding and a motor stall are not prevented by this guard; a check before the move knows only the world it models. The safeguard for those is current/force measurement and belongs to the electronics of §5 (phases 13/14). Claiming it is prevented in software would be fooling the simulation.
 
-#### Ölçülen: EKLEM LİMİTLERİ BİR GÜVENLİK MEKANİZMASI DEĞİL
+#### Measured: joint limits are not a safety mechanism
 
-Sürücünün bugün hareket öncesinde yaptığı tek kontrol eklem limitidir
-(`driver/base.py`, LimitIhlali). Limitlerin **içinde** 5000 rastgele duruş
-tarandı:
+The only check the driver makes before a move today is the joint limit (`driver/base.py`, `LimitViolation`). Within the limits, 5000 random postures were swept:
 
-| Ölçü | Değer |
+| Measure | Value |
 |---|---|
-| Çarpışan duruş | **2105 / 5000 (%42.1)** |
-| En derin girme | **−157.7 mm** |
-| En sık çiftler | alet↔masa %23.6 · braket↔masa %21.4 · link_1↔link_5 %20.5 · link_1↔alet %20.0 |
+| Colliding postures | 2105 / 5000 (42.1%) |
+| Deepest penetration | −157.7 mm |
+| Most frequent pairs | tool↔table 23.6% · bracket↔table 21.4% · link_1↔link_5 20.5% · link_1↔tool 20.0% |
 
-Görev yolu bugün temiz kalıyor (yukarıdaki tablo) ama **bunu sağlayan hiçbir
-mekanizma yok** — yalnız hedeflerin nereye düştüğünün tesadüfü. Faz 10'un
-gerekçesi budur ve artık ölçülmüş bir sayıdır.
+The task path stays clean today (table above) but no mechanism guarantees this: it is only the coincidence of where the targets fall. This is the justification for phase 10 and it is now a measured number.
 
-#### Ölçüm aracının kendisinde bulunan üç şey
+#### Three things found in the measuring tool itself
 
-Üçü de "varsayılsaydı sessizce yanlış sonuç verirdi" sınıfından:
+All three are of the kind that would have given a silently wrong result if assumed:
 
-1. **PyBullet URDF silindirlerine 1 mm marj koyuyor, kutulara koymuyor.**
-   Bilinen ayrıklıklara karşı sınandı: kutu 0.000 mm, silindir −1.000 mm (her
-   mesafede birebir), `URDF_USE_IMPLICIT_CYLINDER` ile yine 0.000 mm.
-   Kolumuzda link_1/link_4/link_5 silindir, link_2/link_3 kutudur.
-   İki sonucu: `link_1 ↔ masa` −1.000 mm çıkıyordu ve bu **girme değil**
-   (kaide masaya tam oturuyor); `config/kol_tasarimi.yaml`'daki braket boşluk
-   tablosu 1 mm karamsar (gerçeği +27.5 mm), dosyaya düzeltme notu yazıldı.
-2. **"Komşu uzuvları atla" kuralı yetmiyor.** link_4 ile link_5 aynı eklem
-   merkezini paylaşır (J5 alet ekseni dönüşü, ötelemesi yok), bu yüzden komşu
-   OLMAYAN `link_3 ↔ link_5` de her duruşta komşu çiftle birebir aynı sayıyı
-   verir. Yapısal çiftler bu yüzden taranarak bulunur: 200 rastgele duruşta
-   en geniş boşluğu hâlâ sıfırın altında kalan çift hiç ayrılmıyor demektir
-   (7 çift elendi). Eşik de ölçüldü — yapısal çiftler en çok 3.2e-8 m'ye
-   çıkıyor, ayrılan her çift 1e-3 m'yi aşıyor; arada beş mertebe var ve
-   ortada duran çift yok. Sıfıra karşı karşılaştırma iki çifti kaçırıyordu.
-3. **Ölçüm aracı ölçtüğü yörüngeyi bozuyordu.** `durum_al()` simülasyonu bir
-   adım ilerletir; örnekleyici `bitti_mi()` + `durum_al()` çağırdığı için her
-   yoklamada iki adım atılıyor, varış kontrolü her adımda değil her iki
-   adımda bir yapılıyordu. Ölçüldü: örnek sayısı 2712 → 5401 (tam iki katı),
-   sonuç −2.255 → −2.298 mm. **Artefakt gerçekti ama etkisi 0.04 mm.**
-   Duruş artık üretim istemcisinden adım atmadan okunuyor.
+1. PyBullet puts a 1 mm margin on URDF cylinders and not on boxes. This was tested against known separations: box 0.000 mm, cylinder −1.000 mm (exactly, at every distance), and 0.000 mm again with `URDF_USE_IMPLICIT_CYLINDER`. In our arm link_1/link_4/link_5 are cylinders and link_2/link_3 are boxes. Two consequences: `link_1 ↔ table` came out −1.000 mm and this is not penetration (the pedestal sits exactly on the table); and the bracket clearance table in `config/arm_design.yaml` is 1 mm pessimistic (the truth is +27.5 mm), and a correction note was written into the file.
+2. The rule "skip neighbouring links" is not enough. link_4 and link_5 share the same joint centre (J5 is a rotation about the tool axis, with no translation), so the non neighbouring `link_3 ↔ link_5` gives exactly the same number as the neighbouring pair in every posture. Structural pairs are therefore found by sweeping: in 200 random postures a pair whose widest clearance still stays below zero never separates (7 pairs were eliminated). The threshold was measured too: structural pairs reach at most 3.2e-8 m, every pair that separates exceeds 1e-3 m; there are five orders of magnitude between and no pair sits in the middle. Comparing against zero missed two pairs.
+3. The measuring tool was disturbing the trajectory it measured. `get_state()` advances the simulation by one step; since the sampler called `is_done()` + `get_state()`, two steps were taken at every poll, and the arrival check was made every second step instead of every step. Measured: the sample count 2712 → 5401 (exactly double), the result −2.255 → −2.298 mm. The artefact was real but its effect was 0.04 mm. The posture is now read from the production client without stepping.
 
-#### Ölçülen: KALİBRASYON POZLARI — 5 eksenin yapısal sınırı
+#### Measured: calibration poses, the structural limit of 5 axes
 
-Kamera flanşın 70 mm yanına monte (montaj gerçeği, §4). Alet ekseni ve flanş,
-J1'in belirlediği düşey düzlemin içinde olmak zorunda. İkisi birleşince
-"kamera tahtaya baksın" ile "flanş düzlemde kalsın" **tek bir denklem** olur:
+The camera is mounted 70 mm to the side of the flange (a mounting fact, §4). The tool axis and the flange have to lie inside the vertical plane set by J1. Together, "the camera should look at the board" and "the flange should stay in the plane" become a single equation:
 
     -Cx·sin(q1) + Cy·cos(q1) = -ox·sin(q5) - oy·cos(q5)
 
-Bilek dönüşü q5 buradan **çözülür, seçilmez**. Çözülebilmesi için
-`|q1| <= asin(braket_yarıçapı / tahta_uzaklığı) = asin(0.07/0.182) = 22.6°`;
-tarandı ve doğrulandı (±25° ve ±30°'de çözüm yok).
+The wrist turn q5 is solved from this, not chosen. For it to be solvable, `|q1| <= asin(bracket_radius / board_distance) = asin(0.07/0.182) = 22.6°`; this was swept and verified (no solution at ±25° and ±30°).
 
-Eski araç bu kısıtı hiç bilmiyordu — kamerayı tahtanın üstündeki bir küre
-parçasına dağıtıp rolü keyfi bırakıyordu. 7 eksenli KUKA iiwa'da çalışıyordu;
-**kendi kolumuzda 24 pozun 24'ü de çözümsüz çıktı ve kalibrasyon sıfır kare
-topladı.**
+The old tool did not know this constraint at all: it scattered the camera over a spherical cap above the board and left its role arbitrary. On the 7 axis KUKA iiwa it worked; on our own arm 24 of 24 poses came out unsolvable and calibration collected zero frames.
 
-Erişilebilir bölge ayrıca **dikdörtgen değil, köşegen bir banttır**: kol
-uzaklaştıkça eğilebileceği açı daralıyor (0.14 m'de -30°..+20°, 0.22 m'de
--10°..0°, 0.26 m'de yalnız 0°). Sabit bir eğim aralığıyla taranınca 24 pozun
-13'ü düşüyordu. Eğim aralığı mesafeye bağlandıktan sonra 32 pozun 32'si
-kullanılıyor. Sonuç (32 kare, iç parametreler gerçek):
+The reachable region is also not a rectangle but a diagonal band: the further the arm reaches, the narrower the angle it can tilt through (at 0.14 m -30°..+20°, at 0.22 m -10°..0°, at 0.26 m only 0°). Swept with a fixed tilt range, 13 of 24 poses dropped out. After the tilt range was tied to distance, 32 of 32 poses are used. Result (32 frames, intrinsics real):
 
-| Ölçü | Değer | Eşik |
+| Measure | Value | Threshold |
 |---|---|---|
-| fx / fy hatası | %0.071 / %0.086 | %0.5 |
-| cx / cy hatası | 0.06 / 0.57 px | 3.0 px |
-| Uydurulan distorsiyon (gerçekte sıfır) | 0.0104 | 0.10 |
-| Yeniden izdüşüm artığı | 0.261 px | 0.6 px |
-| El-göz konum / açı hatası | 0.204 mm / 1.055 mrad | 1.2 mm / 4.0 mrad |
-| El-göz alt küme saçılması | 1.390 mm | 4.0 mm |
+| fx / fy error | 0.071% / 0.086% | 0.5% |
+| cx / cy error | 0.06 / 0.57 px | 3.0 px |
+| Fitted distortion (zero in truth) | 0.0104 | 0.10 |
+| Reprojection residual | 0.261 px | 0.6 px |
+| Hand-eye position / angle error | 0.204 mm / 1.055 mrad | 1.2 mm / 4.0 mrad |
+| Hand-eye subset spread | 1.390 mm | 4.0 mm |
 
-Ölçülen kamera ofseti `[0.070069, -0.000013, -0.000192]`, tasarım
-`[0.07, 0, 0]` — 70 mm'lik gerçek bir yanal ofset 0.2 mm hatayla geri
-bulunuyor.
+The measured camera offset is `[0.070069, -0.000013, -0.000192]` against the design `[0.07, 0, 0]`: a real lateral offset of 70 mm is found again with a 0.2 mm error.
 
-#### Ölçülen: mercek distorsiyonunun bütçeye etkisi
+#### Measured: effect of lens distortion on the budget
 
-Simülasyonda distorsiyon sıfırdır, gerçek mercekte olmayacak. Düzeltme
-yapılmazsa kare köşesindeki kayma (640×480, 55° dikey):
+Distortion is zero in simulation and will not be on a real lens. If not corrected, the shift at the corner of the frame (640×480, 55° vertical) is:
 
-| k1 | Kayma | 0.83 mm/px'te | 0.38 mm/px'te |
+| k1 | Shift | At 0.83 mm/px | At 0.38 mm/px |
 |---|---|---|---|
-| −0.02 (çok iyi mercek) | 6 px | 5.0 mm | 2.3 mm |
-| −0.10 (tipik USB kamera) | 30 px | 25.0 mm | 11.4 mm |
+| −0.02 (very good lens) | 6 px | 5.0 mm | 2.3 mm |
+| −0.10 (typical USB camera) | 30 px | 25.0 mm | 11.4 mm |
 | −0.20 | 60 px | 50.0 mm | 22.9 mm |
 
-**Bütçe 3.0 mm.** En iyi mercekte bile distorsiyon tek başına bütçeyi yer.
-Düzeltme 2026-09-04'te `vision/projeksiyon.py`'ye eklendi; katsayılar
-sıfırken ideal pinhole ile bit düzeyinde aynı sonucu verdiği için simülasyon
-sayıları değişmedi (doğrulandı).
+The budget is 3.0 mm. Even with the best lens, distortion alone eats the budget. The correction was added to `vision/projection.py` on 2026-09-04; because with the coefficients at zero it gives a result bit for bit identical to the ideal pinhole, the simulation numbers did not change (verified).
 
-**Mercek seçimi bir hassasiyet kararıdır.** Geniş açılı ucuz bir lens,
-kalibrasyonla düzeltilse bile kenarlarda daha az piksel/mm bırakır.
+Choosing the lens is a precision decision. A cheap wide angle lens leaves fewer pixels per mm at the edges even when corrected by calibration.
 
-#### Kalibrasyonun bütçeye katkısı (simülasyon)
+#### Contribution of calibration to the budget (simulation)
 
-| Kaynak | Katkı |
+| Source | Contribution |
 |---|---|
-| El-göz kalibrasyonu (ideal iç parametrelerle) | 0.547 mm |
-| İç parametre kalibrasyonunun eklediği | +0.231 mm |
-| **Toplam kamera kalibrasyonu** | **0.778 mm** |
+| Hand-eye calibration (with ideal intrinsics) | 0.547 mm |
+| Added by intrinsic calibration | +0.231 mm |
+| Total camera calibration | 0.778 mm |
 
-3.0 mm bütçenin **%26'sı**. İkisinin de kökü aynı: köşe bulmanın 0.374
-pikselik gürültü tabanı. Bu taban simülasyonun oluşturucusundan geliyor
-(iç parametreler gerçeğe sabitlenip ölçüldü, çözünürlük 4 katına çıkarılınca
-değişmedi); gerçek kamerada yerini optik ve aydınlatma alacak. İyileştirme
-gerekirse **poz çeşitliliğinden** gelir, daha iyi iç parametreden değil.
+That is 26% of the 3.0 mm budget. The root of both is the same: the noise floor of corner finding, 0.374 pixels. This floor comes from the renderer of the simulation (measured with the intrinsics pinned to the truth, and it did not change when the resolution was quadrupled); on a real camera optics and lighting will take its place. If improvement is needed it comes from pose variety, not from better intrinsics.
 
-#### Ölçülen: öğretme modunun doğruluğu (§2 madde 8)
+#### Measured: accuracy of teaching mode (§2 item 8)
 
-Operatör kumpasla ölçtüğünü beyan eder, sistem delik **konumlarını** ölçer.
-Simülasyonda gerçek konumlar bilindiği için doğruluk onlara karşı ölçüldü
-(3 tarama pozu × 4 kare = 12 tur, 6 delik):
+The operator declares what was measured with a caliper, and the system measures the hole positions. Since the true positions are known in simulation, accuracy was measured against them (3 scan poses × 4 frames = 12 rounds, 6 holes):
 
-| Ölçü | Değer |
+| Measure | Value |
 |---|---|
-| Öğretilen konumun gerçeğe sapması | **0.072 mm** ort · 0.193 mm en kötü |
-| Turlar arası saçılma (azami) | 0.115 mm |
-| Elenen küme (hayalet leke) | 0 |
-| Ölçülen çapın kumpas beyanından farkı | 1.222 mm — **sistematik** |
+| Deviation of the taught position from the truth | 0.072 mm mean · 0.193 mm worst |
+| Spread between rounds (largest) | 0.115 mm |
+| Clusters discarded (ghost blobs) | 0 |
+| Difference of the measured diameter from the caliper declaration | 1.222 mm, systematic |
 
-(2026-09-05, kamera flanşın yanına taşındıktan sonra yeniden öğretildi. Önceki
-montajın sayıları: 0.070 mm ort · 0.185 en kötü, saçılma 0.084 mm, çap farkı
-1.299 mm. Optik düzen korunduğu için sonuçlar aynı mertebede kaldı.)
+(On 2026-09-05, taught again after the camera was moved to the side of the flange. The numbers of the previous mounting: 0.070 mm mean · 0.185 worst, spread 0.084 mm, diameter difference 1.299 mm. Because the optical layout was kept, the results stayed of the same order.)
 
-Uçtan uca etkisi, aynı sahnede iki tarifle ölçüldü:
+The end to end effect, measured with two recipes on the same scene:
 
-| Tarif | Tur | Toplam sapma | Hedef bileşeni | Kol bileşeni |
+| Recipe | Rounds | Total deviation | Target component | Arm component |
 |---|---|---|---|---|
-| Elle yazılmış | 20 | 0.056 mm ort · 0.114 en kötü | 0.037 mm | 0.071 mm |
-| **Öğretilmiş** | 20 | 0.089 mm ort · 0.164 en kötü | 0.049 mm | 0.071 mm |
-| **Öğretilmiş** | **100** | **0.093 mm** ort · **0.199** en kötü | 0.043 mm | 0.073 mm |
+| Hand written | 20 | 0.056 mm mean · 0.114 worst | 0.037 mm | 0.071 mm |
+| Taught | 20 | 0.089 mm mean · 0.164 worst | 0.049 mm | 0.071 mm |
+| Taught | 100 | 0.093 mm mean · 0.199 worst | 0.043 mm | 0.073 mm |
 
-100 tur / 300 inişte takılma, yanlış delik ve eşleşmeyen iniş **sıfır**.
+Over 100 rounds / 300 descents there are zero hangs, wrong holes and unmatched descents.
 
-Öğretme bütçeye **0.043 mm** ekliyor — 3.0 mm bütçenin %1.4'ü. Kol bileşeni
-iki tarifte de birebir aynı çıkıyor, yani fark tamamen görüntü tarafında;
-beklenen davranış, çünkü kol değişmedi.
+Teaching adds 0.043 mm to the budget, 1.4% of the 3.0 mm budget. The arm component comes out exactly the same with both recipes, so the difference is entirely on the image side; that is expected behaviour, since the arm did not change.
 
-Test şu yüzden anlamlı: **sahne gerçek plakayı koyar, sistem onu öğretilmiş
-tarifle bulmaya çalışır.** İkisi ayrı dosyadır (`--parca` bayrağı); aynı
-dosya olsaydı sistem kendi kendini doğrulamış olurdu.
+The test is meaningful for this reason: the scene puts the real plate and the system tries to find it with the taught recipe. The two are separate files (the `--part` flag); if they were the same file the system would have been verifying itself.
 
-**Çap ölçümü sistematik olarak şişik** ve bu ayrıca not edilmeli: 12.0 mm'lik
-delik 13.3 mm ölçülüyor (%11). Sebep leke alanının kenardaki gölgeyi de
-içermesi. Tarife bu sayı GİRMEZ — oraya operatörün kumpas değeri yazılır;
-ölçülen çap yalnızca "masada yanlış parça mı var" çapraz kontrolüdür ve
-eşiği bu yanlılığın üstüne konur.
+The diameter measurement is systematically swollen, and this should be noted separately: a 12.0 mm hole is measured as 13.3 mm (11%). The reason is that the blob area also includes the shadow at the edge. This number does not enter the recipe: the operator's caliper value is written there; the measured diameter is only the "is the wrong part on the table" cross check, and its threshold is set above this bias.
 
-#### Ölçülen: oturtma artığı bir KALİTE değil TUTARLILIK ölçüsüdür
+#### Measured: the fit residual is a measure of consistency, not of quality
 
-Operatör ekranı (§2 madde 7) oturtma artığını gösteriyor. Aynı sahne iki
-tarifle koşuldu; her tarif için 20 tur, artık turların ortalaması:
+The operator screen (§2 item 7) shows the fit residual. The same scene was run with two recipes; 20 rounds for each recipe, the residual being the mean over the rounds:
 
-| Tarif | Oturtma artığı (20 tur ort.) | Gerçeğe sapma |
+| Recipe | Fit residual (20 round mean) | Deviation from the truth |
 |---|---|---|
-| Elle yazılmış | 0.081 mm | 0.056 mm (20 tur) |
-| Öğretilmiş | 0.084 mm | **0.093 mm** (100 tur) |
+| Hand written | 0.081 mm | 0.056 mm (20 rounds) |
+| Taught | 0.084 mm | 0.093 mm (100 rounds) |
 
-İki tarifin artığı **ayırt edilemez** (%4 fark, tur içi en kötü değerler
-0.116 ve 0.124 mm), ama gerçeğe uzaklıkları **1.7 kat** ayrılıyor. Gösterge
-aradaki farkı görmüyor.
+The residuals of the two recipes cannot be told apart (a 4% difference, within round worst values 0.116 and 0.124 mm), yet their distances from the truth differ 1.7 times. The indicator does not see the difference.
 
-Sonuç: **düşük artık "doğru" demek değildir.** Artığın cevapladığı soru
-"bu parça bu model mi" — yanlış parça geldiğinde ya da bir delik kaydığında
-artık büyür. Doğruluğu ölçen şey gerçeğe karşı ölçümdür ve o yalnız
-simülasyonda ya da ölçüm düzeneğiyle elde edilir.
+Conclusion: a low residual does not mean "correct". The question the residual answers is "is this part this model": when the wrong part arrives or a hole has moved, the residual grows. What measures accuracy is a measurement against the truth, and that is available only in simulation or with a measuring rig.
 
-> **DÜZELTME (2026-09-05).** Bu bölüm önce şu tabloya dayanıyordu: elle
-> yazılmış 0.103 mm, öğretilmiş 0.024 mm — "öğretilmiş tarif dört kat daha
-> iyi oturuyor" deniyordu. O iki sayı **tek turdan** alınmıştı. Yirmi tura
-> çıkarılınca fark yok oldu (0.081 / 0.084). Kontrol koşusu yapıldı: aynı
-> betik ESKİ kamera montajıyla da 0.082 / 0.081 veriyor, yani farkın
-> kaybolması kamerayı taşımaktan değil, ortalama almaktan geliyor.
+> Correction (2026-09-05). This section first rested on the following table: hand written 0.103 mm, taught 0.024 mm, with the claim "the taught recipe fits four times better". Those two numbers had been taken from a single round. When raised to twenty rounds the difference disappeared (0.081 / 0.084). A control run was made: the same script gives 0.082 / 0.081 with the old camera mounting too, so the disappearance of the difference comes not from moving the camera but from taking the mean.
 >
-> Bölümün sonucu değişmedi, dayanağı değişti — ve yeni dayanak daha güçlü:
-> önce "artık iyi ama doğruluk kötü" deniyordu, şimdi ölçülen şey artığın
-> 1.7 katlık bir doğruluk farkına **hiç tepki vermediği**. Kayda geçmesinin
-> sebebi: tek turluk bir ölçümden çıkarılan sonuç, sayıyla desteklenmiş
-> görünse bile gürültü olabilir.
+> The conclusion of the section did not change, its basis did, and the new basis is stronger: before, it said "the residual is good but the accuracy is bad"; now what was measured is that the residual does not react at all to a 1.7 times difference in accuracy. It is on record because a conclusion drawn from a measurement of a single round may be noise even when it looks backed by numbers.
 
-### İkincil ölçütler
+### Secondary criteria
 
-| Ölçüt | Hedef | Ölçülen (2026-09-05, simülasyon) |
+| Criterion | Target | Measured (2026-09-05, simulation) |
 |---|---|---|
-| Tekrarlanabilirlik | (doldurun) | **ölçülemiyor** — aşağıya bakınız |
-| Çevrim süresi (delik başına) | ~~(doldurun)~~ **regresyon sınırı 7.5 s** — hedef değil, aşağıya bakınız | ~~6.81 s (tur: 23.2 s)~~ · **6.69 s** (tur: 22.33 s) — 2026-09-09'da yeniden ölçüldü |
-| Ardışık deneme (durmadan) | 100 | **100 tur / 300 iniş, 0 takılma** (2026-09-09'da yeniden koşuldu: 300/300, 0 başarısız) |
-| Yeni parça tanıtma süresi | 10 dk | **7.3 s** — yalnız SİSTEMİN payı; uçtan uca ölçüm HENÜZ YAPILMADI, protokolü aşağıda |
+| Repeatability | (fill in) | cannot be measured, see below |
+| Cycle time (per hole) | ~~(fill in)~~ regression limit 7.5 s; not a target, see below | ~~6.81 s (round: 23.2 s)~~ · 6.69 s (round: 22.33 s), measured again on 2026-09-09 |
+| Consecutive trials (without stopping) | 100 | 100 rounds / 300 descents, 0 hangs (run again on 2026-09-09: 300/300, 0 failed) |
+| Time to teach a new part | 10 min | 7.3 s, the share of the system only; the end to end measurement has not been made yet, its protocol is below |
 
-#### Çevrim süresi: hedef değil, REGRESYON SINIRI (2026-09-09)
+#### Cycle time: a regression limit, not a target (2026-09-09)
 
-Bu satırın hedef alanı 2026-08-17'den beri "(doldurun)" yazıyordu ve tetiği
-belliydi: *hedefi ilk gerçek işin şartnamesi belirler.* Öyle bir iş hâlâ
-yok, dolayısıyla **sayı uydurulmadı** — uydurulmuş bir hedef tutulduğunda da
-tutulmadığında da hiçbir şey söylemez.
+The target field of this row had said "(fill in)" since 2026-08-17 and its trigger was clear: the target is set by the specification of the first real job. There is still no such job, so the number was not invented: an invented target says nothing whether it is met or not.
 
-Onun yerine alana, uydurma bir hedefin yapamayacağı bir şey yapan bir sayı
-kondu: **7.5 s/delik regresyon sınırı**
-(`config/senaryo/delik_dolasma.yaml → senaryo.azami_delik_basina_sure_s`).
-Görevi hedefe ulaşmak değil, **bozulmayı yakalamak**. Doğrusal hızı düşüren,
-yaklaşma yüksekliğini artıran ya da yola bir adım ekleyen bir değişiklik
-çevrimi uzatıyordu ve bu bugüne kadar hiçbir yerde görünmüyordu: araç sayıyı
-basıyor, kimse bakmıyordu.
+In its place a number was put in the field that does something an invented target cannot: a regression limit of 7.5 s/hole (`config/scenarios/hole_tour.yaml → scenario.max_time_per_hole_s`). Its job is not to reach a target but to catch degradation. A change that lowered the linear speed, raised the approach height or added a step to the path made the cycle longer, and until now this showed up nowhere: the tool printed the number and nobody looked.
 
-Sınır **ölçülerek** kondu. Bugünkü değer tur sayısına göre 6.65-6.81 s
-arasında oynuyor (yerleşim farkı: 1 tur 6.79 · 10 tur 6.65 · 100 tur 6.69);
-7.5 en kötü gözlemin ~%10 üstünde, yani gözlenen yayılımın (%2.4) dört katı
-pay bırakıyor. Hız yarıya inse süre iki katına çıkar ve sınır bunu rahatça
-yakalar.
+The limit was set by measurement. Today's value moves between 6.65 and 6.81 s with the round count (placement differences: 1 round 6.79 · 10 rounds 6.65 · 100 rounds 6.69); 7.5 is about 10% above the worst observation, that is it leaves four times the observed spread (2.4%) as margin. If the speed halved the time would double and the limit catches that easily.
 
-**CI'da koşuyor ve kırmızıya döndürüyor** — bu, sınırı basılan bir sayıdan
-korunan bir sayıya çeviren şey. Test tek tur koşuyor (~3 s) ve bu yeterli,
-çünkü süre BELİRLENİMCİ: sürücünün zaman damgasından geliyor (adım sayısı ×
-dt), duvar saatinden değil. İki ayrı koşu birebir aynı sayıyı verdi;
-duvar saati olsaydı test CI yükü altında kararsız olurdu.
+It runs in CI and turns it red; this is what changes the limit from a printed number into a protected one. The test runs a single round (~3 s) and that is enough, because the time is deterministic: it comes from the driver's time stamp (step count × dt), not from wall clock. Two separate runs gave the exact same number; with wall clock the test would be unstable under CI load.
 
-Test kırmızıya döndüğünde sorulacak soru "sınırı yükseltelim mi" değil:
-**ne yavaşladı ve neden.**
+When the test turns red the question to ask is not "shall we raise the limit" but what slowed down and why.
 
-Tekrarlanabilirlik satırı "(doldurun)" KALIYOR ve kalmalı: o ancak gerçek
-kolda ölçülür (Faz 16). Simülasyonda mekanik boşluk ve esneme modellenmiyor,
-dolayısıyla ölçülen şey sıfır çıkar ve sıfır bir tekrarlanabilirlik değeri
-değil, ölçüm yokluğudur.
+The repeatability row stays "(fill in)" and has to: it can only be measured on the real arm (phase 16). Mechanical backlash and flexing are not modelled in simulation, so what would be measured comes out zero, and zero is not a repeatability value, it is the absence of a measurement.
 
-#### §3 ölçümleri yeniden koşuldu (2026-09-09)
+#### §3 measurements run again (2026-09-09)
 
-§4'ün kurtarılabilir sınıfına "tekrar dene" eklendi ve bu, ölçüm yolunu
-değiştirebilecek tek değişiklikti — planın bu işi en sona bırakma sebebi
-buydu (*"deneme eklemek §3'ün ölçüm yolunu değiştirir ve sayılar geçmişle
-karşılaştırılamaz hâle gelir"*). Yeniden koşuldu:
+"Retry" was added to the recoverable class of §4, and this was the only change that could alter the measurement path, which was the reason the plan left this work to the end ("adding retries changes the measurement path of §3 and the numbers become incomparable with the past"). It was run again:
 
-| Ölçü | Kayıtlı (2026-09-05) | **Yeniden (2026-09-09)** |
+| Measure | Recorded (2026-09-05) | Again (2026-09-09) |
 |---|---|---|
-| Toplam sapma (100 tur / 300 iniş) | 0.0498 / 0.5722 mm | **0.0498 / 0.5722 mm** — aynı |
-| Başarısız dokunuş · yanlış delik | 0 · 0 | **0 · 0** |
-| Tespit sapması (100 tur / 600 delik) | 0.047 / 0.210 mm | **0.047 / 0.197 mm** |
-| Çevrim süresi | 6.81 s/delik (tur 23.2 s) | **6.69 s/delik** (tur 22.33 s) |
+| Total deviation (100 rounds / 300 descents) | 0.0498 / 0.5722 mm | 0.0498 / 0.5722 mm, the same |
+| Failed touches · wrong holes | 0 · 0 | 0 · 0 |
+| Detection error (100 rounds / 600 holes) | 0.047 / 0.210 mm | 0.047 / 0.197 mm |
+| Cycle time | 6.81 s/hole (round 23.2 s) | 6.69 s/hole (round 22.33 s) |
 
-**Sayılar değişmedi ve değişmemesinin sebebi ölçüldü:** bugünkü koşuda hiç
-kurtarılabilir hata çıkmıyor (300 dokunuşun 300'ü başarılı), dolayısıyla
-yeniden deneme yolu bir kez bile tetiklenmiyor. Özelliğin doğruluğu bu
-yüzden ölçümle değil **testle** sabitlendi — sahte bir kol ilk inişte düşüp
-ikincisinde tutuyor (`tests/test_panel.py`).
+The numbers did not change and the reason they did not was measured: no recoverable error occurs in today's run at all (300 of 300 touches succeed), so the retry path is not triggered even once. The correctness of the feature was therefore pinned not by measurement but by a test: a fake arm fails the first descent and holds on the second (`tests/test_panel.py`).
 
-Çevrim süresindeki 6.81 → 6.69 farkı bu değişiklikten DEĞİL: eski sayı
-2026-09-05'ten kalmıştı ve README aynı gün 6.69 yazıyordu, yani iki belge
-zaten ayrışmıştı. Taze ölçüm ikisini birleştirdi.
+The 6.81 → 6.69 difference in cycle time is not from this change: the old number was left over from 2026-09-05 and the README gave 6.69 the same day, so the two documents had already diverged. The fresh measurement united them.
 
-#### `kimlik_belirsiz` ne sıklıkla kalkıyor — yönelim öncelinin bedeli (2026-09-09)
+#### How often `ambiguous_identity` is raised: the cost of the orientation prior (2026-09-09)
 
-`yetenek/ozet.py` bu bayrağı baştan beri taşıyor ve docstring'i tehlikeyi
-tarif ediyor: *"aynı tespitleri BAŞKA deliklere atayan rakip bir çözüm
-var… operatör bunu görmezse kol her turda yanlış deliğe gider ve sapma
-ölçüsünde bu HİÇ görünmez."* **Ne sıklıkla kalktığı bugüne kadar
-ölçülmedi.** Ölçüldü.
+`skills/summary.py` has carried this flag from the start and its docstring describes the danger: "a rival solution assigning the same detections to OTHER holes exists... if the operator does not see this, the arm goes to the wrong hole every round and in the deviation measure this does not show at all." How often it is raised had not been measured until now. It was measured.
 
-Deney: aynı parça (`plaka_kucuk`, 2×3 ızgara — 180° dönme altında kendisiyle
-örtüşüyor), aynı 100 tur, tek fark yönelim önceli
-(`parca.yonelim_onceli.yaw_araligi_rad`). Ölçüm
-`app/olcum.py --yaw-onceli-yok` ile yapıldı.
+The experiment: the same part (`plate_small`, a 2×3 grid that coincides with itself under a 180° turn), the same 100 rounds, the only difference the orientation prior (`part.orientation_prior.yaw_range_rad`). The measurement was made with `app/measure_detection.py --no-yaw-prior`.
 
-| | öncel VAR | öncel YOK |
+| | prior present | prior absent |
 |---|---|---|
-| Ham tespit sapması | 0.047 / 0.197 mm | **0.047 / 0.197 mm** — aynı |
-| Kaçırılan · yanlış tespit | 0 · 0 | **0 · 0** — aynı |
-| Oturtma artığı (RMS) | 0.0486 mm | **0.0486 mm** — aynı |
-| Geçersiz oturtma | 0 / 100 | 0 / 100 |
-| **Belirsiz oturtma** | **0 / 100** | **100 / 100** |
-| **Kimlik doğruluğu** | **%100** | **%44** |
-| **Oturtulmuş sapma** | 0.0196 / 0.0693 mm | **37.58 / 80.65 mm** |
-| **Üretilen hedef** | 300 | **0** |
+| Raw detection error | 0.047 / 0.197 mm | 0.047 / 0.197 mm, the same |
+| Missed · false detections | 0 · 0 | 0 · 0, the same |
+| Fit residual (RMS) | 0.0486 mm | 0.0486 mm, the same |
+| Invalid fit | 0 / 100 | 0 / 100 |
+| Ambiguous fit | 0 / 100 | 100 / 100 |
+| Identity accuracy | 100% | 44% |
+| Fitted deviation | 0.0196 / 0.0693 mm | 37.58 / 80.65 mm |
+| Targets produced | 300 | 0 |
 
-**Bu tablonun okunacak tek satırı üstteki üçü.** Ham tespit, kaçırılan sayısı
-ve oturtma artığı **bit düzeyinde aynı**. Yani modelin oturması kendi
-ölçüsüne göre KUSURSUZ görünüyor (0.0486 mm) — çünkü örüntü 180° döndürülünce
-de aynı iyilikte oturuyor ve artık ikisini ayırt EDEMEZ. Kimlik ise
-1900 kat yanlış: 0.0196 mm yerine 37.58 mm.
+The only rows of this table to read are the top three. Raw detection, the missed count and the fit residual are bit for bit identical. So the fit of the model looks perfect by its own measure (0.0486 mm), because the pattern fits equally well when turned by 180° and the residual cannot tell the two apart. Identity, though, is 1900 times worse: 37.58 mm instead of 0.0196 mm.
 
-Bu, `yetenek/ozet.py`'nin uyardığı durumun ta kendisi: hata **sapma
-ölçüsünde görünmüyor**. Ölçüme bakarak "her şey yolunda" demek mümkün.
+This is exactly the situation `skills/summary.py` warns about: the error does not show in the deviation measure. Looking at the measurement it is possible to say "everything is fine".
 
-**Sistem güvenli tarafa düşüyor ve bu da ölçüldü:** `yetenek/hedefler.py`
-belirsiz oturtmada hedef üretmiyor (*"'muhtemelen doğrudur' diye kol
-göndermek, yanlış deliğe vida sıkmaktır"*), bu yüzden üretilen hedef **0**.
-Kol hareket etmiyor. Yani öncelsiz simetrik parçada sistem yanlış iş yapmaz,
-**hiç iş yapmaz** — doğru davranış budur ve 100 turda %100 tutarlı.
+The system falls to the safe side, and this was measured too: `skills/targets.py` produces no target on an ambiguous fit ("sending the arm because it is probably correct is driving a screw into the wrong hole"), so the targets produced are 0. The arm does not move. So on a symmetric part without a prior the system does not do the wrong job, it does no job at all; that is the correct behaviour, and it is 100% consistent over 100 rounds.
 
-**Öğretme anında uyarı eklendi.** Öğretilen delik örüntüsü 180° dönme altında
-kendisiyle örtüşüyorsa ve operatör besleme yönü beyan etmediyse, onay
-ekranında kırmızı satır çıkar (`vision/ogretme.py`, `simetrik_mi`). Uyarıdır,
-ret değil: operatör besleme yönünü gerçekten bilmiyor olabilir ve sistem
-zaten güvenli tarafa düşüyor. Ama düzeltmenin en ucuz olduğu an burasıdır —
-sonradan düzeltmek yeniden öğretmek demektir.
+A warning was added at teaching time. If the taught hole pattern coincides with itself under a 180° turn and the operator did not declare a feed direction, a red line appears on the confirmation screen (`vision/teaching.py`, `is_symmetric`). It is a warning, not a rejection: the operator may really not know the feed direction, and the system falls to the safe side anyway. But this is the cheapest moment for the fix; fixing later means teaching again.
 
-`app/olcum.py` artık `--parca` da alıyor ve SAHNENİN parçasını değiştiriyor
-(yalnız modeli değil — ayrışsalardı dedektör yanlış ölçüde plaka arar ve
-bütün tespit sessizce boşa düşerdi). Öğretilen tarif bu yoldan koşuldu:
-100 tur, 0 kaçırılan, 0 belirsiz, kimlik %100, sapma 0.034 / 0.101 mm.
-O sapmanın `plaka_kucuk`'ünkinden (0.047 / 0.197) daha iyi olması tarifin
-iyiliğinden DEĞİL: öğretilen tarifte gezinme zarfı sıfır genişlikte
-(hücre varsayılanı) ve parça her turda aynı yere konuyor.
+`app/measure_detection.py` now takes `--part` too and changes the part of the scene (not only the model: if they diverged the detector would look for a plate of the wrong size and the whole detection would silently go to waste). The taught recipe was run this way: 100 rounds, 0 missed, 0 ambiguous, identity 100%, deviation 0.034 / 0.101 mm. That this deviation is better than that of `plate_small` (0.047 / 0.197) is not because the recipe is better: in the taught recipe the wander envelope has zero width (the cell default) and the part is put in the same place every round.
 
-Bir yan sonuç kayda değer: **iki delikli örüntü her zaman simetriktir**
-(iki nokta kendi orta noktasına göre daima örtüşür). `asgari_tespit_sayisi`
-2 olduğu için iki delikli bir parça öncelsiz öğretilirse uyarı DAİMA çıkar.
-Doğrusu da budur; iki delikten yönelim çözülemez.
+A side result is worth recording: a two hole pattern is always symmetric (two points always coincide with themselves about their midpoint). Since `min_detections` is 2, a warning is always raised when a two hole part is taught without a prior. That is also correct; orientation cannot be solved from two holes.
 
-#### Regresyon zırhı — hangi sayı testle korunuyor (2026-09-21)
+#### Regression armour: which number is protected by a test (2026-09-21)
 
-Yukarıdaki tablolar bir KAYITTIR. Ayrı bir soru şudur: bu sayılar bozulursa
-kim haber verir? 2026-09-21'de denetlendi ve cevap beklenenden zayıf çıktı.
+The tables above are a record. A separate question is: if these numbers degrade, who tells? It was audited on 2026-09-21 and the answer was weaker than expected.
 
-| §3 rakamı | Ölçülen | O günkü test sınırı | Pay |
+| §3 figure | Measured | The test limit of that day | Margin |
 |---|---|---|---|
-| Ham tespit sapması (ort) | 0.047 mm | 0.30 mm | **6.4×** |
-| Ham tespit sapması (en kötü) | 0.210 mm | 1.00 mm | **4.8×** |
-| Oturtma artığı | 0.049 mm | **sınır yoktu** | — |
-| Uç sapması | 0.375 mm | 1.00 mm | 2.7× |
-| Çevrim süresi | 6.69 s | 7.5 s | 1.12× |
+| Raw detection error (mean) | 0.047 mm | 0.30 mm | 6.4× |
+| Raw detection error (worst) | 0.210 mm | 1.00 mm | 4.8× |
+| Fit residual | 0.049 mm | there was no limit | — |
+| Tip error | 0.375 mm | 1.00 mm | 2.7× |
+| Cycle time | 6.69 s | 7.5 s | 1.12× |
 
-Okunuşu: **dedektörün doğruluğu 5-6 kat bozulabilir ve CI yeşil kalırdı.**
-Üstelik §3'ün 100 turluk rakamını üreten araç (`app/olcum.py`) **hiçbir
-testten geçmiyordu** — tablodaki sayının dayanağı yalnız bu belgeydi.
+Reading: detector accuracy could degrade 5-6 times and CI would stay green. On top of that, the tool producing the 100 round figure of §3 (`app/measure_detection.py`) was not run by any test; the only basis of the number in the table was this document.
 
-**Sınır daraltmanın ön koşulu belirlenimciliği ÖLÇMEKTİ**, varsaymak değil:
+The precondition of tightening the limits was to measure determinism, not to assume it:
 
-    aynı yerleşim, 5 tekrar      fark 3.97e-11 m  (4e-8 mm, float gürültüsü)
-    ayrı SÜREÇ, aynı dizi        17 anlamlı basamağın tamamı AYNI
-    üç sabit yerleşim, 2 koşu    altı ondalık basamağa kadar aynı
+    same placement, 5 repeats        difference 3.97e-11 m  (4e-8 mm, float noise)
+    separate process, same sequence  all 17 significant digits identical
+    three fixed placements, 2 runs   identical to six decimal places
 
-Yerleşim üreteci ayardan tohumlanıyor (`sim/sahne.py`, `random.Random`),
-dolayısıyla dizi de tekrarlanabilir. Belirlenimcilik olmasaydı sıkı sınır
-CI'ı kırılgan yapardı; ölçülmeden daraltılmazdı.
+The placement generator is seeded from the settings (`sim/scene.py`, `random.Random`), so the sequence is repeatable too. Without determinism a tight limit would have made CI fragile; it would not have been tightened without measuring.
 
-Aynı ölçüm **beklenmedik bir şey** daha gösterdi — sapma yerleşime göre
-sistemli biçimde büyüyor:
+The same measurement showed one more unexpected thing: the error grows systematically with placement.
 
-| Sabit yerleşim | ham ort | ham en kötü | oturtma artığı |
+| Fixed placement | raw mean | raw worst | fit residual |
 |---|---|---|---|
-| merkez | 0.0332 mm | 0.0423 mm | 0.0330 mm |
-| yakın köşe | 0.0583 mm | 0.1356 mm | 0.0674 mm |
-| uzak köşe | 0.0647 mm | **0.1772 mm** | 0.0779 mm |
+| centre | 0.0332 mm | 0.0423 mm | 0.0330 mm |
+| near corner | 0.0583 mm | 0.1356 mm | 0.0674 mm |
+| far corner | 0.0647 mm | 0.1772 mm | 0.0779 mm |
 
-Merkezden köşeye doğru 4 kat artış tesadüf değil: bütün alan eşikleri
-`projeksiyon.piksel_basina_metre`'nin ürettiği **tek skalere** yaslanıyor ve
-o skaler "düzlem kameraya dik" varsayıyor — fonksiyonun kendi docstring'i
-*"eğik bakışta kenarlara doğru sapar"* diyor. Bu, o varsayımın bedelinin ilk
-kez sayıyla göründüğü yer. **Düzeltilmedi**, çünkü önce eğimin ne kadarının
-gerçek hücrede de olacağı ölçülmeli.
+The 4 times increase from the centre to the corner is no coincidence: all area thresholds rest on the single scalar produced by `projection.metres_per_pixel`, and that scalar assumes "the plane is perpendicular to the camera"; the function's own docstring says "it drifts towards the edges under an oblique view". This is where the price of that assumption first showed up as a number. It was not fixed, because first one must measure how much of the tilt will also be there in a real cell.
 
-Sınırlar bunun üzerine kondu (`config/regresyon.yaml`) ve ölçülenin ~1.6
-katında tutuldu. Kalan tek bilinmeyen **macOS ile Linux CI arasındaki fark**
-idi: yerelde ölçülemez.
+The limits were set on top of this (`config/regression.yaml`) and kept at about 1.6 times the measured values. The one remaining unknown was the difference between macOS and Linux CI: it cannot be measured locally.
 
-**ÖLÇÜLDÜ (2026-09-22) ve fark YOK.** Aynı 10 turluk koşu iki platformda:
+Measured (2026-09-22) and there is no difference. The same 10 round run on two platforms:
 
 | | macOS (TinyRenderer) | Linux CI |
 |---|---|---|
-| ortalama sapma | 0.048 mm | **0.048 mm** |
-| en kötü sapma | 0.155 mm | **0.155 mm** |
-| kimlik doğruluğu | %100 | **%100** |
-| oturtulmuş ort. / en kötü | 0.0192 / 0.0409 mm | **0.0192 / 0.0409 mm** |
-| oturtma artığı | 0.0501 mm | **0.0501 mm** |
+| mean error | 0.048 mm | 0.048 mm |
+| worst error | 0.155 mm | 0.155 mm |
+| identity accuracy | 100% | 100% |
+| fitted mean / worst | 0.0192 / 0.0409 mm | 0.0192 / 0.0409 mm |
+| fit residual | 0.0501 mm | 0.0501 mm |
 
-Basılan her basamakta aynı, yani belirlenimcilik platformu da kapsıyor.
-Ölçümü görünür kılan şey CI'a eklenen **kayıt adımı**: pytest çıktıyı
-yuttuğu için test yeşil olduğunda ölçülen sapma hiçbir yerde görünmüyordu —
-*"geçti"* ile *"ne kadar geçti"* farklı sorular. Artık her CI koşusu bir
-ölçüm kaydı bırakıyor.
+Identical at every printed digit, so determinism covers the platform too. What made the measurement visible is the record step added to CI: since pytest swallows the output, when a test was green the measured error was visible nowhere; "it passed" and "by how much" are different questions. Now every CI run leaves a measurement record.
 
-**Sınırlar buna rağmen DARALTILMADI.** Platform payı sıfır çıktı ama pay
-yalnız onun için ayrılmamıştı: runner donanımı, OpenCV/PyBullet ara sürümleri
-ve tur sayısının kuyruğu ne kadar örneklediği de aynı payın içinde. 1.6 kat
-zaten 1.6 katlık bir bozulmayı yakalıyor; bugünkü 5-6 kattan gelen kazanç
-alındı. Daha da daraltmak ancak o üç kalemin her biri ölçüldükten sonra
-anlamlı olur.
+The limits were still not tightened. The platform margin came out zero, but the margin had not been reserved for that alone: runner hardware, OpenCV/PyBullet minor versions and how much of the tail the round count samples are inside the same margin. 1.6 times already catches a degradation of 1.6 times; the gain from today's 5-6 times was taken. Tightening further would only make sense after each of those three items has been measured.
 
-**Ölçülen bir kayma da not edildi:** oturtulmuş sapmanın EN KÖTÜSÜ bu belgede
-0.054 mm yazıyor (2026-09-05), bugün 0.0693 mm ölçülüyor. Ortalama tutuyor
-(0.020 → 0.0196). Farkın regresyon mu yoksa kuyruk örneklemesi mi olduğu
-bilinmiyor — çünkü o sayı bugüne kadar hiçbir testle korunmuyordu. Zırhın
-yazılma sebebi tam olarak budur.
+A drift that was measured was also noted: the worst fitted error is written in this document as 0.054 mm (2026-09-05), and today 0.0693 mm is measured. The mean holds (0.020 → 0.0196). Whether the difference is a regression or tail sampling is not known, because that number was not protected by any test until now. This is exactly the reason the armour was written.
 
-#### Dedektör nerede kopuyor — bozunum süpürmesi (2026-09-09)
+#### Where the detector breaks: degradation sweep (2026-09-09)
 
-`app/dayaniklilik_olcum.py`. Kamera ile dedektör ARASINA girip kareyi bozar
-ve şiddeti artırarak kopma noktasını arar. **Üretim kodu değişmedi**; ölçülen
-şey dedektörün bugünkü hâlinin dayanıklılığıdır.
+`app/measure_robustness.py`. It sits between the camera and the detector, degrades the frame and raises the severity to look for the breaking point. The production code did not change; what is measured is the robustness of the detector in its present state.
 
-Neden şimdi: bugünkü bütün eşikler PyBullet'ın gürültüsüz, gölgesiz, tek
-parçalı sahnesine göre ayarlı. Gerçek kamera geldiğinde (Faz 15) hangi
-sürprizin çıkacağını önceden bilmek, o gün "kalibrasyon mu yanlış, mercek mi
-kötü, kod mu eksik" sorusunu aynı anda sormaktan ucuzdur.
+Why now: all thresholds today are tuned to PyBullet's scene with no noise, no shadow and a single part. Knowing beforehand which surprise the real camera will bring (phase 15) is cheaper than asking "is calibration wrong, is the lens bad, or is code missing" all at once that day.
 
-Kopma ölçütü: kaçırılan delik > 0, yanlış tespit > 0, ya da sapmanın §3
-hedefini aşması (1.0 mm ort. / 1.5 mm en kötü). Şiddet başına 3 yerleşim,
-toplam koşu ~55 s.
+Breaking criterion: missed holes > 0, false detections > 0, or the error exceeding the §3 target (1.0 mm mean / 1.5 mm worst). 3 placements per severity, total run ~55 s.
 
-| Bozunum | Gerçekteki karşılığı | Kopma | Ne oluyor |
+| Degradation | Real world counterpart | Break | What happens |
 |---|---|---|---|
-| Parlaklık gradyanı | Tek yönlü aydınlatma | **0.4** (kenar %40 karanlık) | Delikler bulunuyor ama sapma **2.48 mm** — bütçenin %83'ü |
-| Gama, karartma | Ortam ışığı azalması | **kopmadı** (4.0'a kadar) | Oransal eşikler işini yapıyor |
-| Gama, aydınlatma | Ortam ışığı artışı | **0.6** | **6 deliğin 6'sı** kayboluyor |
-| Parlama (specular) | Metal yüzey yansıması | **80** gri seviye | Sapma **3.58 mm** — bütçeyi AŞIYOR |
-| Gauss gürültüsü | Sensör gürültüsü | **σ = 45** | **823 yanlış tespit** |
-| Örtüşme | Kolun gölgesi, üstten geçen nesne | **0.1-0.2** | Görünen delikler doğru kalıyor; örtünün kenarı yanlış leke üretiyor |
-| Kadraj kayması | Parça kadrajın dışına taşıyor | **kopmadı** (0.10 m'de) | Delikler kayboluyor ama görünenler 0.106 mm'de, **0 yanlış tespit** |
+| Brightness gradient | One sided lighting | 0.4 (edge 40% dark) | Holes are found but the error is 2.48 mm, 83% of the budget |
+| Gamma, darkening | Ambient light dropping | did not break (up to 4.0) | The ratio thresholds do their job |
+| Gamma, brightening | Ambient light rising | 0.6 | 6 of 6 holes disappear |
+| Glare (specular) | Reflection from a metal surface | 80 grey levels | Error 3.58 mm, exceeds the budget |
+| Gaussian noise | Sensor noise | σ = 45 | 823 false detections |
+| Occlusion | Shadow of the arm, an object passing over | 0.1-0.2 | The visible holes stay correct; the edge of the cover produces a false blob |
+| Framing shift | The part overflows the frame | did not break (at 0.10 m) | Holes disappear but the visible ones are at 0.106 mm, 0 false detections |
 
-**Okunacak dört şey:**
+Four things to read:
 
-1. **Aydınlatma asimetrik.** Karartma 4.0'a kadar dayanıyor, aydınlatma
-   0.6'da bütün delikleri kaybettiriyor. Sebep `leke_esik_orani: 0.80`:
-   aydınlatma delik/yüzey parlaklık ORANINI yukarı sıkıştırıyor ve delik
-   eşiğin üstünde kalıp leke sayılmıyor. Gerçek hücrede bu, "ışığı biraz
-   artırdık" demek — yani en olası müdahale.
-2. **Parlaklık gradyanı en erken kopan ve en sinsi olanı.** Delik SAYISI
-   doğru kalıyor, yalnız konumlar 2.48 mm kayıyor. Sayıya bakan bir operatör
-   hiçbir şeyin bozulmadığını sanır. Sebebi dedektörde yazılı: yüzey
-   parlaklığı maskenin tamamından **tek bir sayı** olarak alınıyor
-   (75. persentil).
-3. **Gürültüye karşı hiçbir savunma yok.** Dedektörde ön işleme yok
-   (`GaussianBlur` / `morphologyEx` araması sıfır sonuç veriyor). σ = 30'a
-   kadar dayanıyor, 45'te 823 yanlış tespit çıkıyor.
-4. **Kadraj kayması artık kopmuyor ve bu PR #8'in eseri.** Parçanın yarısı
-   kadraj dışındayken bile görünen delikler 0.106 mm'de ve **hiç yanlış
-   tespit yok** — kenara değen konturlar reddediliyor. Kenar reddi olmasaydı
-   kırpılmış lekeler milimetrelerce kaymış konumlarla bildirilirdi.
+1. Lighting is asymmetric. Darkening holds up to 4.0, brightening loses all holes at 0.6. The cause is `blob_threshold_ratio: 0.80`: brightening squeezes the hole/surface brightness ratio upwards and the hole stays above the threshold and is not counted as a blob. In a real cell this means "we raised the light a little", the most likely intervention.
+2. The brightness gradient is the earliest to break and the most insidious. The hole count stays correct, only the positions shift by 2.48 mm. An operator looking at the count thinks nothing is broken. The cause is written in the detector: surface brightness is taken from the whole mask as a single number (75th percentile).
+3. There is no defence against noise. The detector has no preprocessing (a search for `GaussianBlur` / `morphologyEx` gives zero results). It holds up to σ = 30, and at 45 there are 823 false detections.
+4. The framing shift no longer breaks, and this is the work of PR #8. Even with half the part outside the frame the visible holes are at 0.106 mm and there are no false detections at all: contours touching the edge are rejected. Without the edge rejection, clipped blobs would have been reported with positions shifted by millimetres.
 
-##### Yeniden ölçüm — yüzey parlaklığı uzamsal alana çevrildikten sonra (2026-09-22)
+##### Measured again after surface brightness became a spatial field (2026-09-22)
 
-Yukarıdaki tablonun **sessiz satırı** düzeltildi: `_yuzey_parlakligi` maskenin
-tamamından tek bir 75. persentil döndürüyor, hem eşiklemeyi hem boş/dolu
-sınıflandırmasını besliyordu. Artık bloklara bölünüp uzamsal bir alan olarak
-ölçülüyor (`dedektor.delik.parlaklik_penceresi_delik_capi_kati`).
+The silent row of the table above was fixed: `_surface_brightness` returned a single 75th percentile of the whole mask and fed both the thresholding and the empty/filled classification. It is now divided into blocks and measured as a spatial field (`detector.hole.brightness_window_hole_diameters`).
 
-**Düzeltilen şey bozunum değil MODEL:** "plaka her yerde aynı parlaklıkta"
-varsayımı gerçek hücrede de yanlıştır; her aydınlatma bir miktar tek yönlüdür.
-2026-09-09'daki "ölçüldü, düzeltilmedi" kararı bu ayrımla aşıldı — düzeltilen
-bir bozunumun belirtisi değil, varsayımın kendisi.
+What was fixed is not the degradation but the model: the assumption "the plate is equally bright everywhere" is wrong in a real cell too; all lighting is one sided to some degree. The "measured, not fixed" decision of 2026-09-09 was overtaken by this distinction: what was fixed is not the symptom of a degradation but the assumption itself.
 
-| Bozunum | Önceki kopma | Şimdi | Okunuşu |
+| Degradation | Earlier break | Now | Reading |
 |---|---|---|---|
-| Parlaklık gradyanı | 0.4 — **sapma 2.480 mm** | **0.7** | Sessiz kayma bitti: 0.4'te sapma **0.121 mm** (20 kat) |
-| Gama, karartma | kopmadı (4.0) | kopmadı | Değişmedi |
-| Gama, aydınlatma | 0.6 — **6/6 delik kayıp** | 0.6 | Kopma seviyesi aynı ama **delikler artık kaybolmuyor** (%67 → %100 bulunma); kopmayı yanlış tespit yapıyor |
-| Parlama | 80 — sapma 3.58 mm | **120** | İyileşti |
-| Gauss gürültüsü | 45 | **30** | **KÖTÜLEŞTİ** — aşağıda |
-| Örtüşme | 0.1 | **0.2** | İyileşti |
-| Kadraj kayması | kopmadı (0.10) | kopmadı | Değişmedi |
+| Brightness gradient | 0.4, error 2.480 mm | 0.7 | The silent shift is over: at 0.4 the error is 0.121 mm (20 times less) |
+| Gamma, darkening | did not break (4.0) | did not break | Unchanged |
+| Gamma, brightening | 0.6, 6/6 holes lost | 0.6 | The break level is the same but holes no longer disappear (found 67% → 100%); false detections cause the break |
+| Glare | 80, error 3.58 mm | 120 | Improved |
+| Gaussian noise | 45 | 30 | Got worse, see below |
+| Occlusion | 0.1 | 0.2 | Improved |
+| Framing shift | did not break (0.10) | did not break | Unchanged |
 
-**Bozulmamış sahnede §3 BİT DÜZEYİNDE AYNI** ve bu, düzeltmenin doğru
-olduğunun asıl kanıtıdır: ortalama 0.048 · en kötü 0.155 · kimlik %100 ·
-oturtulmuş 0.0192 / 0.0409 mm · kaçırılan 0 · yanlış tespit 0. Sayılar
-kıpırdasaydı yapılan şey düzeltme değil, eşiklerin sessizce kaydırılması
-olurdu.
+On the undegraded scene §3 is bit for bit the same, and this is the main proof that the fix is right: mean 0.048 · worst 0.155 · identity 100% · fitted 0.0192 / 0.0409 mm · missed 0 · false detections 0. If the numbers had moved, what was done would not have been a fix but a silent shifting of thresholds.
 
-**Gürültü satırı kötüleşti ve bu bir bedeldir, not düşülüyor.** Blok
-persentilleri gürültüyle oynuyor, dolayısıyla eşik alanı da gürültülü oluyor;
-tek sayı bu açıdan daha kararlıydı. PyBullet gürültüsüz olduğu için bu satır
-sentetik bir zorlamadır, ama ölçülen bir gerilemedir ve mazur gösterilmiyor.
-Faz 15'te gerçek kamerayla birlikte bakılacak ilk yer burasıdır.
+The noise row got worse and this is a cost, put on record. Block percentiles play with noise, so the threshold field is noisy too; a single number was more stable in this respect. Because PyBullet has no noise this row is a synthetic stress, but it is a measured regression and is not excused. It is the first place to look at with a real camera in phase 15.
 
-**Pencere genişliği TAHMİNLE seçilmedi, süpürüldü.** Delik çapının katı
-olarak (piksel değil — ölçek değişince piksel anlamını kaybeder):
+The window width was not chosen by guess, it was swept. As a multiple of the hole diameter (not pixels: when the scale changes a pixel count loses its meaning):
 
-| kat | gradyan kopması | gürültü kopması | aydınlatma 0.6'da yanlış tespit |
+| factor | gradient break | noise break | false detections at brightening 0.6 |
 |---|---|---|---|
 | 2.0 | 0.4 | 20 | 15 |
 | 3.0 | 0.4 | 30 | 8 |
-| **4.0** | **0.7** | 30 | **4** |
+| 4.0 | 0.7 | 30 | 4 |
 | 6.0 | 0.5 | 30 | 2 |
 
-4.0 seçildi. 6.0'ın daha kötü olması tesadüf değil: pencere büyüdükçe alan
-tek sayıya yaklaşır ve gradyanı izleyemez.
+4.0 was chosen. That 6.0 is worse is no coincidence: as the window grows the field approaches a single number and cannot follow the gradient.
 
-**Yol boyunca bulunan ikinci şey — arama bölgesi ile parlaklık referansı
-farklı şeylerdir.** Alan ilk denemede *arama maskesinden* hesaplandı ve
-bozulmamış sahnede 10 turda **13 yanlış tespit** çıktı. Sebep: arama maskesi
-kenardaki deliği kırpmamak için plakanın dışına bilerek taşıyor, oradaki koyu
-masa kenar bloklarının persentilini aşağı çekiyor ve eskiden TEK PARÇA olup
-alan süzgecine takılan masa halkası PARÇALANIP delik boyutuna iniyordu
-(merkeze 63-65 mm, solidity 0.92, parlaklık oranı 0.76 — gerçek delikler
-0.09 / 0.55). Referans artık genişletilmemiş plaka maskesinden alınıyor;
-yanlış tespit sıfıra döndü.
+The second thing found along the way: the search region and the brightness reference are different things. At the first attempt the field was computed from the search mask, and on the undegraded scene 10 rounds produced 13 false detections. The cause: the search mask deliberately extends beyond the plate so as not to clip a hole at the edge, the dark table there pulls the percentile of the edge blocks down, and the table ring, which used to be a single piece and fail the area filter, was broken up into pieces the size of a hole (63-65 mm from the centre, solidity 0.92, brightness ratio 0.76, against 0.09 / 0.55 for real holes). The reference is now taken from the unexpanded plate mask; false detections went back to zero.
 
-**BU TABLO DÜZELTME DEĞİL KAYIT ÜRETİR.** Hangi bozunumun düzeltileceği ayrı
-ve sonraki bir karardır. Ölçmeden düzeltmek, simülasyonda kazanıp gerçekte
-kaybetmektir; hangi düzeltmenin gerçekten gerektiğini gerçek kamera söyleyecek
-(Faz 15) ve bu tablo o gün nereye bakılacağını hazır tutuyor.
+This table produces a record, not a fix. Which degradation to fix is a separate, later decision. Fixing without measuring means winning in simulation and losing in reality; the real camera will say which fix is really needed (phase 15), and this table keeps ready where to look that day.
 
-Sayılar 3 yerleşimlik örnekten geliyor; örtüşmenin kopma noktası 0.1 ile 0.2
-arasında yerleşime göre oynuyor. Aranan şey kesin bir olasılık değil, kopma
-noktasının MERTEBESİ.
+The numbers come from a sample of 3 placements; the breaking point of occlusion moves between 0.1 and 0.2 with placement. What is sought is not an exact probability but the order of magnitude of the breaking point.
 
-#### Önizleme gecikmesi ve süreç sınırı (ölçüldü 2026-09-23, Faz 18 PR 4)
+#### Preview latency and the process limit (measured 2026-09-23, phase 18 PR 4)
 
-Operatör ölçümü başlatmadan kameranın gördüğünü görüyor. Ölçülen, gerçek
-süreç + gerçek kol + gerçek kamera ile (macOS, offscreen Qt):
+The operator sees what the camera sees before starting the measurement. Measured with a real process + a real arm + a real camera (macOS, offscreen Qt):
 
-| Ne | Süre | Notu |
+| What | Time | Note |
 |---|---|---|
-| İlk önizleme | **0.88 s** | süreç doğuyor: spawn + import + bağlantı dahil |
-| Sonraki önizlemeler (×5) | **0.71 s** | 0.71 · 0.71 · 0.71 · 0.71 · 0.71 — sapma yok |
-| Çocuk süreçte kurulum (`kurulus_s`) | **0.089 s** | kol + URDF + kamera + sahne |
-| Poza gidiş + kare (`hareket_s`) | **0.63-0.68 s** | bunun ~0.565'i karenin kendisi (§8) |
-| Tam ölçüm, aynı süreçte | **7.20 s** | 12 kare; §10'daki 7.2 s ile birebir |
+| First preview | 0.88 s | the process is born: spawn + import + connection included |
+| Later previews (×5) | 0.71 s | 0.71 · 0.71 · 0.71 · 0.71 · 0.71, no spread |
+| Setup in the child process (`setup_s`) | 0.089 s | arm + URDF + camera + scene |
+| Going to the pose + frame (`motion_s`) | 0.63-0.68 s | about 0.565 of it is the frame itself (§8) |
+| Full measurement, in the same process | 7.20 s | 12 frames; exactly the 7.2 s of §10 |
 
-**Uzun ömürlü sürecin kazancı 0.17 saniyedir** ve bu, o kararın gerekçesini
-çürüttü: gerekçe "her önizleme ~2 s bağlantı bedeli ödemesin" idi. Varsayımın
-kaynağı §14'ün (2026-09-09) "~2 saniyelik açılış bedeli" satırıydı ve o satır
-**Qt/panel** sürecini ölçüyor, PyBullet bağlantısını değil. Karar korundu ama
-başka gerekçelerle; ayrıntısı §14'te (2026-09-23).
+The gain of a long lived process is 0.17 seconds, and this refuted the reasoning of that decision: the reasoning was "so that every preview does not pay a ~2 s connection cost". The source of the assumption was the "~2 second start-up cost" line of §14 (2026-09-09), and that line measures the Qt/panel process, not the PyBullet connection. The decision was kept but for other reasons; details are in §14 (2026-09-23).
 
-**Önizleme akışının kendisi ölçülmedi, sınandı:** beyan bilerek bozuldu —
-plaka boyu 120 yerine 12 mm — ve ekran 0.88 saniyede şunu yazdı:
+The preview flow itself was not measured, it was tested: the declaration was deliberately broken, plate size 12 instead of 120 mm, and the screen wrote in 0.88 seconds:
 
-    Plaka BULUNAMADI — bulduğum en büyük kontur 120x80 mm.
-    Beyan ettiğiniz plaka boyu bununla uyuşuyor mu?
+    Plate not found: the largest contour is 120x80 mm.
+    Does the plate size you entered match this?
 
-Eskiden bu, **7.2 saniyelik bir ölçümün sonunda** sebebi söylenmeyen bir
-`plaka_yok` idi. Kapatılan boşluk `arayuz/form.py:17-19`'da yazılıydı:
-*"0.12 yerine 12 yazılırsa ... sebebi operatöre hiç anlatılmaz."*
+Before, this was a `no_plate` with no reason given, at the end of a 7.2 second measurement. The gap that was closed had been written in `ui/form.py`: "if 12 is typed instead of 0.12 ... the operator is never told why."
 
-Karenin süreç sınırından geçme bedeli ayrıca **ölçüldü**: 640×480×3 =
-921 600 bayt, turşulama + çözme **0.05 ms** (20 koşunun medyanı). Aynı karenin
-RENDER EDİLMESİ 565 ms (§8), yani taşıma üretimin **%0.01'i**. Paylaşımlı
-bellek ve JPEG sıkıştırma bu yüzden reddedildi: ikisi de çözdüklerinden çok
-sorun getirirdi.
+The cost of the frame crossing the process boundary was also measured: 640×480×3 = 921,600 bytes, pickling + unpickling 0.05 ms (median of 20 runs). RENDERING the same frame takes 565 ms (§8), so transport is 0.01% of production. Shared memory and JPEG compression were rejected for this reason: both would have brought more problems than they solved.
 
-#### Ayrı süreçte log ve eleme sayaçları (ölçüldü 2026-09-25, Faz 18 PR 6)
+#### Logging and filtering counters in a separate process (measured 2026-09-25, phase 18 PR 6)
 
-**Çocuk süreç logging durumunu miras ALMIYOR.** `spawn` ile doğan süreçte
-kök logger boş; taze yorumlayıcıda ölçüldü:
+A child process does not inherit the logging state. In a process born with `spawn` the root logger is empty; measured in a fresh interpreter:
 
-| Ne | Değer |
+| What | Value |
 |---|---|
-| Kök logger handler sayısı | **0** |
-| Kök logger seviyesi | **30 (WARNING)** — `lastResort`'un seviyesi |
-| INFO geçiyor mu | **hayır** |
-| DEBUG geçiyor mu | **hayır** |
-| WARNING geçiyor mu | evet, ama biçimsiz (zaman damgası ve kaynak adı yok) |
+| Handler count of the root logger | 0 |
+| Level of the root logger | 30 (WARNING), the level of `lastResort` |
+| Does INFO pass | no |
+| Does DEBUG pass | no |
+| Does WARNING pass | yes, but unformatted (no time stamp and no source name) |
 
-Yani `arayuz/olcum_sureci.kos` içinde `loglama.kur(...)` çağrılana kadar,
-öğretme penceresinden koşan ölçümün bütün INFO telemetrisi sessizce
-düşüyordu — üstelik operatörün fiilen kullandığı yol orası.
+So until `log.setup(...)` is called inside `ui/measurement_process.run`, all the INFO telemetry of a measurement run from the teaching window was silently dropped, and that path is the one the operator actually uses.
 
-Kabul testi gerçek süreçle koşuldu (pencere + gerçek kol + gerçek kamera,
-bir önizleme isteği). `logs/<tarih>.log` içinde iki pid **kronolojik olarak
-yan yana**:
+The acceptance test was run with a real process (window + real arm + real camera, one preview request). In `logs/<date>.log` the two pids are side by side in chronological order:
 
 ```
-13:21:39 INFO pid=80156 arayuz.isci olcum_sureci_hazir kurulus_s=0.086
-13:21:39 INFO pid=80158 sim.pybullet_driver poz_git konum_m=[0.112,0,0.19]
-13:21:40 INFO pid=80158 vision.plaka_dedektoru delik_elemesi kontur=8 ... kabul=6
-13:21:40 INFO pid=80158 yetenek.ogretme onizleme_karesi_alindi poz=tarama_merkez
-13:21:40 INFO pid=80156 arayuz.isci onizleme_hazir plaka=True delik_adayi=6
+13:21:39 INFO pid=80156 ui.worker measurement_process_ready setup_s=0.086
+13:21:39 INFO pid=80158 sim.pybullet_driver move_to_pose position_m=[0.112,0,0.19]
+13:21:40 INFO pid=80158 vision.plate_detector hole_filtering contour=8 ... accepted=6
+13:21:40 INFO pid=80158 skills.teaching preview_frame_taken pose=scan_center
+13:21:40 INFO pid=80156 ui.worker preview_ready plate=True hole_candidates=6
 ```
 
-Çocuk süreçten gelen dokuz INFO satırının tamamı, bu PR'dan önce hiç
-yazılmıyordu.
+All nine INFO lines coming from the child process were not written at all before this PR.
 
-**Delik eleme kapıları.** Bozulmamış sahnede, `app/olcum.py --tur 10`, kare
-başına (on turda da aynı):
+Hole filtering gates. On the undegraded scene, `app/measure_detection.py --rounds 10`, per frame (the same in all ten rounds):
 
-| Kapı | Adet |
+| Gate | Count |
 |---|---|
-| Ham kontur | 8 |
-| Alan süzgeci | **2** |
-| Kırpılmış leke | 0 |
-| Ağırlık merkezi yok | 0 |
-| Projeksiyon hatası | 0 |
-| Kabul | **6** |
+| Raw contour | 8 |
+| Area filter | 2 |
+| Clipped blob | 0 |
+| No centroid | 0 |
+| Projection error | 0 |
+| Accepted | 6 |
 
-Sayılar hiçbir eşiğe girmiyor; §3 rakamları eklenmeden önceki hâliyle bit
-düzeyinde aynı (243 satırlık ham döküm, `diff` boş).
+The numbers enter no threshold; the §3 figures are bit for bit the same as before this was added (a raw dump of 243 lines, empty `diff`).
 
-**Test kümesinin ikiye ayrılması.** `pytest -m "not agir"`:
+Splitting the test set in two. `pytest -m "not heavy"`:
 
-| Küme | Test | Süre |
+| Set | Tests | Time |
 |---|---|---|
-| Tam takım | 577 | **64.5 s** |
-| Hızlı (`not agir`) | 440 | **11.3 s** |
-| Ağır (`agir`) | 137 | 53.3 s |
+| Full suite | 577 | 64.5 s |
+| Fast (`not heavy`) | 440 | 11.3 s |
+| Heavy (`heavy`) | 137 | 53.3 s |
 
-#### Durdurma gecikmesi (ölçüldü 2026-09-24, Faz 18 PR 5)
+#### Stop latency (measured 2026-09-24, phase 18 PR 5)
 
-Öğretme ölçümü artık durdurulabiliyor. Ölçülen, gerçek süreç + gerçek kol +
-gerçek kamera ile: "Durdur"a basıldıktan **sonucun gelmesine** kadar.
+The teaching measurement can now be stopped. Measured with a real process + a real arm + a real camera: from pressing "Stop" until the result arrives.
 
-| Ne | Süre |
+| What | Time |
 |---|---|
-| Kapı yalnız hareket döngüsünde yoklanırken | **1.204 s** |
-| Kare döngüsünde de yoklanınca (beş farklı an) | **0.052 · 0.219 · 0.333 · 0.465 · 0.498 s** |
-| Durdurmadan sonraki ilk önizleme | **0.683 s** (`kurulus_s` 0.09 — aynı süreç) |
+| With the gate polled only in the motion loop | 1.204 s |
+| With the frame loop polled too (five different moments) | 0.052 · 0.219 · 0.333 · 0.465 · 0.498 s |
+| First preview after the stop | 0.683 s (`setup_s` 0.09, the same process) |
 
-İlk satır bir kusurun ölçüsü: `yetenek/bekleme.py` yalnız HAREKET
-beklemelerinin içinde yokluyor ve kare almak hareket değil. Poz başına dört
-kare ~2.4 saniye sürüyor, yani durdurma ancak bir sonraki poz geçişinde
-yakalanıyordu. Yoklama kare döngüsüne de konunca gecikme **20 kat** düştü.
+The first row is the measure of a flaw: `skills/waiting.py` polled only inside MOTION waits, and taking a frame is not motion. Four frames per pose take about 2.4 seconds, so the stop could be caught only at the next pose change. Once the poll was put in the frame loop too, the latency fell 20 times.
 
-Kalan gecikme bir kusur değil sınır: `getCameraImage` çağrısının ORTASINDA
-kapı yoklanamıyor ve 640×480 bir kare 565 ms sürüyor (§8). Dağılım tam bunu
-gösteriyor — gecikme, basıldığı andaki karenin KALANI. Üst sınır bir kare.
+The remaining latency is not a flaw but a limit: the gate cannot be polled in the middle of a `getCameraImage` call and a 640×480 frame takes 565 ms (§8). The distribution shows exactly that: the latency is what is left of the frame being rendered at the moment of the press. The upper bound is one frame.
 
-**Yumuşak durdurmanın asıl kazancı gecikme değil, bağlantının yaşaması.**
-Eskiden tek çıkış `terminate()` idi: kol bağlantısı ölüyor, bir sonraki istek
-kurulumu yeniden ödüyordu. Şimdi durdurmadan sonraki önizleme 0.683 s ve
-`kurulus_s` değişmiyor — yani aynı çocuk süreç. Operatörün gerçek kalıbı
-zaten bu: durdur, beyanı düzelt, yeniden dene.
+The real gain of the soft stop is not latency but that the connection stays alive. Before, the only way out was `terminate()`: the arm connection died and the next request paid the setup again. Now the preview after a stop takes 0.683 s and `setup_s` does not change, that is it is the same child process. This is the operator's real pattern anyway: stop, correct the declaration, try again.
 
-#### §2 madde 8'in uçtan uca ölçüm protokolü (2026-09-09 itibarıyla AÇIK)
+#### The end to end measurement protocol of §2 item 8 (OPEN as of 2026-09-09)
 
-Tabloda duran 7.3 s **sistemin payıdır**: kol üç tarama pozuna gidip 12 kare
-alıyor. Maddede söz verilen ise başka bir şey — *"programcılık bilmeyen bir
-operatör 10 dakikada yeni parçayı sisteme tanıtabilmeli."* O sayı bugüne
-kadar hiç ölçülmedi ve **yazılımla ölçülemez**: gerçek bir parçayı kumpasla
-ölçen bir insan gerekiyor. Uydurulmuş bir sayı maddeyi kapatmaz, belgeyi
-bozar.
+The 7.3 s in the table is the system's share: the arm goes to three scan poses and takes 12 frames. What the item promises is something else: "an operator who does not program must be able to teach the system a new part in 10 minutes." That number has not been measured so far and cannot be measured by software: it needs a human measuring a real part with a caliper. An invented number does not close the item, it spoils the document.
 
-Ölçümü yapacak kişi için hazır olan:
+What is ready for the person who will make the measurement:
 
-1. `.venv/bin/python app/panel.py --tur 5` ile seansı başlat, `d` ile durdur.
-2. **Kronometreyi burada başlat.** `t` — öğretme penceresi açılır.
-3. Parçayı kumpasla ölç, alanları doldur (mm ve derece — çevirme yok), **Ölç**.
-4. Onay ekranında delik konumlarına ve tiplerine bak, **Kaydet**.
-5. **Kronometreyi durdur.** Aynı süre loga da düşer, kronometre yalnız
-   kontrol içindir:
-   `ogretme_arayuz_kaydetti … arayuz_suresi_s=`
+1. Start the session with `.venv/bin/python app/panel.py --rounds 5` and stop it with `d`.
+2. Start the stopwatch here. `t` opens the teaching window.
+3. Measure the part with a caliper and fill in the fields (millimetres and degrees, no conversion), then press Measure.
+4. On the confirmation screen look at the hole positions and types, then press Save.
+5. Stop the stopwatch. The same duration also drops into the log, and the stopwatch is for checking only: `teaching_ui_saved … ui_duration_s=`
 
-Kumpasla ölçme süresi bu sayıya DAHİLDİR ve asıl darboğaz odur; ekranın payı
-scriptli koşuda 7.5 s çıkıyor.
+The time of measuring with the caliper IS included in this number, and it is the real bottleneck; the share of the screen comes out at 7.5 s in a scripted run.
 
-Sayı 10 dakikanın altındaysa §2 madde 8'in *(yarım)* işareti kalkar; üstündeyse
-**neyin uzun sürdüğü** yazılır — düzeltilecek yer orasıdır.
+If the number is under 10 minutes, the (half) mark of §2 item 8 is lifted; if over, what took long is written down, and that is where the fix goes.
 
-Bugün sayılabilen fark şu kadarı:
+The difference that can be counted today is this much:
 
-| | komut satırı | arayüz |
+| | command line | interface |
 |---|---|---|
-| yazılan | 159 karakterlik komut, 7 bayrak, 8 sayı | 9 alan |
-| birim | metre ve radyan — operatör kumpastan çevirir | **milimetre ve derece** |
-| terminal | şart | yok |
+| typed | a command of 159 characters, 7 flags, 8 numbers | 9 fields |
+| unit | metres and radians, the operator converts from the caliper | millimetres and degrees |
+| terminal | required | none |
 
-> **DÜZELTME (2026-09-05).** Bu tabloda "Tekrarlanabilirlik (aynı poza 30
-> gidiş dağılımı) — σ = 0.0057 mm" yazıyordu. O sayı tekrarlanabilirlik
-> DEĞİLDİR. `--sabit-parca` ile koşulan senaryo tümüyle belirlenimcidir:
-> 2 turluk koşu ile 30 turluk koşu **aynı sayıları** veriyor (0.0496 / 0.0741
-> / 0.0187 ve 0.0495 / 0.0741 / 0.0188). Kolun tarama pozuna 30 gidişinde
-> kamera pozu saçılması ölçüldü, **0.0001 mm** çıktı — turdan tura oynama yok.
-> `sapma_std_mm` aslında ÜÇ DELİĞİN sapmaları arasındaki yayılımdır, yani
-> deliğe bağlı sistematik farkı ölçer.
+> Correction (2026-09-05). This table used to say "Repeatability (distribution of 30 trips to the same pose): σ = 0.0057 mm". That number is not repeatability. The scenario run with `--fixed-part` is entirely deterministic: a 2 round run and a 30 round run give the same numbers (0.0496 / 0.0741 / 0.0187 and 0.0495 / 0.0741 / 0.0188). The spread of the camera pose over 30 trips of the arm to the scan pose was measured and came out 0.0001 mm: there is no round to round variation. `error_std_mm` is in fact the spread between the errors of the three holes, so it measures a hole dependent systematic difference.
 >
-> Simülasyonda gerçek tekrarlanabilirlik tanım gereği sıfırdır: rastgelelik
-> yalnız parça yerleşiminden gelir, o da sabitlenmiştir. Bu satır ancak
-> GERÇEK KOLDA doldurulabilir; simülasyonda doldurmaya çalışmak, ölçtüğünü
-> sandığın şeyle ölçtüğün şeyin ayrıştığı tam bir örnektir.
+> In simulation real repeatability is zero by definition: randomness comes only from the part placement, and that is fixed. This row can be filled in only on the real arm; trying to fill it in simulation is a perfect example of what you think you measure and what you measure coming apart.
 
-Yeni parça tanıtma süresindeki 7.0 s **yalnızca sistemin payıdır**: kolun üç
-tarama pozuna gidip 12 kare alması. Asıl darboğaz operatörün plakayı kumpasla
-ölçmesi ve delik tiplerini beyan etmesidir; 10 dakikalık bütçenin neredeyse
-tamamı oradadır. Sayı "bitti" demek için değil, sistemin bütçeden ne kadar
-yediğini bilmek için ölçüldü.
+The 7.0 s in the time to teach a new part is only the system's share: the arm going to three scan poses and taking 12 frames. The real bottleneck is the operator measuring the plate with a caliper and declaring the hole types; almost all of the 10 minute budget is there. The number was measured not to say "done" but to know how much of the budget the system eats.
 
-Tekrarlanabilirlik ölçümünde parça sabit tutulur, yani fikstürsüzlük kapatılır
-ve yalnız kol ölçülür. Doğruluk ile tekrarlanabilirlik farklı şeylerdir (§15):
-**kamera doğruluğu düzeltir, tekrarlanabilirliği düzeltemez.** Simülasyonda
-boşluk modellenmediği için bu σ gerçekçi değildir — gerçek koldaki değeri
-Faz 16'da komparatörle ölçülecek ve asıl sayı o olacaktır.
+In the repeatability measurement the part is held fixed, that is the lack of fixtures is switched off and only the arm is measured. Accuracy and repeatability are different things (§15): the camera corrects accuracy, it cannot correct repeatability. Since backlash is not modelled in simulation this σ is not realistic; the value on the real arm will be measured with a dial indicator in phase 16 and that will be the real number.
 
-### Mimari ölçütü
+### Architecture criterion
 
-> Aynı uygulama kodu, yalnızca ayar dosyası değişerek hem simülasyonda hem gerçek kolda çalışıyor mu?
+> Does the same application code run both in simulation and on the real arm, with only the settings file changing?
 
-Bu "farklı müşteri" testinin provasıdır. Geçiyorsa iskelet sağlamdır.
+This is the rehearsal of the "different customer" test. If it passes the skeleton is sound.
 
-### Başarısızlık tanımı
+### Definition of failure
 
-Kol güzel çalışıyor ama ikinci uygulama için kodun baştan yazılması gerekiyor. Bu durumda ortada bir şirket değil, bir hobi vardır.
+The arm works nicely but the code has to be rewritten from scratch for the second application. In that case what exists is not a company but a hobby.
 
 ---
 
-## 4. Mimari
+## 4. Architecture
 
-### Katmanlar
+### Layers
 
 ```
-            Operatör arayüzü
+            Operator interface
                    ↓
-     Uygulama mantığı (senaryo tarifleri)
+     Application logic (scenario recipes)
                    ↓
-  Yetenek katmanı (git, al, bırak, kontrol_et, tara)
+  Skill layer (go, pick, release, check, scan)
                    ↓
-         Kinematik ve planlama
+         Kinematics and planning
                    ↓
- ───── donanım bağımsızlık sınırı ─────
+ ───── hardware independence boundary ─────
                    ↓
-             Sürücü arayüzü
+             Driver interface
               ↓          ↓
-        Simülasyon    Gerçek donanım
-                      (MCU → motor, enkoder)
+        Simulation    Real hardware
+                      (MCU → motor, encoder)
 ```
 
-**Sınırın üstündeki hiçbir katman, altta hangi donanımın bağlı olduğunu bilmez.** Projenin ticari değeri bu çizgide duruyor.
+No layer above the boundary knows which hardware is attached below. The commercial value of the project sits on this line.
 
-### Arayüzler
+### Interfaces
 
-| Arayüz | Sorumluluk | Uygulamaları |
+| Interface | Responsibility | Implementations |
 |---|---|---|
-| `RobotDriver` | Poza git, durum bildir, dur | Simülasyon / basılmış kol / satın alınmış kol |
-| `Camera` | Kare ver, iç parametre ver | Sanal / USB / endüstriyel |
-| `Tool` | Tut, bırak, durum bildir | Vakum / parmak / tornavida |
-| `Detector` | Görüntüden nesne listesi üret | Klasik OpenCV / şablon / öğrenme tabanlı |
-| `Kinematics` | FK, IK, limit kontrolü | Analitik / sayısal |
+| `RobotDriver` | Go to a pose, report state, stop | Simulation / printed arm / bought arm |
+| `Camera` | Give a frame, give the intrinsic parameters | Virtual / USB / industrial |
+| `Tool` | Grip, release, report state | Vacuum / fingers / screwdriver |
+| `Detector` | Produce a list of objects from an image | Classical OpenCV / template / learning based |
+| `Kinematics` | FK, IK, limit check | Analytic / numerical |
 
-**Kural:** Arayüz, altındakinin kelime dağarcığını yukarı sızdırmaz.
-`RobotDriver` "eklem 3'ün adım sayısı" demez, "uç şu pozda" der.
-`Detector` piksel döndürmez, kalibre edilmiş dünya koordinatı döndürür.
+Rule: an interface does not leak the vocabulary of what is below it upwards. `RobotDriver` does not say "the step count of joint 3", it says "the tip is at this pose". `Detector` does not return pixels, it returns calibrated world coordinates.
 
-### Yetenek katmanı
+### Skill layer
 
-Uygulama kodu doğrudan robota komut vermez. Yetenekleri çağırır:
+Application code does not command the robot directly. It calls skills:
 
-`git(poz)` · `al(nesne)` · `birak(poz)` · `kontrol_et(nesne)` · `tara(bolge)` · `hizala(hedef)`
+`go(pose)` · `pick(object)` · `release(pose)` · `check(object)` · `scan(region)` · `align(target)`
 
-Her yetenek kendi hata yönetimini barındırır: `al()` tutamadıysa tekrar dener, iki kez olmadıysa hata döner.
+Every skill carries its own error handling: if `pick()` could not grip it tries again, and if it failed twice it returns an error.
 
-Müşteri senaryosu, bu yeteneklerin dizilimidir — bir tarif dosyası, kod değil. İkinci müşteride yazacağımız şey yeni bir tarif ve belki yeni bir dedektör olur. Çekirdek değişmez.
+The customer scenario is a sequence of these skills, a recipe file and not code. What we will write for the second customer is a new recipe and perhaps a new detector. The core does not change.
 
-### Yapılandırma
+### Configuration
 
-**Kodda hiçbir sabit sayı bulunmaz.**
+No numeric constant is found in code.
 
-| Dosya | İçerik | Değişim sıklığı |
+| File | Content | How often it changes |
 |---|---|---|
-| `config/robot.yaml` | Uzuv uzunlukları, limitler, çevrim oranları | Nadir |
-| `config/cell.yaml` | Kamera yeri, tepsi yeri, çalışma alanı, tarama pozları | Her kurulumda |
-| `config/vision.yaml` | Algılama eşikleri, dedektör seçimi, ölçüm hedefleri | Ayarlanırken |
-| `config/parts/*.yaml` | Parça tanımları, toleranslar | Sık |
-| `config/calib/*.yaml` | Kalibrasyon çıktıları, zaman damgalı | Her kalibrasyonda |
+| `config/robot.yaml` | Link lengths, limits, reduction ratios | Rarely |
+| `config/cell.yaml` | Camera place, tray place, working area, scan poses | With every installation |
+| `config/vision.yaml` | Detection thresholds, detector choice, measurement targets | While tuning |
+| `config/parts/*.yaml` | Part definitions, tolerances | Often |
+| `config/calib/*.yaml` | Calibration outputs, time stamped | With every calibration |
 
-### Koordinat çerçeveleri
+### Coordinate frames
 
-Tanımlı çerçeveler: `dunya`, `robot_tabani`, `uc`, `kamera`, `tepsi`, `parca`.
+Defined frames: `world`, `robot_base`, `tip`, `camera`, `tray`, `part`.
 
-- Dönüşümler tek merkezi yerde tutulur
-- Her koordinat hangi çerçevede olduğunu **değişken adında** taşır: `parca_pozu_kamerada`
-- Birimler istisnasız **metre ve radyan**
+- Transformations are kept in one central place
+- Every coordinate carries the frame it is in in its variable name: `part_pose_in_camera`
+- Units are metres and radians, without exception
 
-Bu üç kural, projelerin sessizce battığı yerdir. Ciddiye alın.
+These three rules are where projects sink silently. Take them seriously.
 
-### Durum makinesi — İKİ TANE, ve ayrımı Faz 11'de ölçülerek bulundu
+### State machine: there are two, and the distinction was found by measuring in phase 11
 
 ```
-seans  (app/seans.py)    KAPALI → KALIBRASYON → HAZIR → CALISIYOR ⇄ DURDURULDU → HATA
-sürücü (driver/base.py)  KAPALI → HAZIR → CALISIYOR → HATA
+session (app/session.py)  OFF → CALIBRATION → READY → RUNNING ⇄ STOPPED → ERROR
+driver  (driver/base.py)  OFF → READY → RUNNING → ERROR
 ```
 
-Yukarıdaki altı durumlu makine 2026-08-17'den beri belgede duruyordu ve
-`driver/base.py`'deki `DurumKodu` onun karşılığı sayılıyordu. **Faz 11'de
-sayıldığında altı durumun ikisinin kodun hiçbir yerinde ATANMADIĞI görüldü:**
-`KALIBRASYON` ve `ACIL_STOP` yalnız tanımlandıkları satırda geçiyordu.
+The six state machine above had stood in the document since 2026-08-17 and `StatusCode` in `driver/base.py` was counted as its counterpart. When counted in phase 11, two of the six states turned out to be assigned nowhere in the code: `CALIBRATION` and `EMERGENCY_STOP` appeared only on the line where they were defined.
 
-Ayrım düzeltme değil, doğrunun bulunmasıydı: **kalibrasyon bir sürücü durumu
-değil bir seans durumudur.** Sürücü kalibre edildiğini bilmez, bilmesi de
-gerekmez — donanım bağımsızlık sınırının altında öyle bir kavram yok. Sürücü
-kendi dört durumunu korudu; Faz 14'te MCU firmware'inin uygulayacağı sözleşme
-büyütülmedi.
+The distinction was not a correction but the discovery of what is right: calibration is not a driver state but a session state. The driver does not know it has been calibrated and does not need to; there is no such concept below the hardware independence boundary. The driver kept its own four states; the contract that the MCU firmware will implement in phase 14 was not enlarged.
 
-Panel ikisini **ayrı satırda** gösterir. Ayrı olmaları gerekiyor: seans
-`DURDURULDU` iken sürücü `HAZIR`'dır — kol komut kabul eder ama operatör
-istemiyor — ve bu ayrım "kol neden kıpırdamıyor" sorusunun cevabıdır.
+The panel shows the two on separate lines. They have to be separate: while the session is `STOPPED` the driver is `READY` (the arm accepts commands but the operator does not want them), and this distinction is the answer to the question "why is the arm not moving".
 
-**`ACIL_STOP` tanımda durur ve yazılımdan ASLA atanmaz.** Acil stop
-donanımsaldır (§5 elektronik şartnamesi, §13); `driver/base.py`'nin `dur()`
-açıklaması da bunu söyler. Operatörün durdurma tuşu `DURDURULDU`'ya götürür.
-Yazılımın oraya geçebilmesi, olmayan bir donanım korumasını varmış gibi
-göstermek olurdu. Durum tanımda kalıyor çünkü gerçek hücrede acil stop zinciri
-bir geri besleme hattı olacak (Faz 13) ve o gün oraya DIŞARIDAN gelinecek.
+`EMERGENCY_STOP` stays in the definition and is never assigned by software. The emergency stop is hardware (the electronics specification of §5, §13); the explanation of `stop()` in `driver/base.py` says so too. The operator's stop key leads to `STOPPED`. For software to be able to move to it would be to present a hardware protection that does not exist as if it did. The state stays in the definition because in a real cell the emergency stop chain will be a feedback line (phase 13), and that day it will be entered from outside.
 
-`HATA`'dan çıkış yalnız `KAPALI`'yadır: aşağıdaki tablo ölümcül hata için
-"dur ve kilitlen" diyor ve bir tuşla `HAZIR`'a dönülebilseydi o söz tutulmamış
-olurdu.
+Leaving `ERROR` is only to `OFF`: the table below says "stop and lock" for a fatal error, and if a key could return to `READY` that promise would not be kept.
 
-Her geçiş loglanır. İzinsiz geçiş istisna yükseltir, sessizce yok sayılmaz:
-panel gerçekte olmayan bir durumu gösterirse operatörün gördüğü ile kolun
-yaptığı ayrışır ve ekranın var oluş sebebi çöker.
+Every transition is logged. A forbidden transition raises an exception and is not silently ignored: if the panel shows a state that does not exist, what the operator sees and what the arm does diverge, and the reason for the screen's existence collapses.
 
-### Hata sınıfları
+### Error classes
 
-| Sınıf | Örnek | Tepki |
+| Class | Example | Reaction |
 |---|---|---|
-| Kurtarılabilir | Parça tutulamadı, tespit edilemedi | Tekrar dene, sonra atla |
-| Müdahale gerektiren | Tepsi boş, IK çözüm yok | Operatöre sor |
-| Ölümcül | Haberleşme koptu, limit aşıldı | Dur ve kilitlen |
+| Recoverable | Part could not be gripped, could not be detected | Retry, then skip |
+| Needs intervention | Tray empty, no IK solution | Ask the operator |
+| Fatal | Communication lost, limit exceeded | Stop and lock |
 
-Sanayi yazılımında kodun yarısı hata yönetimidir. Sonradan eklenecek bir şey değildir.
+In industrial software half the code is error handling. It is not something to add later.
 
-**Bu tablo Faz 11'e kadar kodda YOKTU** (§10): bütün sebepler tek düzlemdeydi
-ve hepsine `atla_devam_et` uygulanıyordu, yani "müdahale gerektiren" sınıfı
-fiilen "atla ve devam et" demekti. Şimdi `yetenek/hatalar.py` sınıflandırmayı
-**tariften** okur (`config/senaryo/*.yaml` → `senaryo.hata_siniflari`), koda
-gömmez: hangi hatanın operatörü çağıracağı işten işe değişir. Aynı
-`carpisma_riski` bir işte "atla, sonra bakarız", başka işte "kimse kola
-dokunmasın, gel bak" demektir.
+This table was not in the code until phase 11 (§10): all reasons were on a single plane and `skip_and_continue` was applied to all of them, so the "needs intervention" class in practice meant "skip and continue". Now `skills/errors.py` reads the classification from the recipe (`config/scenarios/*.yaml` → `scenario.error_classes`) and does not embed it in code: which error calls the operator differs from job to job. The same `collision_risk` means "skip, we look later" in one job and "nobody touch the arm, come and see" in another.
 
-Müdahale sınıfında operatöre dört seçenek sunulur: `yeniden_dene · atla ·
-turu_bitir · durdur`. Yeniden deneme tarifle sınırlıdır
-(`azami_yeniden_deneme`, yukarıdaki "iki kez olmadıysa" cümlesinin karşılığı).
-Tarifte adı geçmeyen sebep kurtarılabilir sayılır ve bir test tarifteki her
-sebebin kodda gerçekten var olduğunu doğrular — yazım hatası sessizce o sınıfa
-düşerdi.
+In the intervention class the operator is offered four choices: `retry · skip · end_round · stop`. Retrying is bounded by the recipe (`max_retries`, the counterpart of the sentence "if it failed twice" above). A reason not named in the recipe counts as recoverable, and a test verifies that every reason in the recipe really exists in the code; a typo would silently fall into that class.
 
-~~**AÇIK KALAN BOŞLUK:** tablo kurtarılabilir sınıf için "tekrar dene, sonra
-atla" diyor; kod yalnız atlıyor, tekrar denemiyor.~~ **KAPATILDI 2026-09-09**
-(`senaryo.azami_otomatik_deneme`, varsayılan 1). Sayaç operatörün "yeniden
-dene" hakkından AYRI tutuluyor. §3 yeniden koşuldu ve sayılar DEĞİŞMEDİ —
-sebebi ölçüldü: bugünkü koşuda hiç kurtarılabilir hata çıkmıyor (300/300
-başarılı), yeniden deneme yolu bir kez bile tetiklenmiyor. Doğruluğu
-testle sabitlendi (sahte kol ilk inişte düşüp ikincisinde tutuyor);
-simülasyon bunu ölçemez çünkü belirlenimcidir.
+~~OPEN GAP: the table says "retry, then skip" for the recoverable class; the code only skips, it does not retry.~~ CLOSED 2026-09-09 (`scenario.max_auto_attempts`, default 1). The counter is kept SEPARATE from the operator's "retry" allowance. §3 was run again and the numbers did not change; the reason was measured: no recoverable error occurs in today's run (300/300 succeed) and the retry path is not triggered even once. Its correctness was pinned by a test (a fake arm fails the first descent and holds on the second); simulation cannot measure this because it is deterministic.
 
-**ÖLÜMCÜL SINIFIN "KİLİTLEN"İ 2026-09-21'DE UYGULANDI.** Tablo 2026-08-17'den
-beri "dur ve kilitlen" diyordu; kod bunun yalnız YARISINI yapıyordu.
-`yetenek/dolasma.py` ölümcül sebepte hedef döngüsünü kırıyordu — doğru — ama
-`yetenek/cevrim.py` yalnız `operator_durdurdu` için erken dönüyor, ölümcül
-sebepte düşüp `tur_sonunda_baslangica_don` ile **kolu hareket ettiriyor** ve
-turu `tamamlandi=True` diye bildiriyordu. `app/panel.py` de onu HAZIR sayıp
-**bir sonraki tura giriyordu**. Yani haberleşme koptuğunda sistem koşmaya
-devam ediyordu.
+"LOCK" OF THE FATAL CLASS WAS IMPLEMENTED ON 2026-09-21. The table had said "stop and lock" since 2026-08-17 and the code did only half of it. `skills/tour.py` broke the target loop on a fatal reason, which is correct, but `skills/cycle.py` returned early only for `stopped_by_operator`; on a fatal reason it fell through and moved the arm with `return_to_start_after_round` and reported the round as `completed=True`. `app/panel.py` counted that as READY and entered the next round. So when communication was lost the system kept running.
 
-Artık tur ölümcül sebepte `olumcul=True` ile kesiliyor, başlangıca dönüş
-YAPILMIYOR (dönüş bir harekettir ve ölümcül hata "artık bu kola komut verme"
-demektir) ve panel seansı HATA'ya alıp çıkıyor — HATA'dan çıkış yalnız
-KAPALI'ya olduğu için "kilitlen" sözü gerçekten tutuluyor.
+Now the round is cut with `fatal=True` on a fatal reason, the return to start is not made (a return is a motion, and a fatal error means "do not command this arm any more"), and the panel puts the session into ERROR and exits; since leaving ERROR is only to OFF, the promise of "lock" really holds.
 
-**Aynı gün bulunan ikinci kusur:** durum makinesinde **HAZIR → HATA geçişi
-yoktu**. Tur bittiğinde seans HAZIR'a geçiyor; sonrasında bir `SurucuHatasi`
-düşerse panel HATA'ya geçmek ister ve `GecersizGecis` fırlayıp **özgün hatayı
-maskeliyordu** — operatör gerçek sebep yerine durum makinesi hatası görürdü.
-"Kilitlen" sözü HATA'dan ÇIKIŞIN kısıtlı olmasıyla tutulur, girişin
-kısıtlanmasıyla değil.
+A second flaw found the same day: the state machine had no READY → ERROR transition. When a round ends the session moves to READY; if a `DriverError` is raised after that, the panel wants to move to ERROR and an `InvalidTransition` was thrown, masking the original error: the operator would see a state machine error instead of the real cause. The promise of "lock" is kept by restricting the exit from ERROR, not by restricting the entry.
 
-### Kaçınılacak kalıplar
+### Patterns to avoid
 
-- Uygulama kodunda sabit koordinat — `git(0.3, 0.2, 0.1)` yazdığınız an ikinci müşteride kodu forklamışsınız demektir
-- Görüntü kodunun robotu tanıması — dedektör "sonra kol şuraya gitsin" bilgisi içermez
-- Robot kodunun parçayı tanıması — sürücü hangi ürünü işlediğini bilmez
-- Müşteri başına kopyalanan depo — `musteri2/` klasörü açıyorsanız mimari çökmüştür
-- Küresel değişkenler ve tek büyük dosya
+- Hard coded coordinates in application code: the moment you write `go(0.3, 0.2, 0.1)` you have forked the code for the second customer
+- Image code that knows the robot: the detector holds no "then the arm should go there" knowledge
+- Robot code that knows the part: the driver does not know which product it processes
+- A repository copied per customer: if you are opening a `customer2/` folder the architecture has collapsed
+- Global variables and one big file
 
 ---
 
-## 5. Donanım
+## 5. Hardware
 
-### Kol şartnamesi
+### Arm specification
 
-> **Faz 8'in kapanış belgesi** (§12, Faz 0 belgesi #1). 2026-09-05'te yazıldı.
+> Closing document of phase 8 (§12, phase 0 document #1). Written on 2026-09-05.
 >
-> **Buradaki her sayı ÖLÇÜM ya da TÜRETMEDİR, hedef değil.** §10'un kuralı:
-> *"bugünkü ölçümler hedef değil, başlangıç noktası olarak girer."* Gerçek
-> kol basıldığında hepsi yeniden ölçülür (Faz 16) ve bu tabloya **yeni sütun**
-> eklenir; buradaki sayılar silinmez.
+> Every number here is a measurement or a derivation, not a target. The rule of
+> §10 applies: *"today's measurements enter as a starting point, not as a target."*
+> When the real arm is printed everything is measured again (phase 16) and a new
+> column is added to this table; the numbers here are not deleted.
 >
-> Sayıların hepsi **simülasyondandır**. Boşluk, esneme, sürtünme ve ısıl kayma
-> modellenmiyor (§8) — yani basılmış kolun tam olarak zayıf olduğu her şey.
-> Hassasiyet ve çevrim satırları gerçek kolda kötüleşecek; erişim ve yük
-> satırları geometrik/statik oldukları için daha az oynayacak.
+> All numbers come from simulation. Backlash, flex, friction and thermal drift
+> are not modelled (§8), which is exactly everything in which a printed arm is
+> weak. The precision and cycle rows will get worse on the real arm; the reach
+> and payload rows will move less, because they are geometric or static.
 
-| Ölçüt | Değer | Nereden geldiği |
+| Criterion | Value | Where it comes from |
 |---|---|---|
-| **Erişim** (omuz → tool0) | **0.376 m** | Türetildi, seçilmedi: görev zarfı → kamera bakış mesafesi → TCP nokta bulutu → taban yerleşimi → uzuv boyları (`app/tasarim_turet.py`) |
-| Uzuvlar | kaide 0.150 · üst kol 0.153 · ön kol 0.153 · bilek 0.070 m | Aynı türetme; `tests/test_tasarim.py` sürüklenmediğini doğrular |
-| Eksen sayısı | **5** (J4 pitch + J5 roll) | 6 eksen bir flanş eklentisi değil, bilek modülü değişimidir (`config/kol_tasarimi.yaml`, `kol.bilek`) |
-| **Yük** — flanşta takılı alet | 0.09 kg (vidalama ucu) | `config/tools/vidalama_ucu.yaml` |
-| **Yük** — azami ek yük, görev zarfında | **0.20 kg** | J2 yerçekimi torku 131 gerçek duruşta ölçüldü; 0.20 kg'da 1.885 Nm, sürücü tavanı 2.0 Nm (marj 1.06x) |
-| ~~**Yük** — azami ek yük, kuramsal en kötü duruşta~~ | ~~0.09 kg~~ | ~~Kol tam yatay uzanmışken 1.996 Nm — marj 1.00x~~ **Bu satır 2026-09-06'da düzeltildi, aşağıya bakınız: o duruşa ERİŞİLEMİYOR** |
-| **Yük** — kamera braketi dahil, erişilebilir en kötü duruş | **2.252 Nm** | Tavan 2.0 Nm, **marj 0.888 — TAVANIN ÜSTÜNDE**. Braket (0.08 kg) modele girince ölçüldü; aşağıdaki tabloya bakınız |
-| **Yük** — motorlar §5'in kendi kuralına göre yerleştirilince | **1.8409 Nm** (yalnız j3 geride) · **1.2641 Nm** (j3+j4+j5) | Marj **1.086** ve **1.582**. Bugünkü modelin 2.2534 Nm'si, aşağıdaki "Mekanik" bölümünün YASAKLADIĞI montajın torkudur (2026-09-07, aşağıya bakınız) |
-| Tahrik | 2.5 Nm / 6.0 rad/s (eklem başına) | NEMA17 + 8:1 kayış varsayımı; `limitler.kuvvet_pay_orani` 0.80 ile sürücünün izin verdiği 2.0 Nm |
-| ~~**Tahrik — J2 için ÖLÇÜLMÜŞ ALT SINIR**~~ | ~~3.5 Nm~~ | ~~Altında J2 doyuyor ve kol frenleyemiyor; tork bağlayıcı olmaktan 3.5 Nm'de çıkıyor~~ **Yeniden ölçüldü ve ÇÜRÜDÜ: 3.5 Nm bir eşik değil, sürekli bir eğrinin üstünde bir nokta (aşağıya bakınız)** |
-| **Tahrik — J2, ÖLÇÜLEN BAĞIMLILIK** | Tork **bütün aralıkta bağlayıcı** | 2.0 Nm'de aşma 2.935 mm, 3.5 Nm'de 0.411 mm, 5.0 Nm'de 0.063 mm, 7.5 Nm'de ~0. **Diz yok, taban yok** (§3, 2026-09-06 yeniden ölçüm). Ne kadar tork alınacağı bir eşik değil **bütçe kararıdır** — Faz 12/13 |
-| **Tahrik — J2, alt sınır olarak kullanılabilecek nokta** | 3.5 Nm'de **0.411 mm** aşma | Bütçenin (3.0 mm) %13.7'si. Bugünkü 2.0 Nm'de aynı süpürmede 2.935 mm (%97.8) ve 100 turluk ayrı ölçümde **3.571 mm — bütçenin TAMAMINDAN fazla**. Sayı bir öneri değil, seçimin bedelini gösteren ölçüm |
-| **Tahrik — J2, ÖLÇÜLEN ORAN/BEDEL EĞRİSİ** | 12:1 → aşma **0.505 mm**, çevrim **+%2.9** · 16:1 → **0.122 mm**, **+%11** | Aynı motor, yalnız redüksiyon. **24:1'e kadar tarama hatası 0** — korkulan hız bedeli başarısızlık olarak GELMEDİ, çevrim süresi olarak geldi (2026-09-07 oran süpürmesi, aşağıya bakınız). Bugünkü 8:1'de aşma 2.935 mm, yani 2.0 mm'lik bastırma bütçesinin %147'si |
-| **Hassasiyet** — bütçe | **3.0 mm** radyal | 12 mm delik − ~6 mm pim (§3) |
-| ~~**Hassasiyet** — ölçülen toplam sapma~~ | ~~0.375 mm ort / 0.611 en kötü~~ | ~~100 tur / 300 iniş~~ **Cıvatalı temas düzeltilmeden önce ölçüldü, aşağıdaki satırla değişti** |
-| ~~→ kol bileşeni~~ | ~~0.359 / 0.598 mm~~ | ~~Bütçenin %19.9'u — baskın bileşen~~ **"Baskın bileşen" ÇÜRÜDÜ (§3)** |
-| ~~→ görüntü bileşeni~~ | ~~0.021 / 0.057 mm~~ | ~~Bütçenin %1.9'u~~ |
-| **Hassasiyet** — ölçülen toplam sapma | **0.0498 mm ort / 0.5722 en kötü** | 100 tur / 300 iniş, sıfır başarısızlık; cıvatalı temas düzeltmesinden SONRA (§3, 2026-09-06) |
-| → kol bileşeni | 0.0319 / 0.5553 mm | Ortalamada artık baskın DEĞİL; **en kötü durumu yine bu belirliyor** |
-| → görüntü bileşeni | 0.0185 / 0.0493 mm | |
-| **Hassasiyet** — bütçe kullanımı | ort. **%1.7**, en kötü **%19.1** | 3.0 mm bütçenin; ortalama 12 kat iyileşti, en kötü durum İYİLEŞMEDİ (§13 açık soru) |
-| ~~**Çevrim süresi** — delik başına~~ | ~~6.81 s~~ | ~~3 hedef + tarama~~ |
-| **Çevrim süresi** — delik başına | **6.69 s** | 3 hedef + tarama; doğrusal iniş 3.0 s, kalkış 3.0 s. Korumanın payı 61 ms (binde 9) |
-| **Çevrim süresi** — tur başına | **23.2 s** | Tarama + 3 delik + başlangıca dönüş |
-| Kartezyen izleme sınırı | **0.05-0.06 m/s** | Üstünde düz çizgi izlenemiyor; diz ölçüldü (§3). Çevrim süresinin bağlayıcı kısıtı budur |
+| Reach (shoulder → tool0) | 0.376 m | Derived, not chosen: task envelope → camera viewing distance → TCP point cloud → base placement → link lengths (`app/derive_design.py`) |
+| Links | pedestal 0.150 · upper arm 0.153 · forearm 0.153 · wrist 0.070 m | Same derivation; `tests/test_design.py` checks that it does not drift |
+| Axis count | 5 (J4 pitch + J5 roll) | A 6th axis is not a flange add-on but a wrist module swap (`config/arm_design.yaml`, `arm.wrist`) |
+| Payload, tool mounted on the flange | 0.09 kg (screwdriver tip) | `config/tools/screwdriver_tip.yaml` |
+| Payload, maximum extra load in the task envelope | 0.20 kg | J2 gravity torque measured over 131 real poses; at 0.20 kg it is 1.885 Nm against a driver ceiling of 2.0 Nm (margin 1.06x) |
+| ~~Payload, maximum extra load in the theoretical worst pose~~ | ~~0.09 kg~~ | ~~1.996 Nm with the arm fully stretched out horizontally, margin 1.00x~~ This row was corrected on 2026-09-06, see below: that pose cannot be reached |
+| Payload, with camera bracket, worst reachable pose | 2.252 Nm | Ceiling 2.0 Nm, margin 0.888, above the ceiling. Measured once the bracket (0.08 kg) entered the model; see the table below |
+| Payload, motors placed by the own rule of §5 | 1.8409 Nm (only j3 moved back) · 1.2641 Nm (j3+j4+j5) | Margins 1.086 and 1.582. The 2.2534 Nm of today's model is the torque of the mounting that the "Mechanics" section below forbids (2026-09-07, see below) |
+| Drive | 2.5 Nm / 6.0 rad/s (per joint) | NEMA17 + 8:1 belt assumption; `force_margin_ratio` 0.80 gives the 2.0 Nm the driver is allowed |
+| ~~Drive, J2 measured lower bound~~ | ~~3.5 Nm~~ | ~~Below it J2 saturates and the arm cannot brake; torque stops being the binding constraint at 3.5 Nm~~ Measured again and refuted: 3.5 Nm is not a threshold, it is one point on a continuous curve (see below) |
+| Drive, J2 measured dependence | Torque binds over the whole range | At 2.0 Nm the overshoot is 2.935 mm, at 3.5 Nm 0.411 mm, at 5.0 Nm 0.063 mm, at 7.5 Nm about 0. No knee, no floor (§3, re-measurement of 2026-09-06). How much torque to take is a budget decision and not a threshold: phases 12/13 |
+| Drive, J2, a point usable as a lower bound | 0.411 mm overshoot at 3.5 Nm | 13.7% of the budget (3.0 mm). At today's 2.0 Nm the same sweep gives 2.935 mm (97.8%), and a separate 100 round measurement gave 3.571 mm, more than the whole budget. The number is not a recommendation, it shows the price of the choice |
+| Drive, J2, measured ratio/cost curve | 12:1 → overshoot 0.505 mm, cycle +2.9% · 16:1 → 0.122 mm, +11% | Same motor, only the reduction changes. Up to 24:1 the scan error is 0: the feared speed cost did not arrive as a failure, it arrived as cycle time (ratio sweep of 2026-09-07, see below). At today's 8:1 the overshoot is 2.935 mm, 147% of the 2.0 mm damping budget |
+| Precision, budget | 3.0 mm radial | 12 mm hole − about 6 mm pin (§3) |
+| ~~Precision, measured total deviation~~ | ~~0.375 mm mean / 0.611 worst~~ | ~~100 rounds / 300 descents~~ Measured before the bolted-contact fix, changed by the row below |
+| ~~→ arm component~~ | ~~0.359 / 0.598 mm~~ | ~~19.9% of the budget, the dominant component~~ "Dominant component" was refuted (§3) |
+| ~~→ vision component~~ | ~~0.021 / 0.057 mm~~ | ~~1.9% of the budget~~ |
+| Precision, measured total deviation | 0.0498 mm mean / 0.5722 worst | 100 rounds / 300 descents, zero failures; after the bolted-contact fix (§3, 2026-09-06) |
+| → arm component | 0.0319 / 0.5553 mm | No longer dominant on average, but it still sets the worst case |
+| → vision component | 0.0185 / 0.0493 mm | |
+| Precision, budget use | mean 1.7%, worst 19.1% | Of the 3.0 mm budget; the mean improved 12 times, the worst case did not improve (§13 open question) |
+| ~~Cycle time, per hole~~ | ~~6.81 s~~ | ~~3 targets + scan~~ |
+| Cycle time, per hole | 6.69 s | 3 targets + scan; linear descent 3.0 s, lift 3.0 s. The guard accounts for 61 ms (9 per thousand) |
+| Cycle time, per round | 23.2 s | Scan + 3 holes + return to start |
+| Cartesian tracking limit | 0.05-0.06 m/s | Above it a straight line cannot be followed; the knee was measured (§3). This is the binding constraint of the cycle time |
 
-#### J2 TORKU KAMERA BRAKETİYLE YENİDEN ÖLÇÜLDÜ (2026-09-06, Faz 10 adım 1c)
+#### J2 TORQUE MEASURED AGAIN WITH THE CAMERA BRACKET (2026-09-06, phase 10 step 1c)
 
-Kamera braketi 2026-09-06'ya kadar **hiçbir sahnede yoktu**: yalnız ölçüm
-ikizinde, kütlesiz bir kutu olarak yaşıyordu. Yani şartnamenin yük tablosu,
-kolun fiilen taşımak zorunda olduğu bir kütleyi hesaba katmıyordu. Braket
-artık URDF'in bir uzvudur (`kamera_braketi`, tool0'a cıvatalı) ve kütlesi
-**0.08 kg PASS-1 varsayımıdır** (29×29×55 mm modül + basılmış braket;
-Faz 12'de CAD'den ölçülecek).
+Until 2026-09-06 the camera bracket was in no scene: it lived only in the
+measurement twin, as a massless box. So the payload table of the specification
+left out a mass the arm actually has to carry. The bracket is now a link of the
+URDF (`camera_bracket`, bolted to tool0) and its mass of 0.08 kg is a pass-1
+assumption (29×29×55 mm module plus printed bracket; it will be measured from
+CAD in phase 12).
 
-Ölçüm aracı **`app/tork_olcum.py`** — §5'in yük satırı daha önce ölçülmüştü
-ama ölçen araç depoya girmemişti ve yeniden ölçmek için elde tekrarlanabilir
-hiçbir şey yoktu. Araç görev zarfındaki 273 gerçek duruşu tarar; braketin
-katkısını PyBullet'in ters dinamiği, **aletinkini açık bir nokta kütle terimi**
-verir (alet bilinçli olarak URDF'te değildir). O terim uydurulmuş değil
-sınanmıştır: braketin katkısı iki bağımsız yoldan hesaplanıp karşılaştırılır,
-fark **1.96e-10 Nm**.
+The measuring tool is `app/measure_torque.py`. The payload row of §5 had been
+measured before, but the tool that measured it never entered the repository, so
+there was nothing repeatable at hand to measure again. The tool sweeps the 273
+real poses in the task envelope; the contribution of the bracket comes from
+PyBullet's inverse dynamics and the contribution of the tool from an explicit
+point mass term (the tool is deliberately not in the URDF). That term is not
+made up, it is tested: the bracket's contribution is computed in two
+independent ways and compared, and the difference is 1.96e-10 Nm.
 
-| Braket | Görev zarfı en büyük | Erişilebilir kuramsal en kötü | Marj (tavan 2.0 Nm) |
+| Bracket | Task envelope maximum | Reachable theoretical worst | Margin (ceiling 2.0 Nm) |
 |---|---|---|---|
 | 0.00 kg | 1.622 Nm | 1.959 Nm | 1.021 |
-| 0.04 kg | 1.751 Nm | 2.096 Nm | **0.954** |
-| **0.08 kg (bugünkü varsayım)** | **1.879 Nm** | **2.252 Nm** | **0.888** |
+| 0.04 kg | 1.751 Nm | 2.096 Nm | 0.954 |
+| 0.08 kg (today's assumption) | 1.879 Nm | 2.252 Nm | 0.888 |
 | 0.12 kg | 2.007 Nm | 2.391 Nm | 0.836 |
 
-**Karar 2026-09-06: `azami_kuvvet_nm` DEĞİŞTİRİLMEDİ** (2.5 Nm kaldı). Motor ve
-redüksiyon seçimi Faz 12/13'ün işidir; bugün değiştirmek ölçümü değil
-varsayımı değiştirmek olurdu. Marjın 1.00x'ten 0.888'e düştüğü buraya
-yazıldı — kararın dayanağı budur.
+Decision of 2026-09-06: `max_force_nm` was not changed (it stays at 2.5 Nm).
+Motor and reduction choice belong to phases 12/13, and changing it today would
+change the assumption and not the measurement. That the margin fell from 1.00x
+to 0.888 is written here because it is the basis of the decision.
 
-#### MOTORUN DURDUĞU YER MODELE GİRDİ — §5 KENDİ ŞARTNAMESİNİ İHLAL EDİYORMUŞ (2026-09-07, Faz 12 adım 0a)
+#### WHERE THE MOTOR SITS ENTERED THE MODEL: §5 WAS VIOLATING ITS OWN SPECIFICATION (2026-09-07, phase 12 step 0a)
 
-Yukarıdaki bütün tork sayıları, **aşağıdaki "Mekanik" bölümünün yasakladığı bir
-montajın** torkuymuş. `config/kol_tasarimi.yaml` her motoru nokta kütle olarak
-**kendi ekleminin merkezine** koyuyordu; §5 "Mekanik" ise şunu şart koşuyor:
+All the torque numbers above turned out to be the torque of a mounting that the
+"Mechanics" section below forbids. `config/arm_design.yaml` put every motor as
+a point mass at the centre of its own joint, while §5 "Mechanics" requires:
 
-> Motorlar mümkün olduğunca **tabana yakın**, **kayış redüksiyonla** sürülür
+> Motors as close to the base as possible, driven through belt reduction
 
-İki cümle aynı belgede duruyordu ve biri diğerini ölçüyordu. Model, inşa
-etmeye karar verdiğimizden **daha kötü** bir makineyi tarif ediyor ve farkın
-bedeli Faz 13'te motor parasıyla ödenecekti.
+Two sentences stood in the same document and one measured the other. The model
+described a worse machine than the one we decided to build, and the difference
+would have been paid for in phase 13 in motor money.
 
-Kaldıraç × ağırlık, ayar dosyasındaki kütlelerle (kol yatay uzanmışken):
+Lever times weight, with the masses of the settings file (arm stretched out
+horizontally):
 
-| Motor | J2'ye uzaklık | J2'ye katkısı |
+| Motor | Distance to J2 | Contribution to J2 |
 |---|---|---|
 | j3 (0.28 kg) | 0.153 m | 0.420 Nm |
 | j4 (0.10 kg) | 0.306 m | 0.300 Nm |
 | j5 (0.10 kg) | 0.306 m | 0.300 Nm |
 
-j5, j4 ile **aynı yerdedir** — j5'in eklem başlangıcı link_4'e göre sıfırdır.
-İlk hesap onu 0.376 m'ye koymuş ve katkısını 0.369 Nm sanmıştı; URDF
-okununca düzeltildi.
+j5 sits in the same place as j4, because the joint origin of j5 is zero relative
+to link_4. The first calculation had put it at 0.376 m and assumed a
+contribution of 0.369 Nm; it was corrected once the URDF was read.
 
-**ÖLÇÜLDÜ** (`app/tork_olcum.py --motor-yerlesimi`, 273 görev duruşu,
-en kötü duruş ızgarası 13, braket 0.08 kg, alet 0.09 kg):
+Measured (`app/measure_torque.py --motor-placement`, 273 task poses, worst pose
+grid 13, bracket 0.08 kg, tool 0.09 kg):
 
-| Motor yerleşimi | Görev zarfı en büyük | Erişilebilir en kötü | Marj (tavan 2.0 Nm) |
+| Motor placement | Task envelope maximum | Worst reachable | Margin (ceiling 2.0 Nm) |
 |---|---|---|---|
-| **kimlik — bugünkü model** | 1.8786 Nm | **2.2534 Nm** | **0.888 — TAVANIN ÜSTÜNDE** |
-| j3 → j2 | 1.5087 Nm | **1.8409 Nm** | **1.086** |
-| j3, j4 → j2 | 1.2571 Nm | **1.5525 Nm** | **1.288** |
-| j3, j4, j5 → j2 | 1.0056 Nm | **1.2641 Nm** | **1.582** |
+| identity, today's model | 1.8786 Nm | 2.2534 Nm | 0.888, above the ceiling |
+| j3 → j2 | 1.5087 Nm | 1.8409 Nm | 1.086 |
+| j3, j4 → j2 | 1.2571 Nm | 1.5525 Nm | 1.288 |
+| j3, j4, j5 → j2 | 1.0056 Nm | 1.2641 Nm | 1.582 |
 
-**Yalnız J3'ün motorunu omuza almak marjı tavanın altına indiriyor** (0.888 →
-1.086) ve bunun için satın alınacak hiçbir şey yok: motor zaten alınıyordu,
-yalnız başka yere cıvatalanıyor.
+Moving only the J3 motor to the shoulder brings the margin under the ceiling
+(0.888 → 1.086), and nothing has to be bought for it: the motor was being
+bought anyway, it is only bolted somewhere else.
 
-Sayılar iki bağımsız yoldan tutuyor: elle kaldıraç hesabı 1.833 / 1.533 /
-1.232 Nm diyor, PyBullet'in ters dinamiği 1.841 / 1.553 / 1.264 — fark
-0.03 Nm'nin altında. (Tam örtüşmemesi bekleniyor: yerleşim değişince
-*aranan en kötü duruşun kendisi* de kayıyor.)
+The numbers hold along two independent routes: the hand lever calculation says
+1.833 / 1.533 / 1.232 Nm, PyBullet's inverse dynamics says 1.841 / 1.553 /
+1.264, a difference under 0.03 Nm. (An exact match is not expected, because
+when the placement changes the worst pose being searched for shifts too.)
 
-**KÜTLE TAŞINIYOR, YOK EDİLMİYOR.** `tests/test_urdf.py` toplam kütlenin
-korunduğunu ve j3'ün motorunun link_3'ten çıkıp link_2'ye eklendiğini
-doğruluyor. Bu testin işi bir hesabı değil bir SINIRI korumak: yerleşim
-kolun neyi taşıdığını değil, nerede taşıdığını değiştirmeli. Toplam kayarsa
-tork "iyileşmiş" görünür ama sebebi mekanik değil muhasebe olur.
+The mass is moved, not destroyed. `tests/test_urdf.py` checks that the total
+mass is conserved and that the motor of j3 leaves link_3 and is added to
+link_2. The job of this test is to guard a boundary and not a calculation: the
+placement has to change where the arm carries something, not what it carries. If
+the total drifted, the torque would look improved, but the reason would be
+bookkeeping and not mechanics.
 
-**BEDELİ VAR ve peşinen yazılıyor.** J3'ü J2 çerçevesinden kayışla sürmek iki
-ekseni **eşler** (paralelkenar etkisi: J2 dönünce J3 de döner). Ya avara
-kasnakla mekanik olarak sıfırlanır ya da eklem eşlemesinde doğrusal bir
-terimle karşılanır. Terim doğrusal olduğu için **kapalı form IK bundan
-etkilenmez** (`kinematics/analitik.py`); karşılığı Faz 14'ün MCU eklem
-eşlemesine yazılır. J4/J5'i uzaktan sürmek dirsekten iki kayış geçirmek
-demektir ve tabloda ayrı satır olmasının sebebi budur — kolay olan J3'tür.
+It has a cost and the cost is written down in advance. Driving J3 by belt from
+the J2 frame couples the two axes (parallelogram effect: when J2 turns, J3
+turns too). Either it is cancelled mechanically with an idler pulley, or it is
+absorbed in the joint mapping with a linear term. Because the term is linear,
+the closed form IK is not affected (`kinematics/analytic.py`); its counterpart
+is written into the MCU joint mapping of phase 14. Driving J4/J5 remotely means
+running two belts past the elbow, which is why it has its own rows in the
+table: J3 is the easy one.
 
-**BUGÜN AYAR DEĞİŞTİRİLMEDİ.** `motor_yerlesimi` kimlikte bırakıldı ve
-mekanizma ölçüm değiştirmeden eklendi: kimlik yerleşimi eski URDF'i **birebir**
-üretiyor, yani §3'ün bütün sayıları karşılaştırılabilir kalıyor. Hangi
-yerleşimin seçileceği CAD'de paketlemeye bakar (Faz 12 adım 1) — bugün
-seçmek ölçümü değil varsayımı değiştirmek olurdu (2026-09-06 ile aynı gerekçe).
+No setting was changed today. `motor_placement` was left at identity and the
+mechanism was added without changing any measurement: the identity placement
+produces the old URDF exactly, so all numbers of §3 stay comparable. Which
+placement to choose depends on packaging in CAD (phase 12 step 1); choosing
+today would change the assumption and not the measurement (same reasoning as on
+2026-09-06).
 
-#### TAHRİK ARTIK TÜRETİLİYOR — VE §5'İN TORK TABLOSU BİR BEDELİ GİZLİYORMUŞ (2026-09-07, Faz 12 adım 0b)
+#### DRIVE IS NOW DERIVED, AND §5'S TORQUE TABLE WAS HIDING A COST (2026-09-07, phase 12 step 0b)
 
-`azami_kuvvet_nm` (2.5) ve `azami_hiz_rad_s` (6.0) iki **bağımsız elle yazılmış**
-sayıydı. Oysa ikisi de tek bir fiziksel seçimden gelir — motor ve redüksiyon —
-ve **zıt yönde** hareket ederler: aynı motordan daha çok tork almak, aynı
-oranda hız kaybetmektir. Ayrı sayılar olarak birbiriyle çelişen bir çift
-yazılabiliyordu ve hiçbir şey itiraz etmezdi.
+`max_force_nm` (2.5) and `max_velocity_rad_s` (6.0) were two independent
+hand-written numbers. Both come from a single physical choice, motor and
+reduction, and they move in opposite directions: getting more torque from the
+same motor means losing speed at the same ratio. As separate numbers, a
+mutually contradictory pair could be written and nothing would object.
 
-**Asıl mesele muhasebe değil, ölçümün kendisi.** §5'in tork süpürmesi
-(`app/tork_dinamik_olcum.py`) yalnız `kuvvet_pay_orani`'nı tarıyor, yani
-*"torku artırdım, aşma ne oldu"* diye soruyor. Gerçek bir makinede tork iki
-yoldan alınır:
+The main issue is not the bookkeeping but the measurement itself. The torque
+sweep of §5 (`app/measure_dynamic_torque.py`) varies only
+`force_margin_ratio`, that is it asks "I raised the torque, what happened to
+the overshoot". On a real machine torque is obtained in two ways:
 
-| Yol | Hıza etkisi | Bedeli |
+| Route | Effect on speed | Cost |
 |---|---|---|
-| Daha büyük motor | yok | para, kütle, akım, ısı |
-| Daha çok redüksiyon | **aynı oranda düşer** | sıfır para |
+| Bigger motor | none | money, mass, current, heat |
+| More reduction | falls in the same proportion | zero money |
 
-§5'in tablosu sessizce **birinciyi** varsayıyordu. İkincinin bedeli hiç
-ölçülmedi — üstelik o bedelin **bağlayıcı olabildiği ölçülmüştü**: hız
-2.0 rad/s iken (`hiz_pay_orani` 0.30 ile fiilen 0.6 rad/s) kol tarama
-pozlarına 15 s'lik zaman aşımı içinde yetişemiyordu.
+The table of §5 silently assumed the first. The cost of the second was never
+measured, even though it had been measured that this cost can bind: at a speed
+of 2.0 rad/s (0.6 rad/s effective with `speed_margin_ratio` 0.30) the arm could
+not reach the scan poses within the 15 s timeout.
 
-Tahrik artık motordan ve eklem başına redüksiyondan **türetiliyor**
-(`kinematics/urdf_uret._tahrik_limitleri`):
+The drive is now derived from the motor and the per-joint reduction
+(`kinematics/generate_urdf._drive_limits`):
 
 ```
-kuvvet(j) = yuvarla(motor_tork_nm * reduksiyon[j])
-hiz(j)    = min(yuvarla(2*pi * motor_azami_tur_s / reduksiyon[j]),
-                azami_hiz_siniri_rad_s)
+force(j) = round(motor_torque_nm * reduction[j])
+speed(j) = min(round(2*pi * motor_max_rev_s / reduction[j]),
+               max_speed_limit_rad_s)
 ```
 
-Aynı NEMA17 varsayımıyla (0.314 Nm, 10 tur/s) türetilen tablo:
+With the same NEMA17 assumption (0.314 Nm, 10 rev/s) the derived table is:
 
-| Oran | URDF effort | J2 tavanı (×0.80) | URDF velocity | Fiili hız (×0.30) |
+| Ratio | URDF effort | J2 ceiling (×0.80) | URDF velocity | Effective speed (×0.30) |
 |---|---|---|---|---|
-| **8:1 (bugün)** | 2.50 Nm | **2.00 Nm** | 6.00 rad/s | **1.80 rad/s** |
+| 8:1 (today) | 2.50 Nm | 2.00 Nm | 6.00 rad/s | 1.80 rad/s |
 | 10:1 | 3.10 | 2.48 | 6.00 | 1.80 |
 | 12:1 | 3.80 | 3.04 | 5.20 | 1.56 |
-| 16:1 | 5.00 | **4.00** | 3.90 | **1.17** |
-| 20:1 | 6.30 | **5.04** | 3.10 | **0.93** |
+| 16:1 | 5.00 | 4.00 | 3.90 | 1.17 |
+| 20:1 | 6.30 | 5.04 | 3.10 | 0.93 |
 | 24:1 | 7.50 | 6.00 | 2.60 | 0.78 |
 
-**Yeni motor almadan 5 Nm'ye çıkılabiliyor.** §3'ün süpürmesi 5.0 Nm tavanda
-aşmayı 0.063 mm ölçmüştü (bugünkü 2.0 Nm'de 2.935 mm). Bedeli hızdır ve
-**bilinen kırılma noktası 0.6 rad/s**; 20:1 bize 0.93 bırakıyor — 1.6 kat
-marj. Dar ama gerçek, ve **para harcanmadan ölçülebilir**. Adım 0c'nin işi
-tam olarak bu tablonun son iki sütununu birleştirmek: her oran için hem aşma
-hem tarama pozu zaman aşımı ölçülecek.
+Going up to 5 Nm is possible without a new motor. The sweep of §3 measured an
+overshoot of 0.063 mm at the 5.0 Nm ceiling (2.935 mm at today's 2.0 Nm). The
+cost is speed, and the known breaking point is 0.6 rad/s; 20:1 leaves us
+0.93, a margin of 1.6 times. It is narrow but real, and it can be measured
+without spending money. The job of step 0c is exactly to join the last two
+columns of this table: for every ratio both the overshoot and the scan pose
+timeout will be measured.
 
-**MEKANİK SINIR KAYDA GEÇİYOR:** tek kademe kayışla ~6:1'in üstü zorlaşıyor
-(GT2'de 20 → 120 diş zaten ⌀76 mm kasnak). 16:1 gibi oranlar **iki kademe**
-ister. Ucuz planet redüktör seçenek değil — boşluğu 0.5-1.5°, §13'ün
-türettiği sınır 0.076°.
+The mechanical limit is recorded: a single belt stage becomes difficult above
+about 6:1 (on GT2, 20 → 120 teeth is already a pulley of 76 mm diameter). A
+ratio like 16:1 needs two stages. A cheap planetary gearbox is not an option:
+its backlash is 0.5-1.5° against the limit of 0.076° derived in §13.
 
-**HIZ SINIRI ÖLÇÜLMEMİŞ BİR MARJDIR ve öyle işaretlendi.** Motordan türetilen
-tavan 8:1'de 7.9 rad/s, ayarda yazan 6.0 — onun %76'sı. Aradaki farkın neyi
-koruduğu hiç ölçülmedi. Kaldırılmadı; gerekçe §14'ün (2026-09-06)
-`kuvvet_pay_orani` kararıyla aynı: ölçülmemiş bir güvenlik marjını ölçmeden
-harcamak, simülasyonda kazanıp gerçekte kaybetmektir. Adım 0c onu
-fiyatlandıracak. (10:1'in üstünde sınır zaten devre dışı kalıyor — orada
-bağlayıcı olan motorun kendisi.)
+The speed limit is an unmeasured margin and is marked as such. The ceiling
+derived from the motor is 7.9 rad/s at 8:1, and the settings say 6.0, which is
+76% of it. What the gap protects was never measured. It was not removed, for the
+same reason as the `force_margin_ratio` decision of §14 (2026-09-06): spending
+an unmeasured safety margin without measuring it means winning in simulation
+and losing in reality. Step 0c will put a price on it. (Above 10:1 the limit is
+already inactive, because then the motor itself is what binds.)
 
-**BUGÜN URDF DEĞİŞMEDİ.** Türetme bugünkü dosyayı **birebir** üretiyor
-(0.314 × 8 = 2.512 → yuvarlanmış 2.5 Nm; 2π×10/8 = 7.9 → 6.0'a kırpılmış) ve
-§3'ün 20 turluk ölçümü birebir aynı kaldı. Oran seçmek Faz 13'ün işi.
+Today the URDF did not change. The derivation reproduces today's file exactly
+(0.314 × 8 = 2.512, rounded to 2.5 Nm; 2π×10/8 = 7.9, clipped to 6.0) and the
+20 round measurement of §3 stayed identical. Choosing the ratio is the job of
+phase 13.
 
-#### ORAN SÜPÜRMESİ — MOTORU SATIN ALAN TABLO (2026-09-07, Faz 12 adım 0c)
+#### RATIO SWEEP: THE TABLE THAT BUYS THE MOTOR (2026-09-07, phase 12 step 0c)
 
-§5'in 2026-09-06 tork tablosu `kuvvet_pay_orani` ile koşulmuştu, yani torku
-hızdan bağımsız gibi fiyatlıyordu. Bu süpürme **redüksiyonu** tarıyor: aynı
-motor, tork ve hız birlikte değişiyor. Araç `--oran` ile koşuldu; oran URDF'in
-kendi üreticisinden geçiyor (`kinematics/urdf_uret._tahrik_limitleri`), yani
-ikinci bir tahrik modeli yok.
+The torque table of §5 from 2026-09-06 was run with `force_margin_ratio`, so it
+priced torque as if it were independent of speed. This sweep varies the
+reduction: the same motor, torque and speed changing together. The tool was
+run with `--ratio`; the ratio goes through the URDF's own generator
+(`kinematics/generate_urdf._drive_limits`), so there is no second drive model.
 
-**20 tur / 60 iniş, `kuvvet_pay_orani` 0.80 sabit, her oran için ayrı sahne:**
+20 rounds / 60 descents, `force_margin_ratio` fixed at 0.80, a separate scene for each ratio:
 
-| Oran | J2 tavanı | URDF hızı | Fiili hız (×0.30) | J2 doyum | Aşma ort. | **Aşma en derin** | Oturmuş en derin | **Tur süresi** | Tarama hatası |
+| Ratio | J2 ceiling | URDF speed | Effective speed (×0.30) | J2 saturation | Overshoot mean | Overshoot deepest | Settled deepest | Round time | Scan error |
 |---|---|---|---|---|---|---|---|---|---|
-| **8:1 (bugün)** | 2.00 Nm | 6.0 rad/s | 1.80 | %21.95 | 0.810 mm | **2.935 mm** | −0.668 mm | **22.25 s** | 0 |
-| 10:1 | 2.48 | 6.0 | 1.80 | %12.38 | 0.367 | 1.415 | −0.346 | 22.16 s | 0 |
-| 12:1 | 3.04 | 5.2 | 1.56 | %5.15 | 0.130 | **0.505 mm** | −0.0002 | **22.89 s** | 0 |
-| 16:1 | 4.00 | 3.9 | 1.17 | %0.91 | 0.003 | **0.122 mm** | −0.0002 | **24.75 s** | 0 |
-| 20:1 | 5.04 | 3.1 | 0.93 | %0.10 | 0.000 | 0.0002 | −0.0002 | 26.70 s | 0 |
-| 24:1 | 6.00 | 2.6 | 0.78 | %0.00 | 0.000 | 0.0002 | −0.0002 | 28.53 s | 0 |
+| 8:1 (today) | 2.00 Nm | 6.0 rad/s | 1.80 | 21.95% | 0.810 mm | 2.935 mm | −0.668 mm | 22.25 s | 0 |
+| 10:1 | 2.48 | 6.0 | 1.80 | 12.38% | 0.367 | 1.415 | −0.346 | 22.16 s | 0 |
+| 12:1 | 3.04 | 5.2 | 1.56 | 5.15% | 0.130 | 0.505 mm | −0.0002 | 22.89 s | 0 |
+| 16:1 | 4.00 | 3.9 | 1.17 | 0.91% | 0.003 | 0.122 mm | −0.0002 | 24.75 s | 0 |
+| 20:1 | 5.04 | 3.1 | 0.93 | 0.10% | 0.000 | 0.0002 | −0.0002 | 26.70 s | 0 |
+| 24:1 | 6.00 | 2.6 | 0.78 | 0.00% | 0.000 | 0.0002 | −0.0002 | 28.53 s | 0 |
 
-**BİRİNCİ SONUÇ: KORKULAN HIZ BEDELİ BİR BAŞARISIZLIK OLARAK GELMEDİ.**
-24:1'e kadar hiçbir oranda tarama hatası yok, hiçbir tur yarıda kalmadı.
-Bilinen kırılma noktası 0.6 rad/s idi (fiili hız); 24:1 bize **0.78** bırakıyor —
-sınıra en yakın satır bu ve o bile geçiyor. Yani "redüksiyonla tork almak
-hızdan olmak demektir" doğru, ama **bu görevde hız bağlayıcı değil.**
+First result: the feared speed cost did not arrive as a failure. Up to 24:1
+there is no scan error at any ratio and no round was cut short. The known
+breaking point was 0.6 rad/s (effective speed); 24:1 leaves us 0.78, the row
+closest to the limit, and even that one passes. So "getting torque through
+reduction means losing speed" is true, but in this task speed is not the
+binding constraint.
 
-**İKİNCİ SONUÇ: BEDEL ÇEVRİM SÜRESİ OLARAK GÖRÜNÜYOR.** 22.25 → 28.53 s
-(+%28) en uçta. Ölçümün kendi iç sağlaması var: 8:1 ve 10:1'de hız sınırı
-(6.0 rad/s) bağlayıcı olduğu için URDF hızı **aynı**, ve tur süresi de aynı
-çıkıyor (22.25 / 22.16 s, %0.4 fark). Yani bu sütun gerçekten hızı ölçüyor,
-torku değil.
+Second result: the cost shows up as cycle time. It goes from 22.25 to 28.53 s
+(+28%) at the far end. The measurement has an internal check of its own: at 8:1
+and 10:1 the speed limit (6.0 rad/s) is what binds, so the URDF speed is the
+same, and the round time comes out the same too (22.25 / 22.16 s, a 0.4%
+difference). So this column really measures speed and not torque.
 
-Sürenin çoğu zaten motorun değil **kartezyen izleme sınırının** işi (iniş
-0.021 m/s, §3); artış serbest hareketlerden geliyor — tarama pozlarına gidiş
-ve başlangıca dönüş.
+Most of the time is anyway the job of the Cartesian tracking limit and not of
+the motor (descent 0.021 m/s, §3); the increase comes from the free motions,
+going to the scan poses and returning to start.
 
-**ÜÇÜNCÜ SONUÇ: SEÇENEKLER ARTIK FİYATLI.**
+Third result: the options are now priced.
 
-| Oran | Aşma | Bastırma bütçesine göre (2.0 mm) | Çevrim bedeli |
+| Ratio | Overshoot | Against the damping budget (2.0 mm) | Cycle cost |
 |---|---|---|---|
-| 8:1 (bugün) | 2.935 mm | **%147 — BÜTÇEYİ AŞIYOR** | — |
-| 12:1 | 0.505 mm | %25 | **+%2.9** |
-| 16:1 | 0.122 mm | %6 | +%11 |
-| 20:1 | ~0 | ~%0 | +%20 |
+| 8:1 (today) | 2.935 mm | 147%, exceeds the budget | none |
+| 12:1 | 0.505 mm | 25% | +2.9% |
+| 16:1 | 0.122 mm | 6% | +11% |
+| 20:1 | about 0 | about 0% | +20% |
 
-**12:1 neredeyse bedava** ve bastırmayı bütçenin içine sokuyor. 16:1 dört kat
-daha marj veriyor ve bedeli hâlâ %11. **Hiçbiri yeni motor gerektirmiyor.**
+12:1 is almost free and brings the damping inside the budget. 16:1 gives four
+times more margin and costs 11%. None of them needs a new motor.
 
-**KARAR VERİLMEDİ, AYAR DEĞİŞTİRİLMEDİ.** Oran seçimi Faz 13'ün işi ve
-bugün seçmek ölçümü değil varsayımı değiştirmek olurdu. Ayrıca bu tablo
-oranın **tek** boyutunu ölçüyor; seçimi etkileyen ve burada ölçülmeyen
-üç şey daha var:
+No decision was made and no setting was changed. Choosing the ratio is the job
+of phase 13, and choosing today would change the assumption and not the
+measurement. Also, this table measures a single dimension of the ratio; three
+more things affect the choice and are not measured here:
 
-1. **Çıkış çözünürlüğü.** Tam adım açısı çıkışta 1.8°/oran. 8:1'de 0.225°,
-   yani 0.376 m kaldıraçta **1.48 mm** — 3.0 mm'lik bütçenin yarısı. 16:1'de
-   0.74 mm. Bu, torktan bağımsız ikinci bir oran gerekçesidir ve ölçülmedi.
-2. **Motor akımı ve ısı.** 2.25 Nm'yi 8:1 ile tutmak motordan 0.281 Nm ister,
-   NEMA17 tutma torkunun %60-70'i — sürekli. 16:1'de %30. §13'ün ısıl
-   deformasyon riski doğrudan buradan besleniyor; ölçümü Faz 12 adım 1'de.
-3. **Yansıyan atalet.** Yük ataleti motora 1/oran² ile yansır; yüksek oran
-   dinamik denetimi kolaylaştırır.
+1. Output resolution. A full motor step is 1.8° divided by the ratio at the
+   output. At 8:1 that is 0.225°, which on a 0.376 m lever is 1.48 mm, half of
+   the 3.0 mm budget. At 16:1 it is 0.74 mm. This is a second reason for a
+   higher ratio that is independent of torque, and it was not measured.
+2. Motor current and heat. Holding 2.25 Nm at 8:1 asks 0.281 Nm of the motor,
+   60-70% of the NEMA17 holding torque, continuously. At 16:1 it is 30%. The
+   thermal deformation risk of §13 feeds directly from here; it will be
+   measured in phase 12 step 1.
+3. Reflected inertia. The load inertia reaches the motor divided by the ratio
+   squared; a high ratio makes dynamic control easier.
 
-**MEKANİK SINIR:** tek kademe kayışla ~6:1'in üstü zorlaşıyor (GT2'de
-20 → 120 diş zaten ⌀76 mm kasnak). 12:1 ve üstü **iki kademe** ister.
-Ucuz planet redüktör seçenek değil — boşluğu 0.5-1.5°, §13'ün türettiği
-sınır 0.076°. Paketlemenin bedeli Faz 12 adım 1'in CAD'inde çıkacak ve
-oran seçimi ancak o zaman kesinleşir.
+Mechanical limit: a single belt stage becomes difficult above about 6:1 (on
+GT2, 20 → 120 teeth is already a pulley of 76 mm diameter). 12:1 and above need
+two stages. A cheap planetary gearbox is not an option: its backlash is
+0.5-1.5° against the limit of 0.076° derived in §13. The cost of packaging will
+come out in the CAD of phase 12 step 1, and only then does the ratio choice
+become final.
 
-**8:1 SATIRI KONTROL KOŞUSUDUR** ve §5'in 2026-09-06 tablosunu birebir
-üretiyor (doyum %21.9, aşma 2.935 mm, oturmuş −0.668 mm). Yani araca eklenen
-oran ekseni eski ölçümü bozmamış.
+The 8:1 row is the check run and reproduces the 2026-09-06 table of §5 exactly
+(saturation 21.9%, overshoot 2.935 mm, settled −0.668 mm). So the ratio axis
+added to the tool did not disturb the old measurement.
 
-#### ARACIN VARSAYILAN IZGARASI §5'İN SAYISINI ÜRETMİYORMUŞ (2026-09-07)
+#### THE TOOL'S DEFAULT GRID WAS NOT PRODUCING §5'S NUMBER (2026-09-07)
 
-Yukarıdaki ölçümler koşulurken taban 2.2432 Nm çıktı, oysa §5 **2.252** yazıyor.
-Kontrol koşusu yapıldı (§12 kuralı): `HEAD`'in kodu ve `HEAD`'in ayarıyla da
-2.2432 çıkıyor — yani sapma Faz 12'nin değişikliğinden değil.
+While the measurements above were being run, the baseline came out as 2.2432
+Nm, but §5 says 2.252. A check run was made (the rule of §12): with the code
+and the settings of `HEAD` it also gives 2.2432, so the deviation does not
+come from the change of phase 12.
 
-Sebep: en kötü duruş bir **ızgara taramasıyla** aranıyor ve seyrek ızgara en
-kötü duruşu ıskalayıp torku olduğundan KÜÇÜK raporluyor.
+The reason: the worst pose is searched for with a grid sweep, and a sparse
+grid misses the worst pose and reports a torque smaller than it is.
 
-| `--en-kotu-izgara` | Erişilebilir en kötü | Marj |
+| `--worst-grid` | Worst reachable | Margin |
 |---|---|---|
-| 9 (eski varsayılan) | 2.2432 Nm | 0.892 |
-| **13 (yeni varsayılan)** | **2.2534 Nm** | **0.888** |
+| 9 (old default) | 2.2432 Nm | 0.892 |
+| 13 (new default) | 2.2534 Nm | 0.888 |
 | 17 | 2.2512 Nm | 0.888 |
 | 21 | 2.2522 Nm | 0.888 |
 
-13'ten sonra sayı 0.002 Nm'lik bir bantta duruyor. Varsayılan 13'e çekildi.
-Bu bir kalite iyileştirmesi değil: **aracı, belgenin ondan üretildiğini
-söylediği sayıyla yeniden buluşturuyor.** Eski varsayılanla koşan biri 2.2432
-görür, §5'e bakar ve "bir şey kaymış" derdi — oysa kayan yalnızca aramanın
-çözünürlüğüydü. Bu, §5'in daha önce iki kez kaydettiği hata sınıfının üçüncü
-örneğidir: *ölçen aracın kendisi ölçümün parçasıdır.*
+After 13 the number stays inside a band of 0.002 Nm. The default was raised to
+13. This is not a quality improvement: it brings the tool back to the number
+that the document says was produced by it. Someone running with the old default
+would see 2.2432, look at §5 and say "something drifted", while the only thing
+that had drifted was the resolution of the search. This is the third example of
+the class of error that §5 had already recorded twice: the measuring tool is
+itself part of the measurement.
 
-#### §5'in "tam yatay" duruşu ERİŞİLEMEZ ÇIKTI
+#### THE "FULLY HORIZONTAL" POSE OF §5 TURNED OUT TO BE UNREACHABLE
 
-Eski satır kuramsal en kötüyü "kol tam yatay uzanmışken 1.996 Nm" diye
-veriyordu. Tam yatay, `q3 = 0` demektir ve **j3'ün limiti 0.5516 rad'da
-başlar** — kol o duruşu alamaz. O duruşta ölçülen tork 2.022 Nm (yani eski
-sayı doğruydu), ama kolun gidebileceği en kötü duruş ayrı bir sorudur ve
-aranarak bulunur: braketsiz **1.959 Nm**, braketli **2.252 Nm**.
+The old row gave the theoretical worst case as 1.996 Nm with the arm fully
+stretched out horizontally. Fully horizontal means `q3 = 0`, and the limit of
+j3 starts at 0.5516 rad, so the arm cannot take that pose. The torque measured
+in that pose is 2.022 Nm (so the old number was right), but the worst pose the
+arm can go to is a separate question and is found by searching: 1.959 Nm
+without the bracket, 2.252 Nm with it.
 
-Araç j1'i taramaz ve bu bir varsayım değildir: yerçekimi z eksenindedir, J2
-ekseni j1 ile birlikte döner, yani tork j1'den bağımsızdır. Ölçülerek
-doğrulanıyor — üç farklı j1'de fark **tam olarak 0.000 Nm**.
+The tool does not sweep j1 and this is not an assumption: gravity is along the
+z axis and the J2 axis turns together with j1, so the torque does not depend on
+j1. It is verified by measurement: at three different j1 values the difference
+is exactly 0.000 Nm.
 
-**Şartnamedeki tek "hedef" satırı yok ve bu bilinçli.** Müşteri şartnamesi
-yazılmadan hedef koymak, ölçülen sayıyı hedef ilan etmek olurdu — o da
-tanımı gereği her zaman tutar. Bağlayıcı hedefler ilk gerçek işte belirlenir;
-bu tablo o pazarlığın **başlangıç noktasıdır**.
+The specification has no single target row, and this is deliberate. Setting a
+target before a customer specification is written would amount to declaring
+the measured number the target, which by definition always holds. The binding
+targets are set in the first real job; this table is the starting point of
+that bargaining.
 
-**Üç sayı bağlayıcı kısıt olarak zaten kullanılıyor:**
+Three numbers are already used as binding constraints:
 
-1. **Erişim bir çıktıdır, girdi değil.** Parça küçülünce erişim de küçüldü
-   (0.614 → 0.376 m). Yeni bir parça için kol yeniden boyutlandırılır;
-   `app/tasarim_turet.py --parca` tam bunun için var.
-2. **Yük marjı 1.00x'tir ve bu dar.** Kol kendi aletinden başka hiçbir şey
-   taşıyamaz. 6 eksenli bileğe geçilirse J2 torku 2.25 Nm'ye çıkar ve marj
-   negatife düşer — o gün yerçekimi dengeleyici (aşağıda, "Mekanik")
-   pazarlık konusu olmaktan çıkar.
+1. Reach is an output, not an input. When the part got smaller the reach got
+   smaller too (0.614 → 0.376 m). For a new part the arm is sized again;
+   `app/derive_design.py --part` exists for exactly this.
+2. The payload margin is 1.00x and this is narrow. The arm cannot carry
+   anything but its own tool. If we move to a 6 axis wrist the J2 torque rises
+   to 2.25 Nm and the margin falls below one; on that day the gravity balancer
+   (below, "Mechanics") stops being a matter of bargaining.
 
-   **O marjın bedeli 2026-09-06'da ÖLÇÜLDÜ ve kâğıt üstünde kalmadı.** J2,
-   iniş süresinin %56'sında tork sınırında; kol kendi ağırlığını tutmaya
-   torkunun neredeyse tamamını harcadığı için inişi frenleyemiyor ve uç
-   plakaya **2.5 mm bastırıyor** — 3.0 mm'lik bütçenin %83'ü. Tork
-   bağlayıcı olmaktan **3.5 Nm**'de çıkıyor (aşma 0.897 mm'de doyuyor,
-   fazlası bir şey kazandırmıyor). Yani şartnamenin dar marjı yalnız
-   "yük taşıyamaz" demek değil, **konum doğruluğunu doğrudan yiyor.**
-   Faz 12/13'te motor ve redüksiyon seçilirken bağlayıcı sayı budur.
+   The cost of that margin was measured on 2026-09-06 and did not stay on
+   paper. J2 is at its torque limit for 56% of the descent time; because the
+   arm spends almost all of its torque holding its own weight, it cannot brake
+   the descent and presses 2.5 mm into the plate, 83% of the 3.0 mm budget.
+   Torque stops binding at 3.5 Nm (the overshoot saturates at 0.897 mm, more
+   brings nothing). So the narrow margin of the specification does not only
+   mean "cannot carry a load", it eats position accuracy directly. When motor
+   and reduction are chosen in phases 12/13, this is the binding number.
 
-   Bugün `kuvvet_pay_orani` 0.80'den 1.00'e çıkarılarak 2.493 → 1.283 mm
-   kazanılabilirdi ve BİLİNÇLİ OLARAK YAPILMADI: o oran motorun anma
-   torkunda sürülmemesi için var (step motor anma torkuna yakın adım
-   kaçırır) ve neyi koruduğu hiç ölçülmedi. Ölçülmemiş bir güvenlik marjını
-   1.2 mm için harcamak, simülasyonda kazanıp gerçek kolda kaybetmektir.
-3. **Çevrim süresini tahrik değil KONTROL sınırlıyor.** Doğrusal izleme dizi
-   0.05-0.06 m/s ve sebebi tork değil, eklemler arası koordinasyon (§3).
-   Aynı şey bastırmanın torktan gelmeyen kalanı için de geçerli: J2'ye
-   sonsuz tork verilse bile **0.897 mm** duruyor ve bu, PyBullet'in
-   POSITION_CONTROL'ünün basamak yanıtından geliyor — kolun fiziğinden
-   değil. Bilinçli olarak KOVALANMADI: gerçek kolda o döngü MCU'da olacak
-   ve dinamiği bambaşka olacak; bugün kovalamak sonra atılacak bir katman
-   yazmak olurdu.
-   Gerçek kolda servo döngüsü MCU'da olacak ve eklemler tek bir
-   enterpolatörle sürülebilecek; iyileşme oradan gelir, daha güçlü motordan
-   değil.
+   Today `force_margin_ratio` could have been raised from 0.80 to 1.00 to gain
+   2.493 → 1.283 mm, and this was deliberately not done: that ratio exists so
+   that the motor is not driven at its rated torque (a stepper motor close to
+   rated torque skips steps), and what it protects was never measured.
+   Spending an unmeasured safety margin for 1.2 mm means winning in simulation
+   and losing on the real arm.
+3. The drive does not limit cycle time, control does. The linear tracking
+   limit is 0.05-0.06 m/s and the reason is not torque but the coordination
+   between joints (§3). The same holds for the part of the damping that does
+   not come from torque: even if J2 were given infinite torque, 0.897 mm
+   remains, and this comes from the step response of PyBullet's
+   POSITION_CONTROL, not from the physics of the arm. It was deliberately not
+   chased: on the real arm that loop will be in the MCU and its dynamics will
+   be entirely different, so chasing it today would mean writing a layer to be
+   thrown away later. On the real arm the servo loop will be in the MCU and the
+   joints can be driven with a single interpolator; the improvement comes from
+   there, not from a stronger motor.
 
-### Mekanik
+### Mechanics
 
-- Hazır açık kaynak model, **PETG veya ABS** ile basılır (PLA değil — motor ısısı bozar)
-- Yük akışındaki her eleman **metal**: miller, rulmanlar, kayışlar
-- Plastik yalnızca bağlantı braketi
-- Motorlar mümkün olduğunca tabana yakın, **kayış redüksiyonla** sürülür
-- J2 ekseninde **yerçekimi dengeleyici** (karşı ağırlık veya gaz yayı)
+- A ready made open source model, printed in PETG or ABS (not PLA, because motor heat deforms it)
+- Every element in the load path is metal: shafts, bearings, belts
+- Plastic is only the connecting bracket
+- Motors as close to the base as possible, driven through belt reduction
+- A gravity balancer on the J2 axis (counterweight or gas spring)
 
-Basılmış redüktörlere (sikloidal, harmonik) girilmez — plastikte boşluk yapar, aşınır, ayları yer.
+Printed reducers (cycloidal, harmonic) are not attempted: in plastic they develop backlash and wear out their teeth.
 
-### Elektronik şartnamesi
+### Electronics specification
 
-Parça seçimi Faz 13'te yapılır. Bağlayıcı kısıtlar:
+Parts are chosen in phase 13. The binding constraints:
 
-- Her eklemin **çıkışında** mutlak konum geri beslemesi
-- Ana bilgisayar ↔ kontrol kartı arasında en az **100 Hz** durum yayını
-- **Donanımsal acil stop**: motor gücünü yazılımdan bağımsız keser
-- Motor ve lojik güç hatları ayrı, tek noktada ortak toprak
-- Hareketli kablolar konnektörlü ve servislenebilir
-- Uzun mesafede I2C kullanılmaz (CAN veya RS485)
+- Absolute position feedback at the output of every joint
+- A state broadcast of at least 100 Hz between the host computer and the control board
+- Hardware emergency stop: it cuts motor power independently of software
+- Motor and logic power lines are separate, with a common ground at a single point
+- Moving cables have connectors and can be serviced
+- I2C is not used over long distances (CAN or RS485)
 
-**Teslim edilecek:** çalışan kart, pinout, protokol belgesi.
+To be delivered: a working board, the pinout, a protocol document.
 
-### Kontrol bölüşümü
+### Control split
 
-| Katman | Dil | İş | Zaman rejimi |
+| Layer | Language | Job | Timing regime |
 |---|---|---|---|
-| MCU | C | Adım üretimi, eklem interpolasyonu, enkoder, limit, güvenlik | Sert gerçek zaman |
-| Bilgisayar | Python | Kinematik, görüntü işleme, uygulama, arayüz | Yumuşak gerçek zaman |
+| MCU | C | Step generation, joint interpolation, encoder, limits, safety | Hard real time |
+| Computer | Python | Kinematics, image processing, application, interface | Soft real time |
 
-**Hareket sırasında bilgisayar döngünün içinde değildir.** Bilgisayar hedefi gönderir, MCU hareketi kendi deterministik döngüsünde yürütür, bittiğinde haber verir. Endüstriyel robotlar da böyle çalışır.
+During a motion the computer is not inside the loop. The computer sends the target, the MCU executes the motion in its own deterministic loop, and reports when it is done. Industrial robots work the same way.
 
-MCU'da adım üretimi **timer + DMA** ile yapılır, yazılım döngüsüyle değil — jitter doğrudan hassasiyete yansır.
+On the MCU, step generation is done with a timer + DMA and not with a software loop, because jitter shows up directly in precision.
 
 ---
 
-## 6. Araçlar
+## 6. Tools
 
-### Şimdi kurulacaklar
+### To be installed now
 
-| Alan | Araç | Kurulum |
+| Area | Tool | Installation |
 |---|---|---|
-| Simülasyon | PyBullet | `pip install pybullet` |
-| Sayısal işlem | NumPy | `pip install numpy` |
-| Görüntü işleme | OpenCV | `pip install opencv-python` |
-| Kod yazma | VS Code + Python eklentisi | — |
-| Sürüm kontrolü | Git + GitHub | — |
-| İş takibi | GitHub Issues + Projects | — |
+| Simulation | PyBullet | `pip install pybullet` |
+| Numerics | NumPy | `pip install numpy` |
+| Image processing | OpenCV | `pip install opencv-python` |
+| Writing code | VS Code + Python extension | n/a |
+| Version control | Git + GitHub | n/a |
+| Task tracking | GitHub Issues + Projects | n/a |
 
-### Fazlar ilerledikçe eklenecekler
+### To be added as the phases advance
 
-| Alan | Araç | Ne zaman |
+| Area | Tool | When |
 |---|---|---|
-| CAD | Fusion | Faz 12 |
-| Dilimleme | OrcaSlicer / PrusaSlicer | Faz 12 |
-| Mesh sadeleştirme | Blender / MeshLab | Faz 8 (URDF) |
-| Firmware | C, STM32CubeIDE veya PlatformIO | Faz 14 |
-| Sinyal hata ayıklama | Mantık analizörü | Faz 13 (atlamayın) |
-| Otomatik test | GitHub Actions | ☑ kuruldu (Faz 4) |
-| Arayüz | cv2 penceresi — `app/panel.py` (§14). **Faz 17'de sunum katmanı değişecek**: öğretme metin girişi ister, `cv2.waitKey` onu veremez. Ekran verisi `yetenek/ozet.py`'de sunumdan ayrı olduğu için değişen yalnız sunum olur | ☑ Faz 11 · ☐ Faz 17 |
+| CAD | Fusion | Phase 12 |
+| Slicing | OrcaSlicer / PrusaSlicer | Phase 12 |
+| Mesh simplification | Blender / MeshLab | Phase 8 (URDF) |
+| Firmware | C, STM32CubeIDE or PlatformIO | Phase 14 |
+| Signal debugging | Logic analyzer | Phase 13 (do not skip) |
+| Automated tests | GitHub Actions | ☑ set up (phase 4) |
+| Interface | cv2 window, `app/panel.py` (§14). The presentation layer will change in phase 17: teaching needs text input and `cv2.waitKey` cannot provide it. Because the screen data is kept apart from the presentation in `skills/summary.py`, only the presentation changes | ☑ Phase 11 · ☐ Phase 17 |
 
-### Değerlendirilecekler (şimdi değil)
+### To be evaluated (not now)
 
-| Araç | Ne zaman anlamlı |
+| Tool | When it makes sense |
 |---|---|
-| MuJoCo | Temas fiziği gerçekçiliği gerekince |
-| ROS 2 Jazzy + Gazebo | Sensör simülasyonu ve kayıt/replay gerekince |
-| Docker | CI ve **müşteriye teslim** aşamasında |
-| NVIDIA Isaac Sim | Sentetik görüntü verisi gerekirse |
+| MuJoCo | When realism of contact physics is needed |
+| ROS 2 Jazzy + Gazebo | When sensor simulation and record/replay are needed |
+| Docker | At CI and at delivery to the customer |
+| NVIDIA Isaac Sim | If synthetic image data is needed |
 
-### Ortam
+### Environment
 
-- `venv` + sabitlenmiş `requirements.txt`
-- Geliştirme ortamı ve CI aynı Python sürümünde
-- **En az bir makine Ubuntu 24.04** — ilerde robot bilgisayarı o olacak
+- `venv` + a pinned `requirements.txt`
+- The development environment and CI use the same Python version
+- At least one machine runs Ubuntu 24.04, because the robot computer will be that later
 
-Kurulum:
+Setup:
 
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-.venv/bin/pytest            # testler, pencere açmaz
+.venv/bin/pytest            # tests, does not open a window
 .venv/bin/python app/demo.py
 ```
 
-**macOS notu:** PyPI'da macOS için hazır PyBullet paketi yoktur, kaynaktan
-derlenir (~5 dk). PyBullet'in içindeki eski zlib, güncel macOS SDK'sıyla
-çakışır (`fdopen` makrosu `stdio.h`'i bozar); derleme şu şekilde yapılır:
+macOS note: PyPI has no ready made PyBullet package for macOS, so it is built
+from source (about 5 minutes). The old zlib inside PyBullet clashes with the
+current macOS SDK (the `fdopen` macro breaks `stdio.h`); the build is done like
+this:
 
 ```bash
 CFLAGS="-Dfdopen=fdopen" CXXFLAGS="-Dfdopen=fdopen" .venv/bin/pip install -r requirements.txt
 ```
 
-Python 3.14 ile PyBullet 3.2.7 derlenmiyor; **Python 3.9–3.12** kullanın.
+PyBullet 3.2.7 does not build with Python 3.14; use Python 3.9–3.12.
 
-Docker'a şimdilik girilmez: simülatör pencere açıyor, konteynerden GUI çıkarmak X11/GPU derdi demek. Sıfırdan başlayan proje iki haftasını robota değil Docker'a harcar.
+Docker is not entered for now: the simulator opens a window, and getting a GUI out of a container means X11/GPU trouble. A project starting from zero spends its first two weeks on Docker and not on the robot.
 
 ---
 
-## 7. Depo yapısı
+## 7. Repository structure
 
 ```
-robot-kol/
-  docs/          şartname, protokol, arayüz belgeleri, bu dosya
-  urdf/          robot tarifi ve STL dosyaları
-  sim/           simülasyon sürücüsü
-  driver/        sürücü arayüzleri (RobotDriver, Camera) ve gerçek donanım sürücüsü
-  common/        ayar okuma, log, sürücü fabrikası
-  kinematics/    FK, IK, kalibrasyon
-  vision/        görüntü işleme
-  yetenek/       yetenek katmanı (tara, git, dokun, hedef seçimi)
-  app/           uygulama mantığı, operatör paneli, ölçüm ve kalibrasyon araçları
-  config/senaryo/  senaryo tarifleri (kod değil, yeteneklerin dizilimi)
+robot-arm/
+  docs/          specification, protocol, interface documents, this file
+  urdf/          robot description and STL files
+  sim/           simulation driver
+  driver/        driver interfaces (RobotDriver, Camera) and the real hardware driver
+  common/        settings reading, logging, driver factory
+  kinematics/    FK, IK, calibration
+  vision/        image processing
+  skills/        skill layer (scan, go, touch, target selection)
+  app/           application logic, operator panel, measurement and calibration tools
+  config/scenarios/  scenario recipes (not code, an ordering of skills)
   config/        robot.yaml, cell.yaml, parts/, calib/
-  firmware/      STM32 kodu (Faz 14'te açılacak, bugün yok)
-  tests/         otomatik testler
+  firmware/      STM32 code (to be opened in phase 14, absent today)
+  tests/         automated tests
   requirements.txt
 ```
 
-`sim/` ve `driver/` **aynı arayüzü** uygular. Projenin geri kalanı hangisinin bağlı olduğunu bilmez.
+`sim/` and `driver/` implement the same interface. The rest of the project does not know which one is connected.
 
-Somut uygulama yalnızca `common/fabrika.py` içinde seçilir; hangi sürücünün
-kurulacağını `config/cell.yaml` içindeki `surucu.tip` söyler. Üst katmanlar
-`sim.pybullet_driver` gibi bir adı hiçbir yerde import etmez.
+The concrete implementation is chosen only in `common/factory.py`; `driver.kind`
+in `config/cell.yaml` says which driver will be built. The upper layers never
+import a name like `sim.pybullet_driver` anywhere.
 
 ---
 
-## 8. Simülasyon planı
+## 8. Simulation plan
 
-| # | Adım | Kabul testi | Durum |
+| # | Step | Acceptance test | Status |
 |---|---|---|---|
-| 1 | URDF yüklenir | Her eklem doğru eksende, limitler mantıklı | ☑ (**kendi kolumuz**; `config/kol_tasarimi.yaml`'dan üretiliyor, `tests/test_urdf.py` sürüklenmediğini doğrular) |
-| 2 | FK/IK doğrulaması | 1000 rastgele pozda geri hesaplama hatası kabul edilebilir | ☑ (kapalı formla yeniden ölçüldü 2026-09-05: konum en kötü **7e-5 mm**, **çözümsüz %0** her iki tohumlamada — §3) |
-| 3 | Kinematik simülasyon sürücüsü | Uygulama kodu uçtan uca çalışıyor | ☑ |
-| 4 | Fizik ve çalışma alanı | Hücre yerleşimi kararı verildi, çarpışma çalışıyor | ☑ (**Faz 10**, 2026-09-06: yerleşim kısıtı testle bağlandı, taşınabilir çarpışma modeli PyBullet'e karşı doğrulandı — 500 duruşta yanlış-temiz 0 — ve koruma `yetenek/` katmanına kondu; 100 tur / 300 iniş, 1000 harekette 0 ret) |
-| 5 | Sanal kamera | Görüntü işleme donanım gelmeden geliştirilebiliyor | ☑ (sabit + uçta) |
-| 5b | Model eşleştirme ve hedef listesi | Kimlik %100, hedef hatası 0 | ☑ |
-| 6 | Uçtan uca senaryo | 100 ardışık denemede takılma yok | ☑ (100 tur / 300 iniş, 0 takılma) |
-| 7 | Regresyon test seti | Her değişiklikte otomatik koşuyor | ☑ (GitHub Actions; **326 test**) |
-| 8 | Donanım-döngüde test | Firmware uç senaryolarda güvenli davranıyor | ☐ |
+| 1 | URDF loads | Every joint on the right axis, limits sensible | ☑ (our own arm; generated from `config/arm_design.yaml`, `tests/test_urdf.py` checks that it does not drift) |
+| 2 | FK/IK verification | Round trip error acceptable over 1000 random poses | ☑ (measured again with the closed form on 2026-09-05: worst position 7e-5 mm, 0% without solution under both seedings, §3) |
+| 3 | Kinematic simulation driver | Application code runs end to end | ☑ |
+| 4 | Physics and workspace | Cell placement decided, collision working | ☑ (phase 10, 2026-09-06: the placement constraint was tied to a test, the portable collision model was verified against PyBullet, 0 false clears over 500 poses, and the guard was put into the `skills/` layer; 100 rounds / 300 descents, 0 rejections over 1000 motions) |
+| 5 | Virtual camera | Image processing can be developed before the hardware arrives | ☑ (fixed + on the tip) |
+| 5b | Model matching and target list | Identification 100%, target error 0 | ☑ |
+| 6 | End to end scenario | No jam over 100 consecutive trials | ☑ (100 rounds / 300 descents, 0 jams) |
+| 7 | Regression test set | Runs automatically on every change | ☑ (GitHub Actions; 326 tests) |
+| 8 | Hardware in the loop test | Firmware behaves safely in edge scenarios | ☐ |
 
-### Simülasyonun sınırı
+### The limit of the simulation
 
-Boşluk, esneme, sürtünme ve ısıl kayma **modellenmez** — yani basılmış kolumuzun tam olarak zayıf olduğu her şey.
+Backlash, flex, friction and thermal drift are not modelled, which is exactly everything in which our printed arm is weak.
 
-**Hassasiyet iddiaları simülasyondan değil, ölçüm düzeneğinden üretilir.**
+Precision claims come from the measurement fixture and not from the simulation.
 
-Gerçek koldan ölçülen parametreler (kalibre uzuv uzunlukları, gerçek hızlanma limitleri, sürtünme) düzenli olarak modele geri yazılır. Bu döngü kurulmazsa simülasyon zamanla süslü bir animasyona dönüşür.
+Parameters measured on the real arm (calibrated link lengths, real acceleration limits, friction) are written back into the model regularly. If this loop is not set up, the simulation turns into a decorative animation over time.
 
-#### Sanal kamera YAVAŞ — canlı görüntü yok (ölçüldü 2026-09-07)
+#### The virtual camera is slow: no live image (measured 2026-09-07)
 
-Soru şuydu: "kol iniyor ama ne PyBullet'ta ne operatör ekranında kamera
-görüntüsü hareket etmiyor, normal mi?" Cevap: **kamerada arıza yok, hız
-sınırı var.**
+The question was: "the arm is descending but the camera image does not move,
+neither in PyBullet nor on the operator screen; is that normal?" The answer:
+the camera is not broken, there is a speed limit.
 
-Önce arıza olmadığı gösterildi: kol 20 mm'lik adımlarla indirildiğinde kamera
-her adımda tam 20 mm indi ve kare de değişti (kareler arası ortalama fark
-3.17 → 4.06 → 5.21 → 6.36; plaka yaklaştıkça büyüyor). Kol da PyBullet
-penceresinde **gerçekten hareket ediyor**: bir tur boyunca ölçüldü, sürenin
-**%85'i akıyor**, tek uzun donma başta 1.76 s (tarama karesi + tespit).
+First it was shown that nothing is broken: when the arm was lowered in steps
+of 20 mm, the camera descended exactly 20 mm in every step and the frame
+changed too (mean difference between frames 3.17 → 4.06 → 5.21 → 6.36; it
+grows as the plate gets closer). The arm does really move in the PyBullet
+window: measured over one round, 85% of the time it is flowing, and the single
+long freeze is 1.76 s at the start (scan frame + detection).
 
-Donuk olan **kamera görüntüsüdür** ve sebebi tek bir sayı:
+What is frozen is the camera image, and the reason is a single number:
 
-| Çözünürlük | Kare süresi | fps | Piksel başına |
+| Resolution | Frame time | fps | Per pixel |
 |---|---|---|---|
-| 640×480 (bugünkü iş kamerası) | 565 ms | 1.8 | 1.84 µs |
+| 640×480 (today's job camera) | 565 ms | 1.8 | 1.84 µs |
 | 320×240 | 143 ms | 7.0 | 1.87 µs |
 | 160×120 | 37 ms | 26.7 | 1.95 µs |
 
-Bir fizik adımı 0.107 ms, yani **bir kare = 5269 fizik adımı**. Operatör
-ekranı bu yüzden turda bir kez çizilir ve gösterdiği kare taramada çekilendir.
+One physics step takes 0.107 ms, so one frame equals 5269 physics steps. This
+is why the operator screen is drawn once per round, and the frame it shows is
+the one taken at the scan.
 
-**Donanım hızlandırma kurtarmıyor.** `ER_BULLET_HARDWARE_OPENGL` ölçüldü:
-GUI'de 913 ms (tiny 1160 ms), DIRECT kipinde hiç devreye girmiyor (562 vs
-565 ms — GL bağlamı yok). Maliyet piksel sayısıyla **doğrusal** ve piksel
-başına süre üç çözünürlükte de aynı: bu saf yazılım rasterleştirmedir.
+Hardware acceleration does not save it. `ER_BULLET_HARDWARE_OPENGL` was
+measured: 913 ms in the GUI (tiny 1160 ms), and in DIRECT mode it does not
+engage at all (562 vs 565 ms, there is no GL context). The cost is linear in
+the pixel count and the time per pixel is the same at all three resolutions:
+this is pure software rasterization.
 
-**Canlı görüntü teknik olarak mümkün ve şimdilik YAPILMADI.** 160×120'de 37 ms
-(27 fps) yeterli olurdu, ama iş kamerasının çözünürlüğünü düşürmek dedektörün
-girdisini değiştirir — piksel başına düşen mm iki katına çıkar ve §3'ün bütün
-tabloları yeniden koşulmak zorunda kalır. Doğru çözüm, iş kamerasına
-dokunmadan yalnız gösterim için ikinci bir düşük çözünürlüklü sanal kamera
-eklemektir; gerektiğinde yapılacak iş budur.
+A live image is technically possible and was not done for now. At 160×120, 37
+ms (27 fps) would be enough, but lowering the resolution of the job camera
+changes the input of the detector: the mm per pixel doubles and all the tables
+of §3 would have to be run again. The right solution is to leave the job camera
+alone and add a second, low resolution virtual camera only for display; that is
+the work to be done when it is needed.
 
-**Gerçek hücrede bu sınır YOKTUR:** USB kamera 30 fps verir ve görüntüyü
-üreten şey bilgisayarın rasterleştiricisi değil, sensörün kendisidir. Yani bu
-sayılar simülasyonun sınırıdır, sistemin değil.
+The real cell does not have this limit. A USB camera gives 30 fps and what
+produces the image is the sensor itself, not the computer's rasterizer. So
+these numbers are a limit of the simulation, not of the system.
 
 ---
 
-## 9. Ölçüm ve kalibrasyon
+## 9. Measurement and calibration
 
-### Ölçüm düzeneği — ilk günden kurulur
+### Measurement fixture: built from the first day
 
-Komparatör sabitlenir, tanımlı bir poza **aynı yönden 30 kez** gidilir, dağılım kaydedilir. Sonra farklı yönlerden gelinerek aynı test tekrarlanır; aradaki fark **boşluktur**.
+A dial indicator is fixed in place, a defined pose is approached 30 times from the same direction, and the spread is recorded. Then the same test is repeated approaching from different directions; the difference between the two is the backlash.
 
-Her mekanik değişiklikten sonra tekrarlanır. Sonuçlar aşağıdaki tabloya yazılır.
+It is repeated after every mechanical change. The results are written into the table below.
 
-| Tarih | Değişiklik | Tekrarlanabilirlik | Boşluk | Not |
+| Date | Change | Repeatability | Backlash | Note |
 |---|---|---|---|---|
 | | | | | |
 
-Ayrıca **her seans başında 60 saniyelik kalibrasyon kontrol rutini** çalıştırılır: sabit işaretlere git, sapmayı ekrana yaz. Sapma büyümüşse mekanik oynamıştır — yazılımda hata aranmaz.
+In addition, at the start of every session a 60 second calibration check routine is run: go to fixed marks and write the deviation on the screen. If the deviation has grown, the mechanics have moved and no bug is searched for in software.
 
-#### Kontrol rutini YAZILDI ve yakaladığı ÖLÇÜLDÜ (2026-09-06, Faz 11)
+#### The check routine was written and what it catches was measured (2026-09-06, phase 11)
 
-`app/kalibrasyon_kontrol.py`. Kalibrasyon gününde kaydedilmiş pozlara gidilir,
-her pozda sabit işaret (satranç tahtası) görülür ve zincirden işaretin **dünya
-pozu** hesaplanır:
+`app/calibration_check.py`. The arm goes to poses recorded on the calibration
+day, a fixed mark (a chessboard) is seen in every pose, and the world pose of
+the mark is computed from the chain:
 
 ```
-işaret_dünyada = taban_dünyada · flanş_tabanda · kamera_flanşta · işaret_kamerada
-                   (ayar)        (koldan)       (el_goz.yaml)     (solvePnP)
+marker_in_world = base_in_world · flange_in_base · camera_in_flange · marker_in_camera
+                    (setting)       (from the arm)    (hand_eye.yaml)    (solvePnP)
 ```
 
-Bugünkü sonuç, referanstaki **aynı poza** ait sonuçla karşılaştırılır. Referans
-`config/calib/kontrol_referansi.yaml`'dır, kalibrasyonla **aynı gün** yazılır
-(`app/kalibrasyon_elgoz.py --yaz`) ve kontrolün **kendi ölçüm zinciriyle**
-üretilir. Başka bir gün alınsaydı arada gerçekleşmiş bir kayma referansın
-içine girerdi; başka bir kodla üretilseydi iki yol arasındaki fark ilk seansta
-"kayma" diye raporlanırdı.
+Today's result is compared with the result for the same pose in the reference.
+The reference is `config/calib/check_reference.yaml`; it is written on the same
+day as the calibration (`app/calibrate_hand_eye.py --write`) and produced with
+the check's own measurement chain. Had it been taken on another day, a drift
+that happened in between would have entered the reference; had it been produced
+with other code, the difference between the two paths would have been reported
+as "drift" in the first session.
 
-**Neden kol tekrarlanabilirliği değil.** "Poza git, komutlananla varılanı
-karşılaştır" çok daha ucuzdur, kamera bile gerektirmez — ama braketin
-oynamasını **göremez**: kol hedefine gitmeye devam eder, yalnız kamera başka
-yere bakar. Yukarıdaki cümlenin yakalamak istediği arıza tam olarak budur.
+Why not arm repeatability: "go to the pose, compare commanded with reached" is
+much cheaper and does not even need a camera, but it cannot see the bracket
+moving: the arm keeps going to its target and only the camera looks somewhere
+else. The failure that the sentence above wants to catch is exactly this one.
 
-**Yakaladığı ölçüldü.** Braketin oynaması, `el_goz.yaml`'daki ölçülmüş ofset
-kaydırılarak taklit edildi:
+What it catches was measured. The movement of the bracket was imitated by
+shifting the measured offset in `hand_eye.yaml`:
 
-| Enjekte edilen kayma | Kontrolün ölçtüğü | Sonuç |
+| Injected shift | Measured by the check | Result |
 |---|---|---|
-| 0.00 mm | 0.000 mm | geçti |
-| 1.00 mm | 1.000 mm | geçti (eşiğin altında) |
-| 3.00 mm | 3.000 mm | **sapma büyüdü** |
-| 5.00 mm | 5.000 mm | **sapma büyüdü** |
+| 0.00 mm | 0.000 mm | passed |
+| 1.00 mm | 1.000 mm | passed (below the threshold) |
+| 3.00 mm | 3.000 mm | deviation grew |
+| 5.00 mm | 5.000 mm | deviation grew |
 
-Ölçüm doğrusal ve yansız: enjekte edilen kayma birebir geri okunuyor. Dönme
-için de ölçüldü — 10 mrad → 0.570 mm, 50 mrad → 2.852 mm.
+The measurement is linear and unbiased: the injected shift is read back
+exactly. It was also measured for rotation: 10 mrad → 0.570 mm, 50 mrad →
+2.852 mm.
 
-**Bu tablo olmasaydı kontrolün geçtiği söylenemezdi.** Belirlenimci sahnede
-referanstan hemen sonra koşulduğunda sapma 0.000 mm çıkıyor; o sayı tek başına
-kontrolün bir şey ölçtüğünü değil, yalnız çökmediğini gösterir.
+Without this table it could not be said that the check passes. In the
+deterministic scene, run right after the reference, the deviation comes out as
+0.000 mm; that number alone shows not that the check measures something but
+only that it does not crash.
 
-**Süre ölçüldü: 6 poz, 5.86 s** — 60 saniyelik bütçenin %10'u. Poz sayısı da
-ölçümle seçildi: 10 mrad dönmede altı pozun sapması 0.543-0.583 mm arasında
-(yayılma %7), yani fazla poz bilgi eklemiyor. Kalan %90 gerçek kola pay —
-orada duruş salınımı ve kamera pozlama süresi var, simülasyonda ikisi de yok.
+The duration was measured: 6 poses, 5.86 s, 10% of the 60 second budget. The
+pose count was also chosen by measurement: at a 10 mrad rotation the deviation
+of the six poses is between 0.543 and 0.583 mm (spread 7%), so more poses add
+no information. The remaining 90% is a reserve for the real arm, where there is
+settling oscillation and camera exposure time, neither of which exists in
+simulation.
 
-**Eşik uydurulmaz:** el-göz kalibrasyonunun kendi ölçülmüş saçılmasının katıdır
-ve o sayı referans dosyasında durur. **Bilinen sınırı da yazıyoruz:** kat 3.0
-ve o günkü saçılma 0.707 mm ile eşik 2.12 mm çıkıyor, yani 2 mm'lik bir kayma
-fark edilmeden geçer ve §3'ün 3.0 mm'lik sapma bütçesinin üçte ikisini yer.
-Doğru kat **simülasyondan çıkarılamaz** — kontrolün kendi tekrarlanabilirliği
-burada 0.000 mm ve gerçek hücrede olmayacak; kat, gerçek kolda kontrol arka
-arkaya koşulup kendi saçılması ölçüldüğünde yeniden türetilecek (Faz 16).
+The threshold is not made up: it is a multiple of the hand-eye calibration's
+own measured scatter, and that number stays in the reference file. The known
+limit is written down too: with a multiple of 3.0 and the scatter of that day,
+0.707 mm, the threshold comes out as 2.12 mm, so a shift of 2 mm passes
+unnoticed and consumes two thirds of the 3.0 mm deviation budget of §3. The
+right multiple cannot be derived from simulation: the check's own repeatability
+is 0.000 mm here and will not be in the real cell. The multiple will be derived
+again when the check is run back to back on the real arm and its own scatter is
+measured (phase 16).
 
-**Referans yoksa kontrol GEÇMEZ.** Durum `referans_yok` olur ve seans HAZIR'a
-çıkmaz. Sessizce "tamam" demek, kalibre edilmemiş bir hücreyi kalibre saymak
-olurdu — `common/kalibrasyon.py`'nin doktrini bu.
+Without a reference the check does not pass. The status becomes `no_reference`
+and the session does not move to READY. Silently saying "fine" would mean
+treating an uncalibrated cell as calibrated, and this is the doctrine of
+`common/calibration.py`.
 
-### Kalibrasyon — üç ayrı iş, sırayla
+### Calibration: three separate jobs, in order
 
-1. **Eklem sıfırlama** — enkoder ofsetlerinin belirlenmesi
-2. **Kinematik parametre kimliklendirme** — basılmış parçanın *gerçek* uzuv uzunluklarının geri hesaplanması (CAD'deki değerler tutmaz; bu adım genelde atlanır ve hassasiyet orada kaybedilir)
-3. **El-göz kalibrasyonu** — kamera ile robot koordinat sisteminin birleştirilmesi
+1. Joint zeroing: determining the encoder offsets
+2. Kinematic parameter identification: computing back the real link lengths of the printed part (the values in CAD do not hold; this step is usually skipped and precision is lost there)
+3. Hand-eye calibration: joining the camera and the robot coordinate system
 
-Üçünü karıştırmayın. Karıştıran ekipler aylarını kaybediyor.
+Do not mix the three. Teams that mix them lose months.
 
-#### 3. iş yazıldı ve simülasyonda sınandı (2026-09-04)
+#### Job 3 was written and tested in simulation (2026-09-04)
 
-Kamera tarafındaki iki kalibrasyon **kod olarak hazır ve doğruluğu
-ispatlanmış** durumda. İspat gerçek kamerayı beklemedi: simülasyonda doğru
-cevap biliniyor, kalibrasyonun bulduğu değer onunla karşılaştırıldı.
+The two calibrations on the camera side are ready as code and their
+correctness is proven. The proof did not wait for a real camera: in simulation
+the right answer is known, and the value found by the calibration was compared
+with it.
 
-| Araç | Ne çözüyor | Ölçülen doğruluk (simülasyon) |
+| Tool | What it solves | Measured accuracy (simulation) |
 |---|---|---|
-| `app/kalibrasyon_ic.py` | fx, fy, cx, cy, distorsiyon | fx %0.052 · fy %0.120 · cx 0.98 px · cy 0.60 px |
-| `app/kalibrasyon_elgoz.py` | uç ↔ kamera dönüşümü | konum 0.547 mm · açı 0.914 mrad |
+| `app/calibrate_intrinsics.py` | fx, fy, cx, cy, distortion | fx 0.052% · fy 0.120% · cx 0.98 px · cy 0.60 px |
+| `app/calibrate_hand_eye.py` | tip ↔ camera transform | position 0.547 mm · angle 0.914 mrad |
 
-Çıktılar `config/calib/` altına yazılır ve **depoya girmez**: bunlar tasarım
-değil, o kameranın/o montajın ölçülmüş hâlidir. Biri diğerinin deposuna
-sızarsa sessizce yanlış ölçüm üretir.
+The outputs are written under `config/calib/` and do not enter the repository:
+they are not design, they are the measured state of that camera and that
+mounting. If one leaks into another's repository it silently produces wrong
+measurements.
 
-**Gerçek kolda yordam:**
+Procedure on the real arm:
 
-1. Basılı satranç tahtası masaya konur; kare kenarı kumpasla doğrulanır
-   (yazıcılar %1-2 ölçek hatası yapar ve bu doğrudan mesafe hatasına döner)
-2. `app/kalibrasyon_ic.py --yaz` — kol tahtayı 24 poz ve eğimden görür
-3. `app/kalibrasyon_elgoz.py --yaz` — aynı tarama, uç ↔ kamera çözülür
-4. Kamera söküp takılırsa, uç eleman değişirse ya da braket oynarsa 2-3
-   tekrarlanır. Lens ya da çözünürlük değişirse 2 mutlaka tekrarlanır.
+1. A printed chessboard is placed on the table; the square edge is verified with a caliper (printers make a 1-2% scale error and it turns directly into distance error)
+2. `app/calibrate_intrinsics.py --write`: the arm sees the board from 24 poses and tilts
+3. `app/calibrate_hand_eye.py --write`: the same scan, tip ↔ camera is solved
+4. If the camera is removed and refitted, the end effector is changed, or the bracket moves, 2-3 are repeated. If the lens or the resolution changes, 2 must be repeated
 
-**Güven ölçütü gerçek kolda farklıdır.** Orada karşılaştırılacak bir doğru
-yoktur; iki sayıya bakılır: iç parametrelerde yeniden izdüşüm artık hatası,
-el-gözde verinin farklı yarılarından çıkan çözümlerin saçılması. Saçılma
-büyükse çözüm veriye değil gürültüye oturmuştur ve sebebi genelde poz
-çeşitliliğinin azlığıdır.
+The confidence criterion is different on the real arm. There is no right
+answer to compare against; two numbers are looked at: the reprojection
+residual error in the intrinsics, and in hand-eye the scatter between solutions
+coming from different halves of the data. If the scatter is large, the solution
+has settled on noise and not on data, and the reason is usually too little pose
+diversity.
 
 ---
 
-## 10. Fazlar ve ilerleme
+## 10. Phases and progress
 
-**Bu projeyi bir kişi yürütüyor.** Paralel faz yoktur; her iş bir öncekinin bitmesini bekler. Takvim de ekip takvimi değildir: iki fazın süresi toplanır, örtüşmez.
+This project is run by one person. There are no parallel phases; every job waits for the previous one to finish. The calendar is not a team calendar either: the durations of two phases add up and do not overlap.
 
-Sıra bilinçli olarak **önce yazılım, en sonda mekanik**. Üç gerekçe:
+The order is deliberately software first, mechanics last. Three reasons:
 
-1. **Bekleyen kimse yok.** "URDF kritik yolu açar, elektronik ve firmware onu bekliyor" bir ekip argümanıdır. Tek kişide URDF'i bekleyen bir iş yoktur, yalnız sıradaki iş vardır.
-2. **Para ve zaman harcaması, yazılım kendini ispat edene kadar ertelenir.** §3'teki bütün sayılar hazır bir kol modeliyle, sıfır donanım masrafıyla ölçüldü. Yazılım simülasyonda tıkansaydı basılmış parçalar ve lehimlenmiş kart çöp olurdu.
-3. **Mekanik değişince her ölçüm yeniden koşulur** (§9). Değişme ihtimali en yüksek katmanı en sona koymak, tekrarlanan ölçüm sayısını düşürür.
+1. Nobody is waiting. "The URDF opens the critical path, electronics and firmware wait for it" is a team argument. With one person there is no job waiting for the URDF, only the next job.
+2. Spending money and time is postponed until the software has proven itself. All the numbers of §3 were measured with a ready made arm model and zero hardware expense. Had the software jammed in simulation, printed parts and a soldered board would have been scrap.
+3. When the mechanics change, every measurement is run again (§9). Putting the layer most likely to change at the very end lowers the number of repeated measurements.
 
-Bedeli açık ve peşinen kabul ediliyor: simülasyonun modellemediği her şey — boşluk, esneme, sürtünme, ısıl kayma (§8) — **tek seferde ve en sonda** karşımıza çıkacak. Bugünkü 0.093 mm'lik uçtan uca sapmanın gerçek kolda ne olacağını bu belge bilmiyor ve bilmediğini yazıyor.
+The cost is clear and accepted in advance: everything the simulation does not model (backlash, flex, friction, thermal drift, §8) will meet us all at once and at the very end. This document does not know what today's end to end deviation of 0.093 mm will become on the real arm, and says so.
 
-### Yapılan iş
+### Work done
 
-| # | Faz | Kanıt | Durum |
+| # | Phase | Evidence | Status |
 |---|---|---|---|
-| 1 | Simülasyon iskeleti, sürücü arayüzü, FK/IK | §8 adım 1-3; FK/IK konum hatası ort. 0.17 mm | ☑ |
-| 2 | Görüntü işleme, model oturtma, kimlik | §8 adım 5/5b; 600 delikte yanlış tespit 0 | ☑ |
-| 3 | Yetenek katmanı ve uçtan uca senaryo | §8 adım 6; 100 tur / 300 iniş, 0 takılma | ☑ |
-| 4 | Sürüm kontrolü, GitHub, CI | §8 adım 7; 326 test, CI yeşil | ☑ |
-| 5 | Kalibrasyon araçları (iç parametre + el-göz) | §9; 0.204 mm · 1.055 mrad (32 kare, küçük makine) | ☑ |
-| 6 | Öğretme modu | Öğretme doğruluğu 0.072 mm ort. (§3) | ☑ |
-| 7 | Operatör ekranı | §2 madde 7; §14 (2026-09-04). **Faz 11'de arayüze dönüştü** — o gün yalnız okunurdu | ☑ |
+| 1 | Simulation skeleton, driver interface, FK/IK | §8 steps 1-3; FK/IK position error mean 0.17 mm | ☑ |
+| 2 | Image processing, model fitting, identification | §8 steps 5/5b; 0 wrong detections over 600 holes | ☑ |
+| 3 | Skill layer and end to end scenario | §8 step 6; 100 rounds / 300 descents, 0 jams | ☑ |
+| 4 | Version control, GitHub, CI | §8 step 7; 326 tests, CI green | ☑ |
+| 5 | Calibration tools (intrinsics + hand-eye) | §9; 0.204 mm · 1.055 mrad (32 frames, small machine) | ☑ |
+| 6 | Teaching mode | Teaching accuracy 0.072 mm mean (§3) | ☑ |
+| 7 | Operator screen | §2 item 7; §14 (2026-09-04). It became an interface in phase 11; on that day it was read only | ☑ |
 
-Bu yedi faz **2026-08-17 ile 2026-09-05 arasında**, yaklaşık üç haftada bitti. Bu bir ölçümdür ama **kalan fazlara taşınmaz**: hepsi klavyeden çıkan, aynı dakikada test edilebilen iştir. Kart lehimlemek, parça basmak ve mekanik ayar aynı hızda gitmez — kargo, baskı süresi ve yeniden yapım yazılımda yoktur.
+These seven phases finished between 2026-08-17 and 2026-09-05, in about three weeks. This is a measurement but it does not carry over to the remaining phases: they were all work done at the keyboard and testable in the same minute. Soldering a board, printing parts and mechanical adjustment do not go at the same speed, because shipping, print time and rework do not exist in software.
 
-### Kalan iş, sırayla
+### Remaining work, in order
 
-| # | Faz | Süre | Dayanağı | Durum |
+| # | Phase | Duration | Basis | Status |
 |---|---|---|---|---|
-| 8 | Şartname + kendi URDF'imiz | 1-2 hafta | **Bitti 2026-09-05.** Şartname §5'te; URDF `kol_tasarimi.yaml`'dan üretiliyor | ☑ |
-| 9 | Flanş/TCP düzeltmesi, §3 ölçümlerinin yeniden koşulması | 1 hafta | **Bitti 2026-09-05, Faz 8 ile birlikte.** IK kabulü TCP'ye taşındı; kalibrasyon pozları 5 eksenin kısıtına göre yeniden türetildi; §3 tabloları yeni satırlarla güncellendi | ☑ |
-| 10 | Hücre yerleşimi ve çarpışma (§8 adım 4) | 1-2 hafta | **Bitti 2026-09-06.** Kaide yüksekliği zaten Faz 8'de türetilmişti (0.150 m); bu faz onu testle bağladı, kamera braketini modele soktu ve korumayı yazdı | ☑ |
-| 11 | **Operatör arayüzü / kontrol paneli** | 2-3 hafta | **Bitti 2026-09-06.** Beş maddenin beşi de kapandı; `app/panel.py` tek kapı. Kapanış aşağıda | ☑ |
-| 12 | Mekanik: kendi CAD'imiz, baskı, montaj | 7-11 hafta | **Tahmin, 2026-09-07'de güncellendi.** Adım 0 (yazılım, ~1 gün) bitti. "Hazır model seçimi" ÇIKTI: AR4 sınıfı taban alınmıyor, mekanizması alınıyor — gerekçesi §14. "Önce tek eklem, sonra kol" kararı tahmini 4-6'dan büyüttü | ◐ |
-| 13 | Elektronik: kart, kablolama, güç, acil stop zinciri | 6-8 hafta | **Tahmin.** Kart dönüşü + revizyon; en belirsiz kalem | ☐ |
-| 14 | MCU firmware ve haberleşme protokolü | 5-6 hafta | **Tahmin.** Faz 13 kartı olmadan sınanamaz | ☐ |
-| 15 | Gerçek sürücü (`driver/`) + donanım-döngüde test (§8 adım 8) | 3-4 hafta | Sürücü arayüzü hazır (§4); iş uyum ve hata yönetimi | ☐ |
-| 16 | Gerçek kolda kalibrasyon ve tekrarlanabilirlik ölçümü (§9) | 2-3 hafta | Araçlar hazır (Faz 5); ölçülecek olan mekaniğin kendisi | ☐ |
-| 17 | **Öğretme arayüzü** — operatör yeni parça tipini ekrandan tanıtır | 2-3 hafta | **Tahmin.** §2 madde 8'in tutulmamış yarısı; kapsamı aşağıda | ☐ |
-| 18 | Demo, video, teslim paketi | 2-3 hafta | Ekran yazıldı (Faz 7), kalan çekim ve paketleme | ☐ |
+| 8 | Specification + our own URDF | 1-2 weeks | Finished 2026-09-05. The specification is in §5; the URDF is generated from `arm_design.yaml` | ☑ |
+| 9 | Flange/TCP fix, running the §3 measurements again | 1 week | Finished 2026-09-05, together with phase 8. The IK acceptance moved to the TCP; the calibration poses were derived again under the constraint of 5 axes; the tables of §3 were updated with new rows | ☑ |
+| 10 | Cell placement and collision (§8 step 4) | 1-2 weeks | Finished 2026-09-06. The pedestal height had already been derived in phase 8 (0.150 m); this phase tied it to a test, put the camera bracket into the model and wrote the guard | ☑ |
+| 11 | Operator interface / control panel | 2-3 weeks | Finished 2026-09-06. All five items are closed; `app/panel.py` is the single door. The closing is below | ☑ |
+| 12 | Mechanics: our own CAD, printing, assembly | 7-11 weeks | Estimate, updated on 2026-09-07. Step 0 (software, about 1 day) is done. "Choosing a ready made model" was dropped: an AR4 class arm is not taken as the base, its mechanism is taken, the reasoning is in §14. The decision "first one joint, then the arm" raised the estimate from 4-6 | ◐ |
+| 13 | Electronics: board, wiring, power, emergency stop chain | 6-8 weeks | Estimate. Board turnaround + revision; the most uncertain item | ☐ |
+| 14 | MCU firmware and communication protocol | 5-6 weeks | Estimate. It cannot be tested without the phase 13 board | ☐ |
+| 15 | Real driver (`driver/`) + hardware in the loop test (§8 step 8) | 3-4 weeks | The driver interface is ready (§4); the work is fitting and error handling | ☐ |
+| 16 | Calibration and repeatability measurement on the real arm (§9) | 2-3 weeks | The tools are ready (phase 5); what will be measured is the mechanics itself | ☐ |
+| 17 | Teaching interface: the operator introduces a new part type from the screen | 2-3 weeks | Estimate. The unmet half of §2 item 8; its scope is below | ☐ |
+| 18 | Demo, video, delivery package | 2-3 weeks | The screen is written (phase 7), the shooting and packaging remain | ☐ |
 
-**Toplam kalan: 27-38 hafta — yaklaşık 6-9 ay.** Örtüşme yok, hepsi seri.
-*(Düzeltildi 2026-09-08: özet satırları tablonun kendisiyle uyuşmuyordu —
-"29-41" yazıyordu, açık fazların toplamı 27-38. Sebep, Faz 12 tahmini
-2026-09-07'de 4-6'dan 7-11'e çıkarılırken özet satırlarının güncellenmemesi.)*
+Total remaining: 27-38 weeks, about 6-9 months. No overlap, everything is serial.
+(Corrected 2026-09-08: the summary lines did not agree with the table itself.
+They said "29-41", while the open phases add up to 27-38. The cause was that
+the summary lines were not updated when the phase 12 estimate was raised from
+4-6 to 7-11 on 2026-09-07.)
 
-Bu toplamın dürüst okunuşu şudur: **Faz 12-14 (mekanik + elektronik + firmware) 18-25 hafta ile toplamın yarısından fazlası ve hiçbirinin süresi ölçülmedi.** O üç sayı eski ekip tablosundan devralındı; o tablo da ölçüme değil tahmine dayanıyordu. Tek kişide iki karşıt etki var — öğrenme yükü süreyi uzatır, koordinasyon yokluğu kısaltır — ve net etkisi ölçülmedi. İlk gerçek sayı çıktığında bu tablo güncellenir.
+The honest reading of this total is the following: phases 12-14 (mechanics + electronics + firmware) take 18-25 weeks, more than half of the total, and none of their durations was measured. Those three numbers were inherited from the old team table, and that table was based on estimates and not on measurement either. With one person there are two opposing effects, the learning load lengthens the time and the absence of coordination shortens it, and the net effect was not measured. When the first real number comes out, this table is updated.
 
-İkinci varsayım: bu toplam **tam zamanlı çalışma** varsayıyor. Haftada kaç saat ayrıldığı bu belgede yazmıyor; §12'deki saat kaydı tutuldukça gerçek çarpan oradan çıkacak.
+The second assumption: this total assumes full time work. How many hours per week are set aside is not written in this document; as the time log of §12 is kept, the real multiplier will come out of it.
 
-Kısılmayacak iki kalem değişmedi: **entegrasyon** (Faz 15) ve **kalibrasyon** (Faz 16). Ekipte risk "herkes kendi parçasını bitirdi sanır, birleştirince iki hafta gider" biçimindeydi. Tek kişide biçim değişiyor, risk değişmiyor: simülasyonda çalışan yazılımın gerçek donanımla ilk buluşması aynı iki haftayı yer.
+The two items that are not to be cut stay unchanged: integration (phase 15) and calibration (phase 16). In a team the risk had the form "everyone thinks they finished their own part, and putting them together costs two weeks". With one person the form changes and the risk does not: the first meeting of software that works in simulation with real hardware eats the same two weeks.
 
-### Faz 11 neden ayrı bir faz
+### Why phase 11 is a phase of its own
 
-**Bugün bir ekran var, arayüz yok.** `app/ekran.py` yalnız okunur: tek girdi
-yolu çıkış tuşu, geri kalan her şey çevrim başlamadan verilen komut satırı
-bayrağı. Bu, demo cilası eksikliği değil; belgenin dört ayrı yerde söz verip
-karşılığını yazmadığı iş:
+Today there is a screen and no interface. `app/screen.py` is read only: the only
+input path is the quit key, and everything else is a command line flag given
+before the cycle starts. This is not a lack of demo polish; it is work that the
+document promised in four separate places without writing the counterpart:
 
-| Belge ne diyor | Bugün kodda |
+| What the document says | Today in the code |
 |---|---|
-| §4 katman şeması — en üstte "Operatör arayüzü" | Yalnız okunur pencere; durum satırı bile yok |
-| §4 durum makinesi, altı durum | `driver/base.py`'de **var**; operatör ne görüyor ne değiştirebiliyor |
-| §4 hata sınıfı "Müdahale gerektiren → operatöre sor" | Soracak yer yok; o sınıf fiilen "atla ve devam et" |
-| §9 "her seans başında 60 saniyelik kalibrasyon kontrol rutini" | Yazılmadı |
+| §4 layer diagram: "Operator interface" at the top | Only a read only window; not even a status line |
+| §4 state machine, six states | Present in `driver/base.py`; the operator neither sees nor changes it |
+| §4 error class "needs intervention → ask the operator" | There is nowhere to ask; that class is in effect "skip and continue" |
+| §9 "a 60 second calibration check routine at the start of every session" | Not written |
 
-Buna §14'ün (2026-08-23) kendi şartı ekleniyor: "tarif yazacak kişinin
-programcı olmaması gerekiyor." Bugün bir seans altı ayrı Python betiği
-koşmayı gerektiriyor.
+To this is added the own condition of §14 (2026-08-23): "the person writing
+the recipe should not need to be a programmer." Today a session requires
+running six separate Python scripts.
 
-**Kapsam** — teknoloji tartışması değil, bu dört boşluğun kapanması: durdur ve
-devam et · durum makinesini göster · müdahale sınıfı hatada operatöre sor ·
-seans başı kalibrasyon kontrolü · tek giriş noktası. Sunum katmanı `cv2`
-kalır (§14, 2026-09-04); ekran **verisi** zaten `yetenek/ozet.py`'de sunumdan
-ayrı durduğu için FastAPI günü gelirse yalnız yeni bir sunum yazılır.
+Scope: not a technology debate, but closing these gaps: stop and continue ·
+show the state machine · ask the operator on an intervention class error ·
+calibration check at session start · a single entry point. The presentation
+layer stays `cv2` (§14, 2026-09-04); because the screen data already stands
+apart from the presentation in `skills/summary.py`, if the day of FastAPI comes
+only a new presentation is written.
 
-**Yeri neden burada.** Arayüz §4'ün donanım bağımsızlık çizgisinin üstündedir;
-Faz 8'deki URDF değişikliği onu bozmaz, yani sıralama ona bir bedel
-ödetmiyor. Faz 8-10'dan sonra gelmesinin sebebi, bugün panelde gösterilecek
-her sayının yapmayacağımız bir KUKA iiwa'ya ait olması. Faz 15'ten (gerçek
-sürücü) **önce** bitmesi ise pazarlık konusu değil: yazılımsal `dur()`
-sürücüde var ama operatörün basacağı bir tuş yok, ve gerçek kol takıldığı gün
-durdurulamayan bir çevrim penceresi güvenlik sorunudur. Donanımsal acil
-stop'un yerine geçmez (§5, §13), onun yanında durur.
+Why its place is here. The interface sits above the hardware independence
+boundary of §4; the URDF change of phase 8 does not break it, so the ordering
+does not make it pay a price. The reason it comes after phases 8-10 is that
+every number that would be shown on the panel today would belong to a KUKA iiwa
+that we are not going to build. That it finishes before phase 15 (real driver)
+is not negotiable: a software `stop()` exists in the driver but there is no key
+for the operator to press, and on the day the real arm is attached a cycle
+window that cannot be stopped is a safety problem. It does not replace the
+hardware emergency stop (§5, §13), it stands next to it.
 
-#### FAZ 11 KAPANDI — 2026-09-06
+#### PHASE 11 CLOSED: 2026-09-06
 
-| Boşluk | Ne yazıldı |
+| Gap | What was written |
 |---|---|
-| §4 arayüz katmanı | `app/panel.py` — operatörün tek kapısı; `app/ekran.py` saf çizim modülüne indi |
-| §4 durum makinesi | `app/seans.py` — seans makinesi app katmanında, sürücününki yanında; ikisi panelde ayrı satır |
-| §4 müdahale sınıfı | `yetenek/hatalar.py` — sınıflandırma tarifte, operatöre dört seçenek soruluyor |
-| §9 seans başı rutini | `app/kalibrasyon_kontrol.py` — el-göz kayması, referansa karşı, 5.86 s |
-| durdur / devam | `yetenek/kapi.py` + `yetenek/bekleme.py` — hareketin ORTASINDA |
+| §4 interface layer | `app/panel.py`, the operator's single door; `app/screen.py` went down to a pure drawing module |
+| §4 state machine | `app/session.py`, the session machine in the app layer next to the driver's; the two appear on separate lines in the panel |
+| §4 intervention class | `skills/errors.py`, the classification is in the recipe, the operator is asked four options |
+| §9 session start routine | `app/calibration_check.py`, hand-eye drift against the reference, 5.86 s |
+| stop / continue | `skills/gate.py` + `skills/waiting.py`, in the middle of a motion |
 
-**Teknik çekirdek planda bir döngüydü, dört çıktı.** `cevrim.bir_tur_kos()`
-bloklayan bir çağrı ve bloklama tek yerde değildi: `yetenek/hareket.py`'de iki,
-`yetenek/tarama.py`'de iki kopya. Faz 11'in ilk adımı bu yüzden yine bir
-AYRIM oldu (Faz B ve C'deki gibi) ve kabul ölçütü de aynıydı — **yeniden
-düzenleme ölçümü kıpırdatmamalı.** 20 turluk raporun her sayısı birebir aynı
-çıktı ve fazın sonuna kadar öyle kaldı.
+The technical core was one loop in the plan and turned out to be four. 
+`cycle.run_one_round()` is a blocking call, and the blocking was not in one
+place: two copies in `skills/motion.py` and two in `skills/scan.py`. So the
+first step of phase 11 again became a separation (as in phases B and C), and
+the acceptance criterion was the same: the refactor must not move the
+measurement. Every number of the 20 round report came out exactly the same and
+stayed so until the end of the phase.
 
-**Durdurma neden yeniden komutluyor.** `dur()` aktif komutu İPTAL eder
-(driver/base.py); kaldığı yerden sürdürme diye bir şey yok. Bu yüzden "devam
-et" hareketi baştan komutlar ve komutlamadan önce **çarpışma koruması yeniden
-koşar**: durulan noktadan hedefe olan doğru, ilk taranan doğru değildir. İlk
-taramanın sonucuna güvenmek, taranmamış bir yolu taranmış saymak olurdu.
+Why stopping commands again. `stop()` cancels the active command
+(driver/base.py); there is no such thing as resuming from where it stopped. So
+"continue" commands the motion from the start, and before commanding the
+collision guard runs again: the line from the stopping point to the target is
+not the line that was first checked. Trusting the result of the first check
+would have meant counting an unchecked path as checked.
 
-**Operatör durdurması hata davranışını dinlemez.** Varsayılan
-`atla_devam_et` sanayide doğrudur (bir deliğin tutmaması olağandır) ama
-operatör durdurması bir arıza değil bir KARARDIR; uygulansaydı kol
-durdurulduktan hemen sonra sıradaki deliğe giderdi.
+The operator stop does not listen to the error behaviour. The default
+`skip_and_continue` is right in industry (a hole not holding is normal), but an
+operator stop is not a fault, it is a decision; had it been applied, the arm
+would have gone to the next hole right after being stopped.
 
-**Kapının maliyeti ölçüldü:** tur başına 1370 yoklama, çağrı başına 60 ns —
-koşunun %0.0004'ü. Kısma cv2 kapısındadır, yetenek katmanında değil; bedeli
-gecikmedir ve `yoklama_araligi_s` kadardır (donanımsal acil stop bu gecikmeye
-tabi değildir).
+The cost of the gate was measured: 1370 polls per round, 60 ns per call, 0.0004%
+of the run. The throttling is at the cv2 gate and not in the skill layer; its
+cost is latency and it is as much as `poll_interval_s` (the hardware emergency
+stop is not subject to this latency).
 
-**Ekrana bakınca iki arıza çıktı** ve ikisi de kodu okuyarak değil, üretilen
-PNG'ye bakarak bulundu:
+Two faults came out when looking at the screen, and both were found not by
+reading the code but by looking at the PNG that was produced:
 
-1. Kalibrasyon kontrolünün masaya koyduğu satranç tahtası **orada kalıyordu**
-   ve dedektör onu 10 sahte leke olarak görüyordu. Gerçek hücrede tahtayı
-   operatör kaldırır; simülasyonda kaldıran yoktu — yani simülasyon gerçek
-   hücrede olmayan bir bozulma üretiyordu.
-2. Panel dolunca kalan satırları **sessizce düşürüyordu** ve uyarılar listenin
-   sonunda olduğu için gizlenen ilk şey tam olarak operatörün görmesi gereken
-   satırdı. Faz 11'in eklediği durum satırları bu hatayı erişilebilir hâle
-   getirdi. Panel artık satır sayısına göre büyüyor ve yine de sığmıyorsa
-   kaybın kendisi yazılıyor.
+1. The chessboard that the calibration check put on the table stayed there and
+   the detector saw it as 10 false blobs. In the real cell the operator
+   removes the board; in simulation there was no one to remove it, so the
+   simulation was producing a disturbance that the real cell does not have.
+2. When the panel filled up it silently dropped the remaining lines, and since
+   warnings are at the end of the list, the first thing hidden was exactly the
+   line the operator needed to see. The status lines added by phase 11 made
+   this bug reachable. The panel now grows with the line count, and if it still
+   does not fit, the loss itself is written.
 
-**Durdurma gerçek sürücüyle de gösterildi.** Testler sahte kolla koşuyor
-(orada hareket sayaçla taklit ediliyor); güvenlik şartı olduğu için zincirin
-tamamı simülatörle de denendi:
+Stopping was also shown with the real driver. Tests run with a fake arm (there
+the motion is imitated with a counter); because it is a safety condition, the
+whole chain was also tried with the simulator:
 
-| Ne yapıldı | Sonuç |
+| What was done | Result |
 |---|---|
-| kesilmemiş tur | tamamlandı, 3 iniş |
-| taramanın ortasında durdur | tur yarım, `operator_durdurdu`, 0 iniş |
-| dolaşmanın ortasında durdur | tur yarım, 1/3 iniş — sıradaki deliğe GİDİLMEDİ |
-| duraklat + devam | tur TAMAMLANDI, 3/3 iniş, uç kesilmemiş turla **aynı yerde (0.0000 mm)** |
+| uninterrupted round | completed, 3 descents |
+| stop in the middle of the scan | round half done, `stopped_by_operator`, 0 descents |
+| stop in the middle of the tour | round half done, 1/3 descents; the next hole was not visited |
+| pause + continue | round completed, 3/3 descents, the tip at the same place as in the uninterrupted round (0.0000 mm) |
 
-Son satır duraklatmanın sonuca saydam olduğunu gösteriyor: koruma yeniden
-koşup hareket yeniden komutlandığında kol aynı yere varıyor.
+The last row shows that pausing is transparent to the result: when the guard
+runs again and the motion is commanded again, the arm arrives at the same place.
 
-**Panel penceresi çevrim başlamadan açılır.** İlk yazımda `cv2.imshow` yalnız
-tur sonunda çağrılıyordu, yani pencere ilk tur bitene kadar hiç açılmıyordu.
-`cv2.waitKey` ancak açık bir pencere varken tuş yakalar — dolayısıyla **ilk
-tur boyunca kol durdurulamıyordu** ve güvenlik şartı tam da en çok gerektiği
-yerde tutmuyordu. Pencere artık bağlantıdan hemen sonra açılıyor ve kapının
-her yoklamasında durum paneli tazeleniyor.
+The panel window opens before the cycle starts. In the first version
+`cv2.imshow` was called only at the end of a round, so the window did not open
+until the first round finished. `cv2.waitKey` catches keys only while a window
+is open, so during the first round the arm could not be stopped, and the
+safety condition did not hold exactly where it was needed most. The window now
+opens right after connecting and the status panel is refreshed at every poll
+of the gate.
 
-**Tazelenen şey yalnız durum panelidir, kamera karesi DEĞİL:** durum paneli
-çizimi 0.66 ms, bir kamera karesi 565 ms (ölçüldü). Operatör ekranındaki
-görüntü bu yüzden **taramada çekilen karedir** ve tur boyunca değişmez; kolun
-hareketini canlı izlemek isteyen `--gui` ile PyBullet'in kendi 3B penceresini
-açar. Sayıların tamamı ve neden canlı görüntü yapılmadığı §8 "Sanal kamera
-yavaş" başlığında.
+What is refreshed is only the status panel, not the camera frame: drawing the
+status panel takes 0.66 ms and a camera frame 565 ms (measured). The image on
+the operator screen is therefore the frame taken at the scan and does not change
+during the round; whoever wants to watch the arm move live opens PyBullet's own
+3D window with `--gui`. All the numbers, and why no live image was built, are
+under "The virtual camera is slow" in §8.
 
-**Bu deneme bir arıza da buldu.** Temas beklemesi sırasında durdurulduğunda
-kod, yorumunun söylediğinin aksine kolu güvenli yüksekliğe **çekmiyordu** —
-alet delikte kalıyordu ve sonraki tur oradan başlayacaktı, yani tek bir
-durdurma bütün çevrimi götürecekti. Düzeltildi; testi önce hatayı yakaladığı
-doğrulanarak yazıldı. Diğer durdurma testleri bu yolu göremezdi çünkü
-`temas_bekleme_s` orada sıfır ve bekleme döngüsüne hiç girilmiyor.
+This trial also found a fault. When stopped during the contact wait, the code
+did not pull the arm up to the safe height, contrary to what its comment said;
+the tool stayed in the hole and the next round would have started from there, so
+a single stop would have taken down the whole cycle. It was fixed; its test was
+written after checking that it first caught the fault. The other stop tests
+could not see this path because `contact_dwell_s` is zero there and the wait
+loop is never entered.
 
-~~**Açık kalan:** §4'ün kurtarılabilir sınıfı "tekrar dene, sonra atla" diyor,
-kod yalnız atlıyor.~~ **2026-09-09'da kapatıldı**; §3 yeniden koşuldu,
-sayılar aynı kaldı (ayrıntı §3'te).
+~~Left open: the recoverable class of §4 says "retry, then skip", the code only
+skips.~~ Closed on 2026-09-09; §3 was run again and the numbers stayed the same
+(details in §3).
 
-Test: **284 → 326**, CI yeşil.
+Tests: 284 → 326, CI green.
 
-### Faz 17 neden ayrı bir faz
+### Why phase 17 is a phase of its own
 
-**§2 madde 8 bir söz ve yarısı tutulmadı.** Belge diyor ki: *"Operatör yeni bir
-plaka tipini 10 dakika içinde tanıtabilir."* §14 (2026-08-23) şartı daha da
-netleştiriyor: *"tarif yazacak kişinin programcı olmaması gerekiyor."*
+§2 item 8 is a promise and half of it was not kept. The document says: "The
+operator can introduce a new plate type within 10 minutes." The condition of §14
+(2026-08-23) makes it even clearer: "the person writing the recipe should not
+need to be a programmer."
 
-Bugün o iş şöyle yapılıyor:
+Today that job is done like this:
 
 ```bash
-.venv/bin/python app/ogretme.py --ad plaka_v2 \
-    --boy 0.24 0.16 0.006 --cap 0.012 --derinlik 0.004 --tip delik_0=pim --olc
+.venv/bin/python app/teach.py --name plate_v2 \
+    --size 0.24 0.16 0.006 --diameter 0.012 --depth 0.004 --kind hole_0=pin --measure
 ```
 
-**12 bayraklı bir komut satırı**, ve `app/panel.py` onu hiç çağırmıyor. Faz 11
-"bir seans altı betik gerektiriyor" boşluğunu kapattı ama kapsamı beş maddeydi
-ve öğretme onlardan biri değildi — bilerek dışarıda bırakıldı (§10, Faz 11
-kapsamı: "kalibrasyon ve öğretme kendi betikleri olarak kalır").
+That is a command line with 12 flags, and `app/panel.py` never calls it. Phase
+11 closed the gap "a session needs six scripts", but its scope was five items
+and teaching was not one of them; it was left out deliberately (§10, phase 11
+scope: "calibration and teaching stay as scripts of their own").
 
-Yani ölçülen ile beyan edilen ayrışıyor: **beyan** "operatör 10 dakikada
-tanıtır", **ölçülen** "12 bayraklı komut satırı yazmayı bilen biri tanıtır".
+So what was measured and what was declared drift apart. The declaration is
+"the operator introduces it in 10 minutes"; the measurement is "someone who
+knows how to write a 12 flag command line introduces it".
 
-**Bu faz `cv2`'den çıkmayı zorunlu kılıyor ve sebebi teknik.** Operatörün
-plaka boyunu, delik çapını, derinliği ve her deliğin tipini **yazması**
-gerekiyor. `cv2.waitKey` tuş kodu döndürür; onunla kullanılabilir bir sayı
-giriş alanı yapılamaz. Faz 11'de cv2 yetti çünkü orada girdi dört tuştan
-ibaretti (durdur, duraklat, devam, çık); burada yetmiyor.
+This phase forces leaving `cv2`, and the reason is technical. The operator has
+to type the plate size, the hole diameter, the depth and the kind of every hole.
+`cv2.waitKey` returns a key code; a usable number entry field cannot be made
+with it. In phase 11 cv2 was enough because the input there was four keys (stop,
+pause, resume, quit); here it is not.
 
-Kapı zaten bilinçli açık bırakılmıştı (§14, 2026-09-04): **ekran verisi
-`yetenek/ozet.py`'de sunumdan ayrı tutuldu, böylece yeni bir sunum yazmak
-mantığa dokunmayı gerektirmiyor.** Bu fazda yazılacak olan yeni sunum
-katmanıdır, yeni sistem değil.
+The door had been left open deliberately (§14, 2026-09-04): the screen data was
+kept apart from the presentation in `skills/summary.py`, so writing a new
+presentation does not require touching the logic. What is written in this phase
+is a new presentation layer, not a new system.
 
-**Kapsam** — teknoloji tartışması değil, tek bir cümlenin karşılığı:
-parça tarifinin ekrandan girilmesi · ölçülen delik konumlarının onaylanması ·
-tarifin `config/parts/` altına yazılması · panelden tek tuşla açılması.
+Scope: not a technology debate, the counterpart of a single sentence: entering
+the part recipe from the screen · confirming the measured hole positions ·
+writing the recipe under `config/parts/` · opening it from the panel with one
+key.
 
-**Kapsam DIŞI: operatörün eşik ve ayar değiştirmesi.** Bu hiçbir yerde söz
-verilmedi ve ucuz değil. §4'ün kuralı bütün ayarların `config/` altında,
-sürüm kontrolünde durması; §3'ün her ölçümü **belirli bir ayar dosyasına**
-bağlı. Operatör eşikleri ekrandan değiştirebilirse YAML makine tarafından
-yazılır hâle gelir ve "ortalama sapma 0.037 mm" cümlesi hangi ayarla ölçüldüğü
-bilinmeyen bir sayıya döner. Yapılacaksa önce değişikliğin KAYDI ve ölçümle
-bağı tasarlanmalı — bu ayrı bir iştir ve fikir defterinde durur.
+Out of scope: the operator changing thresholds and settings. This was promised
+nowhere and it is not cheap. The rule of §4 is that all settings live under
+`config/`, under version control; every measurement of §3 is tied to a specific
+settings file. If the operator can change thresholds from the screen, the YAML
+becomes machine written and the sentence "mean deviation 0.037 mm" turns into a
+number whose settings are unknown. If it is ever to be done, a record of the
+change and its link to the measurement must be designed first; that is a
+separate job and it sits in the idea notebook.
 
-**Yeri neden burada.** Öğretme arayüzü donanım bağımsızlık çizgisinin
-üstündedir, yani Faz 12-16 onu bozmaz. Demo ve teslimden (Faz 18) **önce**
-gelmesinin sebebi teslim paketinin parçası olması: müşteriye "yeni parçayı
-kendiniz tanıtırsınız" denecekse o akışın demo çekilmeden önce çalışıyor
-olması gerekir.
+Why its place is here. The teaching interface is above the hardware
+independence boundary, so phases 12-16 do not break it. It comes before the
+demo and delivery (phase 18) because it is part of the delivery package: if the
+customer is going to be told "you introduce the new part yourself", that flow
+has to work before the demo is shot.
 
-#### Faz 17 nerede duruyor
+#### Where phase 17 stands
 
-- [x] **Adım 1 — öğretme çekirdeği komut satırından ayrıldı** (2026-09-08).
-      Mantık `app/ogretme.py`'nin argparse'ına gömülüydü ve arayüz onu
-      kopyalamadan çağıramazdı. Yeni modül `yetenek/ogretme.py`:
-      `gecici_tarif` · `olc` · `yaz` **ayrı çağrılar** — arayüz araya
-      operatörün ONAY ekranını koyacak, kapsamın ikinci maddesi budur.
-      Ölçüm hiçbir şey yazmaz; yazmak ayrı bir karardır.
-      `app/ogretme.py` ince bir bayrak okuyucusuna indi ve **davranışı
-      değişmedi**: `tests/test_ogretme.py`'nin 22 testi *değiştirilmeden*
-      geçiyor, kabul ölçütü buydu. Çekirdeğin karar yolları için 11 yeni
-      test (`tests/test_ogretme_cekirdek.py`) render etmeden koşuyor —
-      `tests/test_panel.py`'nin kalıbı.
-      Ölçülen (aynı gün, `--olc`): 6 delik · 12 tur · saçılma 0.0247 mm ·
-      doğruluk 0.034 mm ort / 0.136 mm en kötü · sistem süresi 7.1 s.
-- [x] **Adım 2 — vizyon bug avı** (2026-09-08). Üç kusur da kapandı,
-      gerekçeleri §14'te:
-      **(a)** Görüntü/maske kenarına değen kontur artık reddediliyor. Ölçüldü:
-      kırpılmış leke, alan süzgeci lekenin %63'ü kesilene kadar geçiriyordu ve
-      merkezi **3.36 mm** kayıyordu — §3'ün toplam hata bütçesi kadar. Solidity
-      hiç koruma vermiyordu (0.96-0.98), çünkü kesilmiş daire de dışbükeydir.
-      **(b)** İki ölü ayar (`esikleme`, `dairesellik_bildir`) ya okunur ya
-      silinir oldu; şema denetimi ters yöne genişletildi — `config/vision.yaml`
-      içindeki HER anahtarın kodda bir okuyucusu olduğu sınanıyor.
-      **(c)** Öğretilen tarif artık **elle düzenlenmeden** sahnenin parçası
-      olabiliyor; eksik `simulasyon:` alanları `config/cell.yaml`'daki hücre
-      varsayılanlarından geliyor. Adım 4'ün ("panelden tek tuşla aç") ön koşulu
-      buydu.
-      Ayrıca hiç koşulmamış `bulunamazsa_tum_goruntu` dalı ile **sıfırdan
-      farklı mercek distorsiyonu** yolu teste bağlandı (`tests/
-      test_dedektor_sentetik.py`, render etmiyor, 0.14 s). Distorsiyon bugüne
-      kadar yalnız katsayıların sıfır olduğu durumda sınanmıştı; Faz 15'te ilk
-      kırılacak yer orasıydı. Ölçülen: k1 = -0.10'da düzeltme uygulanınca
-      0.16 mm ort / 0.26 en kötü, yok sayılınca **4.00 / 7.71 mm**.
-      **Regresyon: sayılar değişmedi.** `app/olcum.py` 600 tespitte birebir
-      aynı (0.047 / 0.197 mm, 0 kaçırılan); `app/senaryo.py --tur 20` birebir
-      aynı (0.0366 / 0.5004 mm, 60/60 dokunuş, 6.65 s/delik).
-      `config/parts/plaka_ogretilen.yaml` bayattı (eski 0.24x0.16 plakadan
-      öğretilmişti, hücre 0.12x0.08 kullanıyor); yeniden öğretildi.
-- [x] **Adım 3 — PySide6 öğretme penceresi** (2026-09-09). Yeni `arayuz/`
-      paketi; **Qt yalnız orada**, `app/panel.py:15`'in cv2 için koyduğu
-      kuralın aynısı. Üç sayfa: beyan formu → ölçüm → onay + kaydet.
-      Karar veren mantık `arayuz/form.py`'de SAF durur ve PySide6 yüklü
-      olmadan import edilir; testlerinin çoğu pencere açmadan koşar.
-      Uçtan uca koşuldu (ekransız sürülerek): form → 7.3 s ölçüm → onay →
-      `config/parts/<ad>.yaml`. Terminal görülmüyor, bayrak yazılmıyor.
-      **Ölçüm ayrı SÜREÇTE koşuyor, iş parçacığında değil** — ve bu tahmin
-      değil ölçüm: `QThread` ile arayüz yine donuyordu, çünkü PyBullet'ın
-      yazılım oluşturucusu render boyunca GIL'i bırakmıyor. Olay döngüsünün
-      kalp atışı (hedef 10 ms):
-          QThread     92 atış · 100 ms'i aşan 12 blok · **6.56 s / 7.2 s bloklu**
-          ayrı süreç  727 atış · 100 ms'i aşan **0** · **0.00 s bloklu**
-      İkinci kazanç: ölçüm artık gerçekten İPTAL edilebiliyor; koşan bir iş
-      parçacığı güvenle öldürülemez, süreç sonlandırılabilir.
-      **Bağımlılık `PySide6-Essentials`, `PySide6` değil**: 106 MB'a karşı
-      üstüne 450+ MB'lık `pyside6-addons` (QtWebEngine — gömülü Chromium,
-      Qt3D, Charts, Multimedia). Hücre bilgisayarında hiçbiri koşmayacak.
-      Python 3.9.6 ile kurulduğu ve `QT_QPA_PLATFORM=offscreen` altında
-      QApplication açtığı sürüm sabitlenmeden ÖNCE doğrulandı.
-      **Uçtan uca koşu bir hata yakaladı ve sessiz olanındandı**: açılır
-      liste alfabetik sıralanınca varsayılan delik tipi `gecis` oluyordu
-      (`hedef: false`), yani öğretilen plakada kol HİÇBİR deliğe gitmezdi ve
-      hiçbir yerde hata görünmezdi — senaryo sessizce "0 dokunuş" derdi.
-      Varsayılan ve katalog ayara taşındı, bekçi testi yazıldı.
-- [x] **Adım 4a — panelden tek tuş** (2026-09-09). `config/cell.yaml →
-      operator.tuslar.ogret` (`t`). Tuş YALNIZ kol durmuş hâlde
-      (`devam_bekle`) kabul edilir; yoklama yolunda yok sayılır — çevrimin
-      ortasında pencere açmak, operatörü kolu göremeden ekrana bakar hâlde
-      bırakırdı. İkisi de testli.
-      **Aynı süreçte açılıyor** ve bu ölçüldü, tahmin edilmedi: macOS'ta
-      cv2 penceresi → `destroyAllWindows` → Qt `exec()` → yine cv2 penceresi
-      → İKİNCİ Qt `exec()` sırası sınandı, beşi de çalıştı. Ayrı süreç
-      ~2 saniyelik açılış bedeli ve iki taraf arasında durum taşıma demekti.
-      **Öğretilen tarife panel GEÇİYOR** — dedektör, model ve sahne birlikte
-      yenileniyor. Geçiş olmasaydı operatörün tarifi kullanmak için
-      `config/cell.yaml`'ı elle düzenlemesi gerekirdi; madde 8'in kapatmaya
-      çalıştığı engel tam olarak budur. Uçtan uca koşuldu: panel
-      `delikli_plaka_kucuk` ile başladı, öğretme penceresinden yeni tarif
-      yazıldı, panel ona geçti ve yeni parçayla gerçek bir tur koştu —
-      6 delik bulundu, 5'ine gidildi (`delik_0` pim), `tamamlandi=True`.
-      SINIR, açıkça: geçiş **o seans içindir**. `config/cell.yaml`
-      değiştirilmez, çünkü ayarın makine tarafından yazılması §14'te
-      (2026-09-07) reddedildi — hangi ölçümün hangi ayarla alındığı
-      bilinmez hâle gelir. Panel yeniden başlatılınca hücrenin tanımlı
-      parçasına döner.
-- [ ] Adım 4b — **§2 madde 8'in uçtan uca süre ölçümü.** BU ÖLÇÜM HENÜZ
-      YAPILMADI ve yazılımla yapılamaz: gerçek bir parçayı kumpasla ölçen
-      bir insan gerekiyor. Uydurulmuş bir sayı, maddeyi kapatmak yerine
-      belgeyi bozardı.
-      Ölçülebilen yarısı hazır: arayüz, pencerenin açılmasından dosyanın
-      yazılmasına kadar geçen süreyi kendisi loga yazıyor
-      (`ogretme_arayuz_kaydetti … arayuz_suresi_s=`), yani kronometre
-      tutmaya gerek yok. Sistemin payı 7.3 s ölçüldü.
-      Bugüne kadar ölçülen fark, sayılabilir olan kısmıyla şudur:
+- [x] Step 1: the teaching core was separated from the command line (2026-09-08).
+      The logic was buried in the argparse of `app/teach.py` and an interface
+      could not call it without copying it. The new module `skills/teaching.py`
+      has `temporary_recipe`, `measure` and `write` as separate calls: the
+      interface will put the operator's confirmation screen between them, which
+      is the second item of the scope. The measurement writes nothing; writing
+      is a separate decision.
+      `app/teach.py` went down to a thin flag reader and its behaviour did not
+      change: the 22 tests of `tests/test_teaching.py` pass unchanged, which was
+      the acceptance criterion. For the decision paths of the core there are 11
+      new tests (`tests/test_teaching_core.py`) that run without rendering, the
+      pattern of `tests/test_panel.py`.
+      Measured (same day, `--measure`): 6 holes · 12 rounds · scatter 0.0247 mm ·
+      accuracy 0.034 mm mean / 0.136 mm worst · system time 7.1 s.
+- [x] Step 2: a vision bug hunt (2026-09-08). All three defects are closed, the
+      reasons are in §14:
+      (a) A contour touching the edge of the image/mask is now rejected. Measured:
+      for a cropped blob the area filter let it pass until 63% of the blob was
+      cut off and its centre shifted by 3.36 mm, as much as the whole error
+      budget of §3. Solidity gave no protection at all (0.96-0.98), because a cut
+      circle is convex too.
+      (b) Two dead settings (`thresholding` and the circularity report flag)
+      became either read or deleted; the schema check was widened in the
+      opposite direction: it is now tested that every key in
+      `config/vision.yaml` has a reader in the code.
+      (c) A taught recipe can now become part of the scene without being edited by
+      hand; missing `simulation:` fields come from the cell defaults in
+      `config/cell.yaml`. This was the precondition of step 4 ("open from the
+      panel with one key").
+      In addition, the never run `search_whole_image_if_missing` branch and the
+      nonzero lens distortion path were tied to tests
+      (`tests/test_detector_synthetic.py`, does not render, 0.14 s). Distortion
+      had so far been tested only with the coefficients at zero; that was the
+      first place that would break in phase 15. Measured: at k1 = -0.10, with the
+      correction applied 0.16 mm mean / 0.26 worst, ignored 4.00 / 7.71 mm.
+      Regression: the numbers did not change. `app/measure_detection.py` is
+      exactly the same over 600 detections (0.047 / 0.197 mm, 0 missed);
+      `app/scenario.py --rounds 20` is exactly the same (0.0366 / 0.5004 mm, 60/60
+      touches, 6.65 s per hole).
+      `config/parts/plate_taught.yaml` was stale (it had been taught from the old
+      0.24x0.16 plate while the cell uses 0.12x0.08); it was taught again.
+- [x] Step 3: the PySide6 teaching window (2026-09-09). A new `ui/` package; Qt
+      only lives there, the same rule that `app/panel.py:15` set for cv2. Three
+      pages: declaration form → measurement → confirmation + save. The logic that
+      decides stays pure in `ui/form.py` and is imported without PySide6 being
+      installed; most of its tests run without opening a window.
+      It was run end to end (driven without a screen): form → 7.3 s measurement →
+      confirmation → `config/parts/<name>.yaml`. No terminal is seen, no flag is
+      typed.
+      The measurement runs in a separate process, not in a thread, and this is a
+      measurement and not a guess: with `QThread` the interface still froze,
+      because PyBullet's software renderer does not release the GIL during the
+      render. The heartbeat of the event loop (target 10 ms):
 
-          komut satırı   159 karakterlik komut · 7 bayrak · 8 sayı,
-                         hepsi METRE/RADYAN (operatör kumpastan çevirir)
-          arayüz         9 alan · hepsi MİLİMETRE/DERECE · terminal yok
+          QThread          92 beats · 12 blocks over 100 ms · 6.56 s blocked of 7.2 s
+          separate process 727 beats · 0 over 100 ms · 0.00 s blocked
 
-      Madde 8'in *(yarım)* işareti ancak gerçek ölçüm 10 dakikanın altında
-      çıkarsa kalkar. Protokol §3'te.
+      The second gain: the measurement can now really be cancelled; a running
+      thread cannot be killed safely, a process can be terminated.
+      The dependency is `PySide6-Essentials`, not `PySide6`: 106 MB against an
+      extra 450+ MB of `pyside6-addons` (QtWebEngine, an embedded Chromium, Qt3D,
+      Charts, Multimedia). None of them will run on the cell computer. That it
+      installs with Python 3.9.6 and opens a QApplication under
+      `QT_QPA_PLATFORM=offscreen` was verified before the version was pinned.
+      The end to end run caught a bug, and a silent one: when the dropdown was
+      sorted alphabetically, the default hole kind became `through`
+      (`target: false`), so on a taught plate the arm would go to no hole at all
+      and no error would be seen anywhere; the scenario would quietly say "0
+      touches". The default and the catalogue were moved to settings and a guard
+      test was written.
+- [x] Step 4a: one key from the panel (2026-09-09). `config/cell.yaml →
+      operator.keys.teach` (`t`). The key is accepted only while the arm is
+      stopped (`wait_to_resume`); on the polling path it is ignored, because
+      opening a window in the middle of a cycle would leave the operator looking
+      at the screen without seeing the arm. Both are tested.
+      It opens in the same process, and this was measured and not guessed: on
+      macOS the sequence cv2 window → `destroyAllWindows` → Qt `exec()` → cv2
+      window again → a second Qt `exec()` was tried and all five worked. A
+      separate process would have meant about 2 seconds of opening cost and
+      carrying state between the two sides.
+      The panel switches to the taught recipe: the detector, the model and the
+      scene are renewed together. Without the switch the operator would have had
+      to edit `config/cell.yaml` by hand to use the recipe, which is exactly the
+      obstacle item 8 is trying to close. It was run end to end: the panel
+      started with `drilled_plate_small`, a new recipe was written from the
+      teaching window, the panel switched to it and ran a real round with the new
+      part: 6 holes found, 5 visited (`hole_0` is a pin), `completed=True`.
+      The limit, stated openly: the switch is for that session only.
+      `config/cell.yaml` is not changed, because a machine writing the settings
+      was rejected in §14 (2026-09-07): it becomes unknown which measurement was
+      taken with which settings. When the panel is restarted it returns to the
+      part the cell defines.
+- [ ] Step 4b: the end to end time measurement of §2 item 8. This measurement
+      has not been made yet and cannot be made by software: it needs a person
+      measuring a real part with a caliper. An invented number would have
+      damaged the document instead of closing the item.
+      The measurable half is ready: the interface itself writes the time from
+      the opening of the window to the writing of the file into the log
+      (`teaching_ui_saved … ui_duration_s=`), so no stopwatch is needed. The
+      system's share was measured as 7.3 s.
+      The difference measured so far, in its countable part, is this:
 
-### Faz 18 nerede duruyor
+          command line   a command of 159 characters · 7 flags · 8 numbers,
+                         all in METRES/RADIANS (the operator converts from the caliper)
+          interface      9 fields · all in MILLIMETRES/DEGREES · no terminal
 
-Faz 18 (demo ve teslim) açılmadan önce, yönergeyle birlikte bir yol haritası
-çıktı: *"operatör arayüzünü ve görüntü işleme kısımlarını geliştirelim."*
-Üç başlık: vizyon yapısal hatalar · arayüz saha işi · proaktif açıklar.
+      The *(half)* mark of item 8 is removed only if the real measurement comes
+      out under 10 minutes. The protocol is in §3.
 
-- [x] **PR 0 — ölçüm zırhı** (2026-09-21). §3 rakamları sanıldığı kadar
-      korunmuyordu: dedektörün doğruluğu 5-6 kat bozulabilir ve CI yeşil
-      kalırdı. Eşikler `config/regresyon.yaml`'a taşındı, sınırlar ölçülene
-      yaklaştırıldı (0.30/1.00 → 0.10/0.28 mm), oturtma artığına ilk kez
-      MUTLAK sınır kondu ve `app/olcum.py` CI'a girdi. Belirlenimcilik
-      önkoşuldu ve ölçüldü; macOS ↔ Linux farkı da ölçüldü ve **yok**.
-- [x] **PR 1 — operatör güvenlik açıkları** (2026-09-21). §13 "operatör
-      müdahale edemiyor" satırı 15 gündür "kapandı" diyordu ve YANLIŞTI:
-      duraklatma fiilen çalışmıyordu. Altı açık kapatıldı; testler önce
-      ESKİ kodda koşuldu ve düştü — zırh olduklarının kanıtı.
-- [x] **PR 2 — yüzey parlaklığı uzamsal alan** (2026-09-22). Düzeltilen şey
-      bozunum değil MODELİN VARSAYIMI: "plaka her yerde aynı parlaklıkta".
-      Gradyan 0.4'te sapma 2.480 → 0.121 mm. Bozulmamış sahnede bit
-      düzeyinde aynı — düzeltmenin kaydırma olmadığının kanıtı.
-- [ ] **PR 3 — aydınlatmada oran sıkışması.** ATLANDI, iptal edilmedi.
-      `config/vision.yaml` "aydınlatma değişse de oran korunur" diyor ve
-      ölçüm yalanlıyor. PR 2 sonrası sorun "delik kayboluyor"dan
-      "doygunlukta yanlış leke"ye döndü, yani hedef yeniden ölçülmeli.
-      **PR 4 bu işin ölçüm aletini hazırladı** (doygunluk oranı); PR 3
-      eşiğini uydurmak yerine o ekrandan gelen sayıyla seçecek.
-- [x] **PR 4 — operatör kameranın gördüğünü görüyor** (2026-09-23).
-      Ölçümden ÖNCE tek kare önizleme, başarısızlıkta son kare, tanı satırı.
-      Sayılar §3'te ("Önizleme gecikmesi ve süreç sınırı"), kararlar §14'te
-      (dördü, 2026-09-23). Dedektöre dokunuldu ve **§3 rakamları iki yolda
-      da bit düzeyinde kıpırdamadı**: `app/olcum.py` dökümü 243 satır,
-      `app/ogretme.py` dökümü 6 delik + 12 plaka pozu, ikisinde de `diff`
-      boş. Testler 448 → 478.
-- [x] **PR 5 — arayüz: yanlış seçimi önleme ve kurtarma** (2026-09-24).
-      Altı iş: ölçüm sırasında **gerçek durdurma** · deliksiz reddin boş
-      tabloya değil KAREYE düşmesi · plaka boyu çapraz kontrolü (girdisi
-      PR 4'ün ürettiği `en_buyuk_aday_kenarlari_m`) · sessiz üzerine
-      yazmanın bitmesi ve yedek · simetri uyarısının ÇİZİMDE görünmesi ·
-      toplu tip ataması.
+### Where phase 18 stands
 
-      Durdurma yeni altyapı istemedi: `yetenek/kapi.py` Faz 11'den beri
-      duruyordu ve öğretme hücresi kapısız kuruluyordu. Sayılar §3'te
-      ("Durdurma gecikmesi"), kararlar §14'te (2026-09-24). Çekirdeğe
-      dokunuldu ve **§3 rakamları iki yolda da bit düzeyinde kıpırdamadı**:
-      `app/olcum.py` dökümü 243 satır, `app/ogretme.py` dökümü 27 satır,
-      ikisinde de `diff` boş; dayanıklılık kopma noktaları 7/7 aynı.
-      Testler 478 → 548.
-- [x] **PR 6 — altyapı ve kayıt** (2026-09-25). Beş iş: kalıcı log dosyası ·
-      sessizce düşen delik adayları · zaman aşımı semantiği · dosya yolu
-      güvenliği · test altyapısı (conftest/marker/lint). **6c** (iki ayrı
-      kol bağlantısı) ve **6d** (ölçeğin tek skaler olması, önce ÖLÇ) bu
-      tura girmedi.
+Before phase 18 (demo and delivery) opened, a roadmap came out together with
+the guideline: "let us develop the operator interface and the image processing
+parts." Three headings: structural vision defects · interface field work ·
+proactive gaps.
 
-      İki madde planlarken BÜYÜDÜ ve ikisi de ölçümle bulundu. (1) Log
-      dosyası tek başına yetmiyordu: ölçüm süreci `spawn` ile doğduğu için
-      log kurulumunu miras almıyor ve öğretme penceresinden koşan ölçümün
-      BÜTÜN INFO telemetrisi düşüyordu. (2) Dedektörde dört eleme kapısı
-      var, yol haritası birini sayıyordu; üçü sessiz, dördüncüsü DEBUG'a
-      yazıldığı için INFO ayarında hiç basılmıyordu.
+- [x] PR 0, measurement armour (2026-09-21). The numbers of §3 were not
+      protected as much as thought: the accuracy of the detector could degrade
+      5-6 times and CI would stay green. The thresholds moved to
+      `config/regression.yaml`, the limits were brought closer to what is
+      measured (0.30/1.00 → 0.10/0.28 mm), the fit residual got an absolute
+      limit for the first time, and `app/measure_detection.py` entered CI.
+      Determinism was a precondition and was measured; the macOS ↔ Linux
+      difference was measured too and there is none.
+- [x] PR 1, operator safety holes (2026-09-21). The row "the operator cannot
+      intervene" in §13 had said "closed" for 15 days and was wrong: pause did
+      not actually work. Six holes were closed; the tests were run first on the
+      old code and failed, which is the proof that they are armour.
+- [x] PR 2, surface brightness as a spatial field (2026-09-22). What was fixed
+      is not a degradation but the model's assumption: "the plate has the same
+      brightness everywhere". At a gradient of 0.4 the deviation went from 2.480
+      to 0.121 mm. On an undisturbed scene it is identical at the bit level,
+      which proves that the correction is not a shift.
+- [ ] PR 3, ratio compression under lighting. Skipped, not cancelled.
+      `config/vision.yaml` says "the ratio is preserved even if the lighting
+      changes" and the measurement contradicts it. After PR 2 the problem turned
+      from "the hole disappears" into "a false blob at saturation", so the
+      target has to be measured again. PR 4 prepared the measuring instrument of
+      this job (the saturation ratio); PR 3 will pick its threshold from the
+      number coming from that screen and not make it up.
+- [x] PR 4, the operator sees what the camera sees (2026-09-23). A single
+      preview frame before the measurement, the last frame on failure, a
+      diagnostic line. The numbers are in §3 ("Preview latency and the process
+      limit"), the decisions in §14 (four of them, 2026-09-23). The detector was
+      touched and the numbers of §3 did not move at the bit level on either
+      path: the `app/measure_detection.py` dump is 243 lines, the `app/teach.py`
+      dump is 6 holes + 12 plate poses, and `diff` is empty on both. Tests 448 →
+      478.
+- [x] PR 5, interface: preventing wrong choices and recovery (2026-09-24). Six
+      jobs: a real stop during the measurement · a rejection with no holes
+      landing on the frame and not on an empty table · a plate size cross check
+      (its input is the `largest_candidate_edges_m` that PR 4 produced) · the end
+      of silent overwriting, and a backup · the symmetry warning being visible in
+      the drawing · bulk type assignment.
 
-      Bir madde ise KÜÇÜLDÜ: `--ad ../cell` artık "sessiz üzerine yazma"
-      değil — PR 5'in koruması deliği daraltmıştı, kalan kısmı kapandı.
+      The stop did not need new infrastructure: `skills/gate.py` had been there
+      since phase 11 and the teaching cell was being built without a gate. The
+      numbers are in §3 ("Stop latency"), the decisions in §14 (2026-09-24). The
+      core was touched and the numbers of §3 did not move at the bit level on
+      either path: the `app/measure_detection.py` dump is 243 lines, the
+      `app/teach.py` dump is 27 lines, and `diff` is empty on both; the
+      robustness breaking points are 7/7 the same. Tests 478 → 548.
+- [x] PR 6, infrastructure and recording (2026-09-25). Five jobs: a persistent
+      log file · hole candidates dropped silently · timeout semantics · file path
+      safety · test infrastructure (conftest/marker/lint). 6c (two separate arm
+      connections) and 6d (the scale being a single scalar, measure first) did
+      not enter this round.
 
-      Kararlar §14'te (yedisi, 2026-09-25), log mimarisi §12'de. Dedektöre
-      ve 33 dosyaya dokunuldu, **§3 rakamları bit düzeyinde kıpırdamadı**:
-      `app/olcum.py` dökümü 243 satır, `diff` boş. Testler 548 → 577;
-      `pytest -m "not agir"` 440 test 11.3 s (tam takım 64.5 s).
+      Two items grew while planning and both were found by measurement. (1) The
+      log file alone was not enough: because the measurement process is born with
+      `spawn`, it does not inherit the log setup, and all the INFO telemetry of a
+      measurement run from the teaching window was dropped. (2) The detector has
+      four elimination gates, the roadmap counted one of them; three were silent,
+      and the fourth was written at DEBUG so it was never printed at the INFO
+      setting.
 
-### Eski numaralandırma
+      One item shrank: `--name ../cell` is no longer "silent overwriting"; the
+      protection of PR 5 had narrowed the hole and the remaining part was closed.
 
-Faz 0-8'lik eski sıralama (Faz 2 elektronik, Faz 5 görüntü işleme, Faz 8 arayüz) kaldırıldı. Paralel çalışan beş kişiye göre dizilmişti ve fiilen yapılan iş sırası ona uymadı: görüntü işleme bitti, elektroniğe hiç başlanmadı. Belgenin başka yerlerindeki ileriye dönük "Faz N" atıfları yeni tabloya göre güncellendi. §14 karar defterindeki atıflar **kayıt oldukları için** dokunulmadan bırakıldı; oradaki numaralar eski şemayı gösterir.
+      The decisions are in §14 (seven of them, 2026-09-25), the log architecture
+      in §12. The detector and 33 files were touched, and the numbers of §3 did
+      not move at the bit level: the `app/measure_detection.py` dump is 243
+      lines, `diff` is empty. Tests 548 → 577; `pytest -m "not heavy"` is 440
+      tests in 11.3 s (the full suite 64.5 s).
 
+### Old numbering
 
-**İkinci kayma, 2026-09-07:** öğretme arayüzü Faz 17 olarak araya girdi ve
-demo/teslim 17'den **18'e** kaydı. Aynı kural burada da geçerli — §14'teki
-kayıtlar dokunulmadan bırakıldı, dolayısıyla 2026-09-05 tarihli kayıttaki
-"Faz 17 (demo)" ifadesi **o günkü** numaralandırmayı gösterir; bugünkü
-karşılığı Faz 18'dir.
+The old phase 0-8 ordering (phase 2 electronics, phase 5 image processing, phase 8 interface) was removed. It had been laid out for five people working in parallel and the order of the work actually done did not match it: image processing finished, and electronics was never started. The forward looking "phase N" references in other parts of the document were updated to the new table. The references in the §14 decision ledger were left untouched because they are records; the numbers there point to the old scheme.
 
-### Faz 0'ın yedi belgesi
+Second shift, 2026-09-07: the teaching interface stepped in as phase 17 and
+demo/delivery moved from 17 to 18. The same rule holds here: the records in §14
+were left untouched, so the wording "phase 17 (demo)" in the record dated
+2026-09-05 points to the numbering of that day; its counterpart today is phase 18.
 
-| # | Belge | Nerede | Durum |
+### The seven documents of phase 0
+
+| # | Document | Where | Status |
 |---|---|---|---|
-| 1 | Şartname (erişim, yük, hassasiyet, çevrim) | §5 "Kol şartnamesi" | ☑ (2026-09-05, Faz 8) |
-| 2 | URDF (eklem eksenleri, uzuvlar, limitler) | `urdf/kol.urdf`, `config/kol_tasarimi.yaml`'dan üretiliyor | ☑ (2026-09-05, Faz 8) |
-| 3 | Sürücü arayüzü | §4 "Arayüzler" + `driver/` | ☑ |
-| 4 | Haberleşme protokolü | — | ☐ Faz 14 |
-| 5 | Koordinat sistemleri ve birimler | §4 "Koordinat çerçeveleri" | ☑ |
-| 6 | Ayar dosyası formatı | §4 "Yapılandırma" + `config/` | ☑ |
-| 7 | Log formatı | `common/log.py` başlığında tanımlı, belgede yok | ◐ |
+| 1 | Specification (reach, payload, precision, cycle) | §5 "Arm specification" | ☑ (2026-09-05, phase 8) |
+| 2 | URDF (joint axes, links, limits) | `urdf/arm.urdf`, generated from `config/arm_design.yaml` | ☑ (2026-09-05, phase 8) |
+| 3 | Driver interface | §4 "Interfaces" + `driver/` | ☑ |
+| 4 | Communication protocol | n/a | ☐ phase 14 |
+| 5 | Coordinate systems and units | §4 "Coordinate frames" | ☑ |
+| 6 | Settings file format | §4 "Configuration" + `config/` | ☑ |
+| 7 | Log format | defined in the header of `common/log.py`, not in the document | ◐ |
 
-**Faz 0 planlandığı gibi olmadı ve olmaması doğruydu.** "Kod yazmadan önce yedi belgeyi çıkar" kuralı, beş kişinin birbirinin arayüzünü beklediği bir ekipte anlamlıdır: orada belge, insanlar arası sözleşmedir. Tek kişide sözleşmenin karşı tarafı yok; arayüzler yazılırken belgelendi (§4) ve testle sabitlendi. Belge 1 ve 2 **donanım kararı gerektirdiği için** açık kalmıştı ve o karar Faz 8'de verilince yazıldılar — belge disiplini gevşediği için değil. Kalan tek açık belge (4, haberleşme protokolü) Faz 14'ün kartını bekliyor.
+Phase 0 did not go as planned and it was right that it did not. The rule "produce seven documents before writing code" makes sense in a team of five waiting for each other's interfaces: there the document is a contract between people. With one person the other side of the contract does not exist; the interfaces were documented as they were written (§4) and pinned by tests. Documents 1 and 2 had stayed open because they needed a hardware decision, and they were written when that decision was made in phase 8, not because document discipline had loosened. The only remaining open document (4, the communication protocol) waits for the board of phase 14.
 
-**Belge 1 ve 2 aynı gün kapandı ve sırası önemliydi:** önce URDF üretildi, sonra şartname ondan ÖLÇÜLEREK yazıldı. Tersi yapılsaydı şartname bir dilek listesi olurdu; şu hâlinde her satırının arkasında koşulabilir bir ölçüm var.
+Documents 1 and 2 closed on the same day and the order mattered: first the URDF was generated, then the specification was written from it by measuring. Had it been the other way round, the specification would have been a wish list; as it is, behind every row there is a measurement that can be run.
 
-### Sıradaki iş
+### Next work
 
-**FAZ 8 KAPANDI — 2026-09-05.** Altı maddenin altısı da bitti:
+PHASE 8 CLOSED: 2026-09-05. All six items are done:
 
-- [x] Şartnamedeki üç sayı belirlendi: plaka 240×160, delik çapı ve kabul edilebilir sapma (bütçe 3.0 mm, §3)
-- [x] Şartname yazıldı: erişim, yük, hassasiyet, çevrim süresi — **§5 "Kol şartnamesi"**. Bugünkü ölçümler hedef değil, başlangıç noktası olarak girdi
-- [x] `urdf/` dolduruldu — hazır model SEÇİLMEDİ, kendi kolumuz `config/kol_tasarimi.yaml`'dan üretiliyor (`kinematics/urdf_uret.py`)
-- [x] Flanş/TCP düzeltmesi — IK kabul kontrolü artık TCP'ye bakıyor; yapısal 2.2 mm'lik tavan kalktı
-- [x] Yeni URDF ile bütün §3 ölçümleri yeniden koşuldu, tablolara **yeni satır** eklendi (eskiler duruyor)
-- [x] PR #1 birleştirildi (merge commit `19874b6`)
+- [x] The three numbers in the specification were set: plate 240×160, hole diameter and acceptable deviation (budget 3.0 mm, §3)
+- [x] The specification was written: reach, payload, precision, cycle time, in §5 "Arm specification". Today's measurements entered as a starting point, not as a target
+- [x] `urdf/` was filled: a ready made model was not chosen, our own arm is generated from `config/arm_design.yaml` (`kinematics/generate_urdf.py`)
+- [x] The flange/TCP fix: the IK acceptance check now looks at the TCP; the structural ceiling of 2.2 mm is gone
+- [x] All the §3 measurements were run again with the new URDF, and a new row was added to the tables (the old ones stay)
+- [x] PR #1 was merged (merge commit `19874b6`)
 
-**Sonradan bulunan ve kapatılan iki boşluk.** `config/robot.yaml`,
-`config/kol_tasarimi.yaml`, `kinematics/urdf_uret.py` ve üretilen URDF'in
-kendi başlığı — dört yer — "tests/test_urdf.py sürüklenmediğini doğrular"
-ve "tests/test_tasarim.py aynı sayıları ürettiğini doğrular" diyordu.
-**İki test de yoktu.** Yani "URDF elle yazılmaz, türetilen sayı sürüklenmez"
-iddiasının dayanağı hiç yazılmamıştı. Yazıldılar (11 test); ikisi de ilk
-koşuda geçti, yani iddia doğruymuş — yalnız doğrulanmıyormuş.
+Two gaps found afterwards and closed. `config/robot.yaml`,
+`config/arm_design.yaml`, `kinematics/generate_urdf.py` and the header of the
+generated URDF itself, four places, said "tests/test_urdf.py checks that it does
+not drift" and "tests/test_design.py checks that it produces the same numbers".
+Neither test existed. So the basis of the claim "the URDF is not written by
+hand, the derived number does not drift" had never been written. They were
+written (11 tests); both passed on the first run, so the claim was true, only it
+was not being verified.
 
-### Sıradaki iş (Faz 11 öncesi)
+### Next work (before phase 11)
 
-**FAZ 10 KAPANDI — 2026-09-06.** Beş adımın beşi de bitti:
+PHASE 10 CLOSED: 2026-09-06. All five steps are done:
 
-- [x] Adım 0: çarpışma boşlukları ölçüldü (100 tur, 552.738 örnek) ve eklem
-      limitlerinin bir güvenlik mekanizması OLMADIĞI sayıyla gösterildi (%42.1)
-- [x] Adım 1: plaka yerleşim zarfının tasarım kuralı testle bağlandı (pay 0.168 mm)
-- [x] Adım 1c: kamera braketi URDF'e girdi; J2 torku braketle yeniden ölçüldü (§5)
-- [x] Adım 2: `kinematics/carpisma.py` — taşınabilir model, yanlış-temiz 0
-- [x] Adım 3: koruma `yetenek/` katmanında, `carpisma_riski` + bastırma bütçesi
+- [x] Step 0: the collision margins were measured (100 rounds, 552,738 samples) and it was shown by number that the joint limits are not a safety mechanism (42.1%)
+- [x] Step 1: the design rule of the plate placement envelope was tied to a test (margin 0.168 mm)
+- [x] Step 1c: the camera bracket entered the URDF; the J2 torque was measured again with the bracket (§5)
+- [x] Step 2: `kinematics/collision.py`, a portable model, false clears 0
+- [x] Step 3: the guard is in the `skills/` layer, `collision_risk` + the damping budget
 
-**Faz 10'un asıl bulgusu planında yoktu:** kamera braketinin kütlesi eklenince
-görev kırıldı ve sebebi tork sanıldı; ölçüldüğünde robotun cıvatalandığı
-masayla arasındaki KALICI TEMAS çıktı. Düzeltilince §3'ün birincil ölçütü
-7 kat iyileşti ve "sapmayı kol domine ediyor" sonucu çürüdü (aşağıda §3).
+The main finding of phase 10 was not in its plan: when the mass of the camera
+bracket was added the task broke and the cause was assumed to be torque; when
+measured it turned out to be a permanent contact between the robot and the
+table it is bolted to. Once fixed, the primary metric of §3 improved 7 times and
+the conclusion "the arm dominates the deviation" was refuted (§3 below).
 
-**FAZ 10 KAPANIŞININ İKİ ARTIĞI KAPATILDI — 2026-09-06:**
+TWO EXTRAS OF THE PHASE 10 CLOSING WERE CLOSED: 2026-09-06:
 
-- [x] §5'in tork alt sınırı yeniden ölçüldü (`app/tork_dinamik_olcum.py`,
-      yeni araç): mekanizma ayakta, ama "3.5 Nm'de diz" ve "0.897 mm
-      indirgenemez taban" sonuçları çürüdü. §5 buna göre yeniden yazıldı
-- [x] §5 ve README'nin sayıları §3 ile eşitlendi; "dikey en derin bastırma
-      3.124 → 0.810 mm" satırının bir ORTALAMAYI bir EN DERİN ile
-      karşılaştırdığı bulundu ve eşit uzunlukta yeniden ölçüldü (§3)
+- [x] The torque lower bound of §5 was measured again (`app/measure_dynamic_torque.py`, a new tool): the mechanism stands, but the results "a knee at 3.5 Nm" and "0.897 mm irreducible floor" were refuted. §5 was rewritten accordingly
+- [x] The numbers of §5 and the README were brought level with §3; it was found that the row "vertical deepest pressing 3.124 → 0.810 mm" compared a MEAN with a DEEPEST, and it was measured again at equal length (§3)
 
-- [x] Faz 11: operatör arayüzü / kontrol paneli — **bitti 2026-09-06** (kapanış yukarıda)
+- [x] Phase 11: operator interface / control panel, finished 2026-09-06 (closing above)
 
-### Sıradaki iş (Faz 12 öncesi)
+### Next work (before phase 12)
 
-- [ ] Çevrim süresi HEDEFİ belirlenir — ilk gerçek işin şartnamesiyle birlikte. (2026-09-09: alan artık boş değil ama hedef de değil — **7.5 s/delik regresyon sınırı** kondu ve CI'da korunuyor; bozulmayı yakalar, hedefin yerini tutmaz.)
-- [x] ~~§4'ün kurtarılabilir sınıfı için "tekrar dene" yazılır~~ **2026-09-09**: `senaryo.azami_otomatik_deneme` (varsayılan 1), operatörün hakkından ayrı sayaç. §3 yeniden koşuldu, sayılar değişmedi — bugünkü koşuda hiç kurtarılabilir hata çıkmıyor, yol tetiklenmiyor. Testle sabitlendi.
-- [ ] **Faz 12: mekanik** — hazır model seçimi, baskı, montaj. Yazılım sırası bitti; buradan sonrası kargo, baskı süresi ve yeniden yapım (§10 giriş)
+- [ ] The cycle time target is set, together with the specification of the first real job. (2026-09-09: the field is no longer empty but it is not a target either: a 7.5 s/hole regression limit was set and it is guarded in CI; it catches degradation and does not replace a target.)
+- [x] ~~"Retry" is written for the recoverable class of §4~~ 2026-09-09: `scenario.max_auto_attempts` (default 1), a counter separate from the operator's allowance. §3 was run again and the numbers did not change: in today's run no recoverable error occurs, so the path is not triggered. Pinned by a test.
+- [ ] Phase 12: mechanics: choosing a ready made model, printing, assembly. The software order is over; from here on it is shipping, print time and rework (§10 intro)
 
-### Faz 12 — nerede duruyoruz (2026-09-07)
+### Phase 12: where we stand (2026-09-07)
 
-**Adım 0 (yazılım, para harcanmadan önce) BİTTİ.** Amacı motoru satın alan
-tabloyu üretmekti; üçü de ölçüldü ve **hiçbir ayar değiştirilmedi** — §3'ün
-20 turluk ölçümü her adımdan sonra birebir aynı kaldı (`0.0366 / 0.5004 / 22.25`).
+Step 0 (software, before spending money) is DONE. Its purpose was to produce the
+table that buys the motor; all three were measured and no setting was changed:
+the 20 round measurement of §3 stayed exactly the same after every step
+(`0.0366 / 0.5004 / 22.25`).
 
-- [x] **0a — motorun DURDUĞU yer modele girdi.** §5'in yük tablosu, §5'in
-      "Mekanik" bölümünün yasakladığı bir montajı ölçüyormuş. Yalnız J3'ün
-      motorunu omuza almak J2 marjını 0.888 → **1.086**'ya çıkarıyor
-      (`--motor-yerlesimi`)
-- [x] **0b — tahrik türetiliyor**, iki bağımsız elle yazılmış sayı değil.
-      Motor + eklem başına redüksiyondan; URDF birebir aynı kaldı
-- [x] **0c — oran süpürmesi.** 12:1 → aşma 0.505 mm, çevrim +%2.9 ·
-      16:1 → 0.122 mm, +%11. **24:1'e kadar tarama hatası 0** — korkulan hız
-      bedeli başarısızlık olarak gelmedi
-- [x] 0d — her adımdan sonra §3 regresyonu koşuldu ve karşılaştırıldı
+- [x] 0a, where the motor sits entered the model. The payload table of §5 was measuring a mounting that the "Mechanics" section of §5 forbids. Moving only the J3 motor to the shoulder raises the J2 margin from 0.888 to 1.086 (`--motor-placement`)
+- [x] 0b, the drive is derived, not two independent hand-written numbers. From the motor + the per-joint reduction; the URDF stayed exactly the same
+- [x] 0c, the ratio sweep. 12:1 → overshoot 0.505 mm, cycle +2.9% · 16:1 → 0.122 mm, +11%. Up to 24:1 the scan error is 0: the feared speed cost did not come as a failure
+- [x] 0d, the §3 regression was run and compared after every step
 
-**Adım 0'ın asıl bulgusu planında yoktu:** tork krizinin dörtte biri
-modelleme hatasıydı ve kalanı yeni motor almadan kapanabiliyor. Faz 13'e
-giren soru artık "hangi motoru alalım" değil, **"hangi oranı paketleyebiliriz"**
-— ve o CAD'in sorusu.
+The main finding of step 0 was not in its plan: a quarter of the torque crisis
+was a modelling error and the rest can close without buying a new motor. The
+question entering phase 13 is no longer "which motor do we buy" but "which ratio
+can we package", and that is a question for CAD.
 
-**Sırada Adım 1:** CAD öğrenme + J2 modülü (Fusion 360 eğitim sürümü).
-Dört ölçüm ve kabul ölçütleri: burulma rijitliği ≥ 1700 Nm/rad · boşluk
-≤ 0.076° · 30 dk tutmada motor ≤ 60 °C · basılmış kesitin eğilmesi
-(hesaplanan 0.17 mm ile karşılaştırılacak).
+Next is step 1: learning CAD + the J2 module (Fusion 360 education edition).
+Four measurements and the acceptance criteria: torsional stiffness ≥ 1700
+Nm/rad · backlash ≤ 0.076° · motor ≤ 60 °C when holding for 30 min · bending of
+the printed section (to be compared with the computed 0.17 mm).
 
-~~**Yazılımda kalan tek iş Faz 17'dir (öğretme arayüzü)**~~ ve donanım
-bağımsızlık çizgisinin üstünde olduğu için Faz 12-16 onu bozmaz; sırası
-teslimden hemen öncedir (gerekçesi yukarıda).
+~~The only remaining work in software is phase 17 (the teaching interface)~~
+and because it is above the hardware independence boundary, phases 12-16 do not
+break it; its place is right before delivery (the reasoning is above).
 
-**2026-09-09 durumu:** Faz 17'nin dört adımının üçü ve dördüncüsünün tuş
-yarısı bitti; §4'ün retry boşluğu ile §3'ün çevrim süresi alanı da kapandı.
-**Yazılımda kalan tek iş, yazılımla yapılamayan tek iştir:** §2 madde 8'in
-uçtan uca süre ölçümü (adım 4b) — gerçek bir parçayı kumpasla ölçen bir
-insan gerekiyor. Protokol §3'te, arayüz süreyi kendisi logluyor.
+Status of 2026-09-09: three of the four steps of phase 17 and the key half of the
+fourth are done; the retry gap of §4 and the cycle time field of §3 are closed
+too. The only remaining work in software is the only work that cannot be done with
+software: the end to end time measurement of §2 item 8 (step 4b); a person
+measuring a real part with a caliper is needed. The protocol is in §3, and the
+interface logs the time itself.
 
 ---
 
-## 11. Roller ve tek kişi gerçekliği
+## 11. Work areas and safeguards
 
-Rol tablosu kaldırıldı — dağıtılacak kimse yok. Yerine aynı altı alanın **ne kadarının bittiği** duruyor, çünkü tek kişide rol listesi bir görev dağılımı değil, bir öğrenme sırasıdır.
+There is no role table: the project is developed by a single maintainer and there is nobody to hand tasks to. In its place stands how much of each of the same six areas is finished, because with one person the area list is not a task split but a learning order.
 
-| Alan | Bu projedeki karşılığı | Durum |
+| Area | Counterpart in this project | Status |
 |---|---|---|
-| Kinematik | FK/IK, kalibrasyon, ölçüm araçları | Yazıldı ve ölçüldü (Faz 1, 5) |
-| Görüntü işleme | Tespit, model oturtma, el-göz kalibrasyonu | Yazıldı ve ölçüldü (Faz 2, 5) |
-| Entegrasyon | Arayüz uyumu, testler, CI | Sürüyor — 326 test (Faz 4) |
-| Uygulama / operatör arayüzü | Kontrol paneli, durum, müdahale, seans rutini | ☑ **Bitti 2026-09-06** — `app/panel.py` (Faz 11) |
-| Mekanik | Hazır model, baskı, montaj, URDF | URDF ve şartname bitti (Faz 8); baskı ve montaj başlanmadı (Faz 12) |
-| Elektronik | Kart, kablolama, güç, güvenlik zinciri | Başlanmadı (Faz 13) |
-| Gömülü | MCU firmware, hareket kontrolü, protokol | Başlanmadı (Faz 14) |
+| Kinematics | FK/IK, calibration, measurement tools | Written and measured (phases 1, 5) |
+| Image processing | Detection, model fitting, hand-eye calibration | Written and measured (phases 2, 5) |
+| Integration | Interface compatibility, tests, CI | Ongoing, 326 tests (phase 4) |
+| Application / operator interface | Control panel, state, intervention, session routine | ☑ Finished 2026-09-06, `app/panel.py` (phase 11) |
+| Mechanics | Ready made model, printing, assembly, URDF | URDF and specification finished (phase 8); printing and assembly not started (phase 12) |
+| Electronics | Board, wiring, power, safety chain | Not started (phase 13) |
+| Embedded | MCU firmware, motion control, protocol | Not started (phase 14) |
 
-Sıra tesadüf değil, §10'daki sıranın kendisi: bitenler donanım bağımsızlık çizgisinin üstünde ve altında yazılım tarafı, başlanmamışlar donanım tarafı. Arasında duran tek satır operatör arayüzü — §4'ün şemasında var, kodda yarım.
+The order is no accident, it is the order of §10: the finished ones are the software on both sides of the hardware independence boundary, the unstarted ones are the hardware side. The one row in between is the operator interface, which is in the diagram of §4 and was half done in the code.
 
-**Öğrenme yükü dağıtılamaz.** Eski metin "her kişi bir aracı derinlemesine öğrenir ve ekibe aktarır" diyordu. Tek kişide karşılığı: aynı anda tek alan öğrenilir, öğrenilen şey **belgeye ve teste** aktarılır. Karar defteri (§14) ve regresyon testleri, ekipteki bilgi aktarımının yerine geçen şeydir — üç ay sonra kendi kararını hatırlamayan kişi, ekipteki yeni üyeden farksızdır.
+### Three things a team provides and what replaces them
 
-### Tek kişide kaybolan üç şey ve yerine konan
-
-| Ekipte olan | Tek kişide kaybolan | Yerine konan |
+| What a team has | What is missing | What replaces it |
 |---|---|---|
-| PR'a ikinci bir çift göz bakar | Hatayı yakalayan bağımsız akıl | CI + regresyon testleri; temiz klonda koşma şartı (§14, 2026-09-04) |
-| "Bende çalışıyor"u üçüncü bir makine çürütür | Ortam körlüğü | CI Ubuntu'da koşar. Yerelde geçmek kanıt sayılmaz — kamera donması tam olarak böyle yakalandı |
-| Haftalık toplantı ilerlemeyi dışarıdan sorar | Kendini denetleyememe | Her fazın sonunda §3 ölçümleri yeniden koşulur; sayı düştüyse tartışma biter |
+| A second pair of eyes looks at the PR | An independent mind catching mistakes | CI + regression tests; the rule of running on a clean clone (§14, 2026-09-04) |
+| A third machine refutes "it works for me" | Environment blindness | CI runs on Ubuntu. Passing locally does not count as evidence; the camera freeze was caught exactly this way |
+| A weekly meeting asks about progress from outside | Being unable to audit oneself | At the end of every phase the measurements of §3 are run again; if a number dropped, the discussion is over |
 
-**Bu telafiler eşdeğer değil.** CI bir hatayı yakalar, bir yorum yanlışını yakalamaz. Bugüne kadar §3'teki iki sayı yanlış yorumlandı ve ancak kontrol koşusu yapılınca çürüdü. Ekipte bunu birinin sorması daha muhtemeldi. Karşı önlem kurala çevrildi: **karşılaştırma yaparken kontrol koşusu koş** (§12).
+These substitutes are not equivalent. CI catches a bug and does not catch a wrong interpretation. So far two numbers in §3 were interpreted wrongly, and they were refuted only when a check run was made. In a team it was more likely that someone would ask. The countermeasure was turned into a rule: run a check run when making a comparison (§12).
 
-**Bus factor 1.** Bu proje tek kişi durursa durur; bunun sigortası yok, yalnız hasar azaltması var: `main` her zaman çalışır, her karar defterde gerekçesiyle durur, her sayı yeniden üretilebilir. Altı ay sonra projeye dönen kişi de, projeyi devralan biri de aynı yerden başlar.
-
----
-
-## 12. Çalışma kuralları
-
-### Kod
-
-- Tek depo, `main` dalı her zaman çalışır durumda
-- Her iş kendi dalında, PR ile birleşir. Gözden geçirecek ikinci kişi yok; yerine **CI yeşil olmadan birleştirilmez** (§11)
-- `print` kullanılmaz — yapılandırılmış log yazılır (zaman damgası, süreç kimliği, olay tipi, veri)
-- Kodda sabit sayı yok, hepsi ayar dosyasında
-- Yeni bir arayüz uygulaması eklerken mevcut arayüz **değiştirilmez**
-- Testler `pytest -m "not agir"` ile hızlı koşar (440 test, 11.3 s); tam takım 577 test, 64.5 s
-- `ruff check .` CI kapısıdır ve testlerden önce koşar
-
-**Log nerede durur (Faz 18 PR 6f).** `logs/<tarih>.log` — günlük tek dosya, depo kökünde ve gitignore'da. Pencere ile ölçüm süreci **aynı dosyaya** yazar; hangi satırın kimin olduğu satırdaki `pid=` alanından okunur. Saklama süresi `config/cell.yaml` → `log.dosya.saklama_gun` (30 gün), aşanlar açılışta silinir.
-
-Sahada bir arızaya bakarken sıra şudur: `logs/<o gün>.log` açılır, `delik_elemesi` satırları aranır (delik adaylarının hangi kapıda elendiğini kare başına tek satırda söyler), sonra `ogretme_*` ve `olcum_*` olaylarına bakılır. Her satır `anahtar=deger` biçimindedir, yani `grep -o` ile sayı çekilebilir.
-
-**Ayrı süreçte log kurulur.** `multiprocessing` "spawn" ile doğan süreç ana sürecin logging durumunu miras almaz: kök logger'da handler olmaz, Python'un `lastResort`'u devreye girer ve INFO/DEBUG **hiç** basılmaz. Yeni bir alt süreç yazan herkes ilk satırda `loglama.kur(...)` çağırmak zorundadır.
-
-### Haftalık gözden geçirme
-
-Toplantının tek kişideki karşılığı. Haftada bir, 30 dakika, sabit gün — ve **yazılı**, çünkü kendi kendine konuşulan şey kayda geçmez:
-
-- Geçen hafta ne bitti, bu hafta ne var, nerede takılındı
-- §10 durum sütunu güncellenir
-- Takılan iş üç günden fazla sürüyorsa yaklaşım değiştirilir: aynı yolda dördüncü gün, ekipte kimsenin sormadığı soru demektir
-
-### Kayıt
-
-- Her fazın sonunda **video** çekilir (telefon yeter)
-- Her ölçüm tabloya yazılır
-- **Her fazda kaç saat harcandığı kaydedilir** — ikinci teklifin fiyatlandırma temeli bu olacak; ayrıca §10'daki tam zamanlı varsayımının gerçek çarpanı buradan çıkar
-- **Karşılaştırma yaparken kontrol koşusu koşulur.** Tek koşudan çıkan fark, sayıyla desteklenmiş görünse de gürültü olabilir — §3'te iki kez oldu
-
-### Tanım: bir iş ne zaman "bitti" sayılır
-
-1. Kabul testi geçti
-2. Ayar dosyaları güncellendi
-3. Belgesi yazıldı
-4. Depoya girdi ve `main`'de çalışıyor
-5. Temiz bir klonda ve CI'da koştu — "bende çalışıyor" bitti sayılmaz
+The decisions ledger (§14) and the regression tests take the place of knowledge transfer inside a team: a person who does not remember their own decision three months later is no different from a new team member. Everything that is learned is carried into the document and into tests; `main` always works, every decision stands with its reasoning in the ledger and every number can be reproduced.
 
 ---
 
-## 13. Riskler
+## 12. Working rules
 
-| Risk | Önlem | Ne zaman canlı |
+### Code
+
+- A single repository, and the `main` branch always works
+- Every piece of work is merged on its own branch with a PR. There is no second person to review; instead nothing is merged without green CI (§11)
+- `print` is not used; structured logs are written (timestamp, process id, event kind, data)
+- There are no numeric constants in code, all of them are in settings files
+- When a new interface implementation is added, the existing interface is not changed
+- Tests run fast with `pytest -m "not heavy"` (440 tests, 11.3 s); the full suite is 577 tests, 64.5 s
+- `ruff check .` is a CI gate and runs before the tests
+
+Where the log lives (phase 18 PR 6f). `logs/<date>.log` is a single file per day, in the repository root and in .gitignore. The window and the measurement process write to the same file; which line belongs to whom is read from the `pid=` field on the line. The retention time is `config/cell.yaml` → `log.file.retention_days` (30 days), and files past it are deleted at start up.
+
+When looking at a fault in the field the order is: open `logs/<that day>.log`, search for `hole_filtering` lines (they say, one line per frame, at which gate the hole candidates were eliminated), then look at the `teaching_*` and `measurement_*` events. Every line has the form `key=value`, so a number can be pulled out with `grep -o`.
+
+Logging is set up in a separate process. A process born with `multiprocessing` "spawn" does not inherit the logging state of the main process: the root logger has no handler, Python's `lastResort` takes over, and INFO/DEBUG are never printed. Anyone who writes a new child process has to call `log.setup(...)` on the first line.
+
+### Regular review
+
+The counterpart of a meeting with one person. Once a week, 30 minutes, a fixed day, and in writing, because what is said to oneself leaves no record:
+
+- What finished last week, what is there this week, where it got stuck
+- The status column of §10 is updated
+- If a stuck job takes more than three days, the approach is changed: a fourth day on the same path means the question that nobody in a team asked
+
+### Recording
+
+- At the end of every phase a video is shot (a phone is enough)
+- Every measurement is written into a table
+- How many hours were spent in every phase is recorded: this will be the pricing basis of a second offer, and the real multiplier of the full time assumption in §10 will come from here
+- A check run is made when making a comparison. A difference from a single run may be noise even if it looks backed by numbers; it happened twice in §3
+
+### Definition: when a job counts as done
+
+1. The acceptance test passed
+2. The settings files were updated
+3. Its documentation was written
+4. It entered the repository and works on `main`
+5. It ran on a clean clone and in CI; "it works for me" does not count as done
+
+---
+
+## 13. Risks
+
+| Risk | Countermeasure | When live |
 |---|---|---|
-| Yerçekimi sarkması | J2 dengeleyici, motorlar tabanda. **2026-09-07'de ölçüldü:** motorların tabana yakın olması bir cila değil, marjı 0.888'den 1.086-1.582'ye çıkaran şeyin ta kendisi (§5). Dengeleyicinin asıl işi tepe torku DEĞİL, sürekli tutma akımı — yani aşağıdaki ısıl satır | Faz 12 |
-| Isıl deformasyon | PETG/ABS, metal temaslı motor braketi, akım sınırı. **Henüz ölçülmedi ve Faz 12 adım 1'in kabul ölçütlerinden biri:** en kötü duruşu 30 dk tutan motorun gövde sıcaklığı ≤ 60 °C (PETG'nin Tg'si ~80 °C). Yerçekimi dengeleyicinin ve yüksek redüksiyonun ikisi de bu sayıyı düşürür | Faz 12 |
-| Boşluk birikmesi | Kayış redüksiyon, çıkış enkoderi ile ölçüm. **2026-09-07'de sayıya bağlandı:** TCP kaldıracı 0.376 m olduğu için, 3.0 mm'lik bütçeden J2'ye 0.5 mm ayırmak **boşluk ≤ 0.076°** ve **burulma rijitliği ≥ 1700 Nm/rad** demek. Ucuz planet redüktörlerin boşluğu 0.5-1.5°, yani sınırın 7-20 katı — §5'in kayış kararı ilk kez bir sayıyla bağlandı | Faz 12, 16 |
-| Kablo yorulması | Zincir/spiral, servis döngüsü, konnektör | Faz 13 |
-| Kapsam kayması | Şartname dışına çıkılmaz | Sürekli |
-| Entegrasyon süresi | Takvimde ayrı faz olarak korunur, kısılmaz | Faz 15 |
-| Simülasyon-gerçek boşluğu | Parametreler gerçek ölçümden modele geri yazılır. Seri sırada bu boşluk tek seferde ve en sonda açılır (§10) | Faz 15-16 |
-| Tek kişi durursa proje durur (bus factor 1) | Sigortası yok, hasar azaltması var: `main` her zaman çalışır, kararlar defterde gerekçeli, ölçümler yeniden üretilebilir (§11) | Sürekli |
-| Donanım fazlarının süresi ölçülmedi | Tahmin olarak işaretlendi; ilk gerçek sayıda §10 tablosu güncellenir | Faz 12-14 |
-| ~~Operatör müdahale edemiyor~~ **2026-09-06'da kapatıldı, 2026-09-21'de YENİDEN AÇILDI ve kapatıldı** | `app/panel.py`: durdur/devam hareketin ortasında, müdahale sınıfı hatada operatöre soruluyor, seans başı kalibrasyon kontrolü koşuyor. Kapının maliyeti ölçüldü (koşunun %0.0004'ü); tuş ile kolun durması arasındaki gecikme `yoklama_araligi_s` kadar. **Donanımsal acil stop'un yerine geçmez** — o hâlâ Faz 13'te. **DÜZELTME 2026-09-21:** bu satır 2026-09-06'dan beri "kapandı" diyordu ve YANLIŞTI — duraklatma fiilen çalışmıyordu (`devam_bekle` tuş beklemeden ~30 ms sonra DEVAM ile çıkıyordu, ayrıntısı §4'te). Açık, panel testlerinin gerçek kapı yerine sahte kapı kullanması yüzünden 15 gün görünmeden durdu. Artık gerçek `cv2.waitKey` davranışını (-1) taklit eden testlerle korunuyor | ☑ Faz 11, düzeltme Faz 18 |
-| ~~Operatör ölçümün neden düştüğünü göremiyor~~ **KAPANDI 2026-09-23** | Öğretme arayüzü ölçüm düştüğünde yalnız bir sebep kodu (`plaka_yok`) yazıp forma dönüyordu: kadraj mı, ışık mı, beyan mı yanlış söylenmiyordu ve öğrenmenin tek yolu 7.2 saniyelik ölçümü yeniden koşmaktı. Risk `arayuz/form.py:17-19`'da yazılıydı ama §13'e hiç geçmemişti. Faz 18 PR 4: ölçümden ÖNCE tek kare önizleme, başarısızlıkta SON KARE, ve tanı satırı (yüzey parlaklığı · doygunluk · mm/piksel). Uçtan uca doğrulandı — yanlış beyanda ekran bulduğu konturun gerçek ölçüsünü söylüyor | ☑ Faz 18 |
-| ~~Öğretme ölçümü durdurulamıyor~~ **KAPANDI 2026-09-24** | Öğretme hücresi `kapi` verilmeden kuruluyordu → `OtomatikKapi` → 3 poz / 12 kare / ~7 s boyunca operatörün tuşu yoktu. Tek çıkış `surec.terminate()` idi: PyBullet çağrısının ortasında SIGTERM ve **ölen kol bağlantısı**. Panelde (Faz 11) çalışan durdurma, öğretme yolunda hiç bağlanmamıştı. Faz 18 PR 5: `BayrakKapisi` ile yumuşak durdurma — kol hareket/kare döngüsünde duruyor, **bağlantı yaşıyor**, sonuç `operator_durdurdu` dönüyor; cevapsız kalırsa `terminate()`'e yükseliyor. Gecikme ölçüldü: 0.052-0.498 s, üst sınır bir kare render'ı. **Donanımsal acil stop'un yerine geçmez** | ☑ Faz 18 |
-| ~~Öğretilen tarif var olanın üstüne sessizce yazılıyor~~ **KAPANDI 2026-09-24** | `yetenek/ogretme.yaz()` onay istemeden üzerine yazıyordu. Somut hasar: ad olarak `plaka` yazan bir operatör `config/parts/plaka.yaml`'i siliyordu — senaryonun referansı ve içinde öğretmenin **üretmediği** bir `simulasyon` bölümü olan dosya; `app/senaryo.py` bir daha koşmazdı ve sebebi görünmezdi. Faz 18 PR 5: koruma **çekirdekte** (sunumda değil — yazan üç taraf var), varsayılan katı, üzerine yazmadan önce `<ad>.yaml.yedek`. Arayüz adı YAZARKEN uyarıyor, Kaydet ilk tıklamada yazmıyor; komut satırı `--uzerine-yaz` istiyor ve kontrolü **ölçümden önce** yapıyor | ☑ Faz 18 |
-| ~~Plaka boyu beyanı hiç çapraz kontrol edilmiyor~~ **KAPANDI 2026-09-24** | Çap için çapraz kontrol vardı (`azami_cap_farki_mm`), plaka boyu için yoktu. Risk `arayuz/form.py:16-19`'da 2026-09-09'dan beri yazılıydı: 0.12 yerine 12 yazılırsa *"sebebi operatöre hiç anlatılmaz."* Faz 18 PR 5: `boyut_capraz_kontrol` beyanı karede bulunan en büyük konturla karşılaştırıyor ve ondalık kaymasını ADIYLA söylüyor. Üçüncü dal en az onun kadar değerli — ölçü uyuşuyorsa beyanı **eliyor** ve operatörü kadraja/ışığa yolluyor | ☑ Faz 18 |
-| **Yabancı cisim, kayan plaka, motor stall** | **Çarpışma koruması (Faz 10) BUNLARI ÖNLEMEZ** ve önlediğini iddia etmez: hareket öncesi kontrol yalnız modellediği dünyayı bilir. Sigortası akım/kuvvet ölçümüdür (§5 elektronik şartnamesi) ve MCU'daki servo döngüsüdür | Faz 13-14 |
-| **Uç plakaya bastırıyor ve sebebi J2'nin torku** | Yeniden ölçüldü (2026-09-06): bugünkü 2.0 Nm'de en derin aşma 3.571 mm — 3.0 mm'lik bütçenin tamamı. Tork tavanı yükseldikçe tek yönlü düşüyor ve **diz yok**, yani yazılımla kapatılacak bir şey değil. Bağlayıcı karar Faz 12/13'te motor ve redüksiyon seçimidir (§5) | Faz 12-13 |
-| Sapmanın en kötü durumu ortalamadan 17 kat büyük | 2026-09-06'da ölçüldü ve **sebebi bulunmadı**: cıvatalı temas düzeltilince ortalama 0.359 → 0.032 mm indi, en kötü 0.598 → 0.555 mm'de kaldı. Kuyruğu yapan şey ayrı bir mekanizmadır (§3) | Açık soru |
+| Gravity sag | A J2 balancer, motors at the base. Measured on 2026-09-07: having the motors close to the base is not polish, it is the very thing that raises the margin from 0.888 to 1.086-1.582 (§5). The real job of the balancer is not the peak torque but the continuous holding current, which is the thermal row below | Phase 12 |
+| Thermal deformation | PETG/ABS, a motor bracket in metal contact, a current limit. Not measured yet and one of the acceptance criteria of phase 12 step 1: the housing temperature of a motor holding the worst pose for 30 min ≤ 60 °C (the Tg of PETG is about 80 °C). A gravity balancer and a high reduction both lower this number | Phase 12 |
+| Backlash accumulation | Belt reduction, measurement with an output encoder. Tied to a number on 2026-09-07: since the TCP lever is 0.376 m, setting aside 0.5 mm of the 3.0 mm budget for J2 means backlash ≤ 0.076° and torsional stiffness ≥ 1700 Nm/rad. Cheap planetary reducers have a backlash of 0.5-1.5°, 7-20 times the limit; the belt decision of §5 was tied to a number for the first time | Phase 12, 16 |
+| Cable fatigue | Chain/spiral, service cycle, connector | Phase 13 |
+| Scope creep | Nothing outside the specification is done | Continuous |
+| Integration time | Kept as a separate phase in the calendar, not cut | Phase 15 |
+| Simulation-reality gap | Parameters are written back from real measurement into the model. In a serial order this gap opens all at once and at the very end (§10) | Phase 15-16 |
+| The project stops if the one person stops (bus factor 1) | There is no insurance, only damage reduction: `main` always works, decisions are in the ledger with reasons, measurements can be reproduced (§11) | Continuous |
+| The durations of the hardware phases were not measured | Marked as estimates; at the first real number the table of §10 is updated | Phase 12-14 |
+| ~~The operator cannot intervene~~ closed on 2026-09-06, REOPENED and closed again on 2026-09-21 | `app/panel.py`: stop/continue in the middle of a motion, the operator is asked on an intervention class error, and the session start calibration check runs. The cost of the gate was measured (0.0004% of the run); the delay between the key and the arm stopping is as much as `poll_interval_s`. It does not replace the hardware emergency stop, which is still in phase 13. CORRECTION 2026-09-21: this row had said "closed" since 2026-09-06 and was wrong: pausing did not actually work (`wait_to_resume` left with RESUME about 30 ms later without waiting for a key, details in §4). The gap stayed unseen for 15 days because the panel tests used a fake gate instead of the real one. It is now protected by tests that imitate the real `cv2.waitKey` behaviour (-1) | ☑ Phase 11, fix phase 18 |
+| ~~The operator cannot see why the measurement failed~~ CLOSED 2026-09-23 | When a measurement failed the teaching interface only wrote a reason code (`no_plate`) and went back to the form: it did not say whether the framing, the light or the declaration was wrong, and the only way to learn was to run the 7.2 second measurement again. The risk was written in `ui/form.py:17-19` but had never made it into §13. Phase 18 PR 4: a single preview frame before the measurement, the last frame on failure, and a diagnostic line (surface brightness · saturation · mm/pixel). Verified end to end: on a wrong declaration the screen says the real size of the contour it found | ☑ Phase 18 |
+| ~~The teaching measurement cannot be stopped~~ CLOSED 2026-09-24 | The teaching cell was built without a `gate` → `AutoGate` → for 3 poses / 12 frames / about 7 s the operator had no key. The only way out was `process.terminate()`: a SIGTERM in the middle of a PyBullet call and a dead arm connection. The stop that works in the panel (phase 11) had never been wired into the teaching path. Phase 18 PR 5: a soft stop with `FlagGate`: the arm stops in the motion/frame loop, the connection stays alive, and the result returns `stopped_by_operator`; if there is no answer it escalates to `terminate()`. The latency was measured: 0.052-0.498 s, the upper bound being the render of one frame. It does not replace the hardware emergency stop | ☑ Phase 18 |
+| ~~A taught recipe is silently written over an existing one~~ CLOSED 2026-09-24 | `skills/teaching.write()` overwrote without asking for confirmation. The concrete damage: an operator typing `plate` as the name deleted `config/parts/plate.yaml`, the file the scenario refers to and one with a `simulation` section that teaching does not produce; `app/scenario.py` would never run again and the cause would not be visible. Phase 18 PR 5: the protection is in the core (not in the presentation, because three parties write), the default is strict, and before overwriting a `<name>.yaml.backup` is made. The interface warns while the name is being typed and Save does not write on the first click; the command line asks for `--overwrite` and makes the check before the measurement | ☑ Phase 18 |
+| ~~The plate size declaration is never cross checked~~ CLOSED 2026-09-24 | There was a cross check for the diameter (`max_diameter_difference_mm`), none for the plate size. The risk had been written in `ui/form.py:16-19` since 2026-09-09: if 12 is typed instead of 0.12, "the reason is never explained to the operator." Phase 18 PR 5: `cross_check_size` compares the declaration with the largest contour found in the frame and names a decimal shift by name. The third branch is at least as valuable: if the sizes agree it rules the declaration out and sends the operator to the framing/light | ☑ Phase 18 |
+| Foreign object, a sliding plate, motor stall | The collision guard (phase 10) does not prevent these and does not claim to: a pre-motion check knows only the world it models. The safety net is current/force measurement (§5 electronics specification) and the servo loop in the MCU | Phase 13-14 |
+| The tip presses into the plate and the reason is the torque of J2 | Measured again (2026-09-06): at today's 2.0 Nm the deepest overshoot is 3.571 mm, the whole of the 3.0 mm budget. As the torque ceiling rises it falls monotonically and there is no knee, so it is not something to close with software. The binding decision is the choice of motor and reduction in phases 12/13 (§5) | Phase 12-13 |
+| The worst case of the deviation is 17 times larger than the mean | Measured on 2026-09-06 and the cause was not found: when the bolted contact was fixed the mean fell from 0.359 to 0.032 mm while the worst stayed at 0.598 → 0.555 mm. What makes the tail is a separate mechanism (§3) | Open question |
 
-### Güvenlik — pazarlık konusu değil
+### Safety: not negotiable
 
-- **Donanımsal acil stop** zorunlu, yazılımdan bağımsız
-- Test sırasında çalışma alanında kimse bulunmaz
-- Motor akım sınırı ayarlanır
-- İnsan koruması için ucuz/sertifikasız çözüm aranmaz
+- A hardware emergency stop is mandatory, independent of software
+- Nobody is in the workspace during tests
+- The motor current limit is set
+- No cheap/uncertified solution is sought for protecting people
 
-Bir kaza olduğunda sertifikasız çözüm şirketi bitirir.
+When an accident happens an uncertified solution finishes the company.
 
 ---
 
-## 14. Karar defteri
+## 14. Decision ledger
 
-Verilen kararlar ve gerekçeleri. Bir karar değişirse eskisi silinmez, üstü çizilir ve altına yenisi yazılır — üç ay sonra "biz bunu neden böyle yapmıştık" sorusunun cevabı burada durur.
+The decisions made and their reasons. If a decision changes, the old one is not deleted, it is struck through and the new one is written below it: the answer to the question "why did we do it like this" three months later stays here.
 
-| Tarih | Karar | Gerekçe | Alternatif neden seçilmedi |
+| Date | Decision | Reasoning | Why the alternative was not chosen |
 |---|---|---|---|
-| | 5 eksen, 6 değil | Uygulama için yeterli, kalibrasyon yükü düşük | 6. eksen sonra eklenebilir |
-| | Kayış redüksiyon | Düşük boşluk, ucuz, motoru tabana taşıyor | Basılmış redüktör plastikte aşınır |
-| | Python (üst katman) | Hızlı iterasyon; süre kolun hareketinde geçiyor | C++ kazancı ölçülemeyecek kadar küçük |
-| | PyBullet, ROS 2 değil | Sıfırdan başlayan ekip için hızlı başlangıç | ROS 2 Faz 3'te değerlendirilir |
-| | Docker yok | Simülatör GUI açıyor, kurulum yükü ağır | CI ve teslimde kullanılacak |
-| | Vida sıkılmıyor | Sattığımız yetenek konum bulma; demo sonsuz tekrarlanabilir | Sıkma sonraki fazda |
-| 2026-08-17 | Python 3.9 (geliştirme ortamı) | pybullet 3.2.7 macOS'ta hazır wheel bulamayıp kaynaktan derleniyor; 3.14 C-API'siyle derlenmiyor. Derleme `CFLAGS="-Dfdopen=fdopen"` ister | 3.14 denendi, derleme başarısız. Robot bilgisayarı Ubuntu 24.04 olunca sürüm yeniden değerlendirilecek |
-| 2026-08-17 | `common/` paketi | Ayar okuma, log ve sürücü fabrikası hem sim'in hem app'in altında; app/ içine konsa katman yönü tersine dönerdi | Her modülün kendi YAML'ını okuması tekrar ve dağınık log kurulumu demekti |
-| 2026-08-17 | Kamera dış parametreleri arayüzde | Dedektör dünya koordinatı döndürecekse kamera pozunu bilmek zorunda; ikinci uygulama yazılmadan arayüze konur (§12) | Sonradan eklemek mevcut arayüzü değiştirmek olurdu |
-| 2026-09-04 | Depo git altına alındı | 169 test, beş kişilik ekip ve 8-9 aylık takvim sürüm kontrolsüz yürüyordu; §8 adım 7'nin (CI) önkoşulu | Uzak depoya push ayrı karar olarak bırakıldı |
-| 2026-09-04 | FK/IK arayüze açıldı (`ileri_kinematik`, `ters_kinematik`, `eklem_limitleri_rad`) | §8 adım 2 bir kabul testidir ve gerçek kolda da koşmalıdır. Ölçüm aracı sim'in özel metotlarına uzansaydı test donanıma taşınmazdı (§4 mimari ölçütü) | Aracın `_ters_kinematik`'i doğrudan çağırması hızlıydı ama tek kullanımlık olurdu; sim tarafında yeni matematik yazılmadı, var olan açıldı |
-| 2026-09-04 | Saf IK sorgusu sürücü durumunu bozmaz ve HATA logu basmaz | `_ters_kinematik` çözümsüzlükte durumu HATA yapıyordu; 1000 turluk tarama ilk çözümsüz pozdan sonra bozuk sürücüyle devam ederdi ve yüzlerce sahte hata satırı gerçek arızaları gürültüde boğardı. Sorgunun tanısı istisnanın içinde | Hareket denemesinde davranış aynen korundu (`hareket_denemesi=True`); sorguda kol yerinden oynamadığı için "arıza" demek yanlıştı |
-| 2026-09-04 | Depo GitHub'da **özel** açıldı | §1 projeden çıkacak şeyi "müşteriye, hibeye, yatırımcıya gösterilecek şey" diye tanımlıyor; PROJE.md fiilen strateji belgesi (satış tezi, takvim, riskler). Ticari niyet varken tezi baştan yayınlamak gereksiz | Genel açmak portfolyo değeri verirdi ama açılmışı geri almak mümkün değil — kopyalanır, önbelleğe girer. Sonra açmak her zaman serbest |
-| 2026-09-04 | Commit e-postası push'tan ÖNCE noreply'a çevrildi | Altı commit'te gerçek adres vardı ve geçmişe kalıcı giriyordu. Push'tan sonra düzeltmek bütün commit hash'lerini değiştirir; ekip klonladıysa herkesin geçmişi ayrışır. Kimse klonlamadan yapmak bedava | `filter-branch` kullanımdan kaldırılmış sayılıyor ama 6 commit için git ile geliyor ve tarihleri koruyor; `--reset-author` tarihleri de ezerdi |
-| 2026-09-04 | Lisans dosyası konulmadı | Lisanssız kod varsayılan olarak "bütün hakları saklı"dır ve §1'deki ticari niyetle tutarlıdır | MIT/Apache sonradan eklenebilir; verilmiş lisansı geri almak mümkün değil |
-| 2026-09-04 | Distorsiyon düzeltmesi şimdi eklendi | `IcParametreler` katsayıları taşıyordu ama projeksiyon saf pinhole'du; simülasyonda katsayı sıfır olduğu için hata görünmüyordu. Gerçek mercekte en iyi ihtimalle bütçenin tamamını yer (§3) | Donanım gelince eklemek, o gün "kalibrasyon mu yanlış, mercek mi kötü, kod mu eksik" sorusunu aynı anda sormak olurdu |
-| 2026-09-04 | Kalibrasyon dosyaları `config/calib/` altında ve depoya girmez | Tarif dosyaları tasarımdır ve her makinede aynıdır; kalibrasyon o kameranın, o merceğin, o montajın ölçümüdür. Karışırsa biri diğerinin deposuna sızar | `config/` içine koymak basitti ama iki farklı şeyi aynı yere yazmak demekti |
-| 2026-09-04 | El-göz çözücüsü (Tsai-Lenz) elle yazıldı | OpenCV 5.0'ın Python bağlarında `cv2.calibrateHandEye` yok (sabitler duruyor, fonksiyon kaldırılmış); scipy bağımlılık değil. Sentetik veride makine hassasiyetinde doğrulandı | Sabitlenmiş opencv sürümünü düşürmek bütün projeyi etkileyen bir karardı ve §6'daki sürüm sabitleme ilkesine aykırıydı |
-| 2026-09-04 | Testler kalibrasyon dosyasının VARLIĞINA bağlı olmamalı | `config/calib/` gitignore'da; dosya varken el-göz hatası 0.778 mm, yokken 0.547 mm çıkıyor. Test iç parametreyi açıkça veriyor | Üretim yolunu test etmek cazipti ama temiz bir klonda başka sonuç veren test, test değildir |
-| 2026-09-04 | Kabul eşikleri ölçümden SONRA yazıldı | Eşiği önce koymak, sonra ölçüme uydurmak demektir. Eşiklerin işi "çözücü iyi mi" demek değil, bozulmayı yakalamaktır | Yapısal tavan (2.2 mm) eşik olarak kullanılabilirdi ama 1.28 mm'den 2.0 mm'ye bozulmayı yakalamazdı |
-| 2026-09-05 | §10 takvimi ve §11 rolleri tek kişiye göre yeniden yazıldı | Belge beş kişilik ekip ve paralel fazlar varsayıyordu; ikisi de gerçek değil. Yanlış takvim yalnız yanlış tarih vermez, **yanlış sıra** dayatır: eski tablo elektroniği (Faz 2) görüntü işlemeden (Faz 5) önce koyuyordu çünkü ekipte o iki iş paralel yürüyecekti. Tek kişide sıra seridir ve fiilen yapılan iş de eski numaralandırmaya uymadı — görüntü işleme bitti, elektroniğe başlanmadı | Belgeyi olduğu gibi bırakıp "nasılsa herkes tek kişi olduğunu biliyor" demek en ucuz seçenekti; ama §10 takvim ve iş sırası için tek referans ve altı ay sonra ona bakılacak. Faz 0-8 numaralandırmasını korumak da denenebilirdi, ekip sıralamasını kalıcılaştırırdı |
-| 2026-09-05 | Operatör arayüzü ayrı ve numaralı faz oldu (Faz 11), Faz 15'ten önce | Aynı gün yazılan §10'da arayüz hiç yoktu: Faz 7 "operatör ekranı ☑" diyordu, §6 "gerekirse" diyordu, kalanı Faz 17'ye (demo) gömülmüştü. Oysa `app/ekran.py` yalnız okunur — tek girdi yolu çıkış tuşu. Eksik olan cila değil, belgenin dört yerde söz verip yazmadığı iş: §4 arayüz katmanı, §4 durum makinesinin operatöre görünmesi, §4 "müdahale gerektiren → operatöre sor" sınıfı, §9 seans başı kalibrasyon kontrolü. Gerçek sürücüden (Faz 15) önce bitmesi güvenlik şartı: yazılımsal `dur()` sürücüde var, operatörün basacağı tuş yok | Hemen sıradaki iş yapılabilirdi (Faz 8'in önüne). Ölçüldü ve reddedildi: bugünkü tarama pozları tabandan 0.831-0.929 m erişim istiyor, yapmaya karar verdiğimiz küçük makine 0.34 m — 2.7 kat. Panelde gösterilecek her sayı yapmayacağımız bir KUKA iiwa'nın sayısı olurdu. Arayüz §4'ün donanım bağımsızlık çizgisinin üstünde olduğu için beklemenin ona bedeli yok |
-| 2026-08-17 | Piksel→dünya için ışın-düzlem kesişimi | Gerçek ucuz USB kamerada derinlik yok; sim'de çalışan yöntem gerçekte de çalışmalı | Derinlik tamponu simülasyona özgü, gerçeğe taşınmaz |
-| 2026-08-22 | Asal nokta ayardan, ideal merkezden değil | Render modele göre dikeyde tam bir piksel kayık ölçüldü (du=0.00, dv=-0.99; OpenGL satır düzeninin çevrilmesinde birden-kayma). Düzeltme kamerada uygulanınca tespit sapması 0.78 mm'den 0.082 mm'ye düştü | Kaymayı dedektörde telafi etmek sebebi gizler ve her yeni dedektörde tekrarlanırdı |
-| 2026-08-22 | ~~Delik konumları plaka konturundan türetilmez~~ ~~Plaka 6 mm kalın; eğik bakışta yan duvarı siluete girip konturu ~3 mm dışarı itiyor (ölçüldü)~~ | **Gerekçe çürüdü:** o 3 mm z farkıydı, kontur yanlılığı 0.008 mm (§3). Konturdan türetilen delik konumu ölçüldü: 0.009 mm — doğrudan tespitten iyi | — |
-| 2026-08-22 | Delik konumları **modele oturtularak** türetilir; kontur yalnız arama maskesi kalır | Kontur konum verir ama **kimlik vermez**: 240x160 dikdörtgen 180° simetriktir, "bu delik pim mi vida mı" sorusunu cevaplayamaz. Oturtma hem kimlik verir hem √n kazancı (0.078 → 0.039 mm), hem eksik deliği hem yanlış parçayı bedava yakalar | Konturu ölçüme katmak sim'de işe yarardı ama gerçek kenar tespiti (pah, yansıma, gölge, kısmi kapanma) sim'de modellenmiyor — §8'in uyardığı tuzak. Kimlik sorunu ise hiç çözülmüyordu |
-| 2026-08-22 | Kimlik modelden gelir; dedektör kimlik bilmez | Pim deliği ile vida deliği optik olarak AYNIDIR; ayrım ürün bilgisidir. Görüntü koduna ürün bilgisi gömmek §4'ün yasakladığı kalıp — ikinci müşteride dedektör forklanır | Dedektöre delik tipi öğretmek her yeni parçada dedektörü yeniden ayarlamak demekti |
-| 2026-08-22 | Hipotez skoru artık RMS değil, **inlier oylaması** | RMS bütün noktaları eşit dinler: tek bir sahte leke (yansıma, çapak) çözümü kendine çeker ve açıyı bozar. Oy sayısına aykırı değer katkı veremez. Testle sabitlendi (`test_sahte_leke_cozumu_bozmaz`) | İlk tasarım RMS'ti; sahte leke senaryosunda çöktüğü görülüp değiştirildi |
-| 2026-08-22 | `cv2.estimateAffinePartial2D` üretimde kullanılmaz | (a) Eşleşmeyi çözmüyor — sırası eşleşmiş çift ister, bizim ana problemimiz zaten "hangi leke hangi delik". (b) 4 DOF: ölçeği serbest bırakır, 144 mm yarı köşegende %1 ölçek sapması 1.44 mm hata gizler; oysa ölçek sapması bizde *hata sinyalidir*. (c) 7 noktada 21 hipotezin tamamı sayılabiliyorken rastgele örneklemenin üstünlüğü yok. (d) Belirlenimci değil | Testte doğrulayıcı olarak DURUYOR: kendi kapalı formumuz cv2 ile aynı sonucu veriyor mu diye sınanıyor (`test_cozum_opencv_ile_ayni`) |
-| 2026-08-22 | Simetri belirsizliği **yönelim önceliyle** kırılır, parçaya delik/pah açtırılmaz | Bu plakanın hem ızgarası hem konturu 180° dönme altında örtüşüyor; parça fiziksel olarak simetrikse kamera da simetrik görür, görüntüden çözümü YOK. Ama bantta besleme yönü bellidir (±0.5 rad) ve ikiz çözüm o aralığın dışında kalıp elenir | Poka-yoke deliği düşünüldü: gerçek hatta mühendis mukavemeti/kalıp maliyetini etkileyen bir delik istemez. Kontur köşeleriyle kırmak da denenmedi çünkü dikdörtgen kontur da simetrik — sıfır bilgi katardı |
-| 2026-08-23 | Uç ofseti 0.02 → **0.06 m** | Kol delik ağzına İNEMİYORDU: doğrusal iniş z=0.326'da takılıp zaman aşımına düşüyordu. Sebep çarpışma değil (temas noktası 0), kolun çalışma alanı sınırı — robot tabanı zeminde, masa 30 cm yüksek, flanş ~0.346'nın altına inemiyor. Ölçüldü: 0.02 düşüyor, 0.06/0.10/0.15 çalışıyor. Fiziksel karşılığı var: gerçek uçta tornavida/pim olacak | 0.10 ve 0.15 daha rahat inişe izin veriyor ama çalışma alanını daraltıyor: 0.10'da demo pozu `delik_ustu` erişilemez oldu ve iki sürücü testi düştü. **Asıl çözüm başka:** kısıtı hücre yerleşimi yaratıyor (§8 adım 4 hâlâ açık); gerçek hücrede robot kaide üstüne monte edilir |
-| 2026-08-23 | Kamera ucun 6 cm gerisine alındı, tarama pozları aynı miktarda alçaltıldı | Uç ofseti büyüyünce aynı görüş için kolun 6 cm daha uzanması gerekti ve `tarama_yan` erişilemez oldu (IK sapması 0.0012 m > 0.0010 sınırı). Kamera dünyada tam olarak eski yerinde kaldığı için görüş geometrisi, ölçek ve kenar payı değişmedi — tespit ölçümleri karşılaştırılabilir | Tarama pozlarını yalnızca alçaltmak görüş alanını değiştirir ve delikler kareden çıkabilirdi (cell.yaml'daki kenar payı notu). IK kabul mesafesini gevşetmek ölçüm kalitesini düşürürdü |
-| 2026-08-23 | Yetenek katmanı ayrı paket (`yetenek/`) | §4'ün katman şemasında vardı, §7 depo yapısında yoktu. Uygulama kodu artık sürücüyü hiç görmez: "poza git, bekle, durumu yokla, hata varsa toparla" döngüsü buraya kapandı | app/ içine konsaydı katman yönü tersine dönerdi — yetenekler kinematiğin üstünde, uygulamanın altındadır |
-| 2026-08-23 | Yetenekler istisna fırlatmaz, **sonuç nesnesi döner** | Bir deliğin başarısız olması sanayide olağandır, olağanüstü değil: kol atlar, sayar, devam eder. İstisna çağıranı try/except'e boğar ve "kaç delik neden atlandı" sorusunu cevapsız bırakır (§2 madde 7 bunu ekranda istiyor) | Hata davranışı yine de tarifte seçilebiliyor: `atla_devam_et` \| `durdur` |
-| 2026-08-23 | Senaryo döngüsü **tarifte değil yetenekte** | Tarife döngü/koşul/değişken girdiği an YAML bir programlama diline dönüşür ve "senaryo kod değil, tariftir" (§4) iddiası çöker. Tarif "hedefleri dolaş" der; kaç hedef olduğu ve biri düşerse ne olacağı yeteneğin bilgisidir | Tarifte `for` benzeri bir yapı düşünüldü; ikinci müşteride tarif yazacak kişinin programcı olmaması gerekiyor |
-| 2026-08-23 | İniş ve kalkış **doğrusal**, yaklaşma serbest | Serbest yolda uç plakanın üstünden ya da deliğin içinden geçebilir. Yaklaşma yüksekliğinde böyle bir risk yok, orada serbest yol daha hızlı | Hepsini doğrusal yapmak çevrim süresini gereksiz uzatırdı |
-| 2026-08-23 | Uç yaw'ı **hesaplanır**, ayardan gelmez | Ters kinematik yerel çözücüdür; yaw kolun uzanma yönüyle hizalanmazsa bilek limite dayanır ve çözüm bulunamaz (ölçüldü, cell.yaml'daki not). demo.py her poz için elle yazıyordu; hedefler görüntüden geldiği için elle yazmak artık mümkün değil | Roll/pitch ayarda kaldı: yatay plaka varsayımı ayarda görünür dursun, eğik parçada delik ekseninden türetilecek |
-| 2026-08-22 | Öncel yoksa eşleştirici **belirsizliği raporlar, tahmin etmez** | Yanlış kimlik sapma ölçüsünde GÖRÜNMEZ: kol komşu deliğe gider, tespit yine "yakın" çıkar. Sessiz yanlış, gürültülü duruştan pahalıdır | "En olası çözümü seç" denebilirdi; simetrik parçada iki çözüm tam eşit olduğu için bu yazı tura atmak olurdu |
-| 2026-09-04 | Parça tarifi **`parca.*` / `simulasyon.*`** diye ikiye ayrıldı | Öğretme modu bir tarif ÜRETİR; operatörün kumpasla ölçemeyeceği bir alanı dolduramaz. Ayrımın sınavı: "gerçek hücrede bu sayıyı kim söyler?" Dedektör ayrımdan önce renk/kütle bölümüyle aynı ağaçtan okuyordu; şimdi yalnız dört fiziksel alan okuyor (boyut, çap, derinlik, çıkıntı) | Tek ağaçta bırakıp "sim alanlarını okumayın" demek yazılı olmayan bir kural olurdu; şimdi `tests/test_dedektor.py` kaynak ağacından denetliyor |
-| 2026-09-04 | Çalışma yüzeyi yüksekliği parçadan **hücreye** taşındı | Aynı plaka başka yükseklikteki bir masaya konabilir — yüzey parçanın değil hücrenin bilgisidir. Sayı `cell.yaml`'daki masa kutusunun üst yüzeyiyle zaten aynıydı, yani iki yerde duruyordu | Kaçınılmaz ikilik (biri açık değer, biri masa geometrisinden türeyen) bir testle bağlandı: ayrışırlarsa hiçbir şey patlamaz, dedektör yanlış düzlemle keser ve bütün konumlar sessizce kayar |
-| 2026-09-04 | Öğretilen delik adı **tipi taşımaz** (`delik_0`, `vida_0` değil) | Ad eşleştirme kimliğidir, tip ise sonradan beyan edilen ve değişebilen bir bilgi. Ad tipi taşısaydı operatör bir deliği pim diye işaretlediğinde adı da değişir, kimlik kırılırdı; üstelik tipin beyan edildiği bayrak (`--tip <ad>=<tip>`) o adı kullanıyor | Elle yazılmış tariflerdeki `vida_0_0` / `pim_0_0` kalıbı korunabilirdi ama orada tip baştan biliniyor; öğretmede bilinmiyor |
-| 2026-09-04 | Ölçüm gerçek deliği **ada göre değil konuma göre** bulur | Ad eşlemesi, tarifin sahneyle aynı adları kullanmasını şart koşuyordu. Öğretilen tarifte adlar `delik_N`, sahnede `vida_0_0` — tutması BEKLENMEZ, öğretme sahnenin iç adlarını bilmez. Ad eşlemesiyle bu "hiçbir deliğe inilmedi" olarak görünüyordu: kol aslında üç deliğe de inmişti, ölçüm onları tanıyamadı | Öğretmeye sahnenin adlarını verdirmek ölçüm bilgisini karar yoluna sokardı — §4'ün yasakladığı kalıp |
-| 2026-09-04 | Öğretme kümelemesinde eşik **sabit çapaya** göre uygulanır, kayan ortalamaya değil | Kayan ortalama kümenin kabul yarıçapını üyeler katıldıkça kaydırır: aynı üç ölçüm farklı sırayla gelince farklı kümelenir. Ölçüldü — 0.070/0.072/0.068 dizisinde tek delik üç kümeye bölünüyordu | Çapa gürültülü bir ilk ölçümdür ama saçılma 0.084 mm, eşik 3 mm: 37 kat marj. Önemli olan davranışın sıradan bağımsız olması. **Sınır yazılı:** saçılma eşiğin yarısını aşarsa hiçbir tek geçişli kümeleme sıradan bağımsız olamaz |
-| 2026-09-04 | Operatör ekranı **OpenCV penceresi**, FastAPI değil | §6 Faz 8 için FastAPI + tarayıcı öngörüyordu. cv2 zaten kurulu ve app/demo.py pencere kalıbını taşıyor; FastAPI + uvicorn + HTML/JS + canlı görüntü akışı, tek kişilik projede hedefin kendisi değil çevresine harcanan zaman. Ekran VERİSİ sunumdan ayrı katmanda (`yetenek/ozet.py`) tutuldu, böylece FastAPI günü gelirse yalnız yeni bir sunum yazılır | Terminal tablosu en ucuzdu ama §2 madde 7 "ekranda gösterir" diyor ve canlı çevrimde ne olduğunu izlemeye elvermez |
-| 2026-09-04 | Ekran **yalnız gerçek hücrede de elde edilebilen** sayıları gösterir | app/senaryo.py'nin ölçtüğü toplam sapma (uç ↔ deliğin GERÇEK merkezi) sim/sahne.py'den gelir; gerçek hücrede o sayı YOKTUR. Ekrandaki sapma komutlanan hedef ↔ varılan uç farkıdır (kol bileşeni) ve gerçek kolda eklem geri beslemesiyle de ölçülür | Toplam sapmayı göstermek simülasyonda dolu görünüp gerçek hücrede yarısı boş kalan bir ekran üretirdi. `tests/test_ekran.py` kaynak ağacından denetliyor: ozet ve cizim katmanları `sim` paketine bağımlı olamaz |
-| 2026-09-04 | Çevrim `yetenek/cevrim.py`'ye çıkarıldı | Ölçüm aracı (senaryo) ile operatör ekranı AYNI çevrimi koşuyor. İkinci kez yazılsaydı biri değişip diğeri unutulduğunda ekran ile rapor sessizce ayrışırdı: operatör bir şey görür, ölçüm başka şey söyler | Ekranın senaryo.py'yi çağırması düşünüldü ama o ölçüm yapıyor ve gerçek delik konumlarına bakıyor — gerçek hücrede çalışmaz |
-| 2026-09-04 | `TaramaSonucu` kareyi ve kamera pozunu taşır | Kare kararın GİRDİSİDİR: "sistem neye bakarak böyle dedi". Sapma büyüdüğünde bakılacak ilk yer orası. Poz kareyle aynı ana ait olmalı — kameraya sonradan sorulsaydı kol çoktan başka yerde olurdu ve bütün işaretler kayardı | Ekranın kareyi kendisi alması denenebilirdi ama tur bittiğinde kol başlangıç duruşuna dönmüş oluyor; o kare kararın alındığı görüntü değil |
-| 2026-09-04 | Araç dosyası `app/ekran.py`, `app/operator.py` değil | Betik doğrudan çalıştırıldığında kendi klasörü `sys.path`'in başına geçiyor ve `app/operator.py` standart kütüphanenin `operator` modülünü gölgeliyor: yorumlayıcı daha `argparse` yüklenirken çöküyor (`re` → `enum` → `operator`). Ayar bölümünün adı `operator` olarak kaldı, orada çakışma yok | `python -m app.operator` ile çalışırdı ama araçlar depoda `python app/<ad>.py` biçiminde çağrılıyor ve README öyle yazıyor |
-| 2026-09-05 | Kamera flanşın İÇİNDEN çıkarıldı: ofset `[0, 0, -0.06]` → `[0.10, 0, -0.06]` | Eski ofsette kamera tam flanş yüzündeydi, yani bilek gövdesinin içinde. Gerçek hücrede oraya kamera monte edilemez — metalin içinde durabilen tek şey yazılımda bir noktadır. CI'daki 20 dakikalık donma da buradan geliyordu: TinyRenderer, kamera bir uzuv mesh'inin içindeyken `getCameraImage`'da kilitleniyor. Yarıçap ölçüldü (kamera gövdesi 29x29x55 mm kutu olarak modellenip kola en yakın mesafesi tarandı): 40 mm'de -28.4 mm, 90 mm'de +16.2 mm, 100 mm'de +24.4 mm. Engel flanş değil BİLEK GÖVDESİ (link_6). Radyal yön de ölçüldü: ön kol (link_5) bilek büküldükçe braketin üstüne kapanıyor, alet çerçevesinde +x tek güvenli yön | Yakın düzlemi 0.05'ten 0.15 m'ye büyütmek denendi ve CI'da **donmayı çözmedi**; ayrıca çözseydi bile simülasyonu kandırmak olurdu, montaj hatası yerinde kalırdı |
-| 2026-09-05 | Tarama pozları yeniden türetildi; kameranın DÜNYADAKİ konumu değiştirilmedi | Kamera üç eski noktasında bırakıldı, böylece ölçek (0.781/0.963/1.006 mm/px) ve görüş mesafesi aynı kaldı; tespit ölçümleri eskisiyle karşılaştırılabilir. Değişen tek şey alet yaw'ı ve bu zorunluydu: yaw 0'da TCP (0.46, 0, 0.606)'ya düşüyor ve bilek orada dik aşağı bakamıyor (yönelim sapması 0.081 rad, sınır 0.020). Sonuç eskisinden iyi: kenar payı 37-40 px'ten 45.6-59.0 px'e, yaw çeşitliliği 27 dereceden 75 dereceye çıktı | Kamerayı yükseltip pay kazanmak mümkündü (0.756 m'de 94.9 px ölçüldü) ama o ölçeği bozar ve bütün sapma ölçümlerinin dayanağını değiştirirdi |
-| 2026-09-05 | Kolun kendi görüntüsüne girmesi kabul edildi, ölçülerek | Yanal ofsetle kol karenin en çok %2.5'ini kaplıyor (tarama_yan; merkez pozda %0.0). Eye-in-hand kurulumlarda olağandır ve "kol asla kareye girmesin" kısıtı gerçek hücrede de sağlanamaz. Kabul kararı ölçüme dayanıyor: 100 tur / 600 delikte **yanlış tespit 0, eşleşmeyen tespit 0, kimlik doğruluğu %100** — dedektör kolu bir kez bile parça sanmadı | Kolu kareden tümüyle çıkaran yaw'lar aranabilirdi ama bu, dedektörden robustluk beklemek yerine sahneyi dedektöre göre ayarlamak olurdu |
-| 2026-09-05 | §3'teki iki ölçülmüş sayı **yanlış çıktı ve düzeltildi** | (1) "Öğretilmiş tarif görüntüye dört kat daha iyi oturuyor" (artık 0.024 vs 0.103) tek turdan alınmıştı; 20 tura çıkarılınca fark yok oldu (0.084 vs 0.081) ve eski montajla yapılan kontrol koşusu da aynı sonucu verdi (0.081 vs 0.082). (2) "Tekrarlanabilirlik σ = 0.0057 mm" tekrarlanabilirlik değil: `--sabit-parca` senaryosu belirlenimci, 2 tur ile 30 tur aynı sayıyı veriyor; o σ üç deliğin sapmaları arasındaki yayılım | Sayıları sessizce güncellemek mümkündü. Kayda geçirildi çünkü ikisi de aynı hatanın örneği: tek bir koşudan çıkarılan sonuç, sayıyla desteklenmiş görünse de gürültü olabilir |
-| 2026-08-22 | Delik lekesi ağız düzlemine düşürülür | Gömülü delik varsayımıyla dip düzlemi denendi ve ölçüldü: agiz 0.78 / dip 1.07 mm. Sahnedeki delik yüzeyle hizalı, ortada kayacak derinlik yok | 'dip' seçeneği duruyor; gerçek kör delikte doğru seçim odur |
-| 2026-09-06 | Dikey sapma ölçütün **YANINA** eklendi, yatay olan değiştirilmedi | §3'ün birincil ölçütü kurulduğundan beri yalnız yataydı (`_yatay_uzaklik_m`) ve dikey bileşen HİÇ ölçülmemişti; ölçülünce en derin bastırma 3.124 mm çıktı — en kötü yatay kol bileşeninin (0.488 mm) altı katı ve temas kuvvetini belirleyen bileşen o. `DokunSonucu.dikey_sapma_m` **işaretli**: negatif = bastırma, pozitif = değmemiş; ikisi bambaşka arızalardır ve mutlak değerde birbirini götürürler | Birincil ölçütü 3B mesafeye çevirmek daha dürüst tek sayı verirdi ama §3'teki bütün tablo (0.375/0.611 dahil) yataydır ve hiçbir satırı eskisiyle karşılaştırılamaz hâle gelirdi |
-| 2026-09-06 | Bastırmanın tork kısmı **şartnameye şart olarak yazıldı**, bugün kod değiştirilmedi | Sebep ölçülerek mekanizmaya indirildi: J2 iniş süresinin %56'sında tork sınırında, kol frenleyemiyor. Tork bağlayıcı olmaktan 3.5 Nm'de çıkıyor (aşma 0.897 mm'de doyuyor). Bu bir kontrol ayarı değil §5'teki 1.00x marjın davranışa yansıması; motor ve redüksiyon kararı Faz 12/13'ün işidir ve bugün sim'de çözülmüş gibi göstermek gerçek kolda geri gelirdi | `kuvvet_pay_orani` 0.80 -> 1.00 tek satırdı ve 2.493 -> 1.283 mm kazandırıyordu; reddedildi çünkü o oran motorun anma torkunda sürülmemesi için var (step motor anma torkuna yakın adım kaçırır) ve neyi koruduğu hiç ölçülmedi. Ölçülmemiş bir güvenlik marjını 1.2 mm için harcamak sim'de kazanıp gerçekte kaybetmektir |
-| 2026-09-07 | **Öğretme arayüzü ayrı ve numaralı faz oldu (Faz 17)**, demo/teslim 18'e kaydı | §2 madde 8 ("operatör yeni bir plaka tipini 10 dakika içinde tanıtabilir") bir SÖZ ve yarısı tutulmamıştı: araç var ama 12 bayraklı bir komut satırı ve `app/panel.py` onu hiç çağırmıyor. §14'ün (2026-08-23) "tarif yazacak kişinin programcı olmaması gerekiyor" şartı da tutulmuyor. Ölçülen ile beyan edilen ayrışması: beyan "10 dakikada tanıtır", ölçülen "komut satırı yazmayı bilen biri tanıtır" | Fikir defterine yazılabilirdi (§2 kapsam kuralı yeni fikirler için bunu söylüyor) ve reddedildi: bu yeni bir fikir değil, belgede duran bir sözün karşılığı. Faz 12'nin önüne de alınmadı — §10'un sıralama gerekçesi yazılımın kendini ispat etmesiydi ve etti; asıl ölçülmemiş risk artık mekanikte (Faz 12-14, toplamın yarısından fazlası ve hiçbirinin süresi ölçülmedi). Faz 18'den önce olması ise şart: teslim paketinde "yeni parçayı kendiniz tanıtırsınız" denecekse o akış demo çekilmeden çalışıyor olmalı |
-| 2026-09-07 | Operatörün **eşik ve ayar değiştirmesi** kapsam dışı bırakıldı | Hiçbir yerde söz verilmedi ve ucuz değil: §4 bütün ayarların `config/` altında sürüm kontrolünde durmasını, §3'ün her ölçümü de BELİRLİ bir ayar dosyasını şart koşuyor. Operatör eşikleri ekrandan değiştirebilirse YAML makine tarafından yazılır hâle gelir ve "ortalama sapma 0.037 mm" hangi ayarla ölçüldüğü bilinmeyen bir sayıya döner | Yapılacaksa önce değişikliğin KAYDI ve ölçümle bağı tasarlanmalı. Fikir defterine yazıldı; gerçek müşteri işi çıkınca karara bağlanır |
-| 2026-09-06 | §4'ün altı durumlu makinesi **SEANS** makinesi oldu, sürücüninki dört durumda kaldı | Faz 11'de sayıldı: altı durumun ikisi (`KALIBRASYON`, `ACIL_STOP`) kodun hiçbir yerinde ATANMIYORDU — yalnız tanımlandıkları satırda geçiyorlardı. Ayrım bir düzeltme değil doğrunun bulunmasıydı: kalibrasyon bir sürücü durumu değil, seans durumudur; sürücü kalibre edildiğini bilmez ve donanım bağımsızlık sınırının altında öyle bir kavram yoktur | Alternatif `DurumKodu`'na durum eklemekti ve reddedildi: sınırın ALTINA yeni sözleşme koyar, Faz 14'te MCU firmware'ine uygulaması zorunlu bir durum dayatırdı. Panel ikisini ayrı satırda gösteriyor — seans DURDURULDU iken sürücü HAZIR'dır ve bu ayrım "kol neden kıpırdamıyor" sorusunun cevabı |
-| 2026-09-06 | **`ACIL_STOP` yazılımdan asla atanmaz** | Acil stop donanımsaldır (§5, §13) ve `driver/base.py`'nin `dur()` açıklaması bunu zaten söylüyordu. Operatörün durdurma tuşu `DURDURULDU`'ya götürür. Yazılımın `ACIL_STOP`'a geçebilmesi, olmayan bir donanım korumasını panelde varmış gibi göstermek olurdu | Durum tanımdan SİLİNMEDİ: gerçek hücrede acil stop zinciri bir geri besleme hattı olacak (Faz 13) ve o gün oraya dışarıdan gelinecek. Bir test her durumdan `ACIL_STOP`'a geçişin reddedildiğini doğruluyor |
-| 2026-09-06 | Duraklamadan sonra **koruma yeniden koşar**, hareket yeniden komutlanır | `dur()` aktif komutu iptal eder; kaldığı yerden sürdürme yok. Devam etmek kalan yolu baştan komutlamaktır ve durulan noktadan hedefe olan doğru, ilk taranan doğru DEĞİLDİR. İlk taramanın sonucuna güvenmek, taranmamış bir yolu taranmış saymak olurdu | Bedeli: doğrusal iniş duraklamadan sonra farklı bir doğru parçası izler. Kabul edildi — alternatif, taranmamış yolda hareket etmek |
-| 2026-09-06 | Hata sınıflandırması **tarifte**, kodda değil | §4'ün üç sınıfı 2026-08-17'den beri belgedeydi ve kodda yoktu: bütün sebepler tek düzlemdeydi, hepsine `atla_devam_et` uygulanıyordu, yani "müdahale gerektiren" sınıfı fiilen "atla ve devam et"ti. Hangi hatanın operatörü çağıracağı işten işe değişir: aynı `carpisma_riski` bir işte "atla, sonra bakarız", başka işte "kimse kola dokunmasın" demektir | Tanımsız sebep kurtarılabilir sayılır — tarifte adı geçmeyen yeni bir sebep çevrimi durdurmamalı. Yazım hatası sessizce o sınıfa düşerdi; bir test tarifteki her sebebin kodda gerçekten var olduğunu doğruluyor |
-| 2026-09-06 | Seans başı kontrolü **el-göz kaymasını** ölçer, kol tekrarlanabilirliğini değil | "Poza git, komutlananla varılanı karşılaştır" çok daha ucuz ve kamerasız — ama braketin oynamasını GÖREMEZ: kol hedefine gitmeye devam eder, yalnız kamera başka yere bakar. §9'un yakalamak istediği arıza tam olarak budur | Yakaladığı ÖLÇÜLDÜ: `el_goz.yaml`'a enjekte edilen 1/3/5 mm kayma birebir geri okundu (§9 tablosu). O tablo olmasaydı "kontrol geçti" denemezdi: belirlenimci sahnede sapma 0.000 mm çıkıyor ve bu, kontrolün bir şey ölçtüğünü değil çökmediğini gösterir |
-| 2026-09-06 | Kontrol eşiğinin **bilinen sınırı belgeye yazıldı** | Kat 3.0 ve o günkü saçılma 0.707 mm ile eşik 2.12 mm; yani 2 mm'lik bir kayma fark edilmeden geçer ve §3'ün 3.0 mm bütçesinin üçte ikisini yer. Doğru kat simülasyondan ÇIKARILAMAZ: kontrolün kendi tekrarlanabilirliği burada 0.000 mm ve gerçek hücrede olmayacak | Katı şimdi düşürmek yanlış alarm riskini ölçmeden artırmak olurdu. Gerçek kolda kontrol arka arkaya koşulup kendi saçılması ölçüldüğünde yeniden türetilecek (Faz 16) |
-| 2026-09-06 | Panel dolunca satır gizlemek yerine **büyür**; gizlerse söyler | Eski davranış kalan satırları sessizce düşürüyordu ve uyarılar listenin SONUNDA duruyor — gizlenecek ilk şey, operatörün görmesi en gerekli satırdı. Faz 11'in eklediği durum satırları bu hatayı erişilebilir hâle getirdi | Kodu okuyarak değil, üretilen PNG'ye BAKARAK bulundu. Aynı bakış, kalibrasyon tahtasının masada kalıp dedektöre 10 sahte leke ürettiğini de gösterdi |
-| 2026-09-06 | ~~Doğrusal yola yavaşlama profili~~ **iki biçimde denendi, ölçülerek reddedildi, kodu bırakılmadı** | (a) Ara nokta zamanlamasına yamuk profil: yavaşlama 0/5/10/20 mm -> aşma 2.298/2.351/2.358/2.358 mm, etkisiz. Sebebi de ölçüldü: `_motor_hedefi_gonder` her ara noktada servoya tam `maxVelocity` veriyor, yani servo her 2 mm'lik basamağa TAM HIZLA saldırıyor; ara noktanın ne zaman verildiği önemsiz (kol daima bir adım geride, 1.920 mm). (b) Servonun `maxVelocity`'sine rampa: 5 mm'de hiçbir iniş tamamlanmadı, 10 mm'de aşma 7.057 mm — daha kötü, çünkü yavaşlayan kol sükûnet eşiğini konum eşiğinden önce sağlıyor | Faz 10'un planı bu çözümü öngörüyordu ve gerekçesi sağlamdı ("gerçek MCU'nun zaten yapması gereken şey"). Ölçüm gerekçeyi çürüttü: kol frenleyemiyorsa sebep komutun hızı değil, frenleyecek torkun olmamasıdır. Etkisiz kod çevrim süresine mal olacağı için depoda bırakılmadı |
-| 2026-09-06 | Kamera braketi robotun tarifine (URDF) girdi, kütlesiyle | Braket flanşa cıvatalı, alete değil: alet değişince kıpırdamaz. 2026-09-06'ya kadar yalnız ölçüm ikizinde ve KÜTLESİZ vardı, yani §5'in yük tablosu kolun taşıdığı gerçek bir kütleyi saymıyordu | Ölçüm ikizinde bırakmak ucuzdu ama üretim sahnesi gerçeği görmezdi; kütlesiz eklemek de aynı körlüğü sürdürürdü |
-| 2026-09-06 | Braket uzvuna `<visual>` KONMADI, yalnız `<collision>` | Kameranın origin'i tam o kutunun merkezindedir; görsel gövde konsa kamera kendi mesh'inin içinde kalırdı ve TinyRenderer o düzende `getCameraImage`'da kilitleniyor (CI'ı 20 dk donduran arıza). Çarpışma gövdesi oluşturucuya görünmez | Görsel eklemek GUI'de güzel dururdu; yakın düzlemi büyütmek daha önce denendi ve ÇÖZMEDİ |
-| 2026-09-06 | Robotun cıvatalandığı mobilyayla teması süzülüyor (`_civatali_temaslari_ele`) | ÖLÇÜLDÜ: PyBullet silindirlere 1 mm marj koyuyor, kaide sütunu bir silindir, yani robot masaya sürekli 1 mm gömülüydü. Kalıcı temas kısıtı motor kısıtlarıyla aynı çözücüde çözülüyor ve artığı FLANŞ YÜKÜYLE ölçekliyor — braket eklenince varış toleransını aştı (j4 71.87 mrad geride, uçta 9.674 mm). Cıvatalı bağlantı bir temas çifti değildir | Yerçekimi telafisi yazmak planlanmıştı ve GEREKMEDİ: hiçbir eklem doymuyordu (en yüksek %52.5), kazancı 4 katına çıkarmak ve süreyi 4 katına uzatmak da düzeltmiyordu. Sebep tork değil modelleme hatasıydı |
-| 2026-09-06 | Süzülecek uzuvlar elle yazılmıyor, ölçülerek bulunuyor | Başlangıç duruşunda montaj kutusuna değen uzuvlar taranır ve loga yazılır; kol tasarımı değişirse liste kendiliğinden değişir | Sabit `link_1` listesi bugün doğru olurdu ama kaide değiştiği gün sessizce yanlış olurdu |
-| 2026-09-06 | Taşınabilir çarpışma modeli bilinçli KARAMSAR | Kabul ölçütü tek yönlüdür: yanlış-temiz sıfır. Kutu kesitler çevrel yarıçapla sarılır (link_2 +7.0, link_3 +6.4 mm), kapsül-kutu mesafesinden örnekleme payı düşülür (1-Lipschitz gerekçesiyle kanıtlanmış alt sınır). Ölçüldü: 500 duruş / 4454 çift, yanlış-temiz 0, karar bandında en iyimser −0.012 mm | Kesin geometri (GJK) daha dar sonuç verirdi ama elle yazılan bir dışbükey mesafe çözücüsünün kendi hataları korumanın altına girerdi |
-| 2026-09-06 | Alet DÜZ UÇLU silindir olarak modellendi, kapsül değil | ÖLÇÜLDÜ: kapsülün küresel ucu TCP'nin 8 mm altına sarkıyor; uç plakaya değdiğinde model "alet masanın içinde" diyordu ve koruma HER inişi reddediyordu. Sarkma gerçek değil, gövdenin yanlış modellenmesiydi | Kolun uzuvlarında kapsül KORUNDU: onlar hiçbir yüzeye yaklaşmıyor ve oradaki fazlalık güvenli yönde |
-| 2026-09-06 | Koruma hareket ÖNCESİ çalışır, iniş sırasında gözcü yok | Hareket başladıktan sonra durdurmak gerçek kolda frenleme mesafesi kadar geç kalır ve o mesafe modellenmemiştir. Hiç başlamamak ölçülebilen tek garantidir | Her sim adımında tam tarama ölçüm aracının işini üretim yoluna taşırdı; iniş gözcüsü ise modellenmemiş bir sayıya güvenirdi |
-| 2026-09-06 | Plaka DELİKLİ modellenir; alet↔parça çifti taramadan çıkarılmaz | Çift tamamen muaf tutulsaydı, oturtma kaydığında ya da hedef dolu yüzeye düştüğünde koruma "bu çift zaten muaf" derdi. Muafiyet yalnız hedef deliğin ağzıdır | İlk taslak çifti tamamen muaf tutuyordu; gözden geçirmede kör nokta bulundu |
-| 2026-09-06 | Muafiyet silindiri OTURTULMUŞ deliğe çakılı, komutlanan hedefe değil | Hedefe göre kurulsaydı silindir hedefle birlikte kayardı: nereye komut verirsen orası "delik" sayılırdı ve kontrol hiçbir şey yakalamazdı | Hedeften kurmak bir satır daha kısaydı ve kontrolü tamamen boşa çıkarırdı |
-| 2026-09-06 | Tork süpürmesi düzeltmeden sonra YENİDEN koşuldu ve önce aracı yazıldı (`app/tork_dinamik_olcum.py`) | §5'in "J2 için ölçülmüş alt sınır 3.5 Nm" satırı Faz 12/13'te MOTOR SEÇECEK, ama dayandığı süpürme cıvatalı temas düzeltmesinden önce koşulmuştu ve o düzeltme doğrudan aşmayı etkiliyor. Üstelik süpürmeyi yapan araç depoya girmemişti — §5'in kendi kaydettiği hatanın tekrarı. Sonuç: ana mekanizma (J2 doyuyor) AYAKTA ama üç sonuç çürüdü — 3.5 Nm'deki "diz" yok, 0.897 mm'lik "indirgenemez taban" yok (7.5 Nm'de 0.0002 mm), J3'ün %74'ü %0.5 | Eski sayılara güvenip Faz 12'ye geçmek en ucuzuydu ve motorun yanlış seçilmesiyle sonuçlanabilirdi: para harcandıktan sonra ortaya çıkan bir hata sınıfı. Aracı yazmadan tek seferlik bir betikle ölçmek de mümkündü — aynı hatayı üçüncü kez yapmak olurdu |
-| 2026-09-06 | Aşma, iniş tamamlanmadıysa RAPORLANMAZ | ÖLÇÜLDÜ: `kuvvet_pay_orani` 0.40'ta (1.0 Nm) kol kendi ağırlığını tutamıyor, hiçbir iniş olmuyor — ama ÇÖKEN kol düzlemin altına geçtiği için araç bunu 12.46 mm'lik bir "aşma" olarak raporluyordu. O sayı bastırma değil düşmedir ve aşma sütununa yazılırsa torkun etkisi olduğundan büyük görünür. §3'ün eski tablosundaki `0.40 -> 25.703 mm` aynı sınıftandır | Satırı tabloda bırakıp dipnot düşmek mümkündü; ölçülemeyen bir şeye sayı yazmak, o sayının bir gün dipnotsuz kopyalanması demektir |
-| 2026-09-06 | Aynı hedefteki ardışık dalışlar TEK iniş sayılır (birleştirme yarıçapı = `konum_tolerans_m`) | ÖLÇÜLDÜ: kol hedefe dalıp düzlemin üstüne çıkıyor ve oturmadan önce yeniden dalabiliyor; ham gruplama 20 turda 77 gezi / 60 iniş veriyordu ve her fazladan küçük gezi ortalamayı aşağı çekiyordu — ölçüm, ölçtüğü şeyi olduğundan İYİ gösteriyordu (0.671 yerine gerçek 0.810 mm) | Zaman sabitiyle birleştirmek (ör. "50 örnekten yakınsa aynı iniş") daha kolaydı ama ayarlanabilir bir sayı sonucu belirlerdi; varış konum toleransının fiziksel bir anlamı var: kol AYNI komutlanan noktadadır |
-| 2026-09-06 | `azami_kuvvet_nm` 2.5 Nm bırakıldı (3.5'e çıkarılmadı) | Motor ve redüksiyon seçimi Faz 12/13'ün işidir; bugün değiştirmek ölçümü değil varsayımı değiştirmek olurdu. Marjın 1.00x → 0.888'e düştüğü §5'e yazıldı | 3.5 Nm bastırmayı 2.75 → 0.18 mm indiriyor (ölçüldü) ama NEMA17 8:1 varsayımını geçersiz kılar ve yeni motor seçimi gerektirir |
-| 2026-09-07 | **Motorun DURDUĞU yer, sürdüğü eklemden ayrıldı** (`tasarim.tahrik.motor_yerlesimi`) | §5'in yük tablosu, §5'in "Mekanik" bölümünün YASAKLADIĞI bir montajı ölçüyordu: URDF her motoru kendi ekleminin merkezine koyuyor, şartname ise "motorlar mümkün olduğunca tabana yakın, kayış redüksiyonla sürülür" diyor. Model inşa edeceğimizden kötü bir makineyi tarif ediyordu ve farkın bedeli Faz 13'te motor parasıyla ödenecekti. Ölçüldü: yalnız j3'ün motorunu omuza almak marjı 0.888'den **1.086**'ya çıkarıyor, yani tavanın altına indiriyor — satın alınacak hiçbir şey olmadan | Yerleşimi doğrudan kimlik dışına yazmak en hızlısıydı ve REDDEDİLDİ: §3'ün bütün sayıları kimlik yerleşimiyle ölçüldü, değiştirmek onları karşılaştırılamaz kılardı. Mekanizma önce ölçüm DEĞİŞTİRMEDEN eklendi (kimlik eski URDF'i birebir üretiyor); hangi yerleşimin seçileceği CAD'de paketlemeye bakar. Motor kütlesini elle azaltmak da mümkündü — o, kütleyi taşımak değil yok etmek olurdu ve `tests/test_urdf.py` toplam kütlenin korunmasını şart koşuyor |
-| 2026-09-07 | Uzaktan sürmenin **eksen eşlemesi** bedeli peşinen kayda geçti | J3'ü J2 çerçevesinden kayışla sürmek iki ekseni eşler (paralelkenar etkisi). Sonradan bulunsaydı "kol neden komutu tutmuyor" diye aranırdı. Terim DOĞRUSAL olduğu için kapalı form IK etkilenmiyor (`kinematics/analitik.py`); karşılığı Faz 14'ün MCU eklem eşlemesine yazılacak | Avara kasnakla mekanik olarak sıfırlamak da mümkün ve seçenek olarak duruyor; hangisinin seçileceği CAD'de paketlemeye bakar (Faz 12 adım 1) |
-| 2026-09-07 | `app/tork_olcum.py --en-kotu-izgara` varsayılanı **9 → 13** | Araç, belgenin ondan üretildiğini söylediği sayıyı üretmiyordu: varsayılan ızgarayla 2.2432 Nm / marj 0.892, §5'te ise 2.252 / 0.888 yazıyor. Kontrol koşusu yapıldı — sapma `HEAD`'de de vardı, yani Faz 12'nin değişikliğinden değil. Sebep aramanın çözünürlüğü: seyrek ızgara en kötü duruşu ıskalayıp torku olduğundan KÜÇÜK raporluyor. 13'ten sonra sayı 0.002 Nm'lik bantta duruyor | Belgeyi 2.2432'ye güncellemek de mümkündü ve yanlış olurdu: 2.252 yakınsamış olan sayı, 2.2432 yakınsamamış olan. Varsayılanı 21'e çekmek daha da güvenliydi ama koşu süresini kazançsız uzatırdı — 13'ten sonra kazanç durmuş |
-| 2026-09-07 | **Tahrik türetildi**: `azami_kuvvet_nm` + `azami_hiz_rad_s` yerine motor + eklem başına redüksiyon | İki sayı bağımsız yazılıyordu ama tek fiziksel seçimden geliyor ve ZIT yönde hareket ediyorlar. Ayrışmaları yalnız tutarsız bir çift yazılabilmesi değil; §5'in tork süpürmesi torku HIZDAN BAĞIMSIZ gibi fiyatlıyordu, oysa redüksiyonla alınan her Nm aynı oranda rad/s ödemesidir ve o bedelin bağlayıcı olabildiği ÖLÇÜLMÜŞTÜ (0.6 rad/s'de tarama pozları tutturulamıyordu). Türetme bugünkü URDF'i BİREBİR üretiyor, yani §3 kıpırdamadı | Türetilen sayıları `kol.tahrik` bloğuna KOPYALAMAK da mümkündü (uzuv boylarındaki kalıp) ve reddedildi: o türetme pahalı (geometri araması), bu ise üç çarpma — kopyalanan sayı er geç ayrışır (`config/robot.yaml`, "aynı sayı iki yerde durmasın"). `motor_tork_nm`'i 0.3125 yazıp yuvarlamadan kaçınmak da mümkündü; 0.314 tutuldu çünkü kaynağı belgenin kendi ifadesi ("8:1 -> 2.51 Nm") ve girdiyi çıktıya uydurmak olurdu |
-| 2026-09-07 | `app/tork_olcum.py` tavanı **URDF'ten** okuyor, ayardan değil | Tahrik eklem başına türetilince "tasarim.tahrik.azami_kuvvet_nm" diye tek bir sayı kalmadı. URDF'ten okumak ayrıca doğru olanı: ölçülen kol, URDF'ten kurulan koldur — `app/tork_dinamik_olcum.py` tavanı zaten oradan türetiyordu ve iki araç aynı kaynağa bakmalı | Ayardan j2'nin oranını okuyup tekrar çarpmak mümkündü; aynı formülün ikinci kopyası olurdu ve URDF elle bozulsa fark etmezdi |
-| 2026-09-07 | Oran süpürmesi `--pay`'in YERİNE geçmedi, YANINA kondu | İkisi farklı fiziksel müdahale: `--pay` torku hızdan bağımsız artırır ("daha büyük motor"), `--oran` ikisini birlikte değiştirir ("aynı motor, daha çok redüksiyon"). `--pay`'i silmek §5'in 2026-09-06 tablosunu karşılaştırılamaz kılardı; nitekim 8:1 satırı o tabloyu BİREBİR üretiyor (doyum %21.9, aşma 2.935 mm) ve bu, oran ekseninin eski ölçümü bozmadığının kanıtı | Yalnız `--oran` bırakmak daha temiz görünürdü ve kontrol koşusunu kaybettirirdi |
-| 2026-09-07 | Oran SEÇİLMEDİ, yalnız fiyatlandı | Tablo oranın tek boyutunu ölçüyor. Seçimi belirleyen ve HENÜZ ÖLÇÜLMEYEN üç şey daha var: çıkış çözünürlüğü (8:1'de tam adım TCP'de 1.48 mm — 3.0 mm bütçenin yarısı), motor akımı/ısısı (§13), yansıyan atalet. Dördüncüsü mekanik: 12:1 ve üstü iki kademe kayış ister ve paketleme bedeli ancak CAD'de çıkar | 16:1'i bugün ayara yazmak cazipti — aşmayı 2.935'ten 0.122 mm'ye indiriyor. Reddedildi: §3'ün bütün ölçümleri 8:1 ile alındı ve inşa edilebilirliği doğrulanmamış bir oranı yazmak, simülasyonda kazanıp CAD'de kaybetmek olurdu (§14, 2026-09-06 ile aynı gerekçe) |
-| 2026-09-07 | **AR4 sınıfı taban ALINMIYOR, mekanizması alınıyor** | §10 satır 1792 bu gerekçe için §14'e atıf yapıyordu ama kayıt yazılmamıştı (2026-09-08'de eklendi). Bizimki 0.376 m / 5 eksen, AR4 sınıfı ~0.6 m / 6 eksen. Erişim §5'e göre bir ÇIKTIdır: hazır geometriyi almak `app/tasarim_turet.py`'nin türetme zincirini ve §3'ün bütün ölçümlerini çöpe atar. Üstelik yerçekimi torku ~L⁴ ölçekleniyor — 1.6 kat uzun kol ≈ 6.5 kat tork, yani büyük kolu almak J2 sorununu ÇÖZMEZ, büyütür. 153 mm'lik uzuvlarımız yazıcıda tek parça çıkıyor; AR4 ölçeğinde parça bölünür ve her ek arayüz doğrudan boşluk bütçesinden yer | Hazır tabanı almak mekanik riski sıfırlardı ama satın alınan şey **başka bir makine** olurdu: erişim, tork ve ölçek zinciri baştan türetilirdi. Alınan şey mekanizma bilgisi (kayış yerleşimi, redüktör kalıbı), geometri değil |
-| 2026-09-08 | **Kırpılmış kontur reddediliyor — eşik YOK, topolojik ölçüt var** | Görüntü/maske kenarına değen leke mevcut süzgeçlerin İKİSİNİ DE geçiyordu. Ölçüldü (0.542 mm/px, 12 mm delik): lekenin %63'ü kesilene kadar alan süzgecinden geçiyor ve merkezi **3.36 mm** kayıyor — §3'ün TOPLAM hata bütçesi kadar. Solidity hiç koruma vermiyor (kırpmanın her aşamasında 0.96-0.98), çünkü daireyi düz bir kenarla kesince kalan parça yine dışbükeydir. Sinsi tarafı: kayma eşleştiricinin `azami_artik_m`'sinin (3 mm) altında kaldıkça tespit GEÇERLİ inlier sayılır, oturtmayı içeriden bozar ve sapma istatistiğinde görünmez | Plan `dedektor.delik.kenar_payi_piksel` diye bir eşik öngörüyordu; ölçüm onu ÇÜRÜTTÜ. `config/vision.yaml`'ın kendi baş kuralı piksel eşiği yazmayı yasaklıyor ve soru zaten büyüklük sorusu değil: kontur bölgenin kenarına ya değer ya değmez. Teğet geçen sağlam deliği de elemenin bedeli sıfır (kayması 0.02 mm) ve tarama pozları zarfın köşesinde bile 89 piksel kenar payı bırakıyor. Ölçülen etki: `app/olcum.py` 600 tespitte **birebir aynı** (0.047 / 0.197 mm, 0 kaçırılan) |
-| 2026-09-08 | Öğretilen tarifin eksik `simulasyon:` bölümü **hücrenin varsayılanlarından** dolduruluyor | `sim/sahne.py` altı alanı zorunlu okuyordu ve öğretilen tarifte o bölüm YOK — olmaması da doğru: öğretme gerçek bir parçayı ölçer, operatör kumpasla renk ölçemez. Sonuç: öğretilen tarif sahnenin parçası yapılamıyordu, operatörün YAML açıp renk yazması gerekiyordu. §2 madde 8'in "programcılık bilmeyen operatör" şartıyla çelişen tek somut engel buydu ve Faz 17'nin "panelden tek tuşla aç" maddesinin ön koşuluydu | Varsayılanları koda gömmek en kısa yoldu ve docs/CODING_RULES.md'yi ihlal ederdi. Tarife yazmak da reddedildi: renk, kütle ve gezinme zarfı PARÇANIN değil SİMÜLATÖRÜN bilgisidir — kolun nereye uzanabildiği hücrenin gerçeğidir. Gezinme aralığı bilerek **sıfır genişlikte**: öğretilen parçanın boyu bilinmediği için zarf türetilemez, uydurulmuş bir aralık büyük plakayı kadrajın dışına taşırdı. Tarifin kendi bölümü her zaman önce gelir (test) |
-| 2026-09-08 | Ölü ayarlar temizlendi ve şema denetimi **ters yöne** çevrildi | `dedektor.plaka.esikleme` ve `dedektor.delik.dairesellik_bildir` gerekçeli yorumlarıyla dosyada duruyordu ama kod ikisini de hiç okumuyordu. Değerini değiştiren biri davranışın değişmesini bekler, hiçbir şey olmaz — docs/CODING_RULES.md'nin "kodda sabit sayı olmaz" kuralının tersten ihlali: sayı ayarda, davranış kodda sabit. `esikleme` artık OKUNUYOR ve doğrulanıyor (bilinmeyen değer `DedektorHatasi`), `dairesellik_bildir` SİLİNDİ | Yalnız iki ayarı düzeltmek üçüncüsünün doğmasını engellemezdi. `tests/test_dedektor.py`'deki AST denetimi zaten "kod olmayan ayarı okumasın" diyordu; yanına "ayar okunmayan davranışı anlatmasın" kondu. Yeni test, uydurma bir anahtar eklenerek kırıldığı doğrulanarak yazıldı |
-| 2026-09-09 | **Arayüz PySide6 (Qt)** — Tk değil, FastAPI değil | Faz 17 metin girişi, tablo ve açılır liste istiyor; `app/ekran.py`'nin cv2 çizimi bunu yapamaz. ÖLÇÜLDÜ: bu makinede çalışan tek `tkinter` **Tk 8.5** (sistem Python 3.9.6) ve Retina'da bulanık çiziyor; Homebrew 3.14'te `_tkinter` hiç yok. Qt LGPL, Python 3.9 destekli ve gerçek giriş bileşenleri var | FastAPI + tarayıcı §14'te (2026-09-04) zaten "hedefin çevresine harcanan zaman" diye reddedilmişti ve itiraz hâlâ geçerli: hücre bilgisayarında sunucu, tarayıcı ve iki süreç arası durum eşitleme demek. Tk, sürüm engeli olmasa bile tabloyu ve açılır listeyi Qt kadar taşımıyor |
-| 2026-09-09 | Bağımlılık **`PySide6-Essentials`**, `PySide6` değil | Kullandığımız her şey (QtCore/QtGui/QtWidgets) Essentials'ta. Fark ölçüldü: **106 MB** indirmeye karşı üstüne **450+ MB** `pyside6-addons`. Addons'ın getirdiği QtWebEngine gömülü bir Chromium'dur; Qt3D, Charts, Multimedia da öyle — hücre bilgisayarında hiçbiri koşmayacak, hepsi CI'da her koşuda ödenen bedel ve gereksiz saldırı yüzeyi | Tam paketi almak "ileride lazım olur" diye savunulabilirdi; lazım olduğu gün eklemek tek satır. Bugün ödemek ise her gün ödemek |
-| 2026-09-09 | Ölçüm arayüzde **ayrı SÜREÇTE** koşuyor, iş parçacığında değil | Önce `QThread` yazıldı ve arayüz YİNE dondu: PyBullet'ın yazılım oluşturucusu `getCameraImage` boyunca GIL'i bırakmıyor. Olay döngüsünün kalp atışı ölçüldü (hedef 10 ms) — QThread: 12 blok × ~545 ms, **7.2 saniyenin 6.56'sı bloklu**; ayrı süreç: 100 ms'i aşan **sıfır** blok, **0.00 s**. İkinci kazanç: ölçüm gerçekten iptal edilebiliyor — koşan bir iş parçacığı güvenle öldürülemez, PyBullet çağrısının ortasında kesilirse süreç bozulur | İş parçacığı yeterli SANILDI ve ölçülene kadar öyle görünüyordu; gerçek kamerada da (Faz 15) yeterli OLACAK, çünkü USB yakalama GIL'i bırakır. Ama simülasyonda donan bir arayüz demoda (Faz 18) donar. "Gerçekte düzelir" diyerek geçmek, simülasyonu kandırmanın tersten hâli olurdu |
-| 2026-09-09 | Öğretme ekranı **milimetre ve derece** ister | Birim kuralı (metre/radyan) KOD ve AYAR içindir; ekran sunum katmanıdır ve çevrim tek yerde yapılır (`arayuz/form.py`). Operatör kumpasa bakıyor ve kumpas 12.0 mm yazıyor; ondan 0.012 yazmasını istemek §2 madde 8'in "programcılık bilmeyen operatör" şartına konan gereksiz bir engel. Ondalık kayması 10 kat hatadır ve çap için çapraz kontrol var, PLAKA BOYU için YOK: 0.12 yerine 12 yazılsa dedektör alan süzgecini geçemez ve hata operatöre yalnız "plaka bulunamadı" diye görünür | Ekranda metre istemek kuralı tek satırda tutardı ama kuralı korumak için işi bozmak olurdu. Çevrimin iki yerde yapılması ise asıl tehlike; o yüzden sınır tek dosyada ve testle sabitlendi |
-| 2026-09-09 | Delik tipi kataloğu ve varsayılanı **ayara** taşındı | Katalog `app/ogretme.py` içinde sabit bir sözlüktü ve arayüz de aynı listeyi gösterecekti — ikinci kopya ayrışsaydı aynı tip adı bir yerde geçerli bir yerde tanımsız olurdu. Varsayılanın ayara taşınması ise BİR HATANIN sonucu: açılır liste alfabetik sıralanınca başa `gecis` düşüyordu (`hedef: false`) ve öğretilen plakada kol hiçbir deliğe gitmiyordu. Hata hiçbir yerde görünmüyor — senaryo sessizce "0 dokunuş" der, sapma ölçüsü boş çıkar | Arayüzde "vida"yı sabit yazmak en kısa yoldu ve üçüncü kopyayı üretirdi. Hata uçtan uca koşuda yakalandı; bekçisi artık bir test: varsayılan tipin `hedef` alanı true olmak ZORUNDA |
-| 2026-09-09 | Öğretme penceresi panelle **AYNI SÜREÇTE** açılıyor | Plan "ölç, sonra karar ver" diyordu ve ölçüldü: macOS'ta cv2 penceresi → `destroyAllWindows` → Qt `exec()` → yine cv2 penceresi → İKİNCİ Qt `exec()` sırası sınandı, beşi de çalıştı. Aynı süreç ~2 saniyelik açılış bedelini ve iki taraf arasında durum taşımayı ortadan kaldırıyor | Ayrı süreç daha yalıtımlıydı ve arayüz çökse panel ayakta kalırdı; onun yerine çağrı `try/except` ile sarıldı — pencere düşerse seans düşmez, kol durmuş hâlde bekler. NOT: ölçümün kendisi yine ayrı süreçte koşuyor, ama o başka bir sebeple (GIL) |
-| 2026-09-09 | Öğretme tuşu YALNIZ kol durmuşken çalışır | `devam_bekle` içinde kabul edilir, `yokla` içinde yok sayılır. `yokla` kol HAREKET EDERKEN çağrılıyor; orada pencere açılsaydı operatör kolu göremeden ekrana bakar, kol da hareketine devam ederdi — Faz 11'in güvenlik şartının tam tersi | Her an kabul etmek "daha kullanışlı" görünürdü. Faz 11 zaten operatörün kolu görmesi için yapılmıştı; onu ilk yeni özellikte delmek, fazın kendisini iptal etmek olurdu. İki yön de testli |
-| 2026-09-09 | Panel öğretilen tarife geçer ama `cell.yaml` DEĞİŞMEZ | Geçiş olmasaydı operatörün yeni tarifi kullanmak için ayar dosyasını elle düzenlemesi gerekirdi — §2 madde 8'in kapatmaya çalıştığı engelin ta kendisi. Dedektör, model ve sahne BİRLİKTE yenilenir; biri eskide kalsaydı hiçbir şey patlamaz, dedektör yanlış ölçüde plaka arar ve bütün tespit sessizce boşa düşerdi | Dosyayı kalıcı değiştirmek daha "tamamlanmış" görünürdü ve §14 (2026-09-07) tam olarak onu reddetti: ayar makine tarafından yazılırsa hangi ölçümün hangi ayarla alındığı bilinmez. Geçiş o seans içindir; hangi ürünün koştuğu mühendisin kararıdır |
-| 2026-09-09 | Dayanıklılık **ölçüldü, düzeltilmedi** | Altı bozunum süpürüldü ve kopma noktaları §3'e yazıldı. Bulgular düzeltmeye çevrilmedi: hangi bozunumun gerçekten sorun olduğunu simülasyon söyleyemez. Gradyanı bugün düzeltmek, gerçek hücrede olmayan bir soruna kod yazmak olabilir; tablo ise Faz 15'te nereye bakılacağını hazır tutuyor | Bulunan her kusuru hemen düzeltmek doğal refleksti. Reddedildi çünkü düzeltmenin doğruluğu ancak gerçek kamerayla sınanabilir — sim'de kazanıp gerçekte kaybetme kalıbı. İki bulgu yine de bugünden not edildi: aydınlatma asimetrisi (`leke_esik_orani` oranı yukarı sıkıştırıyor) ve gradyanın SESSİZ olması (delik sayısı doğru, konum 2.48 mm kayıyor) |
-| 2026-09-09 | Örtüşme ve kadraj kaymasında **delik kaybı kopma sayılmaz** | Örtülen ya da kadraj dışına çıkan delik gerçekten görünmüyor; görünmeyeni bulmadı diye dedektöre "koptu" demek ölçümü yanlış okumaktır. O iki bozunumda ölçüt yanlış tespit ile sapmadır — görünmeye devam eden delikler hâlâ doğru okunuyor mu | Tek bir ölçüt bütün bozunumlara uygulanabilirdi ve tablo daha düzenli görünürdü; ama örtüşme satırı "dedektör %10 örtüde koptu" derdi ve bu YANLIŞ bir cümledir. Ayrım ayarda duruyor (`gorunmezlik_bekleniyor`), kodda gömülü değil |
-| 2026-09-09 | Simetri, ÖĞRETME anında uyarılıyor — ret değil | Öğretilen örüntü 180° dönme altında kendisiyle örtüşüyorsa ve besleme yönü beyan edilmediyse onay ekranında kırmızı satır çıkar. Ölçüldü: öncelsiz simetrik parçada 100 oturtmanın **100'ü belirsiz**, kimlik doğruluğu **%44**, oturtulmuş sapma 0.0196 → **37.58 mm**. Ham tespit ve oturtma artığı ise BİT DÜZEYİNDE AYNI kalıyor — hata sapma ölçüsünde görünmüyor. Düzeltmenin en ucuz olduğu an öğretme anıdır | Reddetmek düşünüldü ve reddedildi: operatör besleme yönünü gerçekten bilmiyor olabilir ve sistem zaten güvenli tarafa düşüyor (`yetenek/hedefler.py` belirsiz oturtmada hedef üretmiyor — ölçüldü, üretilen hedef 0). Kaydı engellemek, bilgisi olmayan operatörü hiç tanıtamaz hâle getirirdi |
-| 2026-09-09 | Kurtarılabilir sınıf artık **tekrar deniyor** (`azami_otomatik_deneme`) | §4 2026-08-17'den beri o sınıf için "tekrar dene, atla" diyordu; kodda yalnız "atla" vardı. Sayaç operatörünkinden AYRI: paylaşsalardı makine, hücreye bakıp karar veren insanın "yeniden dene" hakkını tüketmiş olurdu | Tek sayaç daha basitti ve yanlış olurdu. Ayrıca fark simülasyonda ÖLÇÜLEMEZ — sim belirlenimci, ikinci deneme birincisinin kopyası; üstelik bugünkü koşuda hiç kurtarılabilir hata çıkmıyor (300/300 başarılı). Doğruluğu bu yüzden ölçümle değil testle sabitlendi: sahte kol ilk inişte düşüp ikincisinde tutuyor. Değer 1 seçildi çünkü bedeli bilinen ve küçük, kazancı ancak gerçek kolda ölçülebilir (Faz 16) |
-| 2026-09-09 | §3'ün çevrim süresi alanına **hedef değil regresyon sınırı** yazıldı | Alan 2026-08-17'den beri "(doldurun)" ve tetiği "ilk gerçek işin şartnamesi" — öyle bir iş yok, sayı uydurulmadı. 7.5 s/delik sınırı hedefe ulaşmak için değil BOZULMAYI yakalamak için: hızı düşüren ya da yola adım ekleyen bir değişiklik çevrimi uzatıyordu ve hiçbir yerde görünmüyordu. Ölçülerek konuldu (bugünkü 6.65-6.81, sınır en kötünün %10 üstü) ve CI'da koşuyor | Hedef uydurmak alanı doldururdu ve hiçbir şey söylemezdi. Duvar saatiyle ölçmek de reddedildi: CI yükü altında kararsız olurdu. Süre sürücünün zaman damgasından geliyor (adım x dt), makineden bağımsız — iki koşu birebir aynı sayıyı verdi, o yüzden tek turluk (~3 s) bir test yetiyor |
-| 2026-09-21 | Test eşikleri **ayara taşındı** (`config/regresyon.yaml`) | docs/CODING_RULES.md "kodda sabit sayı olmaz" diyor ve kural test tarafında uygulanmamıştı: `_ORTALAMA_ESIK_MM = 0.30` test kodunda duruyordu. Kalıp zaten vardı — çevrim süresi sınırı tarifte. Artık her sınırın yanında ölçüm günlüğü ve payı yazılı | Test eşiklerinin üretim ayarı olmadığı, dolayısıyla kuralın onları kapsamadığı savunulabilirdi. Reddedildi: bir sayının nereden geldiğini üç ay sonra soracak kişi için test eşiği ile üretim eşiği arasında fark yok. Dosya ayrı tutuldu ki üretim ayarıyla karışmasın |
-| 2026-09-21 | Dedektör sınırları **5-6 kattan ~1.6 kata** daraltıldı | Ölçülen 0.047/0.210 mm, sınır 0.30/1.00 idi: doğruluk 5-6 kat bozulsa CI yeşil kalırdı. Daraltmadan ÖNCE belirlenimcilik ölçüldü (aynı yerleşimde 4e-8 mm fark, ayrı süreçte birebir aynı) — ölçülmeseydi sıkı sınır CI'ı kırılgan yapardı. Oturtma artığına ilk kez MUTLAK sınır kondu: göreli test ("oturtulmuş < ham") kimlik kaybını görmez, yaw önceli deneyinde ham bit düzeyinde aynı kalmışken oturtulmuş sapma 37.58 mm'ye çıkmıştı | Sınırı ölçülenin hemen üstüne çekmek (1.1x) daha sıkı olurdu ve reddedildi: macOS ile Linux CI arasındaki fark HENÜZ ÖLÇÜLMEDİ, yerelde ölçülemez. 1.6 kat o bilinmeyene ayrılan paydır ve ilk CI koşusu farkı söyleyince §3'e yazılacak — sınır sessizce gevşetilmeyecek |
-| 2026-09-21 | `app/olcum.py` CI'a **kısa modda** girdi (`--tur`) | §3'ün birincil tablosunu üreten araç hiçbir testten geçmiyordu; sessizce bozulsaydı ancak elle koşan biri görürdü. 3 tur ~2.2 s ve çıkış kodu sapma, kaçırılan, yanlış sınıflandırma, oturtma geçerliliği, kimlik doğruluğu ve hedef listesinin hepsine birden bakıyor. Kısa koşunun yetmesi belirlenimcilikten geliyor, tahminden değil | Tam koşuyu (100 tur, ~30 s) CI'a koymak düşünüldü ve reddedildi: belirlenimcilik ölçüldüğü için 100 tur ile 3 tur aynı şeyi söylüyor, 100 tur yalnız kuyruğu daha iyi örnekliyor. `--tur` bayrağına VARSAYILAN VERİLMEDİ — verilseydi §3'ün tam koşusu sessizce kısalır ve tablodaki sayı artık 100 turu temsil etmezdi |
-| 2026-09-21 | Duraklatma **fiilen çalışmıyordu**; çeviri artık "karar yok" diyebiliyor | `CviKapisi._tusu_karara_cevir` tanımadığı her tuş için DEVAM diyordu. `cv2.waitKey` tuş yokken -1 döner, `& 0xFF` onu 255 yapar; `devam_bekle` bu yüzden ~30 ms sonra DEVAM ile çıkıyor, hareket yeniden komutlanıyordu. Kök sebep aynı çevirinin İKİ ZIT bağlamda kullanılmasıydı: kol yürürken "tuş yok = devam" doğru, kol dururken "tuş yok = bekle" olmalı. Çeviri artık `Optional[Karar]` döndürüyor, kararı bağlam veriyor | Varsayılanı DURAKLA yapmak düşünüldü ve reddedildi: o zaman `yokla()` her turda duraklatırdı ve kol hiç yürümezdi. Bağlam parametresi (`kol_durmus`) ayrıca AYNI TUŞUN iki anlamını çözüyor — ayar boşluğu hem `duraklat` hem `devam` listesinde ve sıra yüzünden `devam`daki boşluk hiç görülmüyordu |
-| 2026-09-21 | Panel testlerinin **sahte kapısı** bu açığı 15 gün gizledi | `tests/test_panel.py` gerçek `CviKapisi` yerine `ScriptliKapi` kullanıyordu ve sahte kapı "tuşa basılmadı" durumunu hiç üretmiyordu. Üstelik `test_bilinmeyen_tus_devam_der` adlı bir test hatayı SÖZLEŞME olarak sabitliyordu. Yeni testler `cv2.waitKey`i sahteleyip GERÇEK davranışını (-1) üretiyor ve "kaç kez çağrıldı" sayılıyor — "blokladı mı" sorusu ancak böyle cevaplanır | Sahte kapı hâlâ yerinde ve kalmalı: çoğu panel testi tuş davranışını değil çevrim mantığını sınıyor. Eklenen şey sahtenin yerine geçmiyor, sahtenin GÖREMEDİĞİ yeri kapatıyor. Her iki yeni test önce ESKİ kodda koşuldu ve ikisi de düştü — düşmeseydi zırh değil süs olurdu |
-| 2026-09-21 | Ölümcül sınıf gerçekten **kilitleniyor**; `HAZIR → HATA` eklendi | §4 2026-08-17'den beri "dur ve kilitlen" diyordu, kod yalnız hedef döngüsünü kırıyordu: tur başlangıca DÖNÜYOR (bir hareket!) ve `tamamlandi=True` diyordu, panel sonraki tura giriyordu. Ayrıca durum makinesinde HAZIR→HATA yoktu ve `GecersizGecis` özgün hatayı maskeliyordu | Kilitlenmeyi `dolasma` katmanında yapmak düşünüldü ve reddedildi: orası tek bir deliğin sonucunu bilir, turun ne yapacağını değil. Karar `cevrim`de veriliyor ve `TurSonucu.olumcul` bayrağıyla taşınıyor — panelin tarifi yeniden okuyup sınıflandırmayı ikinci kez türetmesi, ayrışabilecek bir kopya olurdu |
-| 2026-09-21 | Kurulum `try/finally` içine alındı; koruma sessiz kapanmıyor | `Panel.kos` içinde `_bagla()` try bloğunun DIŞINDAYDI: kol bağlandıktan sonra kamera/dedektör/model/sahne kurulumundan biri düşerse `_kes()` hiç koşmuyordu — gerçek hücrede bağlı ve enerjili bırakılmış bir kol. Ayrıca `Koruma.ayardan` `carpisma` bölümü yoksa (ya da adı yanlış yazılmışsa) tek satır log bile düşmeden `None` dönüyordu; fonksiyonun kendi docstring'i bunun tersini söylüyordu | Korumanın yokluğunda hareketi tamamen reddetmek düşünüldü ve bu tura alınmadı: `app/senaryo.py` ve ölçüm araçları korumasız da koşabilmeli, karar tarifin. Bugün yapılan şey sessizliği bitirmek — operatör ekranına `!koruma kapali` satırı bir sonraki turda eklenecek |
-| 2026-09-21 | Kalibrasyon kontrolü **kesilebilir** oldu | `_Baglam.olc` hareketi `while not bitti_mi(): pass` ile bekliyordu; `yetenek/bekleme.py` tam bu kalıbı kaldırmak için yazılmıştı ama bu kopya gözden kaçmıştı. Kontrol SEANS BAŞINDA, panel penceresi açıkken koşuyor ve kol altı poza gidiyor — o süre boyunca durdurma tuşu çalışmıyordu | `bekleme.hareket_bitene_kadar` doğrudan çağrılamadı: o `Hucre` ister, kalibrasyon aracında `Hucre` yok (ve olmamalı — bu yetenek katmanı değil). Aynı karar `_bekle()` olarak kuruldu. Kapı İSTEĞE BAĞLI: verilmezse davranış birebir eski, böylece ölçüm araçları ve testler etkilenmiyor. Ölçüm araçlarındaki aynı kalıp bilerek bırakıldı — onlar operatörsüz koşuyor |
-| 2026-09-22 | CI her koşuda **ölçümü loga yazıyor**; platform farkı ölçüldü ve YOK | Zırh yeşil/kırmızı söylüyordu ama SAYIYI söylemiyordu (pytest çıktıyı yutuyor). Eklenen adım `app/olcum.py --tur 10` koşturup sonucu loga düşürüyor — kapı değil KAYIT, kapı zaten `tests/test_olcum.py`. İlk koşu açık soruyu kapattı: macOS ile Linux basılan her basamakta aynı (0.048 / 0.155 / %100 / 0.0192). Belirlenimcilik platformu da kapsıyor | Sınırları şimdi daraltmak cazipti ve reddedildi: ~1.6 katlık pay yalnız platform için ayrılmamıştı — runner donanımı, kütüphane ara sürümleri ve tur sayısının kuyruğu ne kadar örneklediği de aynı payın içinde ve üçü de ölçülmedi. Bir bilinmeyenin sıfır çıkması diğer ikisini ölçülmüş yapmaz |
-| 2026-09-22 | Yüzey parlaklığı **uzamsal alan** oldu; 2026-09-09'un "düzeltme üretme" kararı AŞILDI | O karar "hangi bozunumun gerçek sorun olduğunu sim söyleyemez" diyordu ve hâlâ doğru. Aşılmasının sebebi şu ayrım: düzeltilen şey bozunumun belirtisi değil, **modelin kendi varsayımı** — "plaka her yerde aynı parlaklıkta". Bu varsayım gerçek hücrede de yanlıştır, çünkü her aydınlatma bir miktar tek yönlüdür. Ölçülen: gradyan 0.4'te sapma 2.480 → 0.121 mm, kopma 0.4 → 0.7; parlama 80 → 120; örtüşme 0.1 → 0.2 | Gürültü için ön işleme eklemek aynı turda REDDEDİLDİ ve o karar değişmedi: PyBullet gürültüsüz, faydası sim'de ölçülemez. Ayrım burada net — gradyan düzeltmesi varsayımı onarıyor, blur eklemek belirtiyi bastırırdı. Doğruluğun kanıtı bozulmamış sahnenin BİT DÜZEYİNDE aynı kalması; kıpırdasaydı düzeltme değil kaydırma olurdu |
-| 2026-09-22 | Gürültü dayanıklılığı **kötüleşti** (45 → 30) ve bu kabul edildi, gizlenmedi | Blok persentilleri gürültüyle oynuyor, eşik alanı da gürültülü oluyor; tek sayı bu açıdan daha kararlıydı. Kazanç üç bozunumda (gradyan, parlama, örtüşme), bedel birinde. PyBullet gürültüsüz olduğu için bu satır sentetik bir zorlamadır ama ölçülen bir gerilemedir | Pencereyi büyüterek gürültüyü kurtarmak denendi (süpürme §3'te): 6.0'da gürültü aynı kalıyor, gradyan ise 0.7'den 0.5'e DÜŞÜYOR. Yani takas pencereyle çözülmüyor; çözümü gerçek kamerada ön işlemedir ve o Faz 15'e ait |
-| 2026-09-23 | Dedektör **tanı** üretiyor ama tanı HİÇBİR KARARA girmiyor | Üç sayı (ölçek, yüzey parlaklığı, doygunluk oranı) zaten hesaplanıyor ve yerel değişken olarak atılıyordu; operatör ekranı onlarsız "plaka yok"tan başka bir şey söyleyemiyordu. Sınır keskin çizildi: **ölç ve BİLDİR, asla DAVRAN.** Doygunluk oranı hiçbir eşiğe beslenmiyor, çünkü dedektörün doygunlukta ne YAPACAĞI ayrı bir işin konusu (PR 3) ve o iş bir eşik seçmek zorunda — eşiği uydurmak yerine bu ekrandan gelen ölçümle seçsin diye tanı önce geldi. Atıl olduğu KANITLANDI: `doygunluk_esigi` 250→200 oynatıldı, §3 rakamları bit düzeyinde aynı kaldı | `Detector` arayüzüne zorunlu bir `tani()` metodu eklemek reddedildi: "yüzey parlaklığı" klasik eşiklemeye özgü bir kavramdır, öğrenme tabanlı bir dedektörde karşılığı yoktur ve zorunlu metot onu bu sayıyı UYDURMAYA zorlardı. İsteğe bağlı `TaniVerebilen` protokolü kullanıldı. Tanıyı dedektörden BAĞIMSIZ hesaplamak da reddedildi — bildirilen parlaklık dedektörün kullandığı parlaklık olmazsa, operatöre dedektörün davranışını AÇIKLAMAYAN bir sayı gösterilmiş olurdu |
-| 2026-09-23 | Önizleme tespitleri **çocuk süreçte cv2 ile** çiziliyor; `vision/cizim.py`'nin saf karar katmanına ayrılması REDDEDİLDİ | Yol haritası "karar mantığı saf bir katmana ayrılır, cv2 ve Qt aynı kararı iki backend'de uygular" diyordu. `vision/cizim.py` zaten yazılmış ve testli: etiket çakışma çözümü, kontrast şeridi, renkler ayardan. cv2 zaten ölçüm sürecinde. Aynı çizimi Qt'de yeniden yazmak, BUGÜN İKİNCİ BİR TÜKETİCİSİ OLMAYAN bir soyutlama üretmek olurdu — ve etiket yerleşimi metin genişliği ölçmeyi gerektirdiği için saf katmana bir "ölçer" enjekte etmeyi de gerektirirdi. cv2 sınırı korundu ve ilk kez TESTLE bağlandı: `arayuz/` ne cv2'yi ne de cv2 import eden bir vision modülünü içe aktarabiliyor | Ayrıştırma yapılsaydı renk/şekil kararları ilk kez doğrudan test edilebilir olurdu ve bu gerçek bir kazançtı. Ertelendi, iptal edilmedi: ikinci bir sunum (FastAPI, §14 2026-09-04) geldiği gün gerekçe doğar. Bugün yok |
-| 2026-09-23 | Ölçüm süreci **uzun ömürlü** oldu — gerekçesi ÖLÇÜMDE ÇÜRÜDÜ, karar başka sebeplerle korundu | Gerekçe "her önizleme ~2 s bağlantı bedeli ödemesin" idi. **Ölçüldü: ilk önizleme 0.88 s, sonrakiler 0.71 s — kazanç önizleme başına 0.17 s**, varsayılanın onda biri. Varsayımın kaynağı bulundu: §14'ün (2026-09-09) "~2 saniyelik açılış bedeli" **Qt/panel** sürecini ölçüyordu, PyBullet bağlantısını değil; PyBullet DIRECT bağlanması 0.089 s. Karar yine de korundu, ama ARTIK BAŞKA GEREKÇELERLE: (1) "Ölç" aynı bağlantıyı kullanıyor, (2) pencere kapanınca çocuk bağlam yöneticisinden çıkıp kol bağlantısını KENDİ kapatıyor — `terminate()` bunu yapmaz ve gerçek hücrede kolun enerjili bırakılmaması demek budur, (3) gerçek sürücüde kolu tekrar tekrar bağlayıp kesmenin bedeli HİÇ ÖLÇÜLMEDİ ve sim bunu söyleyemez | Tek atımlığa dönmek değerlendirildi: 0.17 s daha yavaş, daha az kod. Reddedilmedi çünkü yanlıştı — yukarıdaki üç sebep yüzünden reddedildi ve üçü de süreyle ilgili değil. Çürüyen gerekçe SİLİNMEDİ, çürüdüğü yazıldı: üç ay sonra "bu karmaşıklık neden var" diye soran kişi hız cevabını bulup inanmamalı |
-| 2026-09-23 | Öğretme penceresine **kamera görüntüsü girdi** — 2026-09-09'un "yeri burası değil, ayrı bir karardır" notu böyle kapandı | O not doğruydu ve karar şimdi verildi: görüntü AYRI SAYFADA duruyor, onay sayfası hâlâ fotoğrafı değil ÖLÇÜLEN GEOMETRİYİ çiziyor. İki sayfa iki farklı soruya bakıyor — önizleme "kamera ne görüyor", onay "tarife ne yazılacak". Kapattığı boşluk `arayuz/form.py:17-19`'da yazılıydı ve uçtan uca DOĞRULANDI: plaka boyu 120 yerine 12 mm beyan edildiğinde ekran 0.88 saniyede *"Plaka BULUNAMADI — bulduğum en büyük kontur 120x80 mm"* diyor. Eskiden bu, 7.2 saniyelik bir ölçümün sonunda sebepsiz bir "plaka_yok" idi | CANLI AKIŞ yine REDDEDİLDİ ve §8'in 2026-09-07 ölçümü hâlâ geçerli: 640x480 bir kare 565 ms. Akış, iş kamerasının çözünürlüğünü düşürmeyi gerektirirdi ve o da dedektörün girdisini değiştirip §3'ün bütün tablolarını yeniden koşturmak demekti. İstek üzerine TEK KARE yeterli: operatör kadraja sürekli değil, ölçümden önce bakıyor |
-| 2026-09-22 | Arama bölgesi ile parlaklık referansı **ayrıldı** | Alan ilk denemede arama maskesinden hesaplandı ve bozulmamış sahnede 13 yanlış tespit çıktı: arama maskesi plakanın dışına bilerek taşıyor, kenar bloklarının persentili masa ile plaka arasına düşüyor ve eskiden tek parça olup alan süzgecine takılan masa halkası parçalanıp delik boyutuna iniyordu. İkisi farklı sorular — biri "nereye bakayım", diğeri "yüzey ne kadar parlak" | Halkayı ayrı bir süzgeçle elemek düşünüldü ve reddedildi: bu, yanlış maskeden doğan bir belirtiyi ikinci bir kuralla bastırmak olurdu. Sebep maskenin kendisiydi |
-| 2026-09-22 | Gradyan testi **sentetik karede yazılamadı** ve sahte bir kare uydurulmadı | Önce `tests/test_dedektor_sentetik.py`'de denendi: elle çizilen plakada eski kod da yeni kod da aynı sapmayı veriyor (0.2548 mm, gradyan 0.0-0.8 arasında değişmiyor). Sebep sentetik karenin doğası — plaka 174, delik 17 DÜZ boyanıyor, geçiş tek piksel; eşiğin nereye düştüğü bir şeyi kıpırdatmıyor. Test render'lı dosyaya taşındı ve eski dedektörde **2.317 mm** ile düşüyor | Kareyi düşecek biçimde çizmek mümkündü ve yapılmadı: o, testin hatayı yakalaması değil, hatayı taklit eden bir kare uydurulması olurdu. Geçen bir test zırh değil süstür; ölçüt, testin ESKİ kodda düşmesidir |
-| 2026-09-24 | Öğretme ölçümü **var olan kapıya takıldı**; yeni durdurma altyapısı YAZILMADI | `yetenek/kapi.py` ve `yetenek/bekleme.py` Faz 11'den beri duruyor ve `yokla()` her hareket yoklama döngüsünün İÇİNDE çağrılıyor; öğretme hücresi ise `kapi` verilmeden kuruluyordu. Gereken tek şey `BayrakKapisi` — çağrılabilir alan, `multiprocessing` bilmeyen bir kapı. **PR 4'ün bu konudaki gerekçesi YANLIŞTI** ve düzeltildi: `arayuz/isci.py` *"işbirlikçi iptal ancak poz sınırlarında (~2.5 s) tutardı ve `yetenek/` katmanına iptal kontrolleri serpiştirmeyi gerektirirdi"* diyordu; kontroller zaten serpiştirilmişti ve gecikme ölçüldüğünde **0.052-0.498 s** çıktı | Kuyruktan iptal bayrağı geçirmek reddedildi: çocuk bir isteği işlerken kuyruğu okuyamaz. `multiprocessing.Event`'i doğrudan `Hucre`'ye vermek de reddedildi — yetenek katmanına taşıma teknolojisi sokardı; çağrılabilir olunca aynı kapı `threading.Event`, ağ yoklaması ya da testte `lambda: True` ile çalışıyor |
-| 2026-09-24 | Durdurma **iki kademeli**, operatörün gördüğü düğme BİR | Yumuşak durdurma kolu durduruyor ve **bağlantıyı yaşatıyor** (sonraki önizleme 0.683 s, `kurulus_s` değişmiyor); cevapsız kalırsa `terminate()` devreye giriyor. Kademeyi sistem seçiyor | İki düğme ("Durdur" + "İptal") reddedildi: operatöre kendi bilemeyeceği bir soru sorardı — kol o anda kamera render'ının mı hareketin mi ortasında. Yalnız yumuşak durdurma da reddedildi: `getCameraImage` ortasında kapı yoklanamıyor ve takılmış bir sürücüde hiçbir çıkış kalmazdı |
-| 2026-09-24 | Kapı **kare döngüsünde de** yoklanıyor — `yetenek/bekleme.py` yetmiyor | Ölçüldü: yalnız hareket beklemelerinde yoklanırken durdurma gecikmesi **1.204 s**, kare döngüsüne de konunca **0.052-0.498 s**. Sebep basit — kare almak hareket değil ve poz başına dört kare ~2.4 saniye sürüyor, yani durdurma ancak bir sonraki poz geçişinde yakalanıyordu | Gecikmeyi kabul etmek mümkündü ("2.4 saniye de bir cevaptır") ve reddedildi: operatör düğmeye bastıktan sonra kolun kare almaya devam etmesini izliyor ve düğmenin çalışmadığını sanıyor. Kapısız hücrede satır atıl — `OtomatikKapi` daima DEVAM döndürüyor, §3 rakamları bit düzeyinde kıpırdamadı |
-| 2026-09-24 | Üzerine yazma koruması **çekirdeğe** kondu, sunuma değil; ve **yedek alınıyor** | `yaz()` sessizce üzerine yazıyordu; ad olarak `plaka` yazan bir operatör senaryonun referans tarifini siliyordu. Koruma sunuma konsaydı YALNIZ o yolu korurdu — yazan üç taraf var (komut satırı, arayüz, yarınki üçüncüsü). Varsayılan katı: `uzerine_yaz=False` → `UzerineYazmaHatasi`. Öğretilmiş/elle yazılmış ayrımı yalnız UYARININ AĞIRLIĞINI değiştiriyor, davranışı değil | Elle yazılmış dosyayı tamamen reddetmek reddedildi: meşru bir yeniden öğretmeyi de bloklardı. İki ayrı davranış (birinde yedek, diğerinde değil) da reddedildi — ikisinden birinin sınanmadan kalması demekti. `QMessageBox` kullanılmadı: depoda hiç modal diyalog yok ve sayfa durumu olarak kurmak pencere açmadan sınanabiliyor |
-| 2026-09-24 | Simetri uyarısı **çiziliyor**, ve gölge KARARIN kullandığı sayılardan | Uyarı 2026-09-09'dan beri yalnız metindi; metin belirsizliği anlatıyor, GÖSTERMİYOR. `simetrik_mi` içindeki yansıma hesabı `yansima_noktalari` olarak çıkarıldı ve hem karar hem çizim onu çağırıyor. Gölge **hale** olarak, delik çemberinden büyük çiziliyor — aynı yarıçapla çizilmişti ve GÖRÜNMÜYORDU: örüntü simetrikse yansımalar deliklerin tam üstüne düşüyor ve düz çember kesikliyi örtüyordu, yani gösterilmek istenen şey tam da onu görünmez kılıyordu (üretilen ekran görüntüsüne bakılarak bulundu) | Yansımayı çizim tarafında yeniden hesaplamak reddedildi: ayrışırlarsa uyarı "simetrik" derken çizim örtüşmeyen iki küme gösterir ve operatör hangisine inanacağını bilemezdi |
-| 2026-09-24 | `arayuz/yerlesim.py` çıkarıldı — **üçüncü tüketici gelince**, öncesinde değil | Metre↔piksel dönüşümü `paintEvent` içinde gömülüydü ve tek tüketicisi vardı; PR 4'te `vision/cizim.py` için verilen "bugün ikinci tüketici yok, spekülatif genelleme olur" kararının ölçütü buydu. PR 5 iki tüketici daha ekledi (simetri gölgesi, tıklama isabet testi) ve ölçüt karşılandı. Üç kopya, ikisinin sessizce ayrışması demekti: ölçek kayması ekranda "delik orada değil" diye görünür, sebebi çizimde mi tıklamada mı belli olmazdı | Dönüşümü üç yerde tekrarlamak kısa vadede daha az dosya demekti. Modülün Qt'siz olması testlerin pencere açmadan koşmasını sağlıyor — `arayuz/form.py`'nin baştan beri uyguladığı ayrımın geometrik yarısı |
-| 2026-09-25 | Log **dosyaya da** yazılıyor: GÜNLÜK TEK DOSYA (`logs/<tarih>.log`), iki süreç aynı dosyaya | Terminal kapanınca "dün gece hangi delik neden atlandı" sorusunun cevabı kayboluyordu; endüstriyel hücrede kalıcı denetim izi zorunlu. Dosya adı TARİHTEN türüyor, rotasyondan değil — iki süreç aynı anda döndürmeye kalkamaz, yani rotasyon yarışı yok. `O_APPEND` ile PIPE_BUF altındaki satırlar atomik. Satırda `pid=` var | **Süreç başına dosya**: sahiplik net ama bir olayı incelemek iki dosyayı zaman damgasından birleştirmek demekti; sahada ilk hareket "dün geceye bak". **Kuyrukla tek yazıcı**: en temiz dosyayı üretirdi ama yeni mesaj tipi, pompada dağıtım ve "pompa ölürse çocuğun logu susar" şartı getirirdi |
-| 2026-09-25 | Ölçüm sürecinde log **yeniden kuruluyor** (`arayuz/olcum_sureci.kos`) | `spawn` ile doğan çocuk ana sürecin logging durumunu miras ALMIYOR. Ölçüldü: kök logger'da handler yok, seviye WARNING, `lastResort` devrede — yani INFO ve DEBUG hiç geçmiyor, WARNING/ERROR zaman damgasız ve kaynak adsız çıkıyor. Öğretme penceresinden koşan ölçümün BÜTÜN INFO telemetrisi bu satır yazılana kadar sessizce düşüyordu | Logu kuyruktan ana sürece taşımak: yukarıdaki satırın aynı gerekçesi. Ayarı ayrı bir kanaldan geçirmek: `hucre_cfg` zaten parametre olarak gidiyor |
-| 2026-09-25 | `log:` ayarı `cell.yaml`'da BIRAKILDI (bilinçli koku) | Log bir koşturma özelliği, fiziksel hücre özelliği değil — yeri yanlış. Taşımak 14 giriş noktasına dokunmak demek ve bu PR'ın "rakamlar kıpırdamadı" savunmasını bulandırırdı | Ayrı `config/calisma.yaml`: doğru yer, ama ayrı bir turun işi. `app/tork_dinamik_olcum.py`'nin `cell.yaml`'ı ikinci kez okuması bu yanlış yerleşimin sonucu sanılmıştı; koda bakınca öyle değil — o dosyanın `main()`'inde `hucre_cfg` hiç yok |
-| 2026-09-25 | Delik eleme sayaçları **tanı kanalına** girdi, ekrana değil | Dört eleme kapısının üçü hiçbir iz bırakmıyordu; dördüncüsü DEBUG'a yazıldığı için INFO ayarında hiç basılmıyordu. Sayılar `Tani`'ya konunca PR 4'ün "ölçer, davranmaz" kuralı korunuyor: hiçbiri bir eşiğe beslenmiyor ve §3 bit düzeyinde kıpırdamadı | Aday başına log satırı: bozulmamış sahnede bile kare başına onlarca leke eleniyor, günlük kullanılamaz hâle gelirdi. Ekranda göstermek: arayüz yüzeyini büyütürdü; sayı `Tani`'da durduğu için istendiğinde çekirdeğe dokunmadan eklenir |
-| 2026-09-25 | Ölçüm zaman aşımı **toplam süre** oldu | Ayar "ölçüm bu sürede bitmezse" diyordu, kod "iki mesaj arasında bu kadar sessizlik olursa" yapıyordu: sayaç her mesajda sıfırlanıyordu ve 12 ilerleme mesajıyla 60 s'lik ayarın gerçek tavanı ~720 s idi. Belgelenen sözleşme ile davranış ayrıştığında güvenilen şey belgedir | Ayarın adını `mesajlar_arasi_azami_bosluk_s` yapmak: sıfır risk, ama ilerleme üreten takılmış bir ölçüm hâlâ ~720 s sürerdi. İki ayrı sınır (toplam + sessizlik): iki ayar, iki hata metni; bugünkü ihtiyacın üstünde |
-| 2026-09-25 | Parça adı doğrulaması **çekirdekte** (`cikti_yolu`) | `--ad ../cell` komut satırında doğrulanmıyordu ve `config/parts/../cell.yaml`, yani hücre ayarının kendisini hedef gösteriyordu. PR 5'in üzerine yazma koruması deliği daralttı ama kapatmadı: `--uzerine-yaz` ile dosya gerçekten eziliyordu. Yazan üç taraf var, kapı hepsinin geçtiği yerde durmalı | Kalıbı formda tutmak: yalnız formu korurdu ve iki kopya ayrışsaydı bir ad formda geçerli, komut satırında geçersiz olurdu |
-| 2026-09-25 | Lint: **ruff, dar küme (E, F, I)**; mypy YOK | Tek kişilik projede lint, üç ay sonra kendi koduna bakan kişinin sigortası. `line-length=100` uydurulmadı, ölçüldü: 31 746 satırda medyan 37, %99.5 92, en uzun 126 — sınır gövdenin kendi alışkanlığının üstünde ve yalnız aykırıları işaretliyor | Ruff varsayılanı (88): 263 ihlal, yani kitlesel yeniden biçimlendirme; sıfır-regresyon iddiasını bulandırırdı. mypy: tipsiz gövdede yüzlerce uyarı üretir, ayrı tur. Stil kuralları (N, D, ANN): kod Türkçe adlandırma kullanıyor, çoğuyla kavga eder |
-| 2026-11-23 | Operatör ekranı TEK pencere ve sekmeli (Denetim · Parça tanıt · Olaylar, `app/operator_arayuz.py`); kol ve kamerayı aynı anda YALNIZ BİR sekme tutar, sahip değişince eskisi bağlantıyı bırakır. Denetlenecek tarif ekrandan seçilir; simülasyondaki masa plakası (`hucre.parca`) tariften BAĞIMSIZ kalır | Gerçek hücrede tek kamera ve tek kol var; iki pencere (ya da iki sekme) aynı anda bağlansaydı simülasyonda çalışıp sahada çakışırdı. Tarif ile plaka ayrı şeyler: tarif "neye bakıyoruz", plaka "önümüzde ne var" — yanlış tarif seçilirse KALDI/TEKRAR BAK çıkması DOĞRU davranış | İki bağlantıyı birlikte tutmak: simülasyonda iki ayrı sanal dünya açar, gerçek donanımda çakışır. Tarifi tek ayar dosyasında bırakmak: yeni tanıtılan parça denetimde kullanılamazdı. Tasarım bu işte geçici; yeniden tasarım yalnız widget dosyalarına dokunur |
+| | 5 axes, not 6 | Enough for the application, low calibration load | A 6th axis can be added later |
+| | Belt reduction | Low backlash, cheap, moves the motor to the base | A printed reducer wears out in plastic |
+| | Python (upper layer) | Fast iteration; the time goes into the arm's motion | The gain of C++ is too small to measure |
+| | PyBullet, not ROS 2 | A fast start for a team starting from zero | ROS 2 will be evaluated in phase 3 |
+| | No Docker | The simulator opens a GUI, the setup load is heavy | It will be used at CI and delivery |
+| | Screws are not tightened | The capability we sell is finding positions; the demo is endlessly repeatable | Tightening in a later phase |
+| 2026-08-17 | Python 3.9 (development environment) | pybullet 3.2.7 finds no ready wheel on macOS and is built from source; it does not build with the C-API of 3.14. The build needs `CFLAGS="-Dfdopen=fdopen"` | 3.14 was tried, the build failed. When the robot computer is Ubuntu 24.04 the version will be evaluated again |
+| 2026-08-17 | The `common/` package | Settings reading, logging and the driver factory sit below both sim and app; if put in app/ the layer direction would reverse | Each module reading its own YAML meant repetition and a scattered log setup |
+| 2026-08-17 | Camera extrinsics in the interface | If the detector is to return world coordinates it has to know the camera pose; it goes into the interface before a second application is written (§12) | Adding it later would have meant changing the existing interface |
+| 2026-09-04 | The repository was put under git | 169 tests, a team of five and a calendar of 8-9 months were proceeding without version control; it is the precondition of §8 step 7 (CI) | Pushing to a remote repository was left as a separate decision |
+| 2026-09-04 | FK/IK was opened to the interface (`forward_kinematics`, `inverse_kinematics`, `joint_limits_rad`) | §8 step 2 is an acceptance test and has to run on the real arm too. Had the measurement tool reached into the private methods of the sim, the test would not have carried over to hardware (the architecture criterion of §4) | Having the tool call `_inverse_kinematics` directly was quick but single use; no new math was written on the sim side, the existing was opened |
+| 2026-09-04 | A pure IK query does not disturb the driver state and prints no ERROR log | `_inverse_kinematics` set the state to ERROR when there was no solution; the 1000 round sweep would have continued with a broken driver after the first unsolvable pose, and hundreds of false error lines would have drowned the real faults in noise. The diagnosis of the query is inside the exception | The behaviour in a motion attempt was kept exactly (`motion_attempt=True`); calling it a "fault" was wrong in a query where the arm does not move |
+| 2026-09-04 | The repository was opened on GitHub as private | §1 defines what comes out of the project as "what will be shown to a customer, a grant, an investor"; PROJE.md is in effect a strategy document (sales thesis, calendar, risks). With commercial intent, publishing the thesis from the start is unnecessary | Opening publicly would have given portfolio value but an opened repository cannot be taken back: it is copied and cached. Opening later is always free |
+| 2026-09-04 | The commit e-mail was changed to a noreply address BEFORE the push | Six commits carried a personal address and it would have entered the history permanently. Fixing after the push changes all commit hashes; if a team cloned it, everyone's history diverges. Doing it before anyone clones is free | `filter-branch` is counted as deprecated but ships with git and preserves dates for 6 commits; `--reset-author` would have overwritten the dates too |
+| 2026-09-04 | No license file was added | Code without a license is "all rights reserved" by default, which is consistent with the commercial intent in §1 | MIT/Apache can be added later; a granted license cannot be taken back |
+| 2026-09-04 | Distortion correction was added now | `Intrinsics` carried the coefficients but the projection was pure pinhole; in simulation the coefficients are zero so the error was invisible. On a real lens it eats the whole budget at best (§3) | Adding it when the hardware arrives would have meant asking "is the calibration wrong, is the lens bad, is the code missing" all at once on that day |
+| 2026-09-04 | Calibration files are under `config/calib/` and do not enter the repository | Recipe files are design and are the same on every machine; calibration is the measurement of that camera, that lens, that mounting. If mixed, one leaks into another's repository | Putting it in `config/` was simple but meant writing two different things in the same place |
+| 2026-09-04 | The hand-eye solver (Tsai-Lenz) was written by hand | OpenCV 5.0's Python bindings have no `cv2.calibrateHandEye` (the constants are there, the function was removed); scipy is not a dependency. It was verified to machine precision on synthetic data | Lowering the pinned opencv version was a decision affecting the whole project and contradicted the version pinning principle of §6 |
+| 2026-09-04 | Tests must not depend on the EXISTENCE of a calibration file | `config/calib/` is in .gitignore; with the file present the hand-eye error is 0.778 mm, without it 0.547 mm. The test gives the intrinsics explicitly | Testing the production path was tempting, but a test that gives a different result on a clean clone is not a test |
+| 2026-09-04 | The acceptance thresholds were written AFTER the measurement | Putting the threshold first and then fitting the measurement to it is circular. The job of the thresholds is not to say "is the solver good" but to catch degradation | The structural ceiling (2.2 mm) could have been used as a threshold but would not have caught a degradation from 1.28 mm to 2.0 mm |
+| 2026-09-05 | The calendar of §10 and the roles of §11 were rewritten for a single person | The document assumed a team of five and parallel phases; neither is real. A wrong calendar does not only give wrong dates, it imposes a wrong order: the old table put electronics (phase 2) before image processing (phase 5) because in a team those two jobs would run in parallel. With one person the order is serial, and the work actually done did not fit the old numbering either: image processing finished, electronics was not started | Leaving the document as it was and saying "everyone knows it is one person anyway" was the cheapest choice; but §10 is the single reference for the calendar and the order of work and will be looked at in six months. Keeping the phase 0-8 numbering could also have been tried, but it would have made the team ordering permanent |
+| 2026-09-05 | The operator interface became a separate numbered phase (phase 11), before phase 15 | In §10 written the same day the interface was absent: phase 7 said "operator screen ☑", §6 said "if needed", and the rest was buried in phase 17 (demo). Yet `app/screen.py` is read only, its only input path is the quit key. What was missing was not polish but work the document promised in four places and did not write: the §4 interface layer, the §4 state machine being visible to the operator, the §4 class "needs intervention → ask the operator", and the §9 session start calibration check. That it finishes before the real driver (phase 15) is a safety condition: a software `stop()` exists in the driver and there is no key for the operator to press | The next job could have been done right away (before phase 8). Measured and rejected: today's scan poses ask for 0.831-0.929 m of reach from the base, while the small machine we decided to build has 0.34 m, 2.7 times. Every number shown in the panel would have been the number of a KUKA iiwa we will not build. Because the interface is above the hardware independence boundary of §4, waiting costs it nothing |
+| 2026-08-17 | Ray-plane intersection for pixel→world | There is no depth in a real cheap USB camera; a method that works in sim has to work in reality too | The depth buffer is specific to simulation and does not carry over to reality |
+| 2026-08-22 | The principal point comes from settings, not from the ideal centre | The render was measured to be a full pixel off vertically relative to the model (du=0.00, dv=-0.99; an off by one in the flipping of the OpenGL row order). When the correction was applied in the camera the detection deviation fell from 0.78 mm to 0.082 mm | Compensating the offset in the detector hides the cause and would be repeated in every new detector |
+| 2026-08-22 | ~~Hole positions are not derived from the plate contour~~ ~~The plate is 6 mm thick; at an oblique view its side wall enters the silhouette and pushes the contour about 3 mm outward (measured)~~ | The reasoning was refuted: that 3 mm was a z difference, the contour bias is 0.008 mm (§3). A hole position derived from the contour was measured: 0.009 mm, better than direct detection | |
+| 2026-08-22 | Hole positions are derived by fitting to the model; the contour remains only a search mask | The contour gives position but not identity: the 240x160 rectangle is symmetric under 180° and cannot answer "is this hole a pin or a screw". Fitting gives identity and also a √n gain (0.078 → 0.039 mm), and catches a missing hole and a wrong part for free | Using the contour in the measurement would have worked in sim, but real edge detection (chamfer, reflection, shadow, partial occlusion) is not modelled in sim, the trap that §8 warns about. And the identity problem would not have been solved at all |
+| 2026-08-22 | Identity comes from the model; the detector does not know identity | A pin hole and a screw hole are optically the same; the distinction is product knowledge. Embedding product knowledge into image code is the pattern §4 forbids: the detector gets forked for the second customer | Teaching the detector the hole type would have meant retuning the detector for every new part |
+| 2026-08-22 | The hypothesis score is no longer RMS but inlier voting | RMS listens to all points equally: a single false blob (reflection, burr) pulls the solution toward itself and spoils the angle. An outlier cannot contribute to a vote count. Pinned by a test (`test_false_blob_does_not_break_solution`) | The first design was RMS; it was seen to collapse in the false blob scenario and changed |
+| 2026-08-22 | `cv2.estimateAffinePartial2D` is not used in production | (a) It does not solve the matching: it wants matched pairs in order, and our main problem is "which blob is which hole". (b) 4 DOF: it frees the scale, and a 1% scale deviation on a 144 mm half diagonal hides a 1.44 mm error, while for us a scale deviation is an error signal. (c) With 7 points all 21 hypotheses can be counted, so random sampling has no advantage. (d) It is not deterministic | It stays in the tests as a verifier: our own closed form is checked against cv2 for the same result (`test_solution_matches_opencv`) |
+| 2026-08-22 | The symmetry ambiguity is broken with an orientation prior, the part is not made to have a hole/chamfer | The grid and the contour of this plate both coincide under a 180° rotation; if the part is physically symmetric the camera sees it symmetric, and there is no solution from the image. But the feed direction on the belt is known (±0.5 rad) and the twin solution falls outside that range and is eliminated | A poka-yoke hole was considered: on a real line an engineer does not want a hole that affects strength/mould cost. Breaking it with contour corners was not tried either, because the rectangular contour is symmetric too and would have added zero information |
+| 2026-08-23 | Tip offset 0.02 → 0.06 m | The arm could NOT descend to the hole mouth: the linear descent stuck at z=0.326 and timed out. The cause is not collision (contact points 0), it is the limit of the arm's workspace: the robot base is on the floor, the table is 30 cm high, and the flange cannot go below about 0.346. Measured: 0.02 fails, 0.06/0.10/0.15 work. It has a physical counterpart: a screwdriver/pin will be on the real tip | 0.10 and 0.15 allow a more comfortable descent but narrow the workspace: at 0.10 the demo pose `above_hole` became unreachable and two driver tests failed. The real fix is elsewhere: the constraint is created by the cell placement (§8 step 4 still open); in a real cell the robot is mounted on a pedestal |
+| 2026-08-23 | The camera was moved 6 cm behind the tip, the scan poses were lowered by the same amount | When the tip offset grew, the arm had to reach 6 cm further for the same view and `scan_side` became unreachable (IK deviation 0.0012 m > the 0.0010 limit). Since the camera stayed exactly where it was in the world, the view geometry, scale and edge margin did not change, so the detection measurements stay comparable | Only lowering the scan poses changes the field of view and the holes could have left the frame (the edge margin note in cell.yaml). Loosening the IK acceptance distance would have lowered measurement quality |
+| 2026-08-23 | The skill layer is a separate package (`skills/`) | It was in the layer diagram of §4 and absent from the repository structure of §7. Application code no longer sees the driver at all: the loop "go to the pose, wait, poll the state, recover if there is an error" closed into here | If put in app/ the layer direction would reverse: skills sit above the kinematics and below the application |
+| 2026-08-23 | Skills do not throw exceptions, they return a result object | A hole failing is normal in industry, not exceptional: the arm skips, counts and continues. An exception drowns the caller in try/except and leaves "how many holes were skipped and why" unanswered (§2 item 7 wants this on the screen) | The error behaviour can still be chosen in the recipe: `skip_and_continue` \| `stop` |
+| 2026-08-23 | The scenario loop is in the skill, not in the recipe | The moment a loop/condition/variable enters the recipe, YAML turns into a programming language and the claim "a scenario is a recipe, not code" (§4) collapses. The recipe says "tour the targets"; how many targets there are and what happens if one drops is the knowledge of the skill | A `for` like construct in the recipe was considered; in the second customer the person writing the recipe should not need to be a programmer |
+| 2026-08-23 | Descent and lift are linear, the approach is free | On a free path the tip can pass over the plate or through the hole. At the approach height there is no such risk, and there a free path is faster | Making everything linear would have lengthened the cycle time needlessly |
+| 2026-08-23 | The tip yaw is computed, it does not come from settings | Inverse kinematics is a local solver; if the yaw is not aligned with the reach direction of the arm the wrist hits its limit and no solution is found (measured, the note in cell.yaml). demo.py wrote it by hand for every pose; since the targets now come from the image, writing by hand is no longer possible | Roll/pitch stayed in settings: the flat plate assumption stays visible in the settings, and for a tilted part it will be derived from the hole axis |
+| 2026-08-22 | Without a prior the matcher reports the ambiguity, it does not guess | A wrong identity is INVISIBLE in the deviation measure: the arm goes to the neighbouring hole and the detection still comes out "close". A silent wrong is more expensive than a loud stop | "Pick the most probable solution" could have been said; on a symmetric part the two solutions are exactly equal, so this would be tossing a coin |
+| 2026-09-04 | The part recipe was split in two, `part.*` / `simulation.*` | Teaching mode PRODUCES a recipe; it cannot fill in a field the operator cannot measure with a caliper. The test of the split is: "in the real cell, who gives this number?" Before the split the detector read from the same tree as the colour/mass section; now it reads only four physical fields (size, diameter, depth, protrusion) | Leaving it in one tree and saying "do not read the sim fields" would have been an unwritten rule; now `tests/test_detector.py` checks it from the source tree |
+| 2026-09-04 | The working surface height moved from the part to the cell | The same plate can be put on a table of another height: the surface is knowledge of the cell, not of the part. The number was already the same as the top surface of the table box in `cell.yaml`, so it stood in two places | The unavoidable duality (one an explicit value, one derived from the table geometry) was tied with a test: if they drift apart nothing blows up, the detector cuts with the wrong plane and all positions shift silently |
 
-### Fikir defteri
+| 2026-09-04 | The name of a taught hole does not carry the type (`hole_0`, not `screw_0`) | The name is the matching identity, while the type is information declared afterwards that can change. If the name carried the type, when the operator marked a hole as a pin its name would change too and the identity would break; besides, the flag where the type is declared (`--kind <name>=<type>`) uses that name | The `screw_0_0` / `pin_0_0` pattern of hand written recipes could have been kept, but there the type is known from the start; in teaching it is not |
+| 2026-09-04 | The measurement finds the real hole by position, not by name | Name matching required the recipe to use the same names as the scene. In the taught recipe the names are `hole_N`, in the scene `screw_0_0`: they are NOT EXPECTED to match, teaching does not know the internal names of the scene. With name matching this looked like "no hole was descended to": the arm had in fact descended into all three holes and the measurement could not recognise them | Having teaching be given the names of the scene would have put measurement knowledge into the decision path, the pattern §4 forbids |
+| 2026-09-04 | In teaching clustering the threshold is applied against a fixed anchor, not a running mean | A running mean shifts the acceptance radius of the cluster as members join: the same three measurements arriving in a different order cluster differently. Measured: in the sequence 0.070/0.072/0.068 a single hole was split into three clusters | The anchor is a noisy first measurement but the scatter is 0.084 mm and the threshold 3 mm: a margin of 37 times. What matters is that the behaviour is independent of order. The limit is written: if the scatter exceeds half the threshold, no single pass clustering can be independent of order |
+| 2026-09-04 | The operator screen is an OpenCV window, not FastAPI | §6 foresaw FastAPI + a browser for phase 8. cv2 is already installed and app/demo.py carries the window pattern; FastAPI + uvicorn + HTML/JS + a live image stream, in a single person project, is time spent around the goal and not on the goal itself. The screen DATA was kept in a layer apart from the presentation (`skills/summary.py`), so if the day of FastAPI comes only a new presentation is written | A terminal table was the cheapest but §2 item 7 says "shows on the screen" and it does not allow watching what is happening in a live cycle |
+| 2026-09-04 | The screen shows only numbers that can also be obtained in the real cell | The total deviation that app/scenario.py measures (tip ↔ the REAL centre of the hole) comes from sim/scene.py; in the real cell that number does not exist. The deviation on the screen is the difference between the commanded target and the reached tip (the arm component) and on the real arm it is measured with joint feedback too | Showing the total deviation would have produced a screen that looks full in simulation and half empty in the real cell. `tests/test_screen.py` checks it from the source tree: the summary and drawing layers cannot depend on the `sim` package |
+| 2026-09-04 | The cycle was moved out to `skills/cycle.py` | The measurement tool (the scenario) and the operator screen run the SAME cycle. Had it been written twice, when one changed and the other was forgotten the screen and the report would silently diverge: the operator sees one thing and the measurement says another | Having the screen call scenario.py was considered but that one takes measurements and looks at the real hole positions; it does not work in a real cell |
+| 2026-09-04 | `ScanResult` carries the frame and the camera pose | The frame is the INPUT of the decision: "what did the system look at when it said this". When the deviation grows it is the first place to look. The pose must belong to the same instant as the frame: had the camera been asked later the arm would long have been elsewhere and all the signs would shift | Having the screen take the frame itself could have been tried, but by the end of the round the arm has returned to its start posture; that frame is not the image in which the decision was made |
+| 2026-09-04 | The tool file is `app/screen.py`, not `app/operator.py` | When a script is run directly its own folder goes to the front of `sys.path` and `app/operator.py` shadows the standard library's `operator` module: the interpreter crashes while still loading `argparse` (`re` → `enum` → `operator`). The name of the settings section stayed `operator`, there is no clash there | It would have worked with `python -m app.operator`, but tools are called in the repository as `python app/<name>.py` and the README says so |
+| 2026-09-05 | The camera was taken OUT of the flange: offset `[0, 0, -0.06]` → `[0.10, 0, -0.06]` | In the old offset the camera was exactly on the flange face, that is inside the wrist body. In a real cell no camera can be mounted there; the only thing that can stand inside metal is a point in software. The 20 minute freeze in CI came from here too: TinyRenderer locks up in `getCameraImage` when the camera is inside a link mesh. The radius was measured (the camera body was modelled as a 29x29x55 mm box and its closest distance to the arm was swept): −28.4 mm at 40 mm, +16.2 mm at 90 mm, +24.4 mm at 100 mm. The obstacle is not the flange but the wrist body (link_6). The radial direction was measured too: the forearm (link_5) closes over the bracket as the wrist bends, and +x in the tool frame is the only safe direction | Enlarging the near plane from 0.05 to 0.15 m was tried and did not solve the freeze in CI; and even if it had, it would have been fooling the simulation, the assembly fault would have stayed in place |
+| 2026-09-05 | The scan poses were derived again; the camera's position IN THE WORLD was not changed | The camera was left at its three old points, so the scale (0.781/0.963/1.006 mm/px) and the viewing distance stayed the same; detection measurements are comparable with the old ones. The only thing that changed is the tool yaw and this was compulsory: at yaw 0 the TCP lands at (0.46, 0, 0.606) and the wrist cannot look straight down there (orientation deviation 0.081 rad, limit 0.020). The result is better than before: the edge margin rose from 37-40 px to 45.6-59.0 px, and the yaw diversity from 27 degrees to 75 degrees | Raising the camera to gain margin was possible (94.9 px was measured at 0.756 m) but that would spoil the scale and change the basis of all deviation measurements |
+| 2026-09-05 | The arm entering its own image was accepted, by measurement | With the lateral offset the arm covers at most 2.5% of the frame (scan_side; 0.0% in the centre pose). It is usual in eye-in-hand setups and the constraint "the arm must never enter the frame" cannot be met in the real cell either. The decision to accept rests on measurement: over 100 rounds / 600 holes there were 0 wrong detections, 0 unmatched detections and 100% identity accuracy; the detector did not mistake the arm for a part even once | Yaws that take the arm out of the frame entirely could have been searched for, but that would mean adjusting the scene to the detector instead of expecting robustness from the detector |
+| 2026-09-05 | Two measured numbers in §3 turned out wrong and were corrected | (1) "The taught recipe fits the image four times better" (now 0.024 vs 0.103) was taken from a single round; when raised to 20 rounds the difference disappeared (0.084 vs 0.081), and a check run with the old mounting gave the same result (0.081 vs 0.082). (2) "Repeatability σ = 0.0057 mm" is not repeatability: the `--fixed-part` scenario is deterministic, 2 rounds and 30 rounds give the same number; that σ is the spread among the deviations of three holes | Updating the numbers silently was possible. It was put on record because both are examples of the same fault: a result drawn from a single run may be noise even if it looks supported by numbers |
+| 2026-08-22 | The hole blob is projected onto the mouth plane | With the embedded hole assumption the bottom plane was tried and measured: mouth 0.78 / bottom 1.07 mm. The hole in the scene is flush with the surface, there is no depth for it to slide in the middle | The 'bottom' option stays; in a real blind hole it is the right choice |
+| 2026-09-06 | The vertical deviation was added NEXT TO the metric, the horizontal one was not changed | The primary metric of §3 had been horizontal only since it was set up (`_horizontal_distance_m`) and the vertical component had never been measured; when measured, the deepest pressing came out as 3.124 mm, six times the worst horizontal arm component (0.488 mm), and it is the component that sets the contact force. The vertical deviation field of `TouchResult` is signed: negative = pressing, positive = not touching; the two are entirely different faults and cancel each other in absolute value | Turning the primary metric into a 3D distance would have given a more honest single number, but the whole table of §3 (0.375/0.611 included) is horizontal and no row would have been comparable with the old one |
+| 2026-09-06 | The torque part of the pressing was written into the specification as a condition, no code was changed today | The cause was brought down to a mechanism by measurement: J2 is at its torque limit for 56% of the descent time and the arm cannot brake. Torque stops binding at 3.5 Nm (the overshoot saturates at 0.897 mm). This is not a control setting but the reflection of the 1.00x margin of §5 on behaviour; the decision of motor and reduction belongs to phases 12/13, and showing it as solved in sim today would come back on the real arm | `force_margin_ratio` 0.80 -> 1.00 was a single line and gained 2.493 -> 1.283 mm; it was rejected because that ratio exists so that the motor is not driven at its rated torque (a stepper motor close to rated torque skips steps) and what it protects was never measured. Spending an unmeasured safety margin for 1.2 mm means winning in sim and losing in reality |
+| 2026-09-07 | The teaching interface became a separate numbered phase (phase 17), demo/delivery moved to 18 | §2 item 8 ("the operator can introduce a new plate type within 10 minutes") was a PROMISE and half of it had not been kept: the tool exists but is a 12 flag command line and `app/panel.py` never calls it. The condition of §14 (2026-08-23), "the person writing the recipe should not need to be a programmer", was not being kept either. The drift between measured and declared: the declaration is "introduces in 10 minutes", the measurement is "someone who knows how to write a command line introduces it" | It could have been written into the idea notebook (the scope rule of §2 says so for new ideas) and was rejected: this is not a new idea, it is the counterpart of a promise standing in the document. It was not put before phase 12 either: the ordering reason of §10 was for the software to prove itself and it did; the real unmeasured risk is now in mechanics (phases 12-14, more than half of the total and none of their durations measured). That it comes before phase 18 is a condition: if the delivery package says "you introduce the new part yourself", that flow must work before the demo is shot |
+| 2026-09-07 | The operator changing thresholds and settings was left out of scope | It was promised nowhere and it is not cheap: §4 requires all settings to live under `config/` in version control, and every measurement of §3 requires a SPECIFIC settings file. If the operator can change thresholds from the screen the YAML becomes machine written, and "mean deviation 0.037 mm" turns into a number whose settings are unknown | If it is to be done, a RECORD of the change and its link to the measurement has to be designed first. It was written into the idea notebook; it will be decided when a real customer job appears |
+| 2026-09-06 | The six state machine of §4 became the SESSION machine, the driver's stayed at four states | Counted in phase 11: two of the six states (`CALIBRATION`, `EMERGENCY_STOP`) were ASSIGNED NOWHERE in the code; they appeared only on the line where they were defined. The split was not a correction but the discovery of what is right: calibration is not a driver state, it is a session state; the driver does not know it has been calibrated and below the hardware independence boundary there is no such concept | The alternative was adding a state to `StatusCode` and it was rejected: it puts a new contract BELOW the boundary, and in phase 14 it would impose on the MCU firmware a state it must implement. The panel shows the two on separate lines: while the session is STOPPED the driver is READY, and this distinction is the answer to the question "why is the arm not moving" |
+| 2026-09-06 | `EMERGENCY_STOP` is never assigned from software | The emergency stop is hardware (§5, §13) and the explanation of `stop()` in `driver/base.py` already said so. The operator's stop key leads to `STOPPED`. For software to be able to move to `EMERGENCY_STOP` would be to show a hardware protection that does not exist as if it did in the panel | The state was not DELETED from the definition: in the real cell the emergency stop chain will be a feedback line (phase 13) and that day it will be entered from outside. A test verifies that the move from every state to `EMERGENCY_STOP` is rejected |
+| 2026-09-06 | After a pause the guard runs again and the motion is commanded again | `stop()` cancels the active command; there is no resuming from where it stopped. Continuing is commanding the remaining path from the start, and the line from the stopping point to the target is NOT the line that was first checked. Trusting the result of the first check would have meant counting an unchecked path as checked | The cost: the linear descent follows a different line segment after a pause. Accepted; the alternative was moving on an unchecked path |
+| 2026-09-06 | Error classification is in the recipe, not in the code | The three classes of §4 had been in the document since 2026-08-17 and not in the code: all reasons were on a single plane, `skip_and_continue` was applied to all of them, so the class "needs intervention" was in effect "skip and continue". Which error calls the operator differs from job to job: the same `collision_risk` means "skip, we look later" in one job and "nobody touch the arm" in another | A reason not named is counted as recoverable: a new reason that is not in the recipe should not stop the cycle. A typo would silently fall into that class; a test verifies that every reason in the recipe really exists in the code |
+| 2026-09-06 | The session start check measures hand-eye drift, not arm repeatability | "Go to the pose, compare commanded with reached" is much cheaper and needs no camera, but it cannot SEE the bracket moving: the arm keeps going to its target and only the camera looks elsewhere. This is exactly the fault §9 wants to catch | What it catches was MEASURED: shifts of 1/3/5 mm injected into `hand_eye.yaml` were read back exactly (the table in §9). Without that table it could not be said that "the check passed": in a deterministic scene the deviation comes out as 0.000 mm and this shows not that the check measures something but that it does not crash |
+| 2026-09-06 | The known limit of the check threshold was written into the document | With a multiple of 3.0 and the scatter of that day, 0.707 mm, the threshold is 2.12 mm; so a shift of 2 mm passes unnoticed and eats two thirds of the 3.0 mm budget of §3. The right multiple CANNOT be derived from simulation: the check's own repeatability is 0.000 mm here and will not be in the real cell | Lowering the multiple now would have raised the false alarm risk without measuring it. It will be derived again when the check is run back to back on the real arm and its own scatter is measured (phase 16) |
+| 2026-09-06 | When the panel fills up it grows instead of hiding lines; if it hides, it says so | The old behaviour silently dropped the remaining lines and warnings stand at the END of the list: the first thing to be hidden was the line the operator most needed to see. The status lines added by phase 11 made this bug reachable | It was found not by reading the code but by LOOKING at the PNG that was produced. The same look also showed that the calibration board stayed on the table and produced 10 false blobs for the detector |
+| 2026-09-06 | ~~A deceleration profile on the linear path~~ tried in two forms, rejected by measurement, no code left behind | (a) A trapezoid profile on the waypoint timing: deceleration 0/5/10/20 mm -> overshoot 2.298/2.351/2.358/2.358 mm, ineffective. The reason was measured too: `_send_motor_target` gives the servo the full `maxVelocity` at every waypoint, so the servo attacks every 2 mm step AT FULL SPEED; when the waypoint is given does not matter (the arm is always one step behind, 1.920 mm). (b) A ramp on the servo's `maxVelocity`: at 5 mm no descent completed, at 10 mm the overshoot was 7.057 mm, worse, because the slowing arm satisfies the settling threshold before the position threshold | The plan of phase 10 foresaw this solution and its reasoning was sound ("what a real MCU has to do anyway"). The measurement refuted the reasoning: if the arm cannot brake, the cause is not the speed of the command but the lack of torque to brake with. Ineffective code was not left in the repository because it would cost cycle time |
+| 2026-09-06 | The camera bracket entered the robot's recipe (URDF), with its mass | The bracket is bolted to the flange, not to the tool: it does not move when the tool changes. Until 2026-09-06 it existed only in the measurement twin and MASSLESS, so the payload table of §5 did not count a real mass the arm carries | Leaving it in the measurement twin was cheap but the production scene would not have seen reality; adding it massless would have kept the same blindness |
+| 2026-09-06 | No `<visual>` was put on the bracket link, only `<collision>` | The origin of the camera is exactly at the centre of that box; had a visual body been put there the camera would have stayed inside its own mesh, and TinyRenderer locks up in `getCameraImage` in that arrangement (the fault that froze CI for 20 min). The collision body is invisible to the renderer | Adding a visual would have looked nice in the GUI; enlarging the near plane was tried before and did NOT solve it |
+| 2026-09-06 | The contact with the furniture the robot is bolted to is filtered (`_filter_bolted_contacts`) | MEASURED: PyBullet puts a 1 mm margin on cylinders, the pedestal column is a cylinder, so the robot was permanently sunk 1 mm into the table. A permanent contact constraint is solved in the same solver as the motor constraints and scales its residual WITH THE FLANGE LOAD: when the bracket was added it exceeded the arrival tolerance (j4 71.87 mrad behind, 9.674 mm at the tip). A bolted connection is not a contact pair | Writing a gravity compensation had been planned and was NOT NEEDED: no joint was saturating (highest 52.5%), and raising the gain 4 times and lengthening the time 4 times did not fix it either. The cause was a modelling error, not torque |
+| 2026-09-06 | The links to be filtered are not written by hand, they are found by measurement | The links touching the mounting box in the start posture are scanned and written to the log; if the arm design changes the list changes by itself | A fixed `link_1` list would have been right today and silently wrong the day the pedestal changes |
+| 2026-09-06 | The portable collision model is deliberately PESSIMISTIC | The acceptance criterion is one directional: zero false clears. Box sections are wrapped with the circumscribed radius (link_2 +7.0, link_3 +6.4 mm), and the sampling margin is subtracted from the capsule-box distance (a lower bound proven by the 1-Lipschitz argument). Measured: 500 poses / 4454 pairs, 0 false clears, most optimistic −0.012 mm in the decision band | An exact geometry (GJK) would have given a narrower result, but the own bugs of a hand written convex distance solver would have sat below the protection |
+| 2026-09-06 | The tool was modelled as a FLAT ENDED cylinder, not a capsule | MEASURED: the spherical end of the capsule hangs 8 mm below the TCP; when the tip touched the plate the model said "the tool is inside the table" and the guard rejected EVERY descent. The overhang was not real, it was the body being modelled wrongly | The capsule was KEPT for the arm's links: they approach no surface and the excess there is on the safe side |
+| 2026-09-06 | The guard runs BEFORE the motion, there is no watcher during the descent | Stopping after the motion has started is late by the braking distance on a real arm and that distance is not modelled. Never starting is the only guarantee that can be measured | A full sweep at every sim step would have carried the job of the measurement tool into the production path, and a descent watcher would have trusted an unmodelled number |
+| 2026-09-06 | The plate is modelled WITH HOLES; the tool↔part pair is not removed from the sweep | Had the pair been exempted entirely, when the fit slid or the target fell on a solid surface the guard would say "this pair is already exempt". The exemption is only the mouth of the target hole | The first draft exempted the pair entirely; a blind spot was found in review |
+| 2026-09-06 | The exemption cylinder is nailed to the FITTED hole, not to the commanded target | Had it been built from the target, the cylinder would have slid with the target: wherever you command would count as "the hole" and the check would catch nothing | Building it from the target was one line shorter and would have emptied the check completely |
+| 2026-09-06 | The torque sweep was run AGAIN after the fix and the tool was written first (`app/measure_dynamic_torque.py`) | The row "measured lower bound for J2 3.5 Nm" of §5 will CHOOSE THE MOTOR in phases 12/13, but the sweep it rests on was run before the bolted contact fix and that fix directly affects the overshoot. Moreover the tool that made the sweep had not entered the repository, a repeat of the fault §5 itself recorded. The result: the main mechanism (J2 saturates) STANDS but three results were refuted: the "knee" at 3.5 Nm does not exist, the "irreducible floor" of 0.897 mm does not exist (0.0002 mm at 7.5 Nm), and the 74% of J3 is 0.5% | Trusting the old numbers and moving on to phase 12 was the cheapest and could have ended in the wrong motor being chosen: a class of fault that appears after the money is spent. Measuring with a one off script without writing the tool was also possible, and would have been making the same mistake for the third time |
+| 2026-09-06 | The overshoot is NOT REPORTED if the descent did not complete | MEASURED: at `force_margin_ratio` 0.40 (1.0 Nm) the arm cannot hold its own weight and no descent happens, but because the COLLAPSING arm passes below the plane the tool was reporting this as an "overshoot" of 12.46 mm. That number is falling, not pressing, and if written into the overshoot column the effect of the torque looks larger than it is. The old table of §3 has `0.40 -> 25.703 mm`, of the same class | Leaving the row in the table with a footnote was possible; writing a number for something that cannot be measured means that number gets copied without the footnote one day |
+| 2026-09-06 | Consecutive dives at the same target count as a SINGLE descent (merge radius = `position_tolerance_m`) | MEASURED: the arm dives at the target and rises above the plane and may dive again before settling; raw grouping gave 77 trips / 60 descents over 20 rounds and every extra small trip pulled the mean down: the measurement showed what it measured BETTER than it was (0.671 instead of the real 0.810 mm) | Merging with a time constant (for example "if closer than 50 samples it is the same descent") was easier but a tunable number would have decided the result; the arrival position tolerance has a physical meaning: the arm is AT THE SAME commanded point |
+| 2026-09-06 | `max_force_nm` was left at 2.5 Nm (not raised to 3.5) | The choice of motor and reduction is the job of phases 12/13; changing it today would change the assumption and not the measurement. That the margin fell from 1.00x to 0.888 was written into §5 | 3.5 Nm lowers the pressing from 2.75 to 0.18 mm (measured) but it invalidates the NEMA17 8:1 assumption and requires choosing a new motor |
+| 2026-09-07 | Where the motor SITS was separated from the joint it drives (`design.drive.motor_placement`) | The payload table of §5 was measuring a mounting that the "Mechanics" section of §5 FORBIDS: the URDF puts every motor at the centre of its own joint, while the specification says "motors as close to the base as possible, driven through belt reduction". The model described a worse machine than the one we will build and the difference would be paid for in phase 13 in motor money. Measured: moving only the j3 motor to the shoulder raises the margin from 0.888 to 1.086, that is, brings it under the ceiling, without buying anything | Writing the placement straight away outside identity was the fastest and was REJECTED: all numbers of §3 were measured with the identity placement and changing it would make them incomparable. The mechanism was first added WITHOUT CHANGING the measurement (identity produces the old URDF exactly); which placement to choose depends on packaging in CAD. Reducing the motor mass by hand was possible too, but that would be destroying the mass and not moving it, and `tests/test_urdf.py` requires the total mass to be conserved |
+| 2026-09-07 | The axis coupling cost of remote driving was put on record in advance | Driving J3 by belt from the J2 frame couples the two axes (parallelogram effect). Had it been found later it would have been searched for as "why does the arm not hold the command". Because the term is LINEAR the closed form IK is not affected (`kinematics/analytic.py`); its counterpart will be written into the MCU joint mapping of phase 14 | Cancelling it mechanically with an idler pulley is possible too and stays as an option; which one is chosen depends on packaging in CAD (phase 12 step 1) |
+| 2026-09-07 | The default of `app/measure_torque.py --worst-grid` was raised from 9 to 13 | The tool did not produce the number the document says was produced by it: with the default grid 2.2432 Nm / margin 0.892, while §5 says 2.252 / 0.888. A check run was made: the deviation exists in `HEAD` too, so it does not come from the change of phase 12. The cause is the resolution of the search: a sparse grid misses the worst pose and reports a torque SMALLER than it is. After 13 the number stays in a band of 0.002 Nm | Updating the document to 2.2432 was possible and would have been wrong: 2.252 is the converged number, 2.2432 the unconverged one. Raising the default to 21 would have been even safer but would lengthen the run time without a gain: after 13 the gain stops |
+| 2026-09-07 | The drive was derived: motor + per-joint reduction instead of `max_force_nm` + `max_velocity_rad_s` | The two numbers were written independently but come from a single physical choice and move in OPPOSITE directions. Their divergence is not only that an inconsistent pair could be written; the torque sweep of §5 priced torque as INDEPENDENT OF SPEED, whereas every Nm gained through reduction is paid for in rad/s at the same ratio, and it had been MEASURED that this cost can bind (at 0.6 rad/s the scan poses could not be reached). The derivation reproduces today's URDF EXACTLY, so §3 did not move | COPYING the derived numbers into an `arm.drive` block was possible too (the pattern in the link lengths) and was rejected: that derivation is expensive (a geometry search), this one is three multiplications, and a copied number sooner or later diverges (`config/robot.yaml`, "the same number should not stand in two places"). Writing `motor_torque_nm` as 0.3125 to avoid rounding was possible too; 0.314 was kept because its source is the document's own statement ("8:1 -> 2.51 Nm") and it would have been fitting the input to the output |
+| 2026-09-07 | `app/measure_torque.py` reads the ceiling from the URDF, not from settings | Once the drive is derived per joint there is no single number like "design.drive.max_force_nm" left. Reading it from the URDF is also the right thing: the arm that is measured is the arm built from the URDF, and `app/measure_dynamic_torque.py` already derived the ceiling from there; the two tools should look at the same source | Reading the ratio of j2 from settings and multiplying again was possible; it would have been a second copy of the same formula and would not notice if the URDF were broken by hand |
+| 2026-09-07 | The ratio sweep did not REPLACE `--margin`, it was put NEXT TO it | The two are different physical interventions: `--margin` raises torque independently of speed ("a bigger motor"), `--ratio` changes both together ("the same motor, more reduction"). Deleting `--margin` would have made the 2026-09-06 table of §5 incomparable; indeed the 8:1 row reproduces that table EXACTLY (saturation 21.9%, overshoot 2.935 mm), which is the proof that the ratio axis did not disturb the old measurement | Keeping only `--ratio` would have looked cleaner and would have lost the check run |
+| 2026-09-07 | The ratio was NOT CHOSEN, only priced | The table measures a single dimension of the ratio. Three more things that determine the choice have NOT YET BEEN MEASURED: output resolution (at 8:1 a full step is 1.48 mm at the TCP, half of the 3.0 mm budget), motor current/heat (§13), and reflected inertia. A fourth is mechanical: 12:1 and above need two belt stages and the cost of packaging only comes out in CAD | Writing 16:1 into settings today was tempting: it lowers the overshoot from 2.935 to 0.122 mm. Rejected: all the measurements of §3 were taken at 8:1, and writing a ratio whose buildability was not verified would mean winning in simulation and losing in CAD (the same reasoning as §14, 2026-09-06) |
+| 2026-09-07 | An AR4 class base is NOT TAKEN, its mechanism is | The §10 phase 12 row referred to §14 for this reasoning but the record had not been written (added on 2026-09-08). Ours is 0.376 m / 5 axes, an AR4 class arm about 0.6 m / 6 axes. Per §5 reach is an OUTPUT: taking a ready geometry throws away the derivation chain of `app/derive_design.py` and all the measurements of §3. Moreover gravity torque scales with about L⁴: a 1.6 times longer arm is about 6.5 times the torque, so taking the big arm does NOT solve the J2 problem, it enlarges it. Our 153 mm links come out of the printer in one piece; at AR4 scale the part is split and every joint interface takes directly from the backlash budget | Taking a ready base would have zeroed the mechanical risk but what is bought would be ANOTHER MACHINE: the chain of reach, torque and scale would be derived from the start. What is taken is mechanism knowledge (the belt layout, the reducer pattern), not the geometry |
+| 2026-09-08 | A cropped contour is rejected: no threshold, a topological criterion | A blob touching the image/mask edge was passing BOTH of the existing filters. Measured (0.542 mm/px, 12 mm hole): it passes the area filter until 63% of the blob is cut off and its centre shifts by 3.36 mm, as much as the TOTAL error budget of §3. Solidity gives no protection (0.96-0.98 at every stage of cropping), because when a circle is cut by a straight edge the remaining piece is convex again. The insidious part: as long as the shift stays under the matcher's `max_residual_m` (3 mm) the detection counts as a VALID inlier, spoils the fit from inside and is not visible in the deviation statistics | The plan foresaw a threshold named `detector.hole.edge_margin_pixels`; the measurement REFUTED it. The own header rule of `config/vision.yaml` forbids writing pixel thresholds and the question is not one of size anyway: the contour either touches the edge of the region or it does not. The cost of also rejecting a sound hole that passes tangentially is zero (its shift is 0.02 mm) and the scan poses leave an edge margin of 89 pixels even in the corner of the envelope. Measured effect: `app/measure_detection.py` is IDENTICAL over 600 detections (0.047 / 0.197 mm, 0 missed) |
+| 2026-09-08 | The missing `simulation:` section of a taught recipe is filled from the cell's defaults | `sim/scene.py` was reading six fields as mandatory and in the taught recipe that section does NOT EXIST, and rightly: teaching measures a real part, and the operator cannot measure colour with a caliper. The result: a taught recipe could not be made part of the scene, and the operator had to open YAML and write a colour. This was the one concrete obstacle that contradicted the condition "an operator who does not know programming" of §2 item 8 and the precondition of the phase 17 item "open from the panel with one key" | Embedding the defaults in the code was the shortest way and would have violated docs/CODING_RULES.md. Writing them into the recipe was rejected too: colour, mass and the wandering envelope are knowledge of the SIMULATOR and not of the PART; where the arm can reach is a fact of the cell. The wandering range is deliberately zero width: since the size of the taught part is not known the envelope cannot be derived, and a made up range would have carried a large plate outside the frame. The recipe's own section always comes first (a test) |
+| 2026-09-08 | The dead settings were cleaned up and the schema check was turned the OPPOSITE way | `detector.plate.thresholding` and `detector.hole.<circularity report flag>` stood in the file with their reasoned comments but the code never read either of them. Someone changing the value expects the behaviour to change and nothing happens: a violation of the rule "no numeric constants in code" of docs/CODING_RULES.md from the other side, the number is in settings and the behaviour is fixed in code. `thresholding` is now READ and validated (an unknown value raises `DetectorError`) and the circularity report flag was DELETED | Fixing only the two settings would not have prevented a third from being born. The AST check in `tests/test_detector.py` already said "code must not read a setting that does not exist"; next to it was put "a setting that is not read must not describe behaviour". The new test was written after verifying it breaks when a made up key is added |
+| 2026-09-09 | The interface is PySide6 (Qt), not Tk, not FastAPI | Phase 17 wants text input, tables and dropdowns; the cv2 drawing of `app/screen.py` cannot do that. MEASURED: the only `tkinter` that works on this machine is Tk 8.5 (system Python 3.9.6) and it draws blurry on Retina; in Homebrew 3.14 `_tkinter` is absent altogether. Qt is LGPL, supports Python 3.9 and has real input widgets | FastAPI + a browser had already been rejected in §14 (2026-09-04) as "time spent around the goal" and the objection still holds: on the cell computer it means a server, a browser and state sync between two processes. Tk, even without the version obstacle, does not carry the table and the dropdown as well as Qt |
+| 2026-09-09 | The dependency is `PySide6-Essentials`, not `PySide6` | Everything we use (QtCore/QtGui/QtWidgets) is in Essentials. The difference was measured: a download of 106 MB against an extra 450+ MB of `pyside6-addons`. QtWebEngine, which the addons bring, is an embedded Chromium; so are Qt3D, Charts and Multimedia: none will run on the cell computer, all of them are a cost paid at every CI run and an unnecessary attack surface | Taking the full package could have been defended as "we may need it later"; adding it the day it is needed is a single line. Paying today means paying every day |
+| 2026-09-09 | The measurement runs in a separate PROCESS in the interface, not in a thread | `QThread` was written first and the interface froze AGAIN: PyBullet's software renderer does not release the GIL throughout `getCameraImage`. The heartbeat of the event loop was measured (target 10 ms): QThread: 12 blocks × about 545 ms, 6.56 of 7.2 seconds blocked; separate process: zero blocks over 100 ms, 0.00 s. The second gain: the measurement can really be cancelled; a running thread cannot be killed safely, and if cut in the middle of a PyBullet call the process is corrupted | A thread was THOUGHT sufficient and looked so until measured; with a real camera (phase 15) it WILL be sufficient, because USB capture releases the GIL. But an interface that freezes in simulation freezes in the demo (phase 18). Passing over it with "it gets better in reality" would have been the reverse of fooling the simulation |
+| 2026-09-09 | The teaching screen asks for millimetres and degrees | The unit rule (metres/radians) is for CODE and SETTINGS; the screen is a presentation layer and the conversion is done in one place (`ui/form.py`). The operator looks at the caliper and the caliper says 12.0 mm; asking them to write 0.012 is an unnecessary obstacle put on the condition "an operator who does not know programming" of §2 item 8. A decimal shift is a 10 times error and there is a cross check for the diameter but NONE for the PLATE SIZE: if 12 were written instead of 0.12 the detector could not pass the area filter and the error would show to the operator only as "plate not found" | Asking for metres on the screen would have kept the rule in a single line, but breaking the job to protect the rule would be wrong. The conversion being done in two places is the real danger; so the boundary is in a single file and pinned by a test |
+| 2026-09-09 | The hole type catalogue and the default were moved to SETTINGS | The catalogue was a fixed dictionary inside `app/teach.py` and the interface was going to show the same list: if the second copy diverged the same type name would be valid in one place and undefined in another. Moving the default to settings is the result of A BUG: when the dropdown was sorted alphabetically `through` fell to the front (`target: false`) and on the taught plate the arm went to no hole. The bug is visible nowhere: the scenario quietly says "0 touches" and the deviation measure comes out empty | Writing "screw" fixed in the interface was the shortest way and would have produced a third copy. The bug was caught in the end to end run; its guard is now a test: the `target` field of the default type MUST be true |
+| 2026-09-09 | The teaching window opens in the SAME PROCESS as the panel | The plan said "measure, then decide" and it was measured: on macOS the sequence cv2 window → `destroyAllWindows` → Qt `exec()` → cv2 window again → a second Qt `exec()` was tried and all five worked. The same process removes the opening cost of about 2 seconds and carrying state between two sides | A separate process would have been more isolated and the panel would have stayed up if the interface crashed; instead the call was wrapped in `try/except`: if the window falls the session does not fall, the arm waits stopped. NOTE: the measurement itself still runs in a separate process, but for another reason (the GIL) |
 
-Faza alınmayan ama kaybedilmemesi gereken fikirler:
+| 2026-09-09 | The teaching key works ONLY while the arm is stopped | It is accepted in `wait_to_resume` and ignored in `poll`. `poll` is called while the arm is MOVING; had the window opened there the operator would have looked at the screen without seeing the arm and the arm would have continued its motion, the exact opposite of the safety condition of phase 11 | Accepting it at any time would have looked "more convenient". Phase 11 was made precisely so that the operator sees the arm; breaking it in the first new feature would have cancelled the phase itself. Both directions are tested |
+| 2026-09-09 | The panel switches to the taught recipe but `cell.yaml` DOES NOT CHANGE | Without the switch the operator would have had to edit the settings file by hand to use the new recipe, the very obstacle that §2 item 8 is trying to close. The detector, the model and the scene are renewed TOGETHER; if one stayed old nothing would blow up, the detector would look for a plate of the wrong size and all detection would silently be wasted | Changing the file permanently would have looked more "complete" and §14 (2026-09-07) rejected exactly that: if settings are written by a machine it is unknown which measurement was taken with which settings. The switch is for that session; which product runs is the engineer's decision |
+| 2026-09-09 | Robustness was measured, not fixed | Six degradations were swept and the breaking points were written into §3. The findings were not turned into fixes: simulation cannot say which degradation is really a problem. Fixing the gradient today could mean writing code for a problem that does not exist in the real cell; the table keeps ready where to look in phase 15 | Fixing every flaw found at once was the natural reflex. Rejected because the correctness of a fix can only be tested with a real camera: the pattern of winning in sim and losing in reality. Two findings were noted from today all the same: the lighting asymmetry (`blob_threshold_ratio` squeezes the ratio upward) and that the gradient is SILENT (the hole count is right, the position shifts 2.48 mm) |
+| 2026-09-09 | Losing a hole under occlusion and framing shift does not count as a breaking point | A hole that is occluded or has left the frame really is not visible; saying the detector "broke" because it did not find what is not visible is reading the measurement wrongly. For those two degradations the criterion is wrong detection and deviation: are the holes that remain visible still read correctly | A single criterion could have been applied to all degradations and the table would have looked tidier; but the occlusion row would say "the detector broke at 10% occlusion" and that is a WRONG sentence. The distinction stands in settings (`invisibility_expected`), not embedded in code |
+| 2026-09-09 | Symmetry is warned about at TEACHING time, not rejected | If the taught pattern coincides with itself under a 180° rotation and the feed direction was not declared, a red line appears on the confirmation screen. Measured: on a symmetric part without a prior 100 of 100 fits are ambiguous, identity accuracy 44%, fitted deviation 0.0196 → 37.58 mm. The raw detection and the fit residual stay IDENTICAL AT THE BIT LEVEL, so the fault is not visible in the deviation measure. The moment when the fix is cheapest is the teaching moment | Rejecting was considered and rejected: the operator may truly not know the feed direction and the system already falls to the safe side (`skills/targets.py` produces no target on an ambiguous fit; measured, produced targets 0). Blocking the record would make an operator without that knowledge unable to introduce anything |
+| 2026-09-09 | The recoverable class now retries (`max_auto_attempts`) | §4 had said "retry, then skip" for that class since 2026-08-17; in the code there was only "skip". The counter is SEPARATE from the operator's: had they shared one, the machine would have consumed the "retry" allowance of the human looking at the cell and deciding | A single counter was simpler and would have been wrong. Also the difference CANNOT be measured in simulation: the sim is deterministic and the second attempt is a copy of the first; moreover in today's run no recoverable error occurs (300/300 succeed). So its correctness was pinned not by measurement but by a test: a fake arm fails the first descent and holds on the second. The value 1 was chosen because its cost is known and small and its gain can only be measured on the real arm (phase 16) |
+| 2026-09-09 | A regression limit, not a target, was written into the cycle time field of §3 | The field had said "(fill in)" since 2026-08-17 and its trigger was "the specification of the first real job"; no such job exists, and no number was made up. The 7.5 s/hole limit is there not to reach a target but to CATCH DEGRADATION: a change that lowered the speed or added a step to the path lengthened the cycle and was visible nowhere. It was set by measurement (today's 6.65-6.81, the limit 10% above the worst) and runs in CI | Making up a target would have filled the field and said nothing. Measuring with the wall clock was rejected too: it would be unstable under CI load. The time comes from the driver's timestamp (steps x dt), independent of the machine; two runs gave exactly the same number, so a single round (about 3 s) test is enough |
+| 2026-09-21 | The test thresholds were moved to settings (`config/regression.yaml`) | docs/CODING_RULES.md says "no numeric constants in code" and the rule had not been applied on the test side: `_MEAN_THRESHOLD_MM = 0.30` stood in test code. The pattern already existed: the cycle time limit is in the recipe. Now next to every limit its measurement log and margin are written | It could be argued that test thresholds are not production settings and the rule does not cover them. Rejected: for the person who asks three months later where a number came from, there is no difference between a test threshold and a production threshold. The file was kept separate so it does not mix with production settings |
+| 2026-09-21 | The detector limits were narrowed from 5-6 times to about 1.6 times | The measured values were 0.047/0.210 mm and the limit 0.30/1.00: if the accuracy degraded 5-6 times CI would stay green. BEFORE narrowing, determinism was measured (4e-8 mm difference in the same placement, exactly the same in a separate process); had it not been measured, a tight limit would have made CI fragile. For the fit residual an ABSOLUTE limit was set for the first time: a relative test ("fitted < raw") does not see loss of identity; in the yaw prior experiment the raw stayed identical at the bit level while the fitted deviation rose to 37.58 mm | Pulling the limit just above the measured value (1.1x) would have been tighter and was rejected: the difference between macOS and Linux CI has NOT YET BEEN MEASURED and cannot be measured locally. 1.6 times is the share set aside for that unknown and when the first CI run tells the difference it will be written into §3; the limit will not be loosened silently |
+| 2026-09-21 | `app/measure_detection.py` entered CI in short mode (`--rounds`) | The tool that produces the primary table of §3 passed through no test; if it broke silently only someone running it by hand would see. 3 rounds take about 2.2 s and the exit code looks at deviation, missed, misclassification, fit validity, identity accuracy and the target list all at once. That a short run is enough comes from determinism, not from a guess | Putting the full run (100 rounds, about 30 s) into CI was considered and rejected: since determinism was measured, 100 rounds and 3 rounds say the same thing, and 100 rounds only sample the tail better. The `--rounds` flag was NOT GIVEN A DEFAULT: had it been, the full run of §3 would silently shorten and the numbers in the table would no longer represent 100 rounds |
+| 2026-09-21 | Pausing was NOT ACTUALLY WORKING; the translation can now say "no decision" | `CvGate._key_to_decision` said RESUME for every key it did not recognise. `cv2.waitKey` returns -1 when there is no key and `& 0xFF` makes it 255; so `wait_to_resume` left with RESUME after about 30 ms and the motion was commanded again. The root cause was that the same translation was used in TWO OPPOSITE contexts: while the arm is moving "no key = resume" is right, while the arm is stopped "no key = wait" must hold. The translation now returns `Optional[Decision]` and the context gives the decision | Making the default PAUSE was considered and rejected: then `poll()` would pause on every round and the arm would never move. The context parameter (`arm_stopped`) also resolves the TWO MEANINGS OF THE SAME KEY: the space key was in both the `pause` and the `resume` list and because of the order the space in `resume` was never seen |
+| 2026-09-21 | The panel tests' FAKE GATE hid this gap for 15 days | `tests/test_panel.py` used `ScriptedGate` instead of the real `CvGate` and the fake gate never produced the state "no key pressed". Moreover a test named `test_unknown_key_says_resume` pinned the fault as a CONTRACT. The new tests fake `cv2.waitKey` to produce its REAL behaviour (-1) and count "how many times it was called": the question "did it block" can only be answered this way | The fake gate is still in place and should stay: most panel tests exercise cycle logic and not key behaviour. What was added does not replace the fake, it closes the place the fake COULD NOT SEE. Both new tests were first run on the OLD code and both failed; had they not, they would have been decoration and not armour |
+| 2026-09-21 | The fatal class really LOCKS; `READY → ERROR` was added | §4 had said "stop and lock" since 2026-08-17 and the code only broke the target loop: the round RETURNS to the start (a motion!) and said `completed=True`, and the panel entered the next round. Also, the state machine had no READY→ERROR and `InvalidTransition` masked the original error | Doing the locking in the `tour` layer was considered and rejected: it knows the result of a single hole, not what the round will do. The decision is made in `cycle` and carried with the `RoundResult.fatal` flag; had the panel read the recipe again and derived the classification a second time, it would have been a copy that could diverge |
+| 2026-09-21 | The set up was put inside `try/finally`; the guard no longer closes silently | In `Panel.run`, `_attach()` was OUTSIDE the try block: if one of the camera/detector/model/scene set ups failed after the arm was attached, `_disconnect()` never ran, which in a real cell means an arm left attached and energised. Also `Guard.from_settings` returned `None` without even a log line if the `collision` section was missing (or misspelled); the function's own docstring said the opposite | Rejecting the motion altogether in the absence of the guard was considered and not taken into this round: `app/scenario.py` and the measurement tools must be able to run without the guard too, the decision belongs to the recipe. What was done today is to end the silence: a `!guard off` line will be added to the operator screen in the next round |
+| 2026-09-21 | The calibration check became INTERRUPTIBLE | `_CheckContext.measure` waited for the motion with `while not is_done(): pass`; `skills/waiting.py` had been written to remove exactly this pattern but this copy was overlooked. The check runs at SESSION START, with the panel window open, and the arm goes to six poses: during that time the stop key did not work | `waiting.wait_for_motion` could not be called directly: it wants a `Cell` and the calibration tool has no `Cell` (and should not: this is not the skill layer). The same decision was built as `_wait()`. The gate is OPTIONAL: if it is not given the behaviour is exactly the old one, so the measurement tools and tests are not affected. The same pattern in the measurement tools was deliberately left: they run without an operator |
+| 2026-09-22 | CI writes the measurement to the log at every run; the platform difference was measured and there is NONE | The armour said green/red but did not say the NUMBER (pytest swallows the output). The added step runs `app/measure_detection.py --rounds 10` and drops the result into the log: it is a RECORD and not a gate, the gate is already `tests/test_measurement.py`. The first run closed the open question: macOS and Linux are the same at every printed digit (0.048 / 0.155 / 100% / 0.0192). Determinism covers the platform too | Narrowing the limits now was tempting and rejected: the margin of about 1.6 times was not set aside only for the platform, runner hardware, library point releases and how well the number of rounds samples the tail are in the same margin and all three were unmeasured. One unknown coming out as zero does not make the other two measured |
+| 2026-09-22 | Surface brightness became a spatial field; the "do not produce a fix" decision of 2026-09-09 was SUPERSEDED | That decision said "simulation cannot tell which degradation is a real problem" and it is still right. The reason it was superseded is this distinction: what is fixed is not a symptom of the degradation but the model's own assumption: "the plate has the same brightness everywhere". That assumption is wrong in the real cell too, because every lighting is somewhat one directional. Measured: at gradient 0.4 deviation 2.480 → 0.121 mm, breaking point 0.4 → 0.7; glare 80 → 120; occlusion 0.1 → 0.2 | Adding preprocessing for noise was REJECTED in the same round and that decision did not change: PyBullet has no noise, so its benefit cannot be measured in sim. The distinction is clear here: the gradient correction repairs an assumption, adding blur would suppress a symptom. The proof of correctness is that the undisturbed scene stays IDENTICAL AT THE BIT LEVEL; had it moved, it would have been a shift and not a correction |
+| 2026-09-22 | Noise robustness got WORSE (45 → 30) and this was accepted, not hidden | The block percentiles play with noise and the threshold field becomes noisy too; a single number was more stable in that respect. The gain is in three degradations (gradient, glare, occlusion), the cost in one. Because PyBullet has no noise, this row is a synthetic stress but it is a measured regression | Rescuing noise by enlarging the window was tried (sweep in §3): at 6.0 noise stays the same while the gradient DROPS from 0.7 to 0.5. So the trade off is not solved by the window; its solution is preprocessing on the real camera and that belongs to phase 15 |
+| 2026-09-23 | The detector produces diagnostics but the diagnostics enter NO DECISION | Three numbers (scale, surface brightness, saturation ratio) were already being computed and thrown away as local variables; without them the operator screen could say nothing but "no plate". The boundary was drawn sharply: measure and REPORT, never BEHAVE. The saturation ratio is fed to no threshold, because what the detector will DO at saturation is the subject of a separate job (PR 3) and that job has to choose a threshold: the diagnostics came first so that the threshold is chosen from measurements coming from this screen instead of being made up. That it is inert was PROVEN: `saturation_threshold` was moved 250→200 and the §3 numbers stayed identical at the bit level | Adding a mandatory `diagnostics()` method to the `Detector` interface was rejected: "surface brightness" is a concept specific to classical thresholding, a learning based detector has no counterpart and a mandatory method would force it to MAKE UP this number. An optional `DiagnosticsProvider` protocol was used. Computing the diagnostics INDEPENDENTLY of the detector was rejected too: if the reported brightness were not the brightness the detector used, the operator would be shown a number that does not EXPLAIN the behaviour of the detector |
+| 2026-09-23 | The preview detections are drawn with cv2 in the child process; splitting `vision/drawing.py` into a pure decision layer was REJECTED | The roadmap said "the decision logic is split into a pure layer, cv2 and Qt apply the same decision in two backends". `vision/drawing.py` was already written and tested: label overlap resolution, the contrast strip, colours from settings. cv2 is already in the measurement process. Rewriting the same drawing in Qt would have produced an abstraction that has NO SECOND CONSUMER TODAY, and since label placement needs measuring text width it would have required injecting a "measurer" into the pure layer. The cv2 boundary was kept and for the first time TIED BY A TEST: `ui/` can import neither cv2 nor a vision module that imports cv2 | Had the split been made, colour/shape decisions would have become directly testable for the first time and that was a real gain. It was postponed, not cancelled: the reason arises the day a second presentation (FastAPI, §14 2026-09-04) arrives. Today there is none |
+| 2026-09-23 | The measurement process became LONG LIVED, its reasoning was REFUTED BY MEASUREMENT, the decision was kept for other reasons | The reasoning was "so that every preview does not pay a connection cost of about 2 s". Measured: the first preview 0.88 s, later ones 0.71 s; the gain is 0.17 s per preview, a tenth of the assumption. The source of the assumption was found: the "about 2 second opening cost" of §14 (2026-09-09) measured the Qt/panel process and not the PyBullet connection; connecting PyBullet in DIRECT mode is 0.089 s. The decision was kept all the same, but now for OTHER reasons: (1) "Measure" uses the same connection, (2) when the window closes the child leaves its context manager and closes the arm connection ITSELF, `terminate()` does not, and in a real cell that means the arm is not left energised, (3) the cost of attaching and cutting the real driver again and again was NEVER measured and the sim cannot say | Going back to one shot was evaluated: 0.17 s slower, less code. It was not rejected because it was wrong, it was rejected because of the three reasons above and none of them is about time. The refuted reasoning was NOT DELETED, it was written that it was refuted: whoever asks three months later "why does this complexity exist" must not find the speed answer and believe it |
+| 2026-09-23 | The camera image entered the teaching window; the note of 2026-09-09 "this is not the place, it is a separate decision" was closed this way | That note was right and the decision was taken now: the image stands on a SEPARATE PAGE, the confirmation page still draws the MEASURED GEOMETRY and not the photograph. The two pages look at two different questions: the preview "what does the camera see", the confirmation "what will be written to the recipe". The gap it closed was written in `ui/form.py:17-19` and VERIFIED end to end: when the plate size is declared as 12 mm instead of 120, the screen says in 0.88 seconds "Plate NOT FOUND, the largest contour I found is 120x80 mm". Before, this was a reasonless "no_plate" at the end of a 7.2 second measurement | A LIVE STREAM was REJECTED again and the measurement of 2026-09-07 in §8 still holds: one 640x480 frame is 565 ms. A stream would have required lowering the resolution of the job camera, which changes the detector's input and means running all the tables of §3 again. A SINGLE FRAME on request is enough: the operator looks at the framing before the measurement, not continuously |
+| 2026-09-22 | The search region and the brightness reference were SEPARATED | In the first attempt the field was computed from the search mask and the undisturbed scene produced 13 false detections: the search mask deliberately extends past the plate, the percentile of the edge blocks falls between the table and the plate, and the table ring, which used to be one piece caught by the area filter, was fragmented down to hole size. The two are different questions: one is "where do I look", the other "how bright is the surface" | Eliminating the ring with a separate filter was considered and rejected: that would be suppressing a symptom born of a wrong mask with a second rule. The cause was the mask itself |
+| 2026-09-22 | The gradient test COULD NOT BE WRITTEN on a synthetic frame and no fake frame was made up | It was first tried in `tests/test_detector_synthetic.py`: on a hand drawn plate the old code and the new code give the same deviation (0.2548 mm, not changing between gradients 0.0-0.8). The reason is the nature of the synthetic frame: the plate is painted FLAT at 174 and the hole at 17, the transition is one pixel; where the threshold falls moves nothing. The test was moved to the file with rendering and it fails on the old detector at 2.317 mm | Drawing the frame so that it fails was possible and was not done: that would not be the test catching the fault but a frame being made up to imitate the fault. A test that passes is decoration and not armour; the criterion is that the test fails on the OLD code |
+| 2026-09-24 | The teaching measurement was hooked to the EXISTING gate; new stop infrastructure was NOT WRITTEN | `skills/gate.py` and `skills/waiting.py` have been there since phase 11 and `poll()` is called INSIDE every motion polling loop; the teaching cell was being built without a `gate`. All that was needed was `FlagGate`, a callable field, a gate that knows nothing of `multiprocessing`. The reasoning of PR 4 on this subject was WRONG and was corrected: `ui/worker.py` said "cooperative cancellation would hold only at pose boundaries (about 2.5 s) and would require sprinkling cancellation checks into the `skills/` layer"; the checks were already sprinkled and when the latency was measured it came out 0.052-0.498 s | Passing a cancel flag through the queue was rejected: a child that is working on a request cannot read the queue. Giving the `multiprocessing.Event` directly to `Cell` was rejected too: it would put transport technology into the skill layer; once it is a callable the same gate works with `threading.Event`, a network poll, or `lambda: True` in a test |
+| 2026-09-24 | The stop is two staged, the button the operator sees is ONE | The soft stop stops the arm and keeps the connection alive (the next preview 0.683 s, `setup_s` does not change); if there is no answer `terminate()` takes over. The system chooses the stage | Two buttons ("Stop" + "Cancel") were rejected: they would ask the operator a question they cannot know the answer to, whether the arm is in the middle of a camera render or of a motion. Only the soft stop was rejected too: the gate cannot be polled in the middle of `getCameraImage` and with a stuck driver there would be no way out |
+| 2026-09-24 | The gate is also polled in the frame loop; `skills/waiting.py` is not enough | Measured: while polling only in motion waits the stop latency is 1.204 s, and after adding the frame loop 0.052-0.498 s. The reason is simple: taking a frame is not a motion and four frames per pose take about 2.4 seconds, so the stop could only be caught at the next pose transition | Accepting the latency was possible ("2.4 seconds is also an answer") and was rejected: after pressing the button the operator watches the arm keep taking frames and thinks the button does not work. In a cell without a gate the line is inert: `AutoGate` always returns RESUME, the §3 numbers did not move at the bit level |
+| 2026-09-24 | The overwrite protection was put in the CORE, not in the presentation; and a BACKUP is taken | `write()` was overwriting silently; an operator typing `plate` as the name was deleting the scenario's reference recipe. Had the protection been put in the presentation it would have protected only that path: there are three writers (the command line, the interface, tomorrow's third). The default is strict: `overwrite=False` → `OverwriteError`. The taught / hand written distinction changes only the WEIGHT OF THE WARNING, not the behaviour | Rejecting a hand written file outright was rejected: it would also block a legitimate re-teaching. Two separate behaviours (a backup in one, none in the other) were rejected too: it would leave one of the two untested. `QMessageBox` was not used: there is no modal dialog in the repository and building it as a page state can be tested without opening a window |
+| 2026-09-24 | The symmetry warning is DRAWN, and the shadow comes from the numbers the DECISION used | The warning had been only text since 2026-09-09; text describes the ambiguity, it does not SHOW it. The reflection computation inside `is_symmetric` was pulled out as `reflected_points` and both the decision and the drawing call it. The shadow is drawn as a halo larger than the hole circle: it had been drawn with the same radius and was INVISIBLE: if the pattern is symmetric the reflections fall exactly on top of the holes and a plain circle covered the dash, so the thing to be shown made it invisible (found by looking at the produced screenshot) | Recomputing the reflection on the drawing side was rejected: if the two diverged the warning would say "symmetric" while the drawing showed two clusters that do not coincide, and the operator would not know which to believe |
+| 2026-09-24 | `ui/placement.py` was extracted when the THIRD consumer arrived, not before | The metre↔pixel conversion was embedded in `paintEvent` and had a single consumer; that was the criterion of the decision given for `vision/drawing.py` in PR 4, "there is no second consumer today, it would be a speculative generalisation". PR 5 added two more consumers (the symmetry shadow, the click hit test) and the criterion was met. Three copies would have meant two of them silently diverging: a scale shift would show on the screen as "the hole is not there" and it would not be clear whether the cause was in the drawing or in the click | Repeating the conversion in three places would have meant fewer files in the short term. The module being Qt free lets the tests run without opening a window: the geometric half of the separation that `ui/form.py` has applied from the start |
+| 2026-09-25 | The log is written to a FILE too: ONE FILE PER DAY (`logs/<date>.log`), both processes to the same file | When the terminal closed, the answer to "which hole was skipped last night and why" was lost; a persistent audit trail is compulsory in an industrial cell. The file name derives from the DATE, not from rotation: two processes cannot try to rotate at the same time, so there is no rotation race. With `O_APPEND`, lines under PIPE_BUF are atomic. The line carries `pid=` | One file per process: ownership is clear but investigating an event would mean merging two files by timestamp, and in the field the first move is "look at last night". A single writer through a queue: it would produce the cleanest file but would bring a new message type, distribution in the pump, and the condition "if the pump dies the child's log goes silent" |
+| 2026-09-25 | The log is set up AGAIN in the measurement process (`ui/measurement_process.run`) | A child born with `spawn` does NOT inherit the logging state of the main process. Measured: the root logger has no handler, the level is WARNING, `lastResort` is active: INFO and DEBUG do not pass at all, and WARNING/ERROR come out without a timestamp and without a source name. ALL the INFO telemetry of a measurement run from the teaching window was silently dropped until this line was written | Carrying the log from the queue to the main process: the same reasoning as the line above. Passing the setting through a separate channel: `cell_cfg` already goes as a parameter |
+| 2026-09-25 | The `log:` setting was LEFT in `cell.yaml` (a deliberate smell) | The log is a property of the run, not of the physical cell; its place is wrong. Moving it means touching 14 entry points and would have clouded the "the numbers did not move" defence of this PR | A separate `config/runtime.yaml`: the right place, but a job for a round of its own. That `app/measure_dynamic_torque.py` reads `cell.yaml` a second time had been thought to be a result of this wrong placement; looking at the code it is not: `cell_cfg` does not exist in the `main()` of that file |
+| 2026-09-25 | The hole elimination counters entered the DIAGNOSTICS channel, not the screen | Three of the four elimination gates left no trace; the fourth was written at DEBUG so it was never printed at the INFO setting. With the numbers put into `Diagnostics` the "measure, do not behave" rule of PR 4 is kept: none of them is fed to a threshold and §3 did not move at the bit level | A log line per candidate: even in an undisturbed scene tens of blobs are eliminated per frame and the log would become unusable. Showing it on the screen: it would enlarge the interface surface; since the numbers stand in `Diagnostics` they can be added when wanted without touching the core |
+| 2026-09-25 | The measurement timeout became TOTAL time | The setting said "if the measurement does not finish within this time" and the code did "if this much silence occurs between two messages": the counter was reset at every message and with 12 progress messages the real ceiling of a 60 s setting was about 720 s. When the documented contract and the behaviour diverge, what is trusted is the document | Renaming the setting `max_gap_between_messages_s`: zero risk, but a stuck measurement that produces progress would still take about 720 s. Two separate limits (total + silence): two settings, two error texts; more than today's need |
+| 2026-09-25 | Part name validation is in the CORE (`output_path`) | `--name ../cell` was not validated on the command line and `config/parts/../cell.yaml` pointed at the cell settings themselves. The overwrite protection of PR 5 narrowed the hole but did not close it: with `--overwrite` the file really was overwritten. There are three writers and the gate has to stand where all of them pass | Keeping the pattern in the form: it would protect only the form, and if the two copies diverged a name would be valid in the form and invalid on the command line |
+| 2026-09-25 | Lint: ruff, a narrow set (E, F, I); NO mypy | For a project with one person lint is the insurance of the person who looks at their own code three months later. `line-length=100` was not made up, it was measured: over 31,746 lines the median is 37, 99.5% is 92, the longest 126: the limit is above the body's own habit and flags only the outliers | The ruff default (88): 263 violations, that is a mass reformat; it would cloud the zero-regression claim. mypy: it produces hundreds of warnings on untyped bodies, a round of its own. Style rules (N, D, ANN): the code used Turkish naming, they would fight with most of it |
+| 2026-11-23 | The operator screen is a SINGLE window with tabs (Inspection · Teach part · Events, `app/operator_ui.py`); only ONE tab holds the arm and the camera at a time, and when the owner changes the old one releases the connection. The recipe to inspect is chosen on the screen; the table plate in the simulation (`cell.part`) stays INDEPENDENT of the recipe | In the real cell there is one camera and one arm; had two windows (or two tabs) attached at the same time it would have worked in simulation and clashed in the field. The recipe and the plate are different things: the recipe is "what are we looking at", the plate is "what is in front of us"; if the wrong recipe is chosen a FAIL/RECHECK result is the CORRECT behaviour | Holding both connections together: opens two separate virtual worlds in simulation and clashes on real hardware. Leaving the recipe in a single settings file: a newly introduced part could not be used in the inspection. The design is temporary in this job; a redesign touches only the widget files |
 
-- **Operatörün ayar/eşik değiştirebildiği arayüz.** Kapsam dışı bırakıldı
-  (§14, 2026-09-07). Yapılacaksa çözülmesi gereken şey ekran değil KAYIT:
-  hangi ayar ne zaman kim tarafından değiştirildi ve o andan sonraki ölçümler
-  hangi ayara ait. Bu çözülmeden eklenirse §3'ün bütün tabloları anlamını
-  kaybeder. Gerçek müşteri işi çıkınca karara bağlanır.
-- **Web arayüzü (FastAPI + tarayıcı).** §14 (2026-09-04) cv2 lehine
-  reddetmişti; Faz 17 metin girişi gerektirdiği için soru yeniden açılacak.
-  Maliyeti düşüren şey şu: ekran verisi `yetenek/ozet.py`'de sunumdan ayrı,
-  yani değişen yalnız sunum olur. Uzaktan izleme gerekirse tek gerekçe budur.
+### Idea notebook
+
+Ideas that were not taken into a phase but must not be lost:
+
+- **An interface where the operator can change settings/thresholds.** Left out of
+  scope (§14, 2026-09-07). If it is to be done, what has to be solved is not the
+  screen but the RECORD: which setting was changed when and by whom, and which
+  setting the measurements after that moment belong to. If it is added without
+  solving this, all the tables of §3 lose their meaning. It will be decided when a
+  real customer job appears.
+- **A web interface (FastAPI + a browser).** §14 (2026-09-04) had rejected it in
+  favour of cv2; because phase 17 needs text input the question will be reopened.
+  What lowers the cost is this: the screen data is kept apart from the presentation
+  in `skills/summary.py`, so only the presentation changes. If remote monitoring is
+  needed, this is the only reason.
 
 ---
 
-## 15. Sözlük
+## 15. Glossary
 
-| Terim | Anlamı |
+| Term | Meaning |
 |---|---|
-| **URDF** | Robotun tarifi. Uzuvlar, eklemler, eksenler, limitler. XML dosyası. |
-| **FK (ileri kinematik)** | Eklem açıları verildiğinde ucun nerede olduğunu hesaplama |
-| **IK (ters kinematik)** | Uç şuraya gitsin denildiğinde eklem açılarını bulma |
-| **El-göz kalibrasyonu** | Kamera koordinat sistemi ile robot koordinat sistemini birleştirme |
-| **Tekrarlanabilirlik** | Aynı komutta aynı yere gitme tutarlılığı. Kamera bunu düzeltemez. |
-| **Doğruluk** | Gidilmesi istenen yere gerçekte ne kadar yakın gidildiği. Kamera bunu düzeltir. |
-| **Boşluk (backlash)** | Yön değiştirirken kaybedilen hareket. Plastik kolun ana düşmanı. |
-| **HIL** | Donanım-döngüde test. Gerçek MCU, sanal motor ve enkoder. |
-| **Fikstür** | Parçayı hep aynı yerde tutan özel aparat. Ortadan kaldırmaya çalıştığımız şey. |
-| **OEE** | Makine verimlilik ölçüsü. Sanayide ortak dil. |
+| **URDF** | The description of the robot. Links, joints, axes, limits. An XML file. |
+| **FK (forward kinematics)** | Computing where the tip is when the joint angles are given |
+| **IK (inverse kinematics)** | Finding the joint angles when it is said "let the tip go there" |
+| **Hand-eye calibration** | Joining the camera coordinate system and the robot coordinate system |
+| **Repeatability** | The consistency of going to the same place on the same command. The camera cannot correct this. |
+| **Accuracy** | How close the arm really goes to the place it was asked to go. The camera corrects this. |
+| **Backlash** | The motion lost when changing direction. The main enemy of a plastic arm. |
+| **HIL** | Hardware in the loop test. A real MCU, a virtual motor and encoder. |
+| **Fixture** | A special jig that always holds the part in the same place. The thing we are trying to eliminate. |
+| **OEE** | A measure of machine efficiency. A common language in industry. |
 
 ---
 
-## 16. Projenin tek ölçütü
+## 16. The single metric of the project
 
-> **İkinci uygulamaya geçerken çekirdek koda kaç satır dokunuluyor?**
+> When moving to the second application, how many lines of core code are touched?
 
-Hedef: **sıfır.**
+Target: zero.
 
-Değişen yalnızca ayar dosyası, senaryo tarifi ve gerekiyorsa yeni bir dedektör eklentisidir.
+What changes is only the settings file, the scenario recipe and, if needed, a new detector plugin.
 
-Bu sayı sıfıra yaklaştıkça bir danışmanlık firmasından bir yazılım şirketine dönüşüyoruz.
+As this number approaches zero we turn from a consulting firm into a software company.
 
 ---
 
-*Sekiz ay içinde birçok gün "biz bunu neden yapıyorduk" diye soracaksınız. O gün okunacak metin Bölüm 1'dir.*
+*Over the eight months there will be many days when you ask "why were we doing this". The text to read on that day is Section 1.*
