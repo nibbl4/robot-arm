@@ -1,4 +1,4 @@
-"""Tests of the operator screen (PROJE.md §2 item 7, phase C).
+"""Tests of the operator screen (PROJECT.md §2 item 7, phase C).
 
 The tests do not render: skills/summary.py and vision/drawing.py are pure modules,
 one consumes a result object and produces numbers, the other takes an array and
@@ -253,7 +253,7 @@ def test_summary_has_no_total_error_field() -> None:
 
 
 def test_drawing_layer_knows_no_skills() -> None:
-    """The vision/ layer must not import the skills/ layer (PROJE.md §4).
+    """The vision/ layer must not import the skills/ layer (PROJECT.md §4).
 
     Layer direction: skill → vision. A reverse dependency breaks the diagram and ties
     the detector to the task.
@@ -890,7 +890,7 @@ def test_no_hole_search_no_filtering_line() -> None:
 def test_summary_does_not_know_vision_layer() -> None:
     """Diagnostics are read by duck typing; `skills/summary.py` must not import vision.
 
-    The layer direction is skill → vision (PROJE.md §4), and the test
+    The layer direction is skill → vision (PROJECT.md §4), and the test
     `test_drawing_layer_knows_no_skills` in tests/test_screen.py forbids the reverse.
     Using `isinstance` for diagnostics would bring `vision/diagnostics.py` in here.
     """

@@ -2,7 +2,7 @@
 
 Instead of passing six objects and three settings dictionaries to every skill,
 one context is given. The real gain is not the parameter count but that the
-frame conversion lives in one place (PROJE.md §4: "Transforms are kept in one
+frame conversion lives in one place (PROJECT.md §4: "Transforms are kept in one
 central place").
 
 Why the conversion is here: the detector produces coordinates in the world

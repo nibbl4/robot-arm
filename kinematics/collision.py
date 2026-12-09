@@ -375,7 +375,7 @@ class ArmModel:
         Not written by hand: the ends of the bodies are compared. link_4 and link_5
         start at the same joint centre, and the tool and bracket sit on the flange; the
         rule finds all of these by itself (a neighbour index could not, as the
-        measurement in PROJE.md §3 showed).
+        measurement in PROJECT.md §3 showed).
         """
         bodies = self.bodies(joint_angles_rad)
         structural: set[str] = set()
@@ -467,7 +467,7 @@ def bolted_pairs(
 
     The physical reason: at a bolted joint there is no surface that rubs, hits or
     separates. Modelling it as contact is not extra realism but wrong modelling,
-    and its price was measured (PROJE.md §3, phase 10 step 1c).
+    and its price was measured (PROJECT.md §3, phase 10 step 1c).
     """
     bolted: set[str] = set()
     for body in model.bodies(start_joint_angles_rad):

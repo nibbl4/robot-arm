@@ -15,11 +15,11 @@ Inertias are derived, not made up. Each link is modelled as a primitive (box or
 cylinder), its mass is volume times effective density and its inertia the
 closed form inertia of the primitive. Motors are added as point masses and the
 combined inertia follows from the parallel axis theorem. When the CAD exists in
-phase 12 they will be replaced by measured values (PROJE.md §8).
+phase 12 they will be replaced by measured values (PROJECT.md §8).
 
 Where a motor sits is separate from the joint it drives and comes from config
 (design.drive.motor_placement). Until 2026-09-07 every motor sat at the centre
-of the joint it drove, while PROJE.md §5 says "motors as close to the base as
+of the joint it drove, while PROJECT.md §5 says "motors as close to the base as
 possible, driven through a belt reduction". Several motors may gather at the
 start of one link; that is the whole point of remote drive.
 
@@ -290,7 +290,7 @@ def _camera_bracket(bracket_cfg: dict[str, Any]) -> str:
     visual body would put the camera inside its own mesh. The Linux build of
     TinyRenderer locks up in getCameraImage in that arrangement. That was the fault
     that froze CI for 20 minutes, and moving the near plane from 0.05 to 0.15 m had
-    not fixed it (PROJE.md §3). A collision body is invisible to the renderer and
+    not fixed it (PROJECT.md §3). A collision body is invisible to the renderer and
     therefore safe.
 
     Mass was added on 2026-09-06 (phase 10 step 1c). Before that the bracket only

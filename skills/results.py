@@ -6,7 +6,7 @@ bury the caller in try/except and leave "how many holes were skipped and why"
 unanswered.
 
 The reason constants appear as they are on the operator screen and in the log
-(PROJE.md §2 item 7: "skipped and why").
+(PROJECT.md §2 item 7: "skipped and why").
 """
 
 from __future__ import annotations
@@ -69,7 +69,7 @@ class TouchResult:
     """Result of going down to a hole and back: the source of the primary criterion.
 
     error_m: horizontal distance from the commanded target when the tip is down. It
-        is the arm component of the primary criterion in PROJE.md §3. The distance
+        is the arm component of the primary criterion in PROJECT.md §3. The distance
         to the true hole centre (total error) cannot be computed here: the skill
         layer does not know the true values and must not; that measurement is the
         job of app/scenario.py.
@@ -88,7 +88,7 @@ class TouchResult:
         Why it is a separate field: `error_m` has to stay horizontal. All the
         historical measurements in §3 are horizontal, and changing the criterion
         would make none comparable. So the vertical component is placed beside it,
-        not instead of it (PROJE.md §14).
+        not instead of it (PROJECT.md §14).
 
         This component was not measured at all until 2026-09-06, and when it was,
         the deepest press came out at 3.124 mm, six times the worst horizontal arm

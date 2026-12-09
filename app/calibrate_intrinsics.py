@@ -1,4 +1,4 @@
-"""Intrinsic calibration of the camera: PROJE.md §9, the third calibration job.
+"""Intrinsic calibration of the camera: PROJECT.md §9, the third calibration job.
 
 The arm views a chessboard from many poses and tilts; the inner corners are found
 in each frame, and cv2.calibrateCamera solves the focal length, principal point

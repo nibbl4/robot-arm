@@ -1,4 +1,4 @@
-"""Detector error measurement: turns the primary criterion of PROJE.md §3 into
+"""Detector error measurement: turns the primary criterion of PROJECT.md §3 into
 numbers.
 
 The arm goes to a scan pose, the camera looks, the detector runs, and the hole
@@ -11,7 +11,7 @@ instead of minutes. So as not to be blinded by one viewing geometry, all scan
 poses in settings are visited in turn.
 
 The measurement can only be done in simulation: it needs the true hole positions.
-In a real cell this number is produced with a dial indicator (PROJE.md §9).
+In a real cell this number is produced with a dial indicator (PROJECT.md §9).
 """
 
 from __future__ import annotations
@@ -493,7 +493,7 @@ def _evaluate_target(report: dict[str, Any], vision_cfg: dict) -> int:
 
 def _read_options(argv: Optional[list[str]]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Detector and matcher error measurement (PROJE.md §3)"
+        description="Detector and matcher error measurement (PROJECT.md §3)"
     )
     parser.add_argument(
         "--part", help="take the scene part recipe from here (e.g. parts/plate.yaml)"

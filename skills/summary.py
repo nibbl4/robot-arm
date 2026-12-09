@@ -1,4 +1,4 @@
-"""Data of the operator screen, answering PROJE.md §2 item 7.
+"""Data of the operator screen, answering PROJECT.md §2 item 7.
 
     "Shows on screen: number of holes found, processed, skipped and why,
      mean error, cycle time."
@@ -184,7 +184,7 @@ def _diagnostic_fields(scan) -> dict:
     """Turns diagnostics into summary fields; their absence is normal.
 
     Read with `getattr`, not `isinstance`: this module must not know the `vision/`
-    layer (the layer direction in PROJE.md §4 is skill → vision, and
+    layer (the layer direction in PROJECT.md §4 is skill → vision, and
     tests/test_screen.py forbids the reverse). Diagnostics arrive here as a
     passenger and their fields are read by duck typing.
     """

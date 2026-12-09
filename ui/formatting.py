@@ -33,7 +33,7 @@ THEME_LIGHT = "light"
 THEME_SYSTEM = "system"
 
 # Theme to fall back on when the system preference cannot be asked. Dark, because
-# the cell lighting is controlled (PROJE.md §8: brightness is measured and the
+# the cell lighting is controlled (PROJECT.md §8: brightness is measured and the
 # detector thresholds follow it), and a bright screen facing the operator both
 # reflects into the camera and dazzles the eye. The light theme exists for reading
 # the panel in a bright workshop or on a projector; it is not the default.

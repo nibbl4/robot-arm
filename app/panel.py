@@ -1,6 +1,6 @@
 """Operator panel: the single entry point of phase 11.
 
-PROJE.md §10 (why phase 11 is a separate phase) says: today there is a screen but
+PROJECT.md §10 (why phase 11 is a separate phase) says: today there is a screen but
 no interface. This file answers that, and gathers in one place the work the
 document promised in four places and had not written:
 
@@ -152,7 +152,7 @@ class CvGate(OperatorGate):
             # already paused arm means nothing.
 
     def ask(self, question: Question) -> Answer:
-        """Asks the operator about an intervention class error (PROJE.md §4).
+        """Asks the operator about an intervention class error (PROJECT.md §4).
 
         The options are numbered: the reason texts are long and alike, and letter
         assignments cannot be memorised. Number keys stay in the same place in every

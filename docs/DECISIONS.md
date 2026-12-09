@@ -1,6 +1,6 @@
 # Engineering decisions
 
-A selection from the decision log in [PROJE.md](PROJE.md) (Turkish), chosen for
+A selection from the decision log in [PROJECT.md](PROJECT.md), chosen for
 what they show about how the project was built. All figures come from
 simulation unless stated otherwise.
 

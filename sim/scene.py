@@ -1,7 +1,7 @@
 """Placing parts into the simulated scene.
 
 The driver does not know this module. One of the forbidden patterns in
-PROJE.md §4 is "robot code knowing the part": PyBulletDriver does not know
+PROJECT.md §4 is "robot code knowing the part": PyBulletDriver does not know
 which product is being processed, it only builds the cell furniture (ground,
 table). The part belongs here.
 
@@ -11,7 +11,7 @@ The module does two things:
 
 The second is the basis of measurement: the difference between a hole found by
 the detector and the true hole returned here is the primary success criterion
-in PROJE.md §3. These values are for testing and measurement only; the
+in PROJECT.md §3. These values are for testing and measurement only; the
 detector never looks at them.
 """
 

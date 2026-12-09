@@ -9,7 +9,7 @@ same two waiting patterns had been copied in four places:
     skills/scan.py    _wait (settling wait after a pose)
 
 All four were of the form `while not arm.is_done(): pass`. For the operator's
-stop key to work, polling has to go inside these loops (PROJE.md §10, phase 11);
+stop key to work, polling has to go inside these loops (PROJECT.md §10, phase 11);
 had it gone into four copies, forgetting one would leave the arm unstoppable in
 the middle of that motion, and no test would catch it.
 

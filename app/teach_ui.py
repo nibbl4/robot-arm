@@ -2,7 +2,7 @@
 
     .venv/bin/python app/teach_ui.py
 
-This closes the open half of PROJE.md §2 item 8: until now introducing a new part
+This closes the open half of PROJECT.md §2 item 8: until now introducing a new part
 required writing a command line with 12 flags (§10). This script takes no flags and
 should not: with flags it would recreate the problem it is meant to close.
 

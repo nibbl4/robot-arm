@@ -132,13 +132,13 @@ design:
     # turns with the wrist angle); app/measure_torque.py sweeps that.
     #
     # The decision does not hang on one guess: J2 torque is measured for 0.04 / 0.08
-    # / 0.12 kg and all three are written into PROJE.md §5.
+    # / 0.12 kg and all three are written into PROJECT.md §5.
     mass_kg: 0.08
 
   body:
     # The collision and inertia bodies of the URDF are generated from these cross
     # sections. Pass 1 assumption: printed box profile. To be replaced in phase 12 by
-    # mass and inertia measured from CAD (PROJE.md §8: parameters measured on the
+    # mass and inertia measured from CAD (PROJECT.md §8: parameters measured on the
     # real arm are regularly written back into the model).
     pedestal_radius_m: 0.060        # must equal design.placement.body_radius_m
     upper_arm_section_m: [0.050, 0.040]
@@ -191,7 +191,7 @@ design:
     # Mechanical limit (record): above ~6:1 a single belt stage gets difficult; with
     # GT2, 20 -> 120 teeth is already a ⌀76 mm pulley. Ratios like 16:1 need two
     # stages. A cheap planetary gearbox is not an option: its backlash is 0.5-1.5°,
-    # while the limit derived in PROJE.md §13 is 0.076°.
+    # while the limit derived in PROJECT.md §13 is 0.076°.
     gear_ratio:
       j1: 8.0
       j2: 8.0
@@ -247,14 +247,14 @@ design:
     # URDF with PyBullet, arm stretched fully forward, is 1.664 Nm. NEMA17 5:1
     # (1.57 Nm) is not enough; 8:1 (2.51 Nm) gives a 1.51x margin. With the camera
     # bracket and the worst reachable posture it rises to 2.2534 Nm and the margin
-    # drops to 0.888, over the ceiling (PROJE.md §5). Moving the motors back as §5's
+    # drops to 0.888, over the ceiling (PROJECT.md §5). Moving the motors back as §5's
     # own rule says raises it to 1.086-1.582; see motor_placement.
 
     # Where a motor sits is separate from the joint it drives.
     #
     # Why it was added (2026-09-07, phase 12 step 0a): the URDF put every motor as a
     # point mass at the centre of its own joint (the note on body.motor_mass_kg).
-    # PROJE.md §5 "Mechanics" requires the opposite: "motors as close to the base as
+    # PROJECT.md §5 "Mechanics" requires the opposite: "motors as close to the base as
     # possible, driven through belt reduction". So the model violated its own
     # specification, and the 2.252 Nm measured in §5 was the torque of an assembly we
     # had written we would not build.

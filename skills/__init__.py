@@ -1,6 +1,6 @@
 """Skill layer: the vocabulary between the application and the kinematics.
 
-It is the middle of the layer diagram in PROJE.md §4:
+It is the middle of the layer diagram in PROJECT.md §4:
 
     Application logic (scenario recipes)
              ↓

@@ -21,7 +21,7 @@ This list became shorter on 2026-09-06 (step 1c): the camera bracket is now a li
 of the URDF (`camera_bracket`, bolted to tool0) and exists in every scene, mass
 included. The only body still specific to the twin is the tool: tool geometry is
 deliberately not in the robot description but in config/tools/*.yaml, and putting
-it into the production scene would change all the error numbers of §3 (PROJE.md §3).
+it into the production scene would change all the error numbers of §3 (PROJECT.md §3).
 
 That the twin has not diverged from production is checked at every sample: if the
 flange poses of the two scenes disagree, the measurement stops. Silently measuring
@@ -131,7 +131,7 @@ _STRUCTURAL_SCAN_DISTANCE_M = 0.001
 # Five orders of magnitude lie between, with no pair in the middle. 1e-6 is ~30 times
 # the noise and a thousandth of the horizon. The same value and reason are in
 # `_CONSISTENCY_M` of kinematics/analytic.py: a physical quantity does not get a
-# threshold at the order of floating point noise (PROJE.md §14, 2026-09-05).
+# threshold at the order of floating point noise (PROJECT.md §14, 2026-09-05).
 _STRUCTURAL_THRESHOLD_M = 1e-6
 
 
@@ -997,7 +997,7 @@ def _write_pairs(measurement: Measurement, how_many: int) -> None:
 def _override_setting(source: dict[str, Any], assignment: str) -> None:
     """Overrides a single setting given as `a.b.c=value`.
 
-    Why it exists, for sieving causes (PROJE.md §3, vertical error): "is it
+    Why it exists, for sieving causes (PROJECT.md §3, vertical error): "is it
     overshoot, arc sagitta or torque" can only be answered by changing one variable
     at a time. Editing and restoring the settings file by hand across some seven
     runs is error prone, and a measurement run with an edited file is silently

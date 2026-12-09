@@ -4,7 +4,7 @@ This module holds what is known in production: which holes the part has, what
 each is for and which ones to visit. What it does not know is the current
 state of a hole (empty, filled, defective); the image tells that.
 
-This split is the backbone of the project (PROJE.md §4):
+This split is the backbone of the project (PROJECT.md §4):
 
     model    → "there is a 12 mm screw hole here, it is a target"
     detector → "there is a dark blob over there, 11.8 mm across"

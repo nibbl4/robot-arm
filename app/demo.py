@@ -6,7 +6,7 @@ the virtual camera image in a second window.
 There is not a single constant coordinate, tolerance or duration in this file; all
 are in config/cell.yaml. No concrete driver class appears either: objects are taken
 from the factory as abstract types. The goal is that this file does not change when
-moving to the second implementation (PROJE.md §16).
+moving to the second implementation (PROJECT.md §16).
 """
 
 from __future__ import annotations

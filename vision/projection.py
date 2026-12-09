@@ -1,6 +1,6 @@
 """Conversion between pixel and world coordinates.
 
-The detector returns world coordinates, not pixels (PROJE.md §4). This module is
+The detector returns world coordinates, not pixels (PROJECT.md §4). This module is
 the only place that does the conversion; detectors do not write their own
 projection.
 
@@ -46,7 +46,7 @@ def pixel_ray(intrinsics_of: Intrinsics, pixel: Sequence[float]) -> np.ndarray:
     show in simulation (coefficients are zero there) but on a real lens it would eat
     the error budget by itself: on an ordinary USB camera at 640x480 with k1=-0.10,
     the shift at the frame corner is 30 pixels, 11 mm at a scale of 0.38 mm/pixel
-    (the budget is 3.0 mm, PROJE.md §3).
+    (the budget is 3.0 mm, PROJECT.md §3).
 
     With zero coefficients cv2.undistortPoints gives bit for bit the same result as
     the ideal pinhole formula (measured), so simulation numbers are unaffected by

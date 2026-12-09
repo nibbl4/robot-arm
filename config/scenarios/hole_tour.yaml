@@ -1,4 +1,4 @@
-# Hole tour scenario, the product definition of PROJE.md §2 itself.
+# Hole tour scenario, the product definition of PROJECT.md §2 itself.
 #
 # This file is a recipe, not code (§4): a sequence of skills. It is what gets
 # written for the second customer; the core code does not change, this file does.
@@ -56,7 +56,7 @@ scenario:
   # When a hole fails: skip_and_continue | stop
   on_error: skip_and_continue
 
-  # The three error classes of PROJE.md §4 (phase 11). The classification lives
+  # The three error classes of PROJECT.md §4 (phase 11). The classification lives
   # here, not in code: which error calls the operator differs from job to job. The
   # same `collision_risk` means "skip, we look later" in one job and "nobody touch
   # the arm, come and see" in another.
@@ -93,7 +93,7 @@ scenario:
 
   # At most how many times when the operator says "retry". Without a limit a
   # recipe with `auto_answer: retry` would put the cycle into an endless loop.
-  # PROJE.md §4: "if it failed twice, an error is returned".
+  # PROJECT.md §4: "if it failed twice, an error is returned".
   max_retries: 2
 
   # How many times a recoverable error is retried without asking the operator.

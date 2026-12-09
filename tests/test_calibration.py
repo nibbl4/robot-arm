@@ -1,4 +1,4 @@
-"""Tests of the calibration chain: PROJE.md §9.
+"""Tests of the calibration chain: PROJECT.md §9.
 
 The real question here is: is the calibration code right? It can be answered
 without waiting for a real camera, because in simulation the true intrinsics of the

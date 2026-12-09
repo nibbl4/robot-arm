@@ -1,4 +1,4 @@
-"""Start of session calibration check: PROJE.md §9.
+"""Start of session calibration check: PROJECT.md §9.
 
 The section requires a 60 second calibration check routine at the start of every
 session: go to fixed markers and write the error on screen. If the error has grown,
@@ -24,7 +24,7 @@ going to its target, only the camera looks elsewhere. That is exactly the fault 
 wants to catch.
 
 Why not under skills/. Chessboard detection is cv2 work and the skill layer does
-not know cv2 (PROJE.md §4). The check sits in the same layer and pattern as the two
+not know cv2 (PROJECT.md §4). The check sits in the same layer and pattern as the two
 other calibration tools.
 
 The threshold is not made up. It is a multiple of the calibration's own measured

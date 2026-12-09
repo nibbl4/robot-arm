@@ -2,7 +2,7 @@
 
 Why it exists, in a measured number: the only check the driver makes before a
 motion is the joint limit, and inside the limits 42.1% of 5000 postures
-collide, the deepest by -157.7 mm (PROJE.md §3, phase 10 step 0). Nothing had
+collide, the deepest by -157.7 mm (PROJECT.md §3, phase 10 step 0). Nothing had
 been keeping the task path clean; it was only luck of where the targets fell.
 
 Before the command is given
@@ -215,7 +215,7 @@ class Guard:
     ) -> None:
         """Takes the part position from the fit, not from the truth the sim knows.
 
-        Same principle as the screen's rule (PROJE.md §4): the guard relies only on a
+        Same principle as the screen's rule (PROJECT.md §4): the guard relies only on a
         number that can be obtained in a real cell. Without a fit the part is not in
         the obstacle list either, on purpose: an invented part pose is worse than not
         guarding against an obstacle that is not there.

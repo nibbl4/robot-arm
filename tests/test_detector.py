@@ -202,7 +202,7 @@ def test_detector_implements_abstract_interface(
 
 
 def test_detections_carry_no_pixel_data(cell) -> None:
-    """The detector returns world coordinates, not pixels (PROJE.md §4).
+    """The detector returns world coordinates, not pixels (PROJECT.md §4).
 
     If a pixel field leaks, the upper layer starts looking at it and everything
     breaks at the move to a real camera.
@@ -559,7 +559,7 @@ def _read_setting_keys(file_path: pathlib.Path) -> set[str]:
 def test_vision_layer_ignores_simulation_settings(part_cfg: dict) -> None:
     """The detector must not read the simulation.* section of the part recipe.
 
-    The architectural criterion of PROJE.md §3: the same application code runs in
+    The architectural criterion of PROJECT.md §3: the same application code runs in
     simulation and on the real arm. If the vision layer leans on sim data such as
     colour, mass, placement seed or which hole is filled, that criterion collapses:
     in a real cell those keys have no counterpart.

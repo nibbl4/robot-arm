@@ -54,13 +54,13 @@ and the door are in `skills/teaching.open_connection`.
 The cost of a frame crossing the process boundary was measured (2026-09-23) and is
 not worth shrinking: 640x480x3 = 921 600 bytes, pickling and unpickling 0.05 ms
 (median of 20 runs, worst also 0.05). Rendering the same frame takes 565 ms
-(PROJE.md §8), so transport is 0.01% of production. Shared memory or JPEG would
+(PROJECT.md §8), so transport is 0.01% of production. Shared memory or JPEG would
 bring more problems than they solve next to that number: a terminated child leaks
 the shared segment, and JPEG brings cv2 into the interface and puts lossy artefacts
 on a diagnostic image.
 
 What crosses the queue is the drawn frame, not the raw one. Drawing here is a
-deliberate decision (PROJE.md §14): cv2 is already in this process, and
+deliberate decision (PROJECT.md §14): cv2 is already in this process, and
 vision/drawing.py is written and tested (label overlap handling, contrast strip,
 colours from settings). Writing the same drawing again in Qt would produce an
 abstraction with no second consumer today.
@@ -326,7 +326,7 @@ def _serve_preview(
     # Motion and frame cannot be timed separately: `preview_frame` does both, and
     # putting a timer in between would blur the rule of taking the frame at the
     # same moment as the pose. The total is logged; the frame time is known from
-    # PROJE.md §8 (640x480 -> 565 ms).
+    # PROJECT.md §8 (640x480 -> 565 ms).
     preview.motion_s = round(elapsed_s, 3)
     preview.frame_s = 0.0
     reply_queue.put((MESSAGE_PREVIEW, preview))

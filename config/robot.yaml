@@ -1,5 +1,5 @@
 # Description of the robot itself. Does not change unless the arm does
-# (PROJE.md §4). Units: metres and radians.
+# (PROJECT.md §4). Units: metres and radians.
 
 robot:
   name: small_arm_v1
@@ -31,7 +31,7 @@ robot:
   # j2+j3+j4 = pi, so the tool points straight down and the arm faces the middle
   # of the working volume. Inverse kinematics is always seeded from the current
   # posture of the arm; a sensible home directly affects the success of the first
-  # move to a far pose (PROJE.md §3, seeding measurement).
+  # move to a far pose (PROJECT.md §3, seeding measurement).
   start_joint_angles_rad: [0.0, 0.6981, 1.3963, 1.0472, 0.0]
 
   # The tool offset is not here. On 2026-09-05 (phase 8) it moved under
@@ -96,7 +96,7 @@ motion:
   # magnifies to 1.6 mm.
   #
   # This number belongs to the simulation's controller, not to the physics of the
-  # arm. On the real arm the servo loop runs on the MCU (PROJE.md §5) and gets its
+  # arm. On the real arm the servo loop runs on the MCU (PROJECT.md §5) and gets its
   # own gain. The job here is to keep the simulation's tracking error from
   # dominating the measured error: 2.5 mm was 83% of the 3.0 mm error budget.
   position_gain: 1.0
@@ -166,14 +166,14 @@ motion:
   # (10 mm) stays 2.5 times above it.
   #
   # The cost was measured: the descent goes from 1.9 s to 3.0 s, about 2.2 s per
-  # hole. There is no binding cycle time specification (PROJE.md §10 item 1 is
+  # hole. There is no binding cycle time specification (PROJECT.md §10 item 1 is
   # still open); accuracy was chosen.
   linear_speed_m_s: 0.06
   # If the arm falls this far behind the commanded way point the path cannot be
   # followed; the move ends with an error.
   linear_path_tolerance_m: 0.01
 
-# Collision guard (PROJE.md §3, phase 10). The only check the driver makes
+# Collision guard (PROJECT.md §3, phase 10). The only check the driver makes
 # before a move is the joint limit, and it was measured: of 5000 postures inside
 # the limits 42.1% collide, the deepest penetration -157.7 mm. Nothing kept the
 # task path clean.
@@ -203,7 +203,7 @@ collision:
   #
   # This number is in the frame of the model, not of real clearance: the model is
   # deliberately pessimistic, and its mean pessimism measured against PyBullet is
-  # 12.9 mm (PROJE.md §3). So a 2 mm model margin corresponds to a wider clearance
+  # 12.9 mm (PROJECT.md §3). So a 2 mm model margin corresponds to a wider clearance
   # in reality.
   guard_margin_m: 0.002
 
@@ -267,7 +267,7 @@ ik:
   # limit.
   accept_angle_rad: 0.02
 
-  # Acceptance test of PROJE.md §8 step 2: back calculation error of the solver at
+  # Acceptance test of PROJECT.md §8 step 2: back calculation error of the solver at
   # poses known to be reachable. Tool: app/measure_kinematics.py
   verification:
     round_count: 1000

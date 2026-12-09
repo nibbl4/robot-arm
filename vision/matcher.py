@@ -8,7 +8,7 @@ Without it, a line cannot say which hole gets the screw: the n blobs the detecto
 returns are nameless. Screwing order, pin holes to skip, missing hole warnings
 all need identity.
 
-The detector interface does not change for this module (PROJE.md §12). The
+The detector interface does not change for this module (PROJECT.md §12). The
 matcher consumes the detector's output; the detector does not know the matcher.
 
 The transform solved for is 2D and rigid: x, y, yaw. Scale is not left free,

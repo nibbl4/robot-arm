@@ -1,10 +1,10 @@
-# Drilled plate, the part the detector looks at (PROJE.md §2).
+# Drilled plate, the part the detector looks at (PROJECT.md §2).
 # Introducing a new part type means editing a copy of this file. The code does
 # not change; this is the "a foreman teaches it in 10 minutes" goal.
 #
 # Units: metres and radians.
 #
-# The file has two sections and the split is deliberate (PROJE.md §4, phase B):
+# The file has two sections and the split is deliberate (PROJECT.md §4, phase B):
 #
 #   part.*        The physical truth of the part. The operator measures it with a
 #                 caliper or declares it from product data. It exists unchanged
@@ -52,7 +52,7 @@ part:
     default_kind: screw
 
     # Type definitions. "target" means the arm visits the hole.
-    # This is decided here, not in the detector (PROJE.md §4): the detector
+    # This is decided here, not in the detector (PROJECT.md §4): the detector
     # measures, and which hole to visit is knowledge of the part recipe. Not every
     # hole on a real plate is a screw hole; there are pin holes and cable passages.
     #
@@ -125,7 +125,7 @@ simulation:
       - [0, 1]
       - [1, 2]
 
-  # The part is put on the table by hand, loosely, with no fixture (PROJE.md §2).
+  # The part is put on the table by hand, loosely, with no fixture (PROJECT.md §2).
   # Each run draws a random pose from these ranges. In a real cell the operator
   # places the part; teleporting has no counterpart.
   placement:

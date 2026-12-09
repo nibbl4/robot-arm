@@ -351,7 +351,7 @@ def test_unknown_auto_answer_rejected() -> None:
         AutoGate("unknown_answer")
 
 
-# --- error classes (PROJE.md §4) ----------------------------------------
+# --- error classes (PROJECT.md §4) ----------------------------------------
 
 
 class DroppingArm(SlowArm):
@@ -600,7 +600,7 @@ def test_recipe_classification_matches_real_reasons() -> None:
     assert undefined == [], f"the recipe has reason(s) not in the code: {undefined}"
 
 
-# --- session state machine (PROJE.md §4) --------------------------------
+# --- session state machine (PROJECT.md §4) --------------------------------
 
 
 def test_session_starts_closed() -> None:
@@ -658,7 +658,7 @@ def test_session_line_carries_reason() -> None:
     assert "no_reference" in session.row()
 
 
-# --- calibration check (PROJE.md §9) ------------------------------------
+# --- calibration check (PROJECT.md §9) ------------------------------------
 
 
 def test_no_reference_never_says_passed(monkeypatch) -> None:

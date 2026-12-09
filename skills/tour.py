@@ -3,7 +3,7 @@
 Why the loop is here and not in the scenario recipe: the recipe has to stay
 flat. The moment loops, conditions and variables enter it, YAML turns into a
 programming language and the claim "a scenario is a recipe, not code"
-(PROJE.md §4) collapses. The recipe says "visit the targets"; how many there
+(PROJECT.md §4) collapses. The recipe says "visit the targets"; how many there
 are, in which order and what happens if one fails is knowledge of this module.
 """
 
@@ -53,7 +53,7 @@ def tour_targets(
 
     The default behaviour is skip and continue: in industry one hole failing is
     normal, bringing down the whole cycle is not. A skipped hole is counted and
-    reported with its reason (PROJE.md §2 item 7). The `stop` option exists for
+    reported with its reason (PROJECT.md §2 item 7). The `stop` option exists for
     operations where an error could damage the part.
 
     With `classes`, the three error classes of §4 apply (phase 11): on a reason that

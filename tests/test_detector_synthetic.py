@@ -284,7 +284,7 @@ def test_missing_plate_no_detection_when_disabled(
     """With the setting false the detector returns early: the other half of the branch.
 
     This branch had never run until 2026-09-08. The incident in which the chessboard
-    produced 10 false blobs (PROJE.md §14) came from exactly here: when the plate is
+    produced 10 false blobs (PROJECT.md §14) came from exactly here: when the plate is
     not found the whole image is searched and every dark thing on the table becomes a
     candidate.
     """
@@ -304,7 +304,7 @@ def test_missing_plate_no_detection_when_disabled(
 # This path never runs in simulation: sim/pybullet_camera.py derives the intrinsics
 # from the render field of view and gives distortion (0,0,0,0,0). So the
 # undistortPoints call of vision/projection.py had only been tested with zero
-# coefficients. At the move to a real camera (PROJE.md phase 15) this is the first
+# coefficients. At the move to a real camera (PROJECT.md phase 15) this is the first
 # place to break; the two tests below run that path in advance.
 
 _K1 = -0.10  # order of magnitude of an ordinary USB lens (projection.py)

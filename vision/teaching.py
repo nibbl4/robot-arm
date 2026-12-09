@@ -5,7 +5,7 @@ It is the reverse direction of the matcher and lives in the same layer:
     matcher  → model + detections → identity  ("this blob is screw_1_0")
     teaching → detections         → model     ("this part has 6 holes, here")
 
-The reason this module exists is PROJE.md §2 item 8: the operator can introduce a
+The reason this module exists is PROJECT.md §2 item 8: the operator can introduce a
 new plate type within 10 minutes. Until now introducing a new part meant editing
 config/parts/*.yaml by hand, with hole positions coming from a grid generator; on
 a real plate the holes need not be on a grid, and the operator does not have

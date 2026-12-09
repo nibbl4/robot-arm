@@ -16,7 +16,7 @@ Here they are only shown. It does not see cv2; the frame arrives drawn in the
 child process (`ui/inspection_process.py`).
 
 The arm does not move during inspection; while one is running the button is locked
-(a frame takes ~0.6 s, PROJE.md §8). If the window is closed the child process is
+(a frame takes ~0.6 s, PROJECT.md §8). If the window is closed the child process is
 shut down cleanly: no arm or camera connection stays open.
 
 Fonts are loaded from `assets/fonts` and verified at startup (`ui/fonts.py`): if a

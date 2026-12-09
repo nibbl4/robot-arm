@@ -2,13 +2,13 @@
 
 --- Why it was written ---
 
-PROJE.md §5 gives a measured lower bound of 3.5 Nm for the J2 drive: below it J2
+PROJECT.md §5 gives a measured lower bound of 3.5 Nm for the J2 drive: below it J2
 saturates throughout the descent and the arm cannot brake.
 
 That line is the number that will choose motor and gearing in phases 12/13. It has
 two problems:
 
-1. The sweep it rests on ran before the bolted contact fix. That fix (PROJE.md §3,
+1. The sweep it rests on ran before the bolted contact fix. That fix (PROJECT.md §3,
    2026-09-06) brought the deepest press from 3.124 mm down to 0.810 mm. So "the
    point where torque stops binding" may have been measured on top of an artefact
    that no longer exists. The residue of the bolted contact scaled with flange
@@ -67,7 +67,7 @@ Posture and torque are read from the production client without stepping
 (`getJointStates` does not advance the simulation). The driver's `get_state()`
 advances the simulation one step; had the sampler called it, two steps would be
 taken per poll and the measured trajectory spoiled. This is the artefact
-app/measure_collision.py found by measurement in step 0 (PROJE.md §3), and its
+app/measure_collision.py found by measurement in step 0 (PROJECT.md §3), and its
 reader is used from there.
 
 --- Running ---
@@ -78,7 +78,7 @@ reader is used from there.
         --ratio 8 --ratio 12 --ratio 16 --ratio 20
 
 Settings files are not changed; the margin is overridden in the loaded dictionary.
-The motor decision is the job of phases 12/13 (PROJE.md §14, 2026-09-06): this
+The motor decision is the job of phases 12/13 (PROJECT.md §14, 2026-09-06): this
 tool measures and does not choose.
 """
 
@@ -303,7 +303,7 @@ def target_height_m(
     """World z of the commanded descent plane: the zero from which overshoot is measured.
 
     The plate sits on the work surface; the hole mouth is the top surface of the
-    plate (PROJE.md §3: the detector reports pose in the mouth plane). Since the
+    plate (PROJECT.md §3: the detector reports pose in the mouth plane). Since the
     descent depth in the recipe is 0.0, the plane is exactly that surface, and any
     penetration found is the arm overshooting its command, not the command itself.
 

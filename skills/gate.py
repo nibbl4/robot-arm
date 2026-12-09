@@ -1,6 +1,6 @@
 """Operator gate: the only contract of the skill layer facing the operator.
 
-The layer diagram in PROJE.md §4 has "Operator interface" on top, and §10 made
+The layer diagram in PROJECT.md §4 has "Operator interface" on top, and §10 made
 it a separate phase 11 for that reason: today there is only a read-only window
 there. Being able to stop the arm while it moves requires the waiting loops of
 the skill layer to ask someone.
@@ -17,7 +17,7 @@ again: the line from where the arm stopped to the target is not the line that
 was first checked (skills/motion.py).
 
 There is no emergency stop here and there never will be. The emergency stop is
-in hardware and independent of software (PROJE.md §5, §13; `stop()` in
+in hardware and independent of software (PROJECT.md §5, §13; `stop()` in
 driver/base.py). Stopping here does not replace it, it stands beside it.
 """
 
@@ -43,7 +43,7 @@ class Decision(Enum):
 
 
 # Options offered to the operator for an error that needs intervention
-# (PROJE.md §4: "needs intervention → ask the operator"). Constants rather
+# (PROJECT.md §4: "needs intervention → ask the operator"). Constants rather
 # than text: the same value goes to the screen, the log and the settings.
 ANSWER_RETRY = "retry"
 ANSWER_SKIP = "skip"
@@ -102,7 +102,7 @@ class OperatorGate(ABC):
 
     @abstractmethod
     def ask(self, question: Question) -> Answer:
-        """Asks the operator about an error that needs intervention (PROJE.md §4)."""
+        """Asks the operator about an error that needs intervention (PROJECT.md §4)."""
 
 
 class AutoGate(OperatorGate):

@@ -2,7 +2,7 @@
 here.
 
 Sibling of `ui/measurement_process.py` and a separate process for the same
-reasons: rendering a frame in PyBullet takes 565 ms (PROJE.md §8), and in the same
+reasons: rendering a frame in PyBullet takes 565 ms (PROJECT.md §8), and in the same
 process as the Qt event loop the window would freeze. Drawing is done here too:
 what crosses the queue is the drawn frame, not the raw one.
 

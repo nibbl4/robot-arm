@@ -1,4 +1,4 @@
-# Cell layout. Changes with every installation (PROJE.md §4).
+# Cell layout. Changes with every installation (PROJECT.md §4).
 # Units: metres and radians. All poses are in the world frame unless stated otherwise.
 
 # The one place where the upper layers choose which implementation is loaded.
@@ -149,7 +149,7 @@ cell:
       color_rgba: [0.55, 0.45, 0.35, 1.0]
 
   # The part to be processed. The driver does not read this section: sim/scene.py
-  # places the part (PROJE.md §4: robot code does not know which product it
+  # places the part (PROJECT.md §4: robot code does not know which product it
   # processes). In a real cell the operator puts the part on the table and this
   # section has no counterpart.
   part:
@@ -202,7 +202,7 @@ scan:
   # Wait after arrival for vibration to die out.
   # 0 in simulation: is_done() already requires all joint speeds to fall below
   # settle_speed_threshold_rad_s, so damping is handled in the tolerance check. The
-  # simulation also models no flexing or backlash (PROJE.md §8), so there is no
+  # simulation also models no flexing or backlash (PROJECT.md §8), so there is no
   # vibration to die out.
   # On real hardware this value is not left at zero: a printed arm oscillates as it
   # stops and blurred frames hit accuracy directly.
@@ -353,7 +353,7 @@ camera:
   renderer: tiny
   with_depth: true
 
-# Calibration (PROJE.md §9). In a real cell the operator puts a printed chessboard
+# Calibration (PROJECT.md §9). In a real cell the operator puts a printed chessboard
 # on the table; in simulation sim/scene.py generates it procedurally.
 # app/calibrate_intrinsics.py runs the same code in both environments.
 calibration:
@@ -486,7 +486,7 @@ calibration:
       max_residual_px: 0.6
       min_frames: 10
 
-  # Start of session calibration check, PROJE.md §9 (app/calibration_check.py).
+  # Start of session calibration check, PROJECT.md §9 (app/calibration_check.py).
   #
   #   "At the start of every session a 60 second calibration check routine is run:
   #    go to fixed marks, print the deviation on screen. If the deviation has grown
@@ -628,7 +628,7 @@ demo:
       kind: joint
       joint_angles_rad: [0.0, 0.6981, 1.3963, 1.0472, 0.0]
 
-# Operator panel (PROJE.md §2 item 7). The flow is in app/panel.py, the drawing in
+# Operator panel (PROJECT.md §2 item 7). The flow is in app/panel.py, the drawing in
 # app/screen.py (split in phase 11).
 #
 # The screen shows only numbers that can also be had in a real cell. The total
@@ -989,7 +989,7 @@ operator:
 
     # There is no live video, and this is a measured decision: the cv2 panel also
     # refreshed only the status strip during motion, because one frame render takes
-    # 565 ms (PROJE.md §8) and drawing the panel 0.66 ms. Asking for 25 frames a second
+    # 565 ms (PROJECT.md §8) and drawing the panel 0.66 ms. Asking for 25 frames a second
     # would lock the cycle to the camera. It stays in settings so that the decision is
     # open to review and not embedded.
     live_frame: false

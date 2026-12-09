@@ -1,6 +1,6 @@
 # Mechanical and Electronics Build Document
 
-The working document of phases 12-13. PROJE.md §5 says what is required; this
+The working document of phases 12-13. PROJECT.md §5 says what is required; this
 document says what is made of what, and to which size.
 
 UNIT NOTE. This is a workshop document, dimensions are in mm and degrees. The
@@ -92,7 +92,7 @@ is +2.9% in cycle time **(M)**.
 
 ## 3. Structural decision: metal core, printed shell
 
-PROJE.md §5: *"Every element in the load path is metal: shafts, bearings,
+PROJECT.md §5: *"Every element in the load path is metal: shafts, bearings,
 belts. Plastic is only the connecting bracket."* Today's model (everything a
 printed box profile) violates this. The decision:
 
@@ -114,7 +114,7 @@ Why metal inside the links was rejected. Two numbers:
 1. There is no gain. The bending stiffness of a printed 50×40 box section is
    EI ≈ 350 N·m² **(C)** (E = 2 GPa **(D)**, 3 mm wall). With a 4 N load at the
    tip the deflection of a 153 mm cantilever is 0.013 mm **(C)**. The total
-   error budget is 3.0 mm. (PROJE.md §10 says 0.17 mm for section bending; the
+   error budget is 3.0 mm. (PROJECT.md §10 says 0.17 mm for section bending; the
    two numbers come from different load assumptions and should be reconciled in
    phase 12 step 1. Whichever it is, it is under 6% of the budget.)
 2. It has a cost. Covering both links with a 3 mm plate means +0.275 Nm **(C)**
@@ -151,7 +151,7 @@ The 153 mm axis spacing, with the bearing seat at the ends and the pulley
 allowance, is about 200-210 mm in the physical part. The bed diagonal is 311 mm
 **(C)**, so it comes out as a single piece lying down. The part is not split,
 so the share that every joint interface would take from the backlash budget does
-not arise (PROJE.md §14, the reasoning of "an AR4 base is not taken").
+not arise (PROJECT.md §14, the reasoning of "an AR4 base is not taken").
 
 ### Material choice
 
@@ -167,7 +167,7 @@ motor gives continuous holding torque, and the acceptance criterion is motor
 | Wrist tube, flange | ASA | The tool and the camera bracket are here |
 | Camera bracket | PETG | No load, no heat, easy to print |
 | Cover, cable channel, belt guard, jig | PETG or PLA | Not load bearing |
-| Reducer gear, cycloidal/harmonic | NOT PRINTED | PROJE.md §5: in plastic it develops backlash and wears |
+| Reducer gear, cycloidal/harmonic | NOT PRINTED | PROJECT.md §5: in plastic it develops backlash and wears |
 
 The enclosed body of the K1C is enough for ASA/ABS; there is no actively heated
 chamber, so the bed is 100 °C + brim + the lid closed. PA-CF (carbon nylon) is
@@ -297,7 +297,7 @@ A clamping hub or a key.
 
 ## 6. Gravity balancer: no longer an option
 
-PROJE.md §5 says two things at once and the contradiction between them is not
+PROJECT.md §5 says two things at once and the contradiction between them is not
 written in the document:
 
 1. *"Hardware emergency stop: it cuts motor power independently of software"*
@@ -322,13 +322,13 @@ but has a constant force; a cam is needed for the cos(θ) match.
 
 The side gain is measured: the balancer lowers the continuous holding current →
 the motor temperature falls → the 60 °C criterion gets easier → the creep risk
-of the plastic falls. PROJE.md §13 already says this.
+of the plastic falls. PROJECT.md §13 already says this.
 
 ---
 
 ## 7. Electronics
 
-The binding conditions of PROJE.md §5 (they do not change), with a part class on top:
+The binding conditions of PROJECT.md §5 (they do not change), with a part class on top:
 
 ### Motor and driver
 
@@ -411,7 +411,7 @@ the dial indicator there.
 | Calibrated weight 0.5 kg | Criteria 1 and 4 (it produces 1.844 Nm) |
 | Caliper 0.01 mm | Print tolerance, TCP offset |
 | IR thermometer or thermocouple | Criterion 3 |
-| Logic analyzer | PROJE.md §6: "phase 13, do not skip". Step signal jitter |
+| Logic analyzer | PROJECT.md §6: "phase 13, do not skip". Step signal jitter |
 | An adjustable torque wrench (small) | So that belt tension is repeatable |
 
 ---
@@ -453,7 +453,7 @@ and not its maximum is reported, the required stiffness can fall considerably.
 
 Until it is measured the design follows 1700. This is not permission to loosen
 it, it is a measurement to be run. So as not to win in simulation and lose in
-reality (the rule of PROJE.md §14) the number is measured first and spent after.
+reality (the rule of PROJECT.md §14) the number is measured first and spent after.
 
 ### The cost of moving the J3 motor to the shoulder
 
@@ -493,7 +493,7 @@ effect: when J2 turns, J3 turns too) **(M)**. Two solutions:
    STL (to the printer).
 3. A single axis test stand: the J2 module + motor + driver + encoder. The five
    acceptance criteria are measured here. The results go to the backlash table
-   of PROJE.md §9.
+   of PROJECT.md §9.
 4. Board design: drawing the pinout for a known mechanism is cheaper than
    drawing it for a guess. The delivery condition of §5: a working board,
    the pinout, a protocol document.

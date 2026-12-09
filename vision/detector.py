@@ -1,6 +1,6 @@
 """Detector interface: produces a list of objects from an image.
 
-Two rules shape this interface (PROJE.md §4):
+Two rules shape this interface (PROJECT.md §4):
 
   1. The detector returns world coordinates, not pixels. Detection has no pixel
      field. The upper layer never sees the image and works with coordinates.
@@ -26,7 +26,7 @@ from driver.camera import Frame, Intrinsics
 KIND_PART = "part"
 KIND_HOLE = "hole"
 
-# Hole states (PROJE.md §2, step 3).
+# Hole states (PROJECT.md §2, step 3).
 STATE_EMPTY = "empty"
 STATE_FILLED = "filled"
 STATE_FAULTY = "faulty"

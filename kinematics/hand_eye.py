@@ -10,7 +10,7 @@ Python bindings (the CALIB_HAND_EYE_* constants remain but the function does
 not). The options were to downgrade a pinned dependency or to write the
 algorithm; the second was chosen because the correct answer is known in
 simulation and the implementation can be tested exactly with synthetic data
-(PROJE.md §14).
+(PROJECT.md §14).
 
 Method, Tsai & Lenz (1989): rotation first, then translation. Translation
 cannot be solved before rotation, since its equation takes the rotation as

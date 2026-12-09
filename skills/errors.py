@@ -1,4 +1,4 @@
-"""Error classes: the code form of the three classes in PROJE.md §4.
+"""Error classes: the code form of the three classes in PROJECT.md §4.
 
 The document has listed three classes since 2026-08-17:
 
@@ -8,7 +8,7 @@ The document has listed three classes since 2026-08-17:
 
 The code did not make this distinction: all reasons were on one level and got
 `skip_and_continue`, so "needs intervention" in effect meant "skip and carry
-on" (PROJE.md §10, one of the four gaps of phase 11).
+on" (PROJECT.md §10, one of the four gaps of phase 11).
 
 The classification is not buried in code, it goes into the recipe. Not only
 because of the rule in §4 ("no constants in application code"): which error
@@ -29,7 +29,7 @@ Recipe side, `config/scenarios/*.yaml`:
 
 The "retry" of the recoverable class was added on 2026-09-09. Until then the
 code skipped straight away in this class, so where the document said "retry,
-skip" there was only "skip" (PROJE.md §4). It has to be admitted that the
+skip" there was only "skip" (PROJECT.md §4). It has to be admitted that the
 difference does not show in simulation: the sim is deterministic, the same
 command gives the same result, so retrying rescues nothing. On a real arm most
 recoverable errors are temporary: posture oscillation, vibration that has not

@@ -8,7 +8,7 @@
 #
 # The driver does not read this file. common/factory.py reads it and tells the
 # driver only the offset (driver/base.py, set_tip_offset). The driver does not
-# know which tool is mounted: the rule of PROJE.md §4 that nothing below the
+# know which tool is mounted: the rule of PROJECT.md §4 that nothing below the
 # interface leaks its vocabulary upwards.
 #
 # Units: metres and radians.
@@ -50,7 +50,7 @@ tool:
     length_m: 0.06
 
   # The behaviour interface (grip/release) was not written in this phase: the
-  # `Tool` interface of PROJE.md §4 still does not exist. Today's "tool" is a
+  # `Tool` interface of PROJECT.md §4 still does not exist. Today's "tool" is a
   # passive pin and no screw is driven (§2). The field is here so that the file
   # format does not change the day it is written.
   drive_type: passive

@@ -1,4 +1,4 @@
-"""Hand-eye calibration: PROJE.md §9, the third calibration job.
+"""Hand-eye calibration: PROJECT.md §9, the third calibration job.
 
 The question: where on the flange is the camera? Every world coordinate coming
 from the image passes through this transform; if it is wrong, the detector finds

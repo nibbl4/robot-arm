@@ -4,7 +4,7 @@ Upper layers never import a name like sim.pybullet_driver; they get an object
 of the abstract type from here. This is what changes when the real arm
 arrives: the 'driver.kind' value in cell.yaml and the mapping below.
 
-It is the code form of the architecture criterion in PROJE.md §3: the same
+It is the code form of the architecture criterion in PROJECT.md §3: the same
 application code runs on the simulator and on the real arm, with only the
 settings file changed.
 """
@@ -76,7 +76,7 @@ def _attach_tool(driver: RobotDriver, cell_cfg: dict[str, Any]) -> None:
     The tool belongs here, not in robot.yaml. A screwdriver bit is not a property
     of the robot; the same arm may carry a suction cup tomorrow. cell.yaml says
     which tool is mounted, config/tools/*.yaml holds its dimensions, and the
-    driver knows neither: it only applies the offset it is given (PROJE.md §4).
+    driver knows neither: it only applies the offset it is given (PROJECT.md §4).
     """
     driver.set_tip_offset(tool_offset(cell_cfg))
 
@@ -92,7 +92,7 @@ def make_part_scene(
     application code runs in both environments.
 
     The returned object also knows the ground truth hole positions, against which
-    the detector error is measured (PROJE.md §3).
+    the detector error is measured (PROJECT.md §3).
     """
     if str(settings.get(cell_cfg, "driver.kind")) != _KIND_SIM:
         return None

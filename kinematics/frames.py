@@ -1,6 +1,6 @@
 """Transforms between coordinate frames, kept in one central place.
 
-PROJE.md §4: "Transforms are kept in one central place." This module is it.
+PROJECT.md §4: "Transforms are kept in one central place." This module is it.
 The driver, camera and detector do not repeat the same maths themselves.
 
 Defined frames: world, robot_base, tip, camera, tray, part. Every pose carries

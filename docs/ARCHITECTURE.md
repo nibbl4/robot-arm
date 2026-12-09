@@ -1,16 +1,13 @@
 # Architecture
 
-Module and identifier names are in Turkish. This page gives the English meaning
-next to them.
-
 ## Layers
 
 ```
-Operator interface          arayuz/   app/
+Operator interface          ui/   app/
         |
-Application logic           config/senaryo/ (job recipes)
+Application logic           config/scenarios/ (job recipes)
         |
-Skills                      yetenek/  scan, move, touch, inspect, teach
+Skills                      skills/  scan, move, touch, inspect, teach
         |
 Vision and kinematics       vision/   kinematics/
         |
@@ -23,7 +20,7 @@ Driver interfaces           driver/
 ```
 
 Nothing above the boundary knows what is connected below it. The concrete
-driver is chosen in one place, `common/fabrika.py` (factory), from
+driver is chosen in one place, `common/factory.py`, from
 `config/cell.yaml`.
 
 ## Interfaces
@@ -46,15 +43,15 @@ hardware behind these interfaces.
 1. The camera is mounted on the arm. The arm moves to a scan pose and grabs a
    frame.
 2. The detector finds the plate and its holes and projects them onto the work
-   surface (`vision/plaka_dedektoru.py`, `vision/projeksiyon.py`).
+   surface (`vision/plate_detector.py`, `vision/projection.py`).
 3. The matcher fits the part model to all detections at once
-   (`vision/eslestirici.py`). This gives the part pose and the identity of each
+   (`vision/matcher.py`). This gives the part pose and the identity of each
    hole. The detector alone cannot tell a pin hole from a screw hole; the part
    recipe does.
 4. Targets are produced only if the fit is unambiguous
-   (`yetenek/hedefler.py`). On a symmetric part with no feeding direction
+   (`skills/targets.py`). On a symmetric part with no feeding direction
    declared, the system produces no target instead of guessing.
-5. A collision check runs before the motion (`yetenek/koruma.py`). It uses a
+5. A collision check runs before the motion (`skills/guard.py`). It uses a
    geometric model that does not depend on PyBullet, so it can run with real
    hardware.
 6. The arm approaches freely, then descends and retracts in a straight line.
@@ -65,8 +62,8 @@ A part type is a YAML recipe under `config/parts/`. An operator creates one by
 declaring what can be measured with a caliper (plate size, hole diameter, type
 of each hole) and letting the system measure the hole positions.
 
-The recipe separates `parca.*`, the physical facts about the part, from
-`simulasyon.*`, which only affects how the scene is drawn. The vision layer
+The recipe separates `part.*`, the physical facts about the part, from
+`simulation.*`, which only affects how the scene is drawn. The vision layer
 never reads the second.
 
 ## Processes
@@ -78,7 +75,7 @@ of a 7.2 s measurement. A separate process also can be terminated safely, which
 a running thread cannot.
 
 The skill layer asks the operator questions through a small contract
-(`yetenek/kapi.py`) that knows nothing about Qt, OpenCV or how the answer is
+(`skills/gate.py`) that knows nothing about Qt, OpenCV or how the answer is
 transported.
 
 ## Failure handling
@@ -96,6 +93,6 @@ the hardware, and a software state that claims otherwise would be misleading.
 
 ## Enforced boundaries
 
-`tests/test_mimari.py` reads the source tree and fails if Qt is imported
-outside `arayuz/`, if the skill layer imports OpenCV, or if a child process
+`tests/test_architecture.py` reads the source tree and fails if Qt is imported
+outside `ui/`, if the skill layer imports OpenCV, or if a child process
 module pulls in Qt.

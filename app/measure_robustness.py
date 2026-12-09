@@ -1,4 +1,4 @@
-"""Where the detector breaks: synthetic degradation sweep (PROJE.md §3, phase 15).
+"""Where the detector breaks: synthetic degradation sweep (PROJECT.md §3, phase 15).
 
 Production code does not change. This tool steps in between camera and detector,
 degrades the frame and raises the severity looking for the breaking point. The

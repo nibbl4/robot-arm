@@ -1,4 +1,4 @@
-"""Tests of teaching mode (PROJE.md §2 item 8, phase B).
+"""Tests of teaching mode (PROJECT.md §2 item 8, phase B).
 
 The tests do not render: vision/teaching.py is a pure module, it consumes a list of
 detections and produces a recipe. Since no simulator is opened the suite runs in
@@ -536,7 +536,7 @@ def test_taught_positions_close_to_truth(teaching_run) -> None:
 
     The threshold is a few times the measured value; its job is not to say "is teaching
     good" but to catch degradation. Measurement log (12 rounds,
-    app/teach.py --measure): mean 0.070 mm, worst 0.185 mm. Budget 3.0 mm (PROJE.md §3).
+    app/teach.py --measure): mean 0.070 mm, worst 0.185 mm. Budget 3.0 mm (PROJECT.md §3).
     """
     result = teaching_run["result"]
     truths = [

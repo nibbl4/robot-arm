@@ -370,7 +370,7 @@ class RobotDriver(ABC):
     # question is asked and answered, the arm stays where it is and the state does
     # not change. Use move_to_pose / move_joints to move.
     #
-    # They are part of the interface because of PROJE.md §8 step 2: "back
+    # They are part of the interface because of PROJECT.md §8 step 2: "back
     # calculation error over 1000 random poses" is an acceptance test and has to run
     # on the real arm too. If the measurement tool reached into the simulation by
     # hand, that test could not move to hardware.

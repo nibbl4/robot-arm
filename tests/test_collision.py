@@ -92,7 +92,7 @@ def test_structural_pairs_match_pybullet_measurement(setup_state) -> None:
     `link_1 <-> table` is in this set too, and it means this: the pedestal column
     never separates from the table in any posture, because the robot is bolted to it.
     PyBullet had measured it in step 0; that the same fact stood in the production
-    scene as a contact constraint was found in phase 10 step 1c (PROJE.md §3).
+    scene as a contact constraint was found in phase 10 step 1c (PROJECT.md §3).
     """
     measured = set(
         setup_state["twin"].find_structural_pairs(setup_state["limits"], 200, _SEED).keys()

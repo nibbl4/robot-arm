@@ -1,6 +1,6 @@
 """Teaching window: where the operator never touches a terminal.
 
-PROJE.md §2 item 8: an operator who does not program must be able to introduce a
+PROJECT.md §2 item 8: an operator who does not program must be able to introduce a
 new part to the system in 10 minutes. What was measured is written in §10: someone
 who knows how to type a command line with 12 flags can introduce it. This file
 closes that gap.

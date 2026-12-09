@@ -1,4 +1,4 @@
-"""Session state machine: the six states of PROJE.md §4.
+"""Session state machine: the six states of PROJECT.md §4.
 
 Why it is here and not in the driver. §4 describes a state machine, and
 `StateCode` in `driver/base.py` was long taken to be it. Counting in phase 11
@@ -86,7 +86,7 @@ class InvalidTransition(Exception):
 
 
 class Session:
-    """State of one operator session. Every transition is logged (PROJE.md §4).
+    """State of one operator session. Every transition is logged (PROJECT.md §4).
 
     Carrying the reason is mandatory: "went to ERROR" alone tells the operator
     nothing. The reason is shown on screen next to the state.

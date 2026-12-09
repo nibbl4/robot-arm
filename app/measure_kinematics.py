@@ -1,4 +1,4 @@
-"""FK/IK verification: turns PROJE.md §8 step 2 into numbers.
+"""FK/IK verification: turns PROJECT.md §8 step 2 into numbers.
 
 The question: given a pose known to be reachable, how closely does the solver hit
 it, how often does it give up and with which posture does it answer?
@@ -28,7 +28,7 @@ solver the answer.
 
 This number is from simulation. It measures the self consistency of the PyBullet
 solver. The kinematic error of the real arm does not come out of this; it is
-measured in phase 7 with calibrated link lengths (PROJE.md §9). The number here is
+measured in phase 7 with calibrated link lengths (PROJECT.md §9). The number here is
 a lower bound.
 
 The arm does not move: all computation is done on the kinematic twin.
@@ -302,7 +302,7 @@ def evaluate_thresholds(strategies: dict[str, Strategy], robot_cfg: dict[str, An
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="FK/IK verification (PROJE.md §8, step 2)")
+    parser = argparse.ArgumentParser(description="FK/IK verification (PROJECT.md §8, step 2)")
     parser.add_argument("--rounds", type=int, default=None, help=(
         "number of rounds (overrides the setting)"
     ))

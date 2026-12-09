@@ -11,7 +11,7 @@ or the input changes and the tool is not rerun, then reach, link lengths and joi
 limits are no longer the answer to any task envelope. The number still looks
 reasonable; nowhere does it say that it has drifted.
 
-The claim that reach is not an input but an output (PROJE.md §3, §5) becomes
+The claim that reach is not an input but an output (PROJECT.md §3, §5) becomes
 measurable with exactly this test.
 """
 
@@ -73,7 +73,7 @@ def test_link_lengths_have_not_drifted(design_cfg: dict, derived: dict) -> None:
 
 
 def test_reach_is_an_output(design_cfg: dict, derived: dict) -> None:
-    """Reach is not an input but the output of the derivation (PROJE.md §5).
+    """Reach is not an input but the output of the derivation (PROJECT.md §5).
 
     The reach computed from the written links must equal the one derived from the
     task envelope. If they drift apart, "the 0.376 m small machine decision" is no

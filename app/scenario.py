@@ -1,7 +1,7 @@
 """Scenario runner: strings together the skills in the recipe and measures the error.
 
 There is not a single coordinate number in this file. Where to go comes from the
-image, how to go from the recipe. This is the test of the PROJE.md §4 ban on fixed
+image, how to go from the recipe. This is the test of the PROJECT.md §4 ban on fixed
 coordinates in application code: the moment `go(0.3, 0.2, 0.1)` is written, the
 code gets forked for the second customer.
 
@@ -173,7 +173,7 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     try:
         # For the repeatability measurement the part stays fixed. Accuracy and
-        # repeatability are different things (PROJE.md §15): the camera corrects
+        # repeatability are different things (PROJECT.md §15): the camera corrects
         # accuracy, it cannot correct repeatability. The spread measured while the
         # part moves is the sum of the two; separating them requires turning off
         # free placement.

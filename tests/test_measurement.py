@@ -2,7 +2,7 @@
 
 Why this file exists: until 2026-09-21 this tool passed through no test, and it is
 the tool that produces the numbers of the primary table of §3. So the only support
-for the sentence "raw detection error 0.047 mm" was a record in docs/PROJE.md;
+for the sentence "raw detection error 0.047 mm" was a record in docs/PROJECT.md;
 nothing verified that the tool still ran and still produced numbers of that order.
 Had the tool silently broken, only someone running it by hand would have seen.
 

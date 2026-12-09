@@ -31,7 +31,7 @@ from driver.base import DriverError, Pose
 def test_target_height_is_surface_plus_thickness():
     """Plane = work surface + plate thickness − descent depth.
 
-    The hole mouth is the top surface of the plate (PROJE.md §3). Derived wrongly, the
+    The hole mouth is the top surface of the plate (PROJECT.md §3). Derived wrongly, the
     overshoot is measured against a wrong zero and the number is meaningless although it
     looks "measured".
     """

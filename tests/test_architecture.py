@@ -1,6 +1,6 @@
 """Tests of the layer boundaries: a rule written in a docstring, kept by a test.
 
-PROJE.md §4 sets three boundaries, and until now all three stood only in
+PROJECT.md §4 sets three boundaries, and until now all three stood only in
 docstrings:
 
     cv2 belongs to the presentation layer     app/panel.py
@@ -193,7 +193,7 @@ def test_cv2_window_only_in_allow_list() -> None:
 
 
 def test_skill_layer_does_not_know_cv2() -> None:
-    """`skills/` must see cv2 neither directly nor indirectly (PROJE.md §4).
+    """`skills/` must see cv2 neither directly nor indirectly (PROJECT.md §4).
 
     The skill layer knows no presentation; the gate contract is abstract in
     `skills/gate.py`. A cv2 leaking in here makes a skill depend on a window, and

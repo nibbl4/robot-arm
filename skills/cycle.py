@@ -14,7 +14,7 @@ Had the cycle been written separately in both, a change in one that was
 forgotten in the other would silently split screen from measurement: the
 operator would see one thing and the report would say another.
 
-A recipe has no loops or conditions (PROJE.md §4). "tour_targets" is a skill and
+A recipe has no loops or conditions (PROJECT.md §4). "tour_targets" is a skill and
 the loop is inside it. The loop here is over the steps of the recipe, not over
 repetitions; the caller decides the number of rounds.
 """

@@ -1,6 +1,6 @@
 """Ordered target list from the fitted model: the decision "where will the arm go".
 
-The layer split becomes clear here (PROJE.md §4):
+The layer split becomes clear here (PROJECT.md §4):
 
     vision/matcher → "this blob is pin_0_0, the part is over there"
     skills/targets → "do not go to pin_0_0; the order is screw_1_0, screw_1_1, ..."
@@ -30,7 +30,7 @@ from vision.matcher import Fit
 _logger = logging.getLogger(__name__)
 
 # Why a hole was skipped. Shown on the operator screen with the reason
-# (PROJE.md §2, step 7: "skipped and why").
+# (PROJECT.md §2, step 7: "skipped and why").
 REASON_KIND_NOT_TARGET = "kind_not_target"
 REASON_FILLED = "filled"
 REASON_FAULTY = "faulty"

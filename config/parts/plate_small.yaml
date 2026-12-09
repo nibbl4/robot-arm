@@ -26,7 +26,7 @@ part:
     size_m: [0.12, 0.08, 0.006]
 
   holes:
-    # Not scaled: screw size is physical (so is the error budget of PROJE.md §3).
+    # Not scaled: screw size is physical (so is the error budget of PROJECT.md §3).
     diameter_m: 0.012
     depth_m: 0.004
     filled_protrusion_m: 0.002

@@ -1,4 +1,4 @@
-"""FK/IK verification: the regression test of PROJE.md §8 step 2.
+"""FK/IK verification: the regression test of PROJECT.md §8 step 2.
 
 The tool (app/measure_kinematics.py) runs the full sweep over 1000 rounds; this
 file repeats the same measurement with a small sample and a fixed seed. There are

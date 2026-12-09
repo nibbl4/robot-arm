@@ -1,4 +1,4 @@
-# Image processing settings (PROJE.md §4).
+# Image processing settings (PROJECT.md §4).
 #
 # The values here are perception settings. The physical dimensions of the part
 # (hole diameter, depth, plate size) are in config/parts/*.yaml and are not
@@ -190,7 +190,7 @@ measurement:
   # pose.
   round_count: 100
 
-  # Acceptance target (PROJE.md §3). It comes from the error budget: a 12 mm hole
+  # Acceptance target (PROJECT.md §3). It comes from the error budget: a 12 mm hole
   # and a ~6 mm pin leave 3.0 mm of radial clearance in total, shared between
   # detection error and arm accuracy.
   target_mean_error_mm: 1.0
@@ -280,7 +280,7 @@ robustness:
     lens_distortion_calibrated: [0.0, 0.05, 0.1, 0.2, 0.3]
 
 teaching:
-  # Teaching mode (app/teach.py, PROJE.md §2 item 8): the operator declares what was
+  # Teaching mode (app/teach.py, PROJECT.md §2 item 8): the operator declares what was
   # measured with a caliper, the system measures the hole positions.
 
   # Frames taken at each scan pose. Reading a hole position from one frame is noisy
@@ -336,7 +336,7 @@ teaching:
   # is also polled in the frame loop (skills/teaching.collect_rounds). What sets the
   # upper bound is not motion but the camera: the gate cannot be polled in the
   # middle of a `getCameraImage` call, and a 640x480 frame takes 565 ms
-  # (PROJE.md §8).
+  # (PROJECT.md §8).
   #
   # Measured (2026-09-24, end to end, real process). The delay depends on where in
   # the frame the press lands:

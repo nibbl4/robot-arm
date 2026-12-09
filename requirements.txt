@@ -1,4 +1,4 @@
-# Dependencies of phase 1. Versions are pinned (PROJE.md §6).
+# Dependencies of phase 1. Versions are pinned (PROJECT.md §6).
 # On macOS there is no ready pybullet wheel, so it is built from source; the
 # embedded old zlib clashes with the modern SDK, so the build is done with these
 # environment variables:
@@ -14,7 +14,7 @@ pytest==8.4.2
 # 99.5% (92 characters).
 ruff==0.14.0
 
-# Operator interface (phase 17, PROJE.md §14 2026-09-09). Qt is used only under
+# Operator interface (phase 17, PROJECT.md §14 2026-09-09). Qt is used only under
 # ui/; the skill and vision layers do not know it.
 #
 # "PySide6-Essentials", not "PySide6", and the difference was measured:

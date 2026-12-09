@@ -1,7 +1,7 @@
 """Tests of reading part recipes.
 
 The recipe file carries the goal of "the foreman introduces a new part in 10
-minutes" (PROJE.md §2, step 8). An error in a hand written file staying silent
+minutes" (PROJECT.md §2, step 8). An error in a hand written file staying silent
 means an arm going to the wrong place for hours; so the validation itself is tested.
 """
 

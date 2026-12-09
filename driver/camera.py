@@ -106,7 +106,7 @@ class Camera(ABC):
     def get_pose_in_world(self) -> Pose:
         """Extrinsic parameters of the camera: its pose in the world frame.
 
-        The detector has to return world coordinates, not pixels (PROJE.md §4), so
+        The detector has to return world coordinates, not pixels (PROJECT.md §4), so
         this is an inseparable part of the interface. The intrinsics give the
         direction of a ray in the camera frame; this pose takes it into the world.
 

@@ -13,7 +13,7 @@ use.
 Layer direction: this does not know the skill layer. Things to draw arrive as
 plain `Mark` objects, and panel rows as (label, value) pairs. The application
 layer does the translation. A dependency the other way (vision → skills) would
-break the layer scheme (PROJE.md §4).
+break the layer scheme (PROJECT.md §4).
 """
 
 from __future__ import annotations
@@ -56,7 +56,7 @@ class Mark:
     """A single mark to draw on the frame.
 
     position_in_world: 3D point in the world frame. Converted to pixels here; the
-        caller does no pixel arithmetic (PROJE.md §4: the upper layer never sees the
+        caller does no pixel arithmetic (PROJECT.md §4: the upper layer never sees the
         image and works with coordinates).
     label: identity of the hole; for skipped ones it includes the reason.
     category: decides which colour it is drawn in.
@@ -436,6 +436,6 @@ def _draw_cross(
 
 
 def _color(drawing_cfg: dict[str, Any], name: str) -> tuple[int, int, int]:
-    """BGR triple from settings. Colours are not buried in code (PROJE.md §4)."""
+    """BGR triple from settings. Colours are not buried in code (PROJECT.md §4)."""
     value = settings.get(drawing_cfg, f"colors.{name}")
     return (int(value[0]), int(value[1]), int(value[2]))

@@ -79,7 +79,7 @@ Running:
 
 --- Where the motor sits (phase 12 step 0a) ---
 
-`--motor-placement` moves motors back and measures what J2 gains. PROJE.md §5 says
+`--motor-placement` moves motors back and measures what J2 gains. PROJECT.md §5 says
 motors as close to the base as possible, driven through belt reduction; until
 2026-09-07 the model put every motor at the centre of its own joint, so it measured
 the mounting the specification forbids. The placement goes through the URDF's own
@@ -328,7 +328,7 @@ def task_configurations(
     to.
 
     Targets that cannot be solved are skipped and counted: the corners of the
-    envelope may be outside the arm's reach, which is not an error (PROJE.md §3,
+    envelope may be outside the arm's reach, which is not an error (PROJECT.md §3,
     unsolvable region).
     """
     configurations: list[tuple[str, tuple[float, ...]]] = []

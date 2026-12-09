@@ -1,4 +1,4 @@
-"""Drawing of the operator screen: PROJE.md §2 item 7.
+"""Drawing of the operator screen: PROJECT.md §2 item 7.
 
     The screen shows: number of holes found, processed, skipped and why, mean
     error, cycle time.
@@ -24,7 +24,7 @@ standard library module `operator` and the interpreter would crash while loading
 `argparse` (the `re` → `enum` → `operator` chain). The file is no longer a script
 but kept its name: `app/panel.py` imports it and the panel is a script. The section
 name in the settings file stayed `operator`, since there is no such clash there and
-it is the language of PROJE.md §2.
+it is the language of PROJECT.md §2.
 """
 
 

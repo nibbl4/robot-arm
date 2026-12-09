@@ -1,7 +1,7 @@
 """PyBullet implementation of the Camera interface: a virtual camera.
 
 It exists so that vision work can proceed before the hardware arrives
-(PROJE.md §8, step 5).
+(PROJECT.md §8, step 5).
 
 The camera frame follows OpenCV: +Z along the view, +X right, +Y down. That way
 the detector works with the same assumption on a real camera later.

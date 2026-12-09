@@ -5,7 +5,7 @@ Sibling of `ui/measurement_process.py`: that one carries the teaching
 measurement, this one the cycle. All the reasons there apply here too and are not
 repeated; only what is specific to this file is written here.
 
-Why a separate process, measured (PROJE.md §8, phase 17):
+Why a separate process, measured (PROJECT.md §8, phase 17):
 
 PyBullet's software renderer does not release the GIL during `getCameraImage`. If
 the cycle runs in the same program as the Qt window, the window freezes: in a
@@ -54,7 +54,7 @@ in the child to be identical to an in process `run_one_round`. If the two setups
 diverge, the numbers diverge and the test goes red.
 
 The child produces the rows, which is why this file imports from `app/`. The
-direction is downward and legitimate: in the layer scheme of PROJE.md §4 the
+direction is downward and legitimate: in the layer scheme of PROJECT.md §4 the
 operator interface sits above application logic. app/screen.py is a pure module
 that opens no window and commands no arm (its own docstring, phase 11). The
 alternative was the Qt side importing app/screen.py, which would be wrong:

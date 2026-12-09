@@ -1,4 +1,4 @@
-"""Structured logging. print is not used (PROJE.md §12).
+"""Structured logging. print is not used (PROJECT.md §12).
 
 Each line holds a timestamp, level, process id, source, event type and
 key=value fields. The format can be parsed by a machine later: data such as

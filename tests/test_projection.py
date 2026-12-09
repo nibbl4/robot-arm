@@ -6,7 +6,7 @@ hole correctly but sends the arm to the wrong place; the fault is searched for i
 the vision code and weeks are lost.
 
 The criterion is millimetres: errors are produced as numbers, nobody says "it
-seems to fit" (PROJE.md §3).
+seems to fit" (PROJECT.md §3).
 """
 
 from __future__ import annotations
@@ -342,7 +342,7 @@ def _dark_blob_center(
 #
 # The simulation's camera is ideal with zero coefficients. On a real lens they will
 # not be zero, and without correction the error eats the budget on its own
-# (PROJE.md §3). The tests here check that the model is ready for a real camera,
+# (PROJECT.md §3). The tests here check that the model is ready for a real camera,
 # while the zero coefficient test guarantees that the simulation numbers did not
 # change.
 

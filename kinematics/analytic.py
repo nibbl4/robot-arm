@@ -4,7 +4,7 @@ Why there is no numerical solver. PyBullet's `calculateInverseKinematics` is a
 damped least squares solver that works on a 6 dimensional target. On a 5 joint
 arm, when the target carries a general orientation the residual does not go to
 zero; the solver says "close enough" and the driver's acceptance check rejects
-it. The 47.5% unsolved rate measured in PROJE.md §3 (on targets known to have a
+it. The 47.5% unsolved rate measured in PROJECT.md §3 (on targets known to have a
 solution) shows that this class of failure appears even with 7 axes.
 
 A closed form removes it structurally: either a solution exists and is found,
@@ -42,7 +42,7 @@ The tool axis is always inside the arm plane (the vertical plane set by J1).
 For targets pointing straight down this never binds: a vertical vector lies in
 every vertical plane. An orientation that leaves the arm plane has no solution,
 and that is not a fault but what this arm is; the 6th axis is added for exactly
-that (PROJE.md §8 step 2 notes).
+that (PROJECT.md §8 step 2 notes).
 """
 
 from __future__ import annotations
@@ -85,7 +85,7 @@ class ArmGeometry:
     """Link lengths of the arm, in metres.
 
     The only source is config/arm_design.yaml; the URDF is generated from it too,
-    so no number lives in two places (PROJE.md §4).
+    so no number lives in two places (PROJECT.md §4).
     """
 
     pedestal_m: float

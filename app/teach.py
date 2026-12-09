@@ -1,11 +1,11 @@
 """Teaching mode: the operator introduces a new part type.
 
-PROJE.md §2 item 8: the operator can introduce a new plate type within 10 minutes.
+PROJECT.md §2 item 8: the operator can introduce a new plate type within 10 minutes.
 This tool is the command line side of that item.
 
 The logic is not here but in `skills/teaching.py`. This file only reads the flags,
 calls the core and logs the result. The split is for phase 17: teaching will be
-done from a screen too (PROJE.md §10), and if the logic stayed buried in argparse
+done from a screen too (PROJECT.md §10), and if the logic stayed buried in argparse
 the second presentation would have to copy it. The same split `skills/summary.py`
 makes for the operator screen.
 

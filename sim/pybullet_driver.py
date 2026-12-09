@@ -376,7 +376,7 @@ class PyBulletDriver(RobotDriver):
         something else entirely until then:
 
         The pedestal column (a cylinder) sits exactly on the work surface, but PyBullet
-        puts a 1 mm margin on URDF cylinders (PROJE.md §3, measured). The result is
+        puts a 1 mm margin on URDF cylinders (PROJECT.md §3, measured). The result is
         that the robot stays 1 mm sunk into the table it is bolted to, permanently. The
         contact force reads zero and `getContactPoints` makes it look harmless, but the
         standing contact constraint is solved by the same solver as the motor
@@ -718,7 +718,7 @@ class PyBulletDriver(RobotDriver):
 
         Not used for our own arm (it has a closed form). It remains so that a
         comparison run can be made with a ready URDF (such as the old KUKA iiwa); the
-        47.5% unsolved measurement in PROJE.md §3 was taken this way.
+        47.5% unsolved measurement in PROJECT.md §3 was taken this way.
 
         Limits are not given to the solver as constraints. Measured: PyBullet's limit
         constrained (null space) IK stalls at about 1.8 mm, while the unconstrained

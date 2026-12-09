@@ -212,7 +212,7 @@ def test_camera_bracket_has_no_visual_body() -> None:
     camera.on_tip.offset_in_flange_frame in cell.yaml). With a visual body the camera
     would sit inside its own mesh, and the Linux build of TinyRenderer locks up in
     getCameraImage in that arrangement: that was the failure that froze CI for 20
-    minutes (PROJE.md §3). Growing the near plane from 0.05 to 0.15 m was tried and did
+    minutes (PROJECT.md §3). Growing the near plane from 0.05 to 0.15 m was tried and did
     not solve it; so "move the camera away a bit" is not a solution.
 
     The collision body is invisible to the renderer, so the measurement is unaffected.
@@ -254,7 +254,7 @@ def test_motor_placement_moves_mass_conserving_it(design_cfg: dict) -> None:
     The job of this test is to protect a boundary, not a computation: placement must not
     change what the arm carries, only where it carries it. If the total mass drifted,
     the torque of J2 would look "improved", but the cause would be an accounting error
-    and not mechanics, exactly the class of error PROJE.md §5 was written to correct.
+    and not mechanics, exactly the class of error PROJECT.md §5 was written to correct.
     """
     identity = _link_masses(generate_urdf.generate(design_cfg))
     relocated = _link_masses(

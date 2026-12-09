@@ -5,7 +5,7 @@ This module does not run on the production path. Nothing calls it except
 exists. It lives here so that it can be tested: the functions are pure, an array
 goes in and an array comes out, and no simulator is needed.
 
-Why it is needed (PROJE.md §3, phase 15): all current thresholds are tuned to
+Why it is needed (PROJECT.md §3, phase 15): all current thresholds are tuned to
 PyBullet's scene, which has no noise, no shadows and a single part. Knowing in
 advance what surprises a real camera brings is cheaper than asking "is the
 calibration wrong, is the lens bad or is code missing" all at once on that day.

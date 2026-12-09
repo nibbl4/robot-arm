@@ -3,7 +3,7 @@
 First implementation of the Detector interface. It finds the plate and holes in
 the image, takes each into world coordinates and returns them as Detections.
 
-Two rules shaped this file (PROJE.md §4):
+Two rules shaped this file (PROJECT.md §4):
 
   - Nothing returned contains pixels. Pixels stay inside this module.
   - There is no information here about what the robot will do. Which hole to go
