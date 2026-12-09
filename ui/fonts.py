@@ -81,17 +81,24 @@ def load(hmi_cfg: Mapping[str, Any]) -> None:
 def missing_faces(font_cfg: Mapping[str, Any]) -> list[tuple[str, int]]:
     """The (family, weight) pairs requested in settings that do not resolve to a real face.
 
-    The criterion is `QFontInfo`: the face Qt will actually use to draw that text.
-    If the family or weight differs from the request, it fell back to another font.
+    Two checks. The family must be the one Qt will actually draw with (`QFontInfo`), which
+    catches a misspelled family name that Qt silently replaces with a system font. The
+    weight must be one the family really contains, read from the font database.
+
+    The weight is not read from `QFontInfo`: on macOS it reports the face Qt falls back to
+    (asked for 600, got 500), but on Linux it reports the requested weight because the
+    text is emboldened artificially, so a missing weight would pass unnoticed.
     """
     missing: list[tuple[str, int]] = []
     for role, weights in settings.get(font_cfg, "weights").items():
         family_name = str(settings.get(font_cfg, role))
+        has_family = QFontInfo(QFont(family_name)).family() == family_name
+        real_weights = {
+            int(QFontDatabase.weight(family_name, style))
+            for style in QFontDatabase.styles(family_name)
+        }
         for weight_value in weights:
-            text_ink = QFont(family_name)
-            text_ink.setWeight(QFont.Weight(int(weight_value)))
-            info = QFontInfo(text_ink)
-            if info.family() != family_name or int(info.weight()) != int(weight_value):
+            if not has_family or int(weight_value) not in real_weights:
                 missing.append((family_name, int(weight_value)))
     return missing
 
