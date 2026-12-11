@@ -1,7 +1,7 @@
-"""Kamera arayüzü — sanal, USB ve endüstriyel kameralar aynı sözleşmeyi uygular.
+"""Camera interface: virtual, USB and industrial cameras follow the same contract.
 
-Görüntü işleme katmanı hangi kameranın bağlı olduğunu bilmez; simülasyonda
-yazılan dedektör gerçek kamerada değişiklik olmadan çalışır.
+The image processing layer does not know which camera is connected, so a
+detector written against the simulation runs unchanged on a real camera.
 """
 
 from __future__ import annotations
@@ -11,27 +11,27 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from driver.base import Poz
+from driver.base import Pose
 
 
 @dataclass(frozen=True)
-class IcParametreler:
-    """Kameranın iç parametreleri (pinhole modeli).
+class Intrinsics:
+    """Intrinsic parameters of the camera (pinhole model).
 
-    Odak uzaklıkları ve ana nokta piksel cinsindendir. Distorsiyon katsayıları
-    OpenCV sırasıyla (k1, k2, p1, p2, k3) verilir; ideal kamerada hepsi sıfırdır.
+    Focal lengths and the principal point are in pixels. Distortion coefficients
+    are in OpenCV order (k1, k2, p1, p2, k3); all zero for an ideal camera.
     """
 
     fx: float
     fy: float
     cx: float
     cy: float
-    genislik: int
-    yukseklik: int
-    distorsiyon: tuple[float, ...]
+    width: int
+    height: int
+    distortion: tuple[float, ...]
 
-    def matris(self) -> np.ndarray:
-        """OpenCV'nin beklediği 3x3 kamera matrisi K."""
+    def matrix(self) -> np.ndarray:
+        """The 3x3 camera matrix K that OpenCV expects."""
         return np.array(
             [
                 [self.fx, 0.0, self.cx],
@@ -41,85 +41,86 @@ class IcParametreler:
             dtype=np.float64,
         )
 
-    def distorsiyon_dizisi(self) -> np.ndarray:
-        """OpenCV'nin beklediği distorsiyon katsayı dizisi."""
-        return np.array(self.distorsiyon, dtype=np.float64)
+    def distortion_array(self) -> np.ndarray:
+        """The distortion coefficient array that OpenCV expects."""
+        return np.array(self.distortion, dtype=np.float64)
 
 
 @dataclass(frozen=True)
-class Kare:
-    """Bir kare görüntü.
+class Frame:
+    """One image frame.
 
-    renk: (yukseklik, genislik, 3) uint8, **BGR** kanal sırası — OpenCV düzeni.
-          cv2.imshow ve cv2.imwrite doğrudan kullanılabilir.
-    derinlik_m: (yukseklik, genislik) float32, **metre** cinsinden. Derinlik
-          veremeyen kamerada None'dur; üst katman None gelebileceğini varsayar.
-    zaman_damgasi_s: karenin alındığı an, kameranın kendi zaman tabanında saniye.
+    color: (height, width, 3) uint8, BGR channel order as in OpenCV, so
+          cv2.imshow and cv2.imwrite can be used directly.
+    depth_m: (height, width) float32, in metres. None for a camera without depth;
+          the upper layer must expect None.
+    timestamp_s: when the frame was taken, in seconds of the camera's time base.
     """
 
-    renk: np.ndarray
-    derinlik_m: np.ndarray | None
-    zaman_damgasi_s: float
+    color: np.ndarray
+    depth_m: np.ndarray | None
+    timestamp_s: float
 
 
 class Camera(ABC):
-    """Kamera sürücüsü arayüzü.
+    """Camera driver interface.
 
-    Tipik kullanım::
+    Typical use::
 
-        with kamera:
-            kare = kamera.kare_al()
-            K = kamera.ic_parametreler().matris()
+        with camera:
+            frame = camera.capture_frame()
+            K = camera.intrinsics_of().matrix()
     """
 
     @abstractmethod
-    def baglan(self) -> None:
-        """Kamerayı açar. Zaten açıksa hata değildir."""
+    def connect(self) -> None:
+        """Opens the camera. Not an error if it is already open."""
 
     @abstractmethod
-    def kes(self) -> None:
-        """Kamerayı kapatır ve kaynakları bırakır."""
+    def disconnect(self) -> None:
+        """Closes the camera and releases resources."""
 
     def __enter__(self) -> "Camera":
-        self.baglan()
+        self.connect()
         return self
 
     def __exit__(self, *_) -> None:
-        self.kes()
+        self.disconnect()
 
     @abstractmethod
-    def kare_al(self) -> Kare:
-        """Tek bir kare döndürür.
+    def capture_frame(self) -> Frame:
+        """Returns a single frame.
 
-        Kamera bağlı değilse SurucuHatasi türevi bir hata yükseltir.
+        Raises a DriverError subclass if the camera is not connected.
         """
 
     @abstractmethod
-    def ic_parametreler(self) -> IcParametreler:
-        """Kameranın iç parametrelerini döndürür.
+    def intrinsics_of(self) -> Intrinsics:
+        """Returns the intrinsic parameters of the camera.
 
-        Değerler kalibrasyondan (gerçek kamera) ya da ayar dosyasındaki görüş
-        açısı ve çözünürlükten (sanal kamera) gelir; kodda sabit değildir.
+        The values come from calibration (real camera) or from the field of view and
+        resolution in the settings file (virtual camera), not from constants in code.
         """
 
     @abstractmethod
-    def poz_al_dunyada(self) -> Poz:
-        """Kameranın dış parametreleri: dünya çerçevesindeki pozu.
+    def get_pose_in_world(self) -> Pose:
+        """Extrinsic parameters of the camera: its pose in the world frame.
 
-        Dedektör piksel değil dünya koordinatı döndürmek zorunda olduğu için
-        (PROJE.md §4) bu bilgi arayüzün ayrılmaz parçasıdır. İç parametreler
-        ışının kamera çerçevesindeki yönünü verir, bu poz onu dünyaya taşır.
+        The detector has to return world coordinates, not pixels (PROJECT.md §4), so
+        this is an inseparable part of the interface. The intrinsics give the
+        direction of a ray in the camera frame; this pose takes it into the world.
 
-        Kamera çerçevesi OpenCV düzenindedir: +X sağa, +Y aşağı, +Z bakış yönü.
+        The camera frame follows OpenCV: +X right, +Y down, +Z along the view.
 
-        Değerin kaynağı uygulamaya göre değişir, sözleşme değişmez:
-          - sanal kamera: simülasyondan tam olarak bilinir
-          - gerçek sabit kamera: el-göz kalibrasyon dosyasından okunur
-          - gerçek uçtaki kamera: kalibrasyonla bulunan montaj ofseti, anlık
-            robot durumuyla birleştirilerek hesaplanır
+        Where the value comes from depends on the implementation, the contract does
+        not:
+          - virtual camera: known exactly from the simulation
+          - real fixed camera: read from the calibration file
+          - real camera on the tip: the mounting offset found by calibration,
+            combined with the current robot state
 
-        Uçtaki kamerada dönen değer koldan bağımsız değildir: çağrıldığı andaki
-        robot durumunu yansıtır. Bir kareyi dünyaya taşırken o kareyle **aynı
-        anda** alınmış poz kullanılmalıdır; kol hareket hâlindeyken sonradan
-        sorulan poz görüntüyle uyuşmaz.
+        For a camera on the tip the value depends on the arm: it reflects the robot
+        state at the moment of the call. When a frame is taken into the world, the pose
+        read at the same moment as the frame must be used; a pose asked for later,
+        while the arm is moving, does not match the image.
         """

@@ -1,15 +1,15 @@
-"""Dedektör arayüzü — görüntüden nesne listesi üretir.
+"""Detector interface: produces a list of objects from an image.
 
-İki kural bu arayüzü şekillendirir (PROJE.md §4):
+Two rules shape this interface (PROJECT.md §4):
 
-  1. **Dedektör piksel değil dünya koordinatı döndürür.** Tespit'te piksel
-     alanı yoktur. Üst katman görüntüyü hiç görmez, koordinatla iş yapar.
-  2. **Görüntü kodu robotu tanımaz.** Tespit'te "sonra kol şuraya gitsin"
-     bilgisi yoktur; sıralama ve hareket kararı yetenek katmanına aittir.
+  1. The detector returns world coordinates, not pixels. Detection has no pixel
+     field. The upper layer never sees the image and works with coordinates.
+  2. Vision code does not know the robot. Detection has no "then the arm should
+     go there"; ordering and motion decisions belong to the skill layer.
 
-bul() kamera nesnesi değil, kare + parametreler alır. Böylece dedektör
-kaydedilmiş görüntülerle, simülatör hiç açılmadan test edilebilir ve aynı
-dedektör sanal kamerada da gerçek kamerada da çalışır.
+find() takes a frame and parameters, not a camera object. So the detector can be
+tested with saved images without opening the simulator, and the same detector
+works with the virtual and the real camera.
 """
 
 from __future__ import annotations
@@ -18,74 +18,75 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any, Mapping, Sequence
 
-from driver.base import Poz
-from driver.camera import IcParametreler, Kare
+from driver.base import Pose
+from driver.camera import Frame, Intrinsics
 
-# Tespit tipleri. Yeni parça ailesi yeni tip getirebilir; mevcut olanlar
-# değişmez.
-TIP_PARCA = "parca"
-TIP_DELIK = "delik"
+# Detection kinds. A new part family may bring new kinds; existing ones do not
+# change.
+KIND_PART = "part"
+KIND_HOLE = "hole"
 
-# Delik durumları (PROJE.md §2, adım 3).
-DURUM_BOS = "bos"
-DURUM_DOLU = "dolu"
-DURUM_HATALI = "hatali"
+# Hole states (PROJECT.md §2, step 3).
+STATE_EMPTY = "empty"
+STATE_FILLED = "filled"
+STATE_FAULTY = "faulty"
 
 
-class DedektorHatasi(Exception):
-    """Görüntü işlenemedi ya da tespit için gereken bilgi eksik."""
+class DetectorError(Exception):
+    """The image could not be processed or information needed for detection is missing."""
 
 
 @dataclass(frozen=True)
-class Tespit:
-    """Görüntüde bulunan tek bir nesne.
+class Detection:
+    """A single object found in the image.
 
-    poz_dunyada: nesnenin dünya çerçevesindeki pozu. Delikler için delik
-        ağzının merkezi, plaka için plakanın merkezi ve açısıdır.
-    guven: 0..1. Eşiğin altındaki tespitler üst katmanda elenir; eşik ayar
-        dosyasındadır, burada değil.
-    nitelikler: tipe özgü ek bilgi — delikte 'durum' (bos|dolu|hatali) ve
-        'cap_m', plakada 'delik_sayisi' gibi. Sözlük olması bilinçlidir:
-        yeni parça tipi yeni alan getirdiğinde arayüz değişmez.
+    pose_in_world: pose of the object in the world frame. For holes the centre of
+        the hole mouth, for the plate its centre and angle.
+    confidence: 0..1. Detections below the threshold are dropped by the upper
+        layer; the threshold is in the settings file, not here.
+    attributes: extra information specific to the kind, such as 'state'
+        (empty|filled|faulty) and 'diameter_m' for a hole, or the hole count for the
+        plate. Being a dictionary is deliberate: when a new part kind brings a new
+        field, the interface does not change.
     """
 
-    tip: str
-    poz_dunyada: Poz
-    guven: float
-    nitelikler: Mapping[str, Any] = field(default_factory=dict)
+    kind: str
+    pose_in_world: Pose
+    confidence: float
+    attributes: Mapping[str, Any] = field(default_factory=dict)
 
-    def durum(self) -> str:
-        """Delik tespitinin durumu. Belirtilmemişse 'hatali' sayılır.
+    def state(self) -> str:
+        """State of a hole detection. Counts as 'faulty' if not given.
 
-        Sınıflandıramadığı deliği 'boş' sayan bir dedektör, kolu dolu deliğe
-        gönderir. Bilinmeyen durum güvenli tarafa yuvarlanır.
+        A detector that takes a hole it cannot classify for 'empty' sends the arm to a
+        filled hole. An unknown state is rounded to the safe side.
         """
-        return str(self.nitelikler.get("durum", DURUM_HATALI))
+        return str(self.attributes.get("status", STATE_FAULTY))
 
 
 class Detector(ABC):
-    """Görüntüden nesne listesi üreten bileşen.
+    """Component that produces a list of objects from an image.
 
-    Uygulamaları: klasik OpenCV, şablon eşleme, öğrenme tabanlı. Üst katman
-    hangisinin bağlı olduğunu bilmez; ayar dosyası seçer.
+    Implementations: classical OpenCV, template matching, learning based. The upper
+    layer does not know which is connected; the settings file chooses.
     """
 
     @abstractmethod
-    def bul(
+    def find(
         self,
-        kare: Kare,
-        ic_parametreler: IcParametreler,
-        kamera_pozu_dunyada: Poz,
-    ) -> Sequence[Tespit]:
-        """Karedeki nesneleri bulur ve dünya koordinatlarıyla döndürür.
+        frame: Frame,
+        intrinsics_of: Intrinsics,
+        camera_pose_in_world: Pose,
+    ) -> Sequence[Detection]:
+        """Finds the objects in the frame and returns them in world coordinates.
 
-        kamera_pozu_dunyada, **bu kareyle aynı anda** alınmış poz olmalıdır;
-        uçtaki kamerada kol hareket hâlindeyken sonradan sorulan poz görüntüyle
-        uyuşmaz ve tespitler kayar.
+        camera_pose_in_world must be the pose taken at the same moment as this frame;
+        with a camera on the tip, a pose asked later while the arm is moving does not
+        match the image and the detections shift.
 
-        Nesne bulunamazsa boş liste döner — bu hata değildir, olağan bir
-        sonuçtur (masa boş olabilir). Görüntü işlenemiyorsa DedektorHatasi
-        yükseltilir.
+        If no object is found an empty list is returned, which is not an error but an
+        ordinary result (the table may be empty). If the image cannot be processed,
+        DetectorError is raised.
 
-        Dönen liste sıralı değildir; sıralama yetenek katmanının işidir.
+        The returned list is not ordered; ordering is the job of the skill layer.
         """

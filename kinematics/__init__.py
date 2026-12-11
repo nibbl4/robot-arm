@@ -1,1 +1,1 @@
-"""kinematics paketi."""
+"""The kinematics package."""

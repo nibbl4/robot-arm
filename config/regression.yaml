@@ -1,0 +1,99 @@
+# Regression limits: the thresholds the tests compare against.
+#
+# These are not quality targets. The targets of §3 live elsewhere
+# (`vision.yaml` → `measurement.target_*`). The only job of the numbers here is
+# to catch degradation: until now a change that lowered accuracy could pass
+# without showing up anywhere.
+#
+# Why a separate file: until 2026-09-21 these thresholds were constants in test
+# code (for example `_MEAN_THRESHOLD_MM = 0.30` in `tests/test_detector.py`).
+# docs/CODING_RULES.md says no numeric constants in code, and the rule had not
+# been applied on the test side. The pattern already existed: the cycle time
+# limit lives in `scenarios/hole_tour.yaml`.
+#
+# Measured gap (2026-09-21, before this file was written):
+#   raw detection mean    measured 0.047 mm  ·  threshold 0.30 mm  ·  margin 6.4x
+#   raw detection worst   measured 0.210 mm  ·  threshold 1.00 mm  ·  margin 4.8x
+#   fit residual          measured 0.020 mm  ·  there was no absolute threshold
+# So detector accuracy could degrade 5 to 6 times and CI would stay green.
+#
+# When a test hits one of these limits the question is not "shall we raise the
+# limit" but what broke and why. A limit changes only together with the
+# measurement log, with a new line added to §3.
+
+detector:
+  # Determinism was measured (2026-09-21), not assumed; it was the precondition
+  # for setting tight limits:
+  #   same placement, 5 repeats        difference 3.97e-11 m (4e-8 mm, float noise)
+  #   separate process, same sequence  all 17 significant digits identical
+  #   two separate runs, 3 placements  identical to six decimal places
+  # The placement generator is seeded from the settings (`sim/scene.py`,
+  # `random.Random`), so the sequence is repeatable too.
+  #
+  # The one thing not measured: the difference between macOS (TinyRenderer) and
+  # Linux CI. It cannot be measured locally. The limits therefore carry a margin
+  # of about 1.6x; CI will report the difference on its first run, and if there is
+  # one it gets written into §3, not hidden.
+
+  fixed_placement:
+    # `tests/test_detector.py` derives three deterministic placements from the
+    # wander envelope of the part recipe (centre / near corner / far corner).
+    # Measured (2026-09-21, small machine):
+    #
+    #   centre        mean 0.0332  worst 0.0423  residual 0.0330
+    #   near corner   mean 0.0583  worst 0.1356  residual 0.0674
+    #   far corner    mean 0.0647  worst 0.1772  residual 0.0779
+    #
+    # The error growing from centre to corner is no coincidence: all area thresholds
+    # rest on the single scalar of `projection.metres_per_pixel`, which assumes the
+    # plane is perpendicular to the camera (that function's own docstring says it
+    # drifts towards the edges under an oblique view). This is where the price of
+    # that assumption first showed up as a number.
+    max_mean_error_mm: 0.10   # worst measured 0.0647 · margin 1.55x
+    max_worst_error_mm: 0.28    # worst measured 0.1772 · margin 1.58x
+
+    # Absolute limit of the fit residual. Until now there was only a relative test
+    # ("fitted < raw"), and that does not catch a loss of identity: with the yaw
+    # prior removed, raw detection stayed identical bit for bit while the fitted
+    # error went from 0.0196 mm to 37.58 mm. The relative test would not have seen it.
+    max_residual_rms_mm: 0.13        # worst measured 0.0779 · margin 1.67x
+
+  # Error under a brightness gradient. This was the silent row of the robustness
+  # table in §3: at gradient 0.4 the hole count stayed correct but the positions
+  # shifted by 2.48 mm, 83% of the budget, and an operator looking at the count
+  # thought nothing was broken.
+  #
+  # On 2026-09-22 surface brightness became a spatial field: 2.480 -> 0.121 mm and
+  # the breaking point moved from 0.4 to 0.7. The limit was chosen between the two:
+  # the old code cannot pass this test, the new one passes with a 4x margin.
+  #
+  # It cannot be tested on a synthetic frame, and that was tried: on a hand drawn
+  # plate the transition is a single pixel, so the old code gives the same error.
+  # That is why the test renders (`tests/test_detector.py`).
+  gradient:
+    severity: 0.4
+    max_worst_error_mm: 0.50
+
+  random_placement:
+    # Consecutive random placements (seeded sequence). Looser than the fixed
+    # placements because it tries the whole envelope and the tail comes from there:
+    # the worst in the 100 round / 600 hole run of §3 was 0.210 mm.
+    max_worst_error_mm: 0.35    # worst measured 0.210 · margin 1.67x
+
+scenario:
+  # Error when the tip is down, the primary criterion of §3. On 2026-09-05, 60
+  # touches measured 0.366 mean / 0.506 worst. The limit in the test code was 1.0;
+  # the number did not change, only its place.
+  #
+  # This limit was not tightened like the detector ones, for a measured reason:
+  # tip error is now dominated by the arm (vision component 0.021 mm, arm
+  # component 0.359 mm, §3). The arm component is servo tracking error, and no fix
+  # to the detector moves it.
+  max_tip_error_mm: 1.00
+
+teaching:
+  # Error of the taught hole positions against ground truth (end to end teaching
+  # run). Measured 0.070 mean / 0.185 worst. The numbers were moved from test code
+  # and not changed.
+  max_mean_error_mm: 0.30
+  max_worst_error_mm: 0.60

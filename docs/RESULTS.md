@@ -26,7 +26,7 @@ Failed touch-downs: 0. Wrong hole: 0. Cycle time: 6.69 s per hole.
 The worst case is set by the arm and is far above the mean. The cause of that
 tail is still an open question.
 
-Run it with `.venv/bin/python app/senaryo.py --tur 100`.
+Run it with `.venv/bin/python app/scenario.py --rounds 100`.
 
 ## Detection
 
@@ -40,7 +40,7 @@ Run it with `.venv/bin/python app/senaryo.py --tur 100`.
 | Hole identity | 100 % |
 | Wrong targets out of 300 | 0 |
 
-Run it with `.venv/bin/python app/olcum.py`.
+Run it with `.venv/bin/python app/measure_detection.py`.
 
 ## Quality inspection
 
@@ -56,7 +56,7 @@ filled screw hole. Re-run on 2026-12-08, 10 parts per case.
 With blur, JPEG compression and lens distortion added (13 conditions, recorded
 during development), none of 1300 defective parts was passed.
 
-Run it with `.venv/bin/python app/kalite_olcum.py`.
+Run it with `.venv/bin/python app/measure_quality.py`.
 
 ## Where the detector breaks
 
@@ -92,7 +92,7 @@ is in the loop.
 
 The shoulder joint runs out of torque during the descent and the tip overshoots
 downwards. The worst transient overshoot is 3.571 mm over 300 touch-downs
-(`app/carpisma_olcum.py`, 2026-09-06), more than the 2.0 mm allowed for it.
+(`app/measure_collision.py`, 2026-09-06), more than the 2.0 mm allowed for it.
 This will not be fixed in software. A ratio sweep shows that a 12:1 reduction
 brings it to 0.505 mm for 2.9 percent more cycle time; the mechanical design
 has not been built yet.
@@ -100,6 +100,6 @@ has not been built yet.
 ## Regression limits
 
 The test suite fails if detection accuracy, fit residual, tip error or cycle
-time degrade past the limits in `config/regresyon.yaml` and the job recipe.
+time degrade past the limits in `config/regression.yaml` and the job recipe.
 Runs are deterministic, and macOS and Linux were confirmed to produce identical
 detection figures.

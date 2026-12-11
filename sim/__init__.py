@@ -1,1 +1,1 @@
-"""Simülasyon uygulamaları. Üst katmanlar buradan doğrudan import etmez."""
+"""Simulation implementations. Upper layers do not import from here directly."""

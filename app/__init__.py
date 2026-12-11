@@ -1,1 +1,1 @@
-"""app paketi."""
+"""The application package."""

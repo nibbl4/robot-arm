@@ -1,9 +1,10 @@
-"""Camera arayüzünün PyBullet uygulaması — sanal kamera.
+"""PyBullet implementation of the Camera interface: a virtual camera.
 
-Görüntü ekibi donanım gelmeden çalışabilsin diye vardır (PROJE.md §8, adım 5).
+It exists so that vision work can proceed before the hardware arrives
+(PROJECT.md §8, step 5).
 
-Kamera çerçevesi OpenCV düzenindedir: +Z bakış yönü, +X sağa, +Y aşağı.
-Bu, dedektörün ilerde gerçek kamerada da aynı varsayımla çalışması içindir.
+The camera frame follows OpenCV: +Z along the view, +X right, +Y down. That way
+the detector works with the same assumption on a real camera later.
 """
 
 from __future__ import annotations
@@ -17,222 +18,223 @@ import numpy as np
 import pybullet as pb
 from pybullet_utils import bullet_client
 
-from common import ayarlar
-from common import log as loglama
-from driver.base import Poz, RobotDriver, SurucuHatasi
-from driver.camera import Camera, IcParametreler, Kare
-from kinematics import cerceveler
+from common import log, settings
+from driver.base import DriverError, Pose, RobotDriver
+from driver.camera import Camera, Frame, Intrinsics
+from kinematics import frames
 
-_kayitci = logging.getLogger(__name__)
+_logger = logging.getLogger(__name__)
 
-_MOD_SABIT = "sabit"
-_MOD_UCTA = "ucta"
-_OLUSTURUCU_TINY = "tiny"
-_OLUSTURUCU_OPENGL = "opengl"
+_MODE_FIXED = "fixed"
+_MODE_ON_TIP = "on_tip"
+_RENDERER_TINY = "tiny"
+_RENDERER_OPENGL = "opengl"
 
 
 class PyBulletCamera(Camera):
-    """Simülasyon içindeki sanal kamera.
+    """Virtual camera inside the simulation.
 
-    İki modda çalışır:
-      - sabit: dünyada verilen pozda durur
-      - ucta: her karede robotun uç pozunu takip eder
+    It works in two modes:
+      - fixed: stays at the pose given in the world
+      - on_tip: follows the robot tip pose on every frame
 
-    'ucta' modunda kola somut sınıf üzerinden değil, RobotDriver arayüzü
-    üzerinden erişilir; kamera altında hangi sürücünün olduğunu bilmez.
+    In 'on_tip' mode the arm is accessed through the RobotDriver interface, not the
+    concrete class; the camera does not know which driver is underneath.
     """
 
     def __init__(
         self,
-        hucre_cfg: dict[str, Any],
-        istemci: bullet_client.BulletClient,
-        kol: RobotDriver | None = None,
+        cell_cfg: dict[str, Any],
+        client: bullet_client.BulletClient,
+        arm: RobotDriver | None = None,
     ) -> None:
-        self._hucre_cfg = hucre_cfg
-        self._istemci = istemci
-        self._kol = kol
-        self._acik = False
+        self._cell_cfg = cell_cfg
+        self._client = client
+        self._arm = arm
+        self._is_open = False
 
-        self._mod = str(ayarlar.al(hucre_cfg, "kamera.mod"))
-        if self._mod not in (_MOD_SABIT, _MOD_UCTA):
-            raise SurucuHatasi(f"bilinmeyen kamera modu: {self._mod}")
-        if self._mod == _MOD_UCTA and kol is None:
-            raise SurucuHatasi("ucta modundaki kamera bir RobotDriver ister")
+        self._mode = str(settings.get(cell_cfg, "camera.mode"))
+        if self._mode not in (_MODE_FIXED, _MODE_ON_TIP):
+            raise DriverError(f"unknown camera mode: {self._mode}")
+        if self._mode == _MODE_ON_TIP and arm is None:
+            raise DriverError("a camera in on_tip mode needs a RobotDriver")
 
-        self._genislik = int(ayarlar.al(hucre_cfg, "kamera.cozunurluk.genislik"))
-        self._yukseklik = int(ayarlar.al(hucre_cfg, "kamera.cozunurluk.yukseklik"))
-        self._gorus_acisi_derece = float(
-            ayarlar.al(hucre_cfg, "kamera.gorus_acisi_dikey_derece")
+        self._width = int(settings.get(cell_cfg, "camera.resolution.width"))
+        self._height = int(settings.get(cell_cfg, "camera.resolution.height"))
+        self._fov_deg = float(
+            settings.get(cell_cfg, "camera.vertical_fov_deg")
         )
-        self._yakin_m = float(ayarlar.al(hucre_cfg, "kamera.yakin_duzlem_m"))
-        self._uzak_m = float(ayarlar.al(hucre_cfg, "kamera.uzak_duzlem_m"))
-        self._derinlik_ver = bool(ayarlar.al(hucre_cfg, "kamera.derinlik_ver"))
-        self._olusturucu = self._olusturucuyu_coz(
-            str(ayarlar.al(hucre_cfg, "kamera.olusturucu"))
-        )
-
-    # --- yaşam döngüsü ---------------------------------------------------
-
-    def baglan(self) -> None:
-        self._acik = True
-        loglama.olay(
-            _kayitci,
-            "kamera_baglandi",
-            ad=ayarlar.al(self._hucre_cfg, "kamera.ad"),
-            mod=self._mod,
-            genislik=self._genislik,
-            yukseklik=self._yukseklik,
+        self._near_m = float(settings.get(cell_cfg, "camera.near_plane_m"))
+        self._far_m = float(settings.get(cell_cfg, "camera.far_plane_m"))
+        self._with_depth = bool(settings.get(cell_cfg, "camera.with_depth"))
+        self._renderer = self._resolve_renderer(
+            str(settings.get(cell_cfg, "camera.renderer"))
         )
 
-    def kes(self) -> None:
-        self._acik = False
-        loglama.olay(_kayitci, "kamera_kesildi", ad=ayarlar.al(self._hucre_cfg, "kamera.ad"))
+    # --- life cycle ------------------------------------------------------
 
-    # --- veri ------------------------------------------------------------
+    def connect(self) -> None:
+        self._is_open = True
+        log.event(
+            _logger,
+            "camera_connected",
+            name=settings.get(self._cell_cfg, "camera.name"),
+            mode=self._mode,
+            width=self._width,
+            height=self._height,
+        )
 
-    def ic_parametreler(self) -> IcParametreler:
-        """İç parametreler görüş açısı ve çözünürlükten türetilir.
+    def disconnect(self) -> None:
+        self._is_open = False
+        log.event(_logger, "camera_disconnected", name=settings.get(self._cell_cfg, "camera.name"))
 
-        Render ile iç parametreler aynı ayarlardan üretildiği için ikisi
-        tanım gereği tutarlıdır. Simülasyon ideal pinhole olduğundan
-        distorsiyon sıfırdır.
+    # --- data ------------------------------------------------------------
+
+    def intrinsics_of(self) -> Intrinsics:
+        """Intrinsics are derived from the field of view and resolution.
+
+        Rendering and intrinsics come from the same settings, so the two are consistent
+        by definition. The simulation is an ideal pinhole, so distortion is zero.
         """
-        odak_y = (self._yukseklik / 2.0) / math.tan(
-            math.radians(self._gorus_acisi_derece) / 2.0
+        focal_y = (self._height / 2.0) / math.tan(
+            math.radians(self._fov_deg) / 2.0
         )
-        # Asal nokta ideal merkezde değil: render'ın satır düzeninden gelen
-        # ölçülmüş bir kayma var (cell.yaml'daki açıklamaya bakınız). Kayma
-        # burada uygulanır çünkü oluşturucunun davranışını bilen katman
-        # burasıdır; projeksiyon matematiği ve dedektör bundan habersiz kalır.
-        kayma_u, kayma_v = ayarlar.al(self._hucre_cfg, "kamera.asal_nokta_kaymasi_piksel")
-        return IcParametreler(
-            fx=odak_y,  # kare piksel varsayımı
-            fy=odak_y,
-            cx=self._genislik / 2.0 + float(kayma_u),
-            cy=self._yukseklik / 2.0 + float(kayma_v),
-            genislik=self._genislik,
-            yukseklik=self._yukseklik,
-            distorsiyon=(0.0, 0.0, 0.0, 0.0, 0.0),
+        # The principal point is not at the ideal centre: there is a measured shift
+        # from the row layout of the renderer (see the note in cell.yaml). The shift
+        # is applied here because this is the layer that knows how the renderer
+        # behaves; the projection maths and the detector stay unaware of it.
+        offset_u, offset_v = settings.get(self._cell_cfg, "camera.principal_point_offset_px")
+        return Intrinsics(
+            fx=focal_y,  # square pixels assumed
+            fy=focal_y,
+            cx=self._width / 2.0 + float(offset_u),
+            cy=self._height / 2.0 + float(offset_v),
+            width=self._width,
+            height=self._height,
+            distortion=(0.0, 0.0, 0.0, 0.0, 0.0),
         )
 
-    def poz_al_dunyada(self) -> Poz:
-        """Kameranın dünya çerçevesindeki pozu.
+    def get_pose_in_world(self) -> Pose:
+        """Pose of the camera in the world frame.
 
-        Simülasyonda tam olarak bilinir: sabit modda ayar dosyasından, uçta
-        modunda kolun anlık durumundan hesaplanır. Gerçek kamerada aynı değer
-        el-göz kalibrasyonundan gelecek; arayüz aynı kalır.
+        In simulation it is known exactly: from the settings file in fixed mode, from
+        the current arm state in on_tip mode. On a real camera the same value comes
+        from hand-eye calibration; the interface stays the same.
         """
-        if self._mod == _MOD_SABIT:
-            return self._poz_ayardan(ayarlar.al(self._hucre_cfg, "kamera.sabit.poz_dunyada"))
+        if self._mode == _MODE_FIXED:
+            return self._pose_from_settings(
+                settings.get(self._cell_cfg, "camera.fixed.pose_in_world")
+            )
 
-        # 'ucta': FLANŞ pozu robot tabanı çerçevesinde gelir, dünyaya taşınır,
-        # sonra braket ofseti eklenir.
+        # 'on_tip': the flange pose comes in the robot base frame, is taken into
+        # the world, and then the bracket offset is added.
         #
-        # OFSET FLANŞA GÖREDİR, TCP'YE GÖRE DEĞİL. Braket flanşa cıvatalanır;
-        # uçtaki alet değiştiğinde kamera kıpırdamaz. Bu kod bir zamanlar
-        # TCP'ye zincirleniyordu ve o hâliyle "tornavida ucunu 60 mm'den
-        # 200 mm'ye çıkar" gibi bir ayar değişikliği kamerayı da 140 mm
-        # oynatıyordu — gerçekte braket yerinde durduğu hâlde.
-        assert self._kol is not None
-        flans_pozu_dunyada = cerceveler.carp(
-            self._robot_tabani_dunyada(),
-            self._kol.durum_al().flans_pozu_robot_tabaninda,
+        # The offset is relative to the flange, not the tool tip. The bracket is
+        # bolted to the flange, so changing the tool does not move the camera. This
+        # code was once chained to the tool tip, and then a settings change such as
+        # lengthening the screwdriver bit from 60 mm to 200 mm also moved the camera
+        # by 140 mm, although the real bracket stays put.
+        assert self._arm is not None
+        flange_pose_in_world = frames.compose(
+            self._robot_base_in_world(),
+            self._arm.get_state().flange_pose_in_robot_base,
         )
-        ofset_flans_cercevesinde = self._poz_ayardan(
-            ayarlar.al(self._hucre_cfg, "kamera.ucta.ofset_flans_cercevesinde")
+        offset_in_flange_frame = self._pose_from_settings(
+            settings.get(self._cell_cfg, "camera.on_tip.offset_in_flange_frame")
         )
-        return cerceveler.carp(flans_pozu_dunyada, ofset_flans_cercevesinde)
+        return frames.compose(flange_pose_in_world, offset_in_flange_frame)
 
-    def kare_al(self) -> Kare:
-        if not self._acik:
-            raise SurucuHatasi("kamera bagli degil; once baglan() cagirilmali")
+    def capture_frame(self) -> Frame:
+        if not self._is_open:
+            raise DriverError("camera is not connected; call connect() first")
 
-        # Poz ve görüntü aynı anda alınır; kol hareket hâlindeyken ikisinin
-        # arası açılırsa dünya koordinatları kayar.
-        kamera_pozu_dunyada = self.poz_al_dunyada()
-        gorus_matrisi = self._gorus_matrisi(kamera_pozu_dunyada)
-        izdusum_matrisi = self._istemci.computeProjectionMatrixFOV(
-            fov=self._gorus_acisi_derece,
-            aspect=self._genislik / self._yukseklik,
-            nearVal=self._yakin_m,
-            farVal=self._uzak_m,
-        )
-
-        _, _, renk_rgba, derinlik_tamponu, _ = self._istemci.getCameraImage(
-            width=self._genislik,
-            height=self._yukseklik,
-            viewMatrix=gorus_matrisi,
-            projectionMatrix=izdusum_matrisi,
-            renderer=self._olusturucu,
+        # Pose and image are taken at the same moment; if they drift apart while
+        # the arm is moving, the world coordinates shift.
+        camera_pose_in_world = self.get_pose_in_world()
+        view_matrix = self._view_matrix(camera_pose_in_world)
+        projection_matrix = self._client.computeProjectionMatrixFOV(
+            fov=self._fov_deg,
+            aspect=self._width / self._height,
+            nearVal=self._near_m,
+            farVal=self._far_m,
         )
 
-        renk = np.reshape(
-            np.asarray(renk_rgba, dtype=np.uint8),
-            (self._yukseklik, self._genislik, 4),
-        )
-        renk_bgr = np.ascontiguousarray(renk[:, :, [2, 1, 0]])  # RGBA -> BGR
-
-        derinlik_m = None
-        if self._derinlik_ver:
-            derinlik_m = self._derinligi_metreye_cevir(derinlik_tamponu)
-
-        return Kare(
-            renk=renk_bgr,
-            derinlik_m=derinlik_m,
-            zaman_damgasi_s=self._zaman_damgasi_s(),
+        _, _, color_rgba, depth_buffer, _ = self._client.getCameraImage(
+            width=self._width,
+            height=self._height,
+            viewMatrix=view_matrix,
+            projectionMatrix=projection_matrix,
+            renderer=self._renderer,
         )
 
-    # --- iç yardımcılar ---------------------------------------------------
+        color = np.reshape(
+            np.asarray(color_rgba, dtype=np.uint8),
+            (self._height, self._width, 4),
+        )
+        color_bgr = np.ascontiguousarray(color[:, :, [2, 1, 0]])  # RGBA -> BGR
 
-    def _gorus_matrisi(self, kamera_pozu_dunyada: Poz) -> list[float]:
-        """Kamera pozundan PyBullet görüş matrisini üretir.
+        depth_m = None
+        if self._with_depth:
+            depth_m = self._depth_to_metres(depth_buffer)
 
-        Kamera çerçevesi OpenCV düzenindedir (+Z bakış, +Y aşağı); PyBullet
-        ise göz/hedef/yukarı vektörü ister. Dönüş matrisinin sütunları bu
-        vektörleri verir.
+        return Frame(
+            color=color_bgr,
+            depth_m=depth_m,
+            timestamp_s=self._timestamp_s(),
+        )
+
+    # --- internal helpers -------------------------------------------------
+
+    def _view_matrix(self, camera_pose_in_world: Pose) -> list[float]:
+        """Builds the PyBullet view matrix from the camera pose.
+
+        The camera frame follows OpenCV (+Z view, +Y down), while PyBullet wants an
+        eye, target and up vector. The columns of the rotation matrix give them.
         """
-        _, asagi, ileri = cerceveler.eksenler(kamera_pozu_dunyada)
+        _, down, forward = frames.axes(camera_pose_in_world)
 
-        goz = kamera_pozu_dunyada.konum_m
-        hedef = tuple(g + i for g, i in zip(goz, ileri))
-        yukari = tuple(-bilesen for bilesen in asagi)
-        return self._istemci.computeViewMatrix(
-            cameraEyePosition=goz,
-            cameraTargetPosition=hedef,
-            cameraUpVector=yukari,
+        eye_position = camera_pose_in_world.position_m
+        target = tuple(g + i for g, i in zip(eye_position, forward))
+        up = tuple(-component for component in down)
+        return self._client.computeViewMatrix(
+            cameraEyePosition=eye_position,
+            cameraTargetPosition=target,
+            cameraUpVector=up,
         )
 
-    def _derinligi_metreye_cevir(self, derinlik_tamponu: Any) -> np.ndarray:
-        """OpenGL derinlik tamponunu metre cinsine açar."""
-        tampon = np.reshape(
-            np.asarray(derinlik_tamponu, dtype=np.float32),
-            (self._yukseklik, self._genislik),
+    def _depth_to_metres(self, depth_buffer: Any) -> np.ndarray:
+        """Converts the OpenGL depth buffer to metres."""
+        buffer = np.reshape(
+            np.asarray(depth_buffer, dtype=np.float32),
+            (self._height, self._width),
         )
-        yakin, uzak = self._yakin_m, self._uzak_m
-        return (uzak * yakin) / (uzak - (uzak - yakin) * tampon)
+        near, far = self._near_m, self._far_m
+        return (far * near) / (far - (far - near) * buffer)
 
-    def _zaman_damgasi_s(self) -> float:
-        """Kare zamanı.
+    def _timestamp_s(self) -> float:
+        """Frame time.
 
-        Kol verilmişse onun sim zamanı kullanılır; böylece görüntü ile robot
-        durumu aynı zaman tabanında karşılaştırılabilir. Kol yoksa kameranın
-        kendi monoton saati kullanılır.
+        If an arm is given its simulation time is used, so the image and the robot
+        state can be compared on the same time base. Without an arm the camera's own
+        monotonic clock is used.
         """
-        if self._kol is not None:
-            return self._kol.durum_al().zaman_damgasi_s
+        if self._arm is not None:
+            return self._arm.get_state().timestamp_s
         return time.monotonic()
 
-    def _robot_tabani_dunyada(self) -> Poz:
-        return self._poz_ayardan(ayarlar.al(self._hucre_cfg, "hucre.robot_tabani_dunyada"))
+    def _robot_base_in_world(self) -> Pose:
+        return self._pose_from_settings(settings.get(self._cell_cfg, "cell.robot_base_in_world"))
 
     @staticmethod
-    def _poz_ayardan(poz_cfg: dict[str, Any]) -> Poz:
-        return Poz.rpy_den(ayarlar.al(poz_cfg, "konum_m"), ayarlar.al(poz_cfg, "rpy_rad"))
+    def _pose_from_settings(pose_cfg: dict[str, Any]) -> Pose:
+        return Pose.from_rpy(
+            settings.get(pose_cfg, "position_m"), settings.get(pose_cfg, "rpy_rad")
+        )
 
     @staticmethod
-    def _olusturucuyu_coz(ad: str) -> int:
-        if ad == _OLUSTURUCU_TINY:
+    def _resolve_renderer(name: str) -> int:
+        if name == _RENDERER_TINY:
             return pb.ER_TINY_RENDERER
-        if ad == _OLUSTURUCU_OPENGL:
+        if name == _RENDERER_OPENGL:
             return pb.ER_BULLET_HARDWARE_OPENGL
-        raise SurucuHatasi(f"bilinmeyen kamera olusturucusu: {ad}")
+        raise DriverError(f"unknown camera renderer: {name}")

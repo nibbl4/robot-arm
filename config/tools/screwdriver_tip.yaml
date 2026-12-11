@@ -1,0 +1,56 @@
+# End effector description: what is mounted on the flange.
+#
+# It is a separate file and not part of robot.yaml because a screwdriver tip is
+# not a property of the robot. Tomorrow the same arm carries a suction cup, a
+# glue nozzle or a soldering tip. The robot description will not change, this
+# file will. Which tool is mounted is knowledge of the cell, and
+# `tool.definition_file` in config/cell.yaml names it.
+#
+# The driver does not read this file. common/factory.py reads it and tells the
+# driver only the offset (driver/base.py, set_tip_offset). The driver does not
+# know which tool is mounted: the rule of PROJECT.md §4 that nothing below the
+# interface leaks its vocabulary upwards.
+#
+# Units: metres and radians.
+
+tool:
+  name: screwdriver_tip
+
+  # Position of the TCP in the flange frame. The flange +z axis points outwards,
+  # towards the tool; with the tool pointing straight down this is world -z.
+  #
+  # 0.06 m was measured, not chosen freely (record moved from the old robot.yaml,
+  # 2026-09-05). The previous value was 0.02 and the arm could not descend to the
+  # hole mouth: the linear descent stuck at z=0.326 and timed out. The cause was
+  # not collision (zero contact points) but the edge of the arm's workspace.
+  #
+  # Measured (linear descent to the target 0.55, 0.0, 0.306, on the KUKA iiwa):
+  #   offset 0.02 -> failed (stuck at z=0.326, 20.4 mm short)
+  #   offset 0.06 -> ok     (deviation 0.41 mm)  <- chosen
+  #   offset 0.10 -> ok     (deviation 0.37 mm)
+  #   offset 0.15 -> ok     (deviation 0.36 mm)
+  #
+  # This measurement now belongs to another arm. The cell layout that created the
+  # constraint is gone on the new arm (robot mounted on the work surface, reach
+  # 0.376 m). 0.06 is kept because it has a physical counterpart (screwdriver tip
+  # and pin are of this order), but its measured justification no longer holds and
+  # the number is merely reasonable. The day a real tip is mounted it gets measured
+  # with a caliper, written here and verified with the 4 point method (phase 9).
+  tip_offset:
+    position_m: [0.0, 0.0, 0.06]
+    rpy_rad: [0.0, 0.0, 0.0]
+
+  # Mass and rough collision body of the tool. Not used today; phase 10
+  # (collision) and phase 13 (drive sizing) will read it. It sits here so that
+  # everything that changes with the tool is in one file.
+  mass_kg: 0.09
+  collision:
+    shape: cylinder
+    radius_m: 0.008
+    length_m: 0.06
+
+  # The behaviour interface (grip/release) was not written in this phase: the
+  # `Tool` interface of PROJECT.md §4 still does not exist. Today's "tool" is a
+  # passive pin and no screw is driven (§2). The field is here so that the file
+  # format does not change the day it is written.
+  drive_type: passive

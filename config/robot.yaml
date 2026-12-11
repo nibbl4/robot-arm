@@ -1,317 +1,322 @@
-# Robotun kendi tarifi. Kol değişmedikçe değişmez (PROJE.md §4).
-# Birimler: metre ve radyan.
+# Description of the robot itself. Does not change unless the arm does
+# (PROJECT.md §4). Units: metres and radians.
 
 robot:
-  ad: kucuk_kol_v1
+  name: small_arm_v1
 
   urdf:
-    # kaynak: pybullet_data  -> simülatörle gelen hazır modeller
-    # kaynak: depo           -> urdf/ klasörümüz
+    # source: pybullet_data  -> ready models shipped with the simulator
+    # source: repo           -> our urdf/ folder
     #
-    # 2026-09-05: geçici KUKA iiwa'dan KENDİ KOLUMUZA geçildi (Faz 8).
-    # urdf/kol.urdf ELLE YAZILMADI, config/kol_tasarimi.yaml'dan üretilir
-    # (kinematics/urdf_uret.py); tests/test_urdf.py sürüklenmediğini doğrular.
-    kaynak: depo
-    yol: urdf/kol.urdf
-    taban_sabit: true
+    # 2026-09-05: moved from the temporary KUKA iiwa to our own arm (phase 8).
+    # urdf/arm.urdf is not hand written, it is generated from config/arm_design.yaml
+    # (kinematics/generate_urdf.py); tests/test_urdf.py checks it has not drifted.
+    source: repo
+    path: urdf/arm.urdf
+    fixed_base: true
 
-  # Uç link'i ada göre bulunur; indeks sabiti koda yazılmaz.
-  # tool0 = FLANŞ YÜZÜ. Alet geometrisi URDF'te YOKTUR; TCP ofseti
-  # config/tools/*.yaml'dan gelir ve common/fabrika.py bildirir.
-  uc_link_adi: tool0
+  # The tip link is found by name; no index constant is written into code.
+  # tool0 = flange face. The URDF holds no tool geometry; the TCP offset comes
+  # from config/tools/*.yaml and common/factory.py reports it.
+  tip_link_name: tool0
 
-  # Kapalı form ters kinematiğin geometrisi. BU SATIR VARSA analitik çözücü
-  # kullanılır (kinematics/analitik.py), yoksa PyBullet'in sayısal çözücüsüne
-  # düşülür. Açıkça bildiriliyor çünkü sessiz bir varsayılan, başka bir URDF
-  # yüklendiğinde yanlış geometriyle cevap üretir ve bu hiçbir yerde görünmez.
-  # Karşılaştırma koşusu için (ör. eski KUKA iiwa) bu satır silinir.
-  tasarim_dosyasi: kol_tasarimi.yaml
+  # Geometry for closed form inverse kinematics. With this line the analytic
+  # solver is used (kinematics/analytic.py), without it we fall back to PyBullet's
+  # numerical solver. It is declared explicitly because a silent default would
+  # answer with the wrong geometry when another URDF is loaded, and that would
+  # show up nowhere. For a comparison run (for example the old KUKA iiwa) delete
+  # this line.
+  design_file: arm_design.yaml
 
-  # j2+j3+j4 = pi, yani alet dik aşağı bakar ve kol çalışma hacminin ortasına
-  # bakar. Ters kinematik daima kolun o anki duruşundan tohumlanır; başlangıcın
-  # makul olması, uzak bir poza ilk gidişin başarısını doğrudan etkiler
-  # (PROJE.md §3, tohumlama ölçümü).
-  baslangic_eklem_acilari_rad: [0.0, 0.6981, 1.3963, 1.0472, 0.0]
+  # j2+j3+j4 = pi, so the tool points straight down and the arm faces the middle
+  # of the working volume. Inverse kinematics is always seeded from the current
+  # posture of the arm; a sensible home directly affects the success of the first
+  # move to a far pose (PROJECT.md §3, seeding measurement).
+  start_joint_angles_rad: [0.0, 0.6981, 1.3963, 1.0472, 0.0]
 
-  # UÇ ELEMAN OFSETİ BURADA DEĞİL. 2026-09-05'te (Faz 8) config/tools/
-  # altına taşındı, ölçüm kaydıyla birlikte. Gerekçe: tornavida ucu robotun
-  # bir özelliği değildir — aynı kola yarın vantuz takılacak. Hangi aletin
-  # takılı olduğunu config/cell.yaml söyler (alet.tanim_dosyasi).
+  # The tool offset is not here. On 2026-09-05 (phase 8) it moved under
+  # config/tools/ together with its measurement record. The reason: a screwdriver
+  # tip is not a property of the robot, tomorrow the same arm carries a suction
+  # cup. config/cell.yaml names the mounted tool (tool.definition_file).
   #
-  # Sürücünün varsayılanı SIFIR ofsettir, yani TCP flanşla çakışır. Alet
-  # bildirilmezse kalibrasyon araçları çıplak flanşla koşar.
+  # The driver's default is a zero offset, so the TCP coincides with the flange.
+  # With no tool declared, calibration tools run with a bare flange.
 
-limitler:
-  # Eklem konum ve hız limitlerinin kaynağı URDF'tir; aynı sayı iki yerde
-  # durmasın diye buraya kopyalanmaz. Aşağıdaki çarpanlar URDF'ten okunan
-  # değerleri daraltır (1.0 = URDF'in izin verdiği kadar).
-  konum_pay_orani: 0.98
-  hiz_pay_orani: 0.30
-  kuvvet_pay_orani: 0.80
+limits:
+  # The URDF is the source of joint position and velocity limits; they are not
+  # copied here so that no number lives in two places. The factors below narrow
+  # the values read from the URDF (1.0 = as much as the URDF allows).
+  position_margin_ratio: 0.98
+  speed_margin_ratio: 0.30
+  force_margin_ratio: 0.80
 
-  # Eklem başına daraltma gerekirse buraya yazılır (ad: URDF'teki eklem adı).
-  # Örnek:
-  #   lbr_iiwa_joint_1: {alt_limit_rad: -1.5, ust_limit_rad: 1.5}
-  eklem_ozel: {}
+  # Per joint narrowing goes here if needed (name: joint name in the URDF).
+  # Example:
+  #   lbr_iiwa_joint_1: {lower_limit_rad: -1.5, upper_limit_rad: 1.5}
+  joint_override: {}
 
-hareket:
-  varsayilan_hiz_olcegi: 0.35
+motion:
+  default_speed_scale: 0.35
 
-  # bitti_mi() bu toleranslara bakar (driver/base.py docstring'ine bakınız).
-  eklem_tolerans_rad: 0.01
+  # is_done() looks at these tolerances (see the docstring in driver/base.py).
+  joint_tolerance_rad: 0.01
 
-  # 0.003'ten 0.0015'e SIKILAŞTIRILDI (2026-09-05, Faz 8) ve sebebi ölçüldü.
-  # Varış ölçütü iki koşulun VE'sidir: konum toleransı ve sükûnet. Tolerans
-  # 3 mm iken, ölçülen sapma 0.3 mm'ydi — ama bu tolerans sayesinde DEĞİL,
-  # kolun tesadüfen hedefe dalıp orada sönümlenmesi sayesinde. Yavaş
-  # inişte kol sürünerek yaklaşıyor, hız eşiğin (0.02 rad/s) altına
-  # 1.8 mm uzaktayken düşüyor ve "vardım" deniyor. Ölçüldü (dik iniş,
-  # yol hızı 0.020 m/s, varış sapması):
-  #     tolerans 3.0 mm -> 1.814 / 1.746 / 0.622 mm  (x = 0.114 / 0.182 / 0.247)
-  #     tolerans 1.5 mm -> 0.231 / 0.343 / 0.622 mm   <- seçilen
-  #     tolerans 1.2 mm -> 0.231 / 0.343 / 0.622 mm
-  # 1.5 mm'nin altında kazanç yok: orada karar zaten konuma geçmiş oluyor.
-  # Bedeli iniş başına 0.06 s.
+  # Tightened from 0.003 to 0.0015 (2026-09-05, phase 8), for a measured reason.
+  # Arrival is the AND of two conditions: position tolerance and rest. With a 3 mm
+  # tolerance the measured error was 0.3 mm, but not thanks to the tolerance: the
+  # arm happened to dive onto the target and settle there. In a slow descent the
+  # arm creeps in, the speed drops below the threshold (0.02 rad/s) while 1.8 mm
+  # away and it says "arrived". Measured (vertical descent, path speed 0.020 m/s,
+  # arrival error):
+  #     tolerance 3.0 mm -> 1.814 / 1.746 / 0.622 mm  (x = 0.114 / 0.182 / 0.247)
+  #     tolerance 1.5 mm -> 0.231 / 0.343 / 0.622 mm   <- chosen
+  #     tolerance 1.2 mm -> 0.231 / 0.343 / 0.622 mm
+  # No gain below 1.5 mm: there position already decides. The cost is 0.06 s per
+  # descent.
   #
-  # ik.kabul_mesafesi_m'den (0.001) BÜYÜK olmak zorunda; aksi hâlde sürücünün
-  # kabul ettiği bir çözüm varış kontrolünü hiç geçemezdi.
-  konum_tolerans_m: 0.0015
-  yonelim_tolerans_rad: 0.05
-  sukunet_hiz_esigi_rad_s: 0.02
+  # It has to be larger than ik.acceptance_distance_m (0.001); otherwise a solution
+  # the driver accepted could never pass the arrival check.
+  position_tolerance_m: 0.0015
+  orientation_tolerance_rad: 0.05
+  settle_speed_threshold_rad_s: 0.02
 
-  # Konum servosunun kazancı. ÖLÇÜLDÜ, seçilmedi (tarama pozlarına varışta
-  # kalan sapma, üç poz):
-  #   varsayılan (bildirilmeyen)  1.797 / 2.496 / 2.496 mm
-  #   0.3                         0.619 / 0.843 / 0.843 mm
-  #   1.0                         0.183 / 0.254 / 0.254 mm   <- seçilen
-  #   3.0                         aşıyor, sükûnete ermiyor (hareket düşüyor)
+  # Gain of the position servo. Measured, not picked (error left on arrival at the
+  # scan poses, three poses):
+  #   default (not declared)  1.797 / 2.496 / 2.496 mm
+  #   0.3                     0.619 / 0.843 / 0.843 mm
+  #   1.0                     0.183 / 0.254 / 0.254 mm   <- chosen
+  #   3.0                     overshoots, never rests (the move fails)
   #
-  # NEDEN GEREKTİ: PyBullet'in POSITION_CONTROL'ü bir PD kontrolcüdür ve
-  # varsayılan kazancı düşüktür. Kontrolcünün istediği kuvvet kazanç x hata
-  # olduğu için, hata küçükken istenen kuvvet de küçük kalır ve MAKS KUVVETİ
-  # ARTIRMAK HİÇBİR ŞEY DEĞİŞTİRMEZ — ölçüldü: 2.5 / 5 / 10 / 30 Nm dördü de
-  # birebir aynı 1.797 mm'yi veriyor. Sönüm eklemek de değiştirmiyor (1.792).
-  # Kalan sapmanın kaynağı j4'teki 0.70 derecelik servo hatasıydı; j4 ile TCP
-  # arası 0.130 m kaldıraç bunu 1.6 mm'ye büyütüyor.
+  # Why it was needed: PyBullet's POSITION_CONTROL is a PD controller with a low
+  # default gain. Since the force the controller asks for is gain x error, it
+  # stays small when the error is small, and raising the maximum force changes
+  # nothing. Measured: 2.5 / 5 / 10 / 30 Nm all give the identical 1.797 mm. Adding
+  # damping does not change it either (1.792). The remaining error came from a
+  # 0.70 degree servo error at j4, which the 0.130 m lever between j4 and the TCP
+  # magnifies to 1.6 mm.
   #
-  # BU SAYI SİMÜLASYONUN KONTROLCÜSÜNE AİTTİR, kolun fiziğine değil. Gerçek
-  # kolda servo döngüsü MCU'da olacak (PROJE.md §5) ve kendi kazancıyla
-  # ayarlanacak. Buradaki iş, simülasyonun takip hatasının ÖLÇÜLEN sapmayı
-  # domine etmemesini sağlamak: 2.5 mm, 3.0 mm'lik hata bütçesinin %83'üydü.
-  konum_kazanci: 1.0
+  # This number belongs to the simulation's controller, not to the physics of the
+  # arm. On the real arm the servo loop runs on the MCU (PROJECT.md §5) and gets its
+  # own gain. The job here is to keep the simulation's tracking error from
+  # dominating the measured error: 2.5 mm was 83% of the 3.0 mm error budget.
+  position_gain: 1.0
 
-  # Hedefe bu süre içinde varılamazsa durum HATA olur.
-  zaman_asimi_s: 15.0
+  # If the target is not reached within this time the state becomes error.
+  timeout_s: 15.0
 
-  # dogrusal_git() yolu bu aralıkla ara noktalara böler.
+  # move_linear() splits the path into way points at this spacing.
   #
-  # 0.005'ten 0.002'ye İNDİRİLDİ (2026-09-05, Faz 8) ve sebebi ölçüldü. Yol
-  # eklem uzayında sıçramalarla veriliyor; her sıçramada uç iki ara nokta
-  # arasında YAY çiziyor ve yayın sagittası adım boyuyla büyüyor. Aynı iniş,
-  # yol hızı 0.035 m/s'de ölçülen doğrudan sapma:
-  #     adım 5.0 mm -> 3.27 mm
-  #     adım 2.0 mm -> 1.54 mm   <- seçilen
-  #     adım 1.0 mm -> 1.71 mm
-  #     adım 0.5 mm -> 1.48 mm
-  # 2 mm'nin altında kazanç duruyor: kalan sapma adım boyundan değil,
-  # eklemler arası koordinasyon hatasından geliyor (aşağıya bakınız).
-  # Bedeli ters kinematik çağrı sayısıdır; kapalı formda ucuz.
-  dogrusal_adim_m: 0.002
+  # Lowered from 0.005 to 0.002 (2026-09-05, phase 8), for a measured reason. The
+  # path is fed as jumps in joint space; in each jump the tip draws an arc between
+  # two way points and the sagitta of the arc grows with the step. Same descent,
+  # off line deviation measured at a path speed of 0.035 m/s:
+  #     step 5.0 mm -> 3.27 mm
+  #     step 2.0 mm -> 1.54 mm   <- chosen
+  #     step 1.0 mm -> 1.71 mm
+  #     step 0.5 mm -> 1.48 mm
+  # The gain stops below 2 mm: what remains comes not from the step but from
+  # coordination error between joints (see below). The cost is the number of
+  # inverse kinematics calls, cheap in closed form.
+  linear_step_m: 0.002
 
-  # Uç, doğrusal harekette bu hızla ilerler (hiz_olcegi ile çarpılır).
-  # Yol sim zamanına göre tüketildiği için hareket süresi, bitti_mi()'nin
-  # ne sıklıkla çağrıldığından bağımsızdır.
+  # Speed of the tip in linear motion (multiplied by the speed scale). The path is
+  # consumed by sim time, so the duration of a move does not depend on how often
+  # is_done() is called.
   #
-  # 0.25'ten 0.06'ya İNDİRİLDİ (2026-09-05, Faz 8). 0.25 eski KUKA iiwa'ya
-  # aitti; kendi kolumuz o hızda düz çizgiyi İZLEYEMİYOR. Fiili yol hızı =
-  # bu sayı x varsayilan_hiz_olcegi (0.35).
+  # Lowered from 0.25 to 0.06 (2026-09-05, phase 8). 0.25 belonged to the old
+  # KUKA iiwa; our own arm cannot follow a straight line at that speed. Actual
+  # path speed = this number x default_speed_scale (0.35).
   #
-  # ÖLÇÜM 1 — hız taraması (0.094 m dik iniş, zarf ortası, adım 2 mm):
-  #     yol hızı 0.020..0.050 m/s -> doğrudan sapma 1.55..1.58 mm (düz)
-  #     yol hızı 0.060            -> 3.14 mm
-  #     yol hızı 0.070            -> 7.81 mm
-  #     yol hızı 0.0875           -> 15.93 mm   (eski ayarın verdiği hız)
-  # Diz 0.05-0.06 m/s arasındadır.
+  # Measurement 1, speed sweep (0.094 m vertical descent, mid envelope, step 2 mm):
+  #     path speed 0.020..0.050 m/s -> off line deviation 1.55..1.58 mm (flat)
+  #     path speed 0.060            -> 3.14 mm
+  #     path speed 0.070            -> 7.81 mm
+  #     path speed 0.0875           -> 15.93 mm   (speed of the old setting)
+  # The knee is between 0.05 and 0.06 m/s.
   #
-  # DİZİN SEBEBİ TORK YA DA KAZANÇ DEĞİL, ÖLÇÜLDÜ: kuvvet_pay_orani 0.80'den
-  # 1.00'e çıkarmak 0.0875'te sapmayı 15.94'ten 15.96 mm'ye taşıdı, yani hiç.
-  # konum_kazanci 1.0'dan 2.0/4.0'a çıkarmak sapmayı DÜŞÜRMEDİ (15.92/16.74)
-  # ve varışı bozdu (zaman aşımı). Kalan açıklama eklemler arası koordinasyon:
-  # dik inişte j2 açılırken j4 aynı oranda kapanmak zorunda; bağımsız PD
-  # kontrolcülerde j4 geride kalıyor ve uç YARIÇAP yönünde içeri kayıyor.
-  # 0.0875 m/s'de ölçülen kayma 14.2 mm ve tamamı radyaldir
-  # (x 181.7 -> 168.3 mm, y -49.9 -> -46.2 mm).
+  # The cause of the knee is not torque or gain, and that was measured: raising
+  # force_margin_ratio from 0.80 to 1.00 moved the deviation at 0.0875 from 15.94
+  # to 15.96 mm, that is not at all. Raising position_gain from 1.0 to 2.0/4.0 did
+  # not lower it (15.92/16.74) and broke arrival (timeout). The remaining
+  # explanation is coordination between joints: in a vertical descent j4 has to
+  # close at the same rate j2 opens; with independent PD controllers j4 lags and
+  # the tip slides radially inwards. The slide measured at 0.0875 m/s is 14.2 mm
+  # and entirely radial (x 181.7 -> 168.3 mm, y -49.9 -> -46.2 mm).
   #
-  # ÖLÇÜM 2 — ZARF HARİTASI, asıl belirleyici. Yol hızı 0.035 m/s'de bütün
-  # delik zarfı (x 0.117..0.247, y -0.065..0.065) taranıp geri kalma ölçüldü:
+  # Measurement 2, the envelope map, the real deciding factor. At a path speed of
+  # 0.035 m/s the whole hole envelope (x 0.117..0.247, y -0.065..0.065) was swept
+  # and the lag measured:
   #     x = 0.117 m -> 5.1 / 9.6 / 11.4 / 9.6 / 5.1 mm   (y = -0.065..0.065)
   #     x = 0.143   -> 2.0 / 2.1 / 2.5 / 2.1 / 2.0
-  #     x = 0.169   -> 2.0 her yerde
-  #     x = 0.195   -> 2.0 her yerde
+  #     x = 0.169   -> 2.0 everywhere
+  #     x = 0.195   -> 2.0 everywhere
   #     x = 0.221   -> 3.0 / 2.8 / 2.7 / 2.8 / 3.1
   #     x = 0.247   -> 4.7 / 4.3 / 4.0 / 4.2 / 4.7
-  # İÇ KENAR KÖTÜ ŞARTLANMIŞTIR: uç taban ekseninin üstüne yaklaştıkça bir
-  # mm'lik dikey iniş için gereken eklem hareketi büyüyor. Bu bir arıza değil,
-  # kolun gerçeğidir. 20 turluk senaryo koşusunda düşen tek dokunuş tam orada
-  # oldu (hedef x = 0.114, geri kalma 10.09 mm > 10 mm sınırı).
+  # The inner edge is badly conditioned: as the tip comes closer to above the base
+  # axis, one mm of vertical descent needs more joint motion. This is not a fault,
+  # it is how the arm is. The only touch that failed in the 20 round scenario run
+  # happened exactly there (target x = 0.114, lag 10.09 mm > 10 mm limit).
   #
-  # HIZ ZARFIN EN KÖTÜ NOKTASINA GÖRE SEÇİLDİ, ortalamasına göre değil.
-  # x = 0.114'te ölçülen geri kalma:
-  #     yol hızı 0.035 m/s -> 12.79 mm  (sınırı aşıyor)
-  #     yol hızı 0.020     ->  2.22 mm  <- seçilen (0.06 x 0.35 = 0.021)
-  #     yol hızı 0.012     ->  2.22 mm  (kazanç durdu)
-  # Zarfın tamamında en kötü 3.96 mm; dogrusal_ara_tolerans_m (10 mm) 2.5 kat
-  # üstünde kalıyor.
+  # The speed was chosen for the worst point of the envelope, not its average.
+  # Lag measured at x = 0.114:
+  #     path speed 0.035 m/s -> 12.79 mm  (over the limit)
+  #     path speed 0.020     ->  2.22 mm  <- chosen (0.06 x 0.35 = 0.021)
+  #     path speed 0.012     ->  2.22 mm  (gain stopped)
+  # The worst over the whole envelope is 3.96 mm; linear_tracking_tolerance_m
+  # (10 mm) stays 2.5 times above it.
   #
-  # BEDELİ ÖLÇÜLDÜ: iniş 1.9 s'den 3.0 s'ye çıkıyor, delik başına ~2.2 s.
-  # Bağlayıcı bir çevrim süresi şartnamesi yok (PROJE.md §10 madde 1 hâlâ
-  # açık); doğruluk seçildi.
-  dogrusal_hiz_m_s: 0.06
-  # Kol komutlanan ara noktanın bu kadar gerisine düşerse yol takip
-  # edilemiyor demektir; hareket hata ile sonlanır.
-  dogrusal_ara_tolerans_m: 0.01
+  # The cost was measured: the descent goes from 1.9 s to 3.0 s, about 2.2 s per
+  # hole. There is no binding cycle time specification (PROJECT.md §10 item 1 is
+  # still open); accuracy was chosen.
+  linear_speed_m_s: 0.06
+  # If the arm falls this far behind the commanded way point the path cannot be
+  # followed; the move ends with an error.
+  linear_path_tolerance_m: 0.01
 
-# Çarpışma koruması (PROJE.md §3, Faz 10). Sürücünün hareket öncesinde
-# yaptığı tek kontrol eklem limitidir ve ÖLÇÜLDÜ: limitlerin İÇİNDE 5000
-# duruşun %42.1'i çarpışıyor, en derin girme -157.7 mm. Görev yolunun temiz
-# kalmasını sağlayan hiçbir mekanizma yoktu.
-carpisma:
-  # Kapatılabilir olması bilinçli: koruma yeni bir katmandır ve bir arıza
-  # aranırken devre dışı bırakılabilmelidir. Kapalıyken sessiz değildir —
-  # yetenek katmanı korumasız koştuğunu bilir.
-  etkin: true
+# Collision guard (PROJECT.md §3, phase 10). The only check the driver makes
+# before a move is the joint limit, and it was measured: of 5000 postures inside
+# the limits 42.1% collide, the deepest penetration -157.7 mm. Nothing kept the
+# task path clean.
+collision:
+  # It can be switched off on purpose: the guard is a new layer and must be able
+  # to be disabled while hunting a fault. Switched off it is not silent: the skill
+  # layer knows it runs unguarded.
+  enabled: true
 
-  # Hiç değmemesi gereken çiftlerde istenen asgari boşluk.
+  # Minimum clearance for pairs that should never touch.
   #
-  # ÖLÇÜLEREK SEÇİLDİ, uydurulmadı. Önce pay SIFIRA konup 20 tur koşuldu
-  # (200 hareket, 60 iniş) ve modelin görev yolunda gördüğü en dar boşluk
-  # kaydedildi:
+  # Chosen by measurement, not invented. First the margin was set to zero, 20
+  # rounds were run (200 moves, 60 descents) and the tightest clearance the model
+  # saw on the task path was recorded:
   #
-  #     gözlenen en dar boşluk   5.000 mm   (çift: alet <-> masa)
-  #     reddedilen hareket       0 / 200
+  #     tightest clearance observed   5.000 mm   (pair: tool <-> table)
+  #     rejected moves                0 / 200
   #
-  # O 5 mm YAPISALDIR ve tesadüf değildir: plaka 6 mm kalın, uç plakanın
-  # üstüne iniyor, modelin örnekleme payı 1 mm. Yani alet masaya bundan daha
-  # fazla yaklaşamaz — görev bunu gerektirmiyor.
+  # That 5 mm is structural, not chance: the plate is 6 mm thick, the tip descends
+  # onto it and the sampling margin of the model is 1 mm. The tool cannot get
+  # closer to the table than that; the task does not require it.
   #
-  # Pay, gözlenenin BERİSİNE kondu (kalıp: config/cell.yaml'daki eğim aralığı
-  # sınırı — "sınır haritanın kenarına değil, kenarın berisine konur").
-  # 2 mm, gözlenen en darın 2.5 katı altında; görev yolunda yanlış alarm
-  # bırakmıyor ama masaya/plakaya yaklaşan her yolu yakalıyor.
+  # The margin is set short of what was observed (pattern: the tilt range limit in
+  # config/cell.yaml, "the limit goes short of the edge of the map, not on it").
+  # 2 mm is 2.5 times below the tightest observed; it leaves no false alarm on the
+  # task path but catches every path that approaches the table or plate.
   #
-  # BU SAYI MODELİN ÇERÇEVESİNDEDİR, gerçek boşluğun değil: model bilinçli
-  # olarak karamsardır ve PyBullet'e karşı ölçülen ortalama karamsarlığı
-  # 12.9 mm'dir (PROJE.md §3). Yani 2 mm'lik model payı, gerçekte ondan
-  # geniş bir boşluğa karşılık gelir.
-  koruma_payi_m: 0.002
+  # This number is in the frame of the model, not of real clearance: the model is
+  # deliberately pessimistic, and its mean pessimism measured against PyBullet is
+  # 12.9 mm (PROJECT.md §3). So a 2 mm model margin corresponds to a wider clearance
+  # in reality.
+  guard_margin_m: 0.002
 
-  # Kapsül-kutu mesafesinde doğru parçasının örnekleme aralığı. Yarısı
-  # sonuçtan PAY olarak düşülür (kinematics/carpisma.py: mesafe fonksiyonu
-  # 1-Lipschitz olduğu için bu, kanıtlanmış bir alt sınır verir).
-  model_ornekleme_adimi_m: 0.002
+  # Sampling spacing of the segment in capsule to box distance. Half of it is
+  # subtracted from the result as margin (kinematics/collision.py: the distance
+  # function is 1-Lipschitz, so this gives a proven lower bound).
+  model_sampling_step_m: 0.002
 
-  # Serbest harekette hiçbir eklem iki ara nokta arasında bundan fazla
-  # dönmesin. Doğrusal harekette adım sürücünün dogrusal_adim_m'inden gelir —
-  # koruma başka sıklıkla tararsa sürücünün geçtiği noktayı atlayabilir.
-  eklem_ara_nokta_araligi_rad: 0.05
+  # In free motion no joint turns more than this between two way points. In linear
+  # motion the step comes from the driver's linear_step_m: a guard that sampled at
+  # another rate could skip a point the driver passes through.
+  joint_waypoint_spacing_rad: 0.05
 
-  # Aletin deliğe girmesine izin verilen silindir, delik yarıçapından bu kadar
-  # DAHA daraltılır. Sebep: hedefin yeri oturtmadan gelir ve oturtmanın kendi
-  # artığı vardır (ölçülen RMS 0.05 mm mertebesinde). Pay, o artığın birkaç
-  # katıdır — muafiyet, güvenilen sayının belirsizliğinden geniş olmamalı.
-  oturtma_payi_m: 0.001
+  # The cylinder in which the tool may enter a hole is narrower than the hole
+  # radius by this much. The target position comes from the fit, and the fit has
+  # its own residual (measured RMS of the order of 0.05 mm). The margin is a few
+  # times that residual: the exemption must not be wider than the uncertainty of
+  # the trusted number.
+  fit_margin_m: 0.001
 
-  # Ucun plakaya bastırmasına izin verilen en büyük derinlik.
+  # Largest depth the tip may press into the plate.
   #
-  # NEDEN AYRI BİR KURAL: bastırma hareket SIRASINDA oluşur (kolun komutunu
-  # aşmasıdır) ve yol taramasıyla önceden görülemez. Koruma bunu göremez;
-  # iniş bittikten sonra ölçülen dikey sapma bu bütçeyle karşılaştırılır
-  # (yetenek/hareket.py). Ek yoklama maliyeti yoktur — dikey sapma zaten
-  # ölçülüyordu.
+  # Why a separate rule: pressing happens during the move (it is the arm
+  # overshooting its command) and a path sweep cannot see it in advance. The guard
+  # cannot see it; after the descent the measured vertical error is compared with
+  # this budget (skills/motion.py). No extra probing cost: vertical error was
+  # already measured.
   #
-  # ÖLÇÜLEN (100 tur / 300 iniş, 2026-09-06, kamera braketi takılı ve cıvatalı
-  # temas düzeltilmiş hâlde):
-  #     en derin bastırma   0.810 mm
-  #     ortalama            0.045 mm
-  # Bütçe bunun 2.5 katına kondu. Gerekçe: sayı ölçülmüş bir TABANDIR, hedef
-  # değil — tahrik zayıflarsa, iniş hızlanırsa ya da flanşa yük eklenirse
-  # büyür. 2 mm, düzeltme ÖNCESİNDE ölçülen 3.124 mm'yi yakalar; yani bütçe
-  # bugünkü hâli onaylamak için değil, bozulmayı görmek için var.
+  # Measured (100 rounds / 300 descents, 2026-09-06, with the camera bracket on
+  # and the bolted contact fixed):
+  #     deepest press   0.810 mm
+  #     mean            0.045 mm
+  # The budget was set at 2.5 times that. The number is a measured floor, not a
+  # target: it grows if the drive weakens, the descent speeds up or load is added
+  # to the flange. 2 mm catches the 3.124 mm measured before the fix, so the budget
+  # exists to see degradation, not to approve today's state.
   #
-  # 3.0 mm'lik §3 bütçesiyle KARIŞTIRILMAMALI: o RADYAL (yatay) bütçedir,
-  # buradaki DİKEYDİR. İkisi ayrı arızalardır (yetenek/sonuclar.py).
-  bastirma_butcesi_m: 0.002
+  # Not to be confused with the 3.0 mm budget of §3: that one is radial
+  # (horizontal), this one is vertical. They are separate faults (skills/results.py).
+  press_budget_m: 0.002
 
-  # Yukarıdaki bütçenin dayandığı ÖLÇÜM. Ayarda durmasının sebebi
-  # tests/test_koruma.py'nin kısıtı bağlayabilmesi:
-  #     inis_derinligi_m + olculen_en_derin_bastirma_m <= bastirma_butcesi_m
-  # İniş derinliği negatife çekilir ya da bastırma yeniden ölçülmeden bütçe
-  # daraltılırsa test düşer. Yeniden ölçüldüğünde bu satır da güncellenir.
-  olculen_en_derin_bastirma_m: 0.00081
+  # The measurement the budget above rests on. It is in the settings so that
+  # tests/test_guard.py can bind the constraint:
+  #     descent_depth_m + measured_deepest_press_m <= press_budget_m
+  # If the descent depth goes negative, or the budget is tightened without
+  # measuring the press again, the test fails. When measured again, update this
+  # line too.
+  measured_deepest_press_m: 0.00081
 
 ik:
-  maks_iterasyon: 200
-  kalinti_esigi_m: 0.0001
-  # Çözümün ileri kinematiği hedeften bu kadar uzaksa hedef erişilemez
-  # sayılır. Varış toleransından (hareket.konum_tolerans_m) küçük olmalıdır;
-  # aksi hâlde kabul edilen bir çözüm hedefi hiç tutturamaz.
-  kabul_mesafesi_m: 0.001
-  # Aynı kontrolün yönelim karşılığı. hareket.yonelim_tolerans_rad'dan küçük
-  # olmalıdır. Bilek ekseni limite kırpıldığında konum bozulmadan yönelimin
-  # kaydığı durumu yakalayan kontrol budur.
-  kabul_acisi_rad: 0.02
+  max_iterations: 200
+  residual_threshold_m: 0.0001
+  # If the forward kinematics of a solution is this far from the target, the
+  # target counts as unreachable. Has to be smaller than the arrival tolerance
+  # (motion.position_tolerance_m); otherwise an accepted solution could never hit
+  # the target.
+  accept_distance_m: 0.001
+  # The same check for orientation. Has to be smaller than
+  # motion.orientation_tolerance_rad. This is the check that catches orientation
+  # drifting without position getting worse when the wrist axis is clipped to a
+  # limit.
+  accept_angle_rad: 0.02
 
-  # PROJE.md §8 adım 2'nin kabul testi: erişilebilir olduğu BİLİNEN pozlarda
-  # çözücünün geri hesaplama hatası. Aracı: app/kinematik_olcum.py
-  dogrulama:
-    tur_sayisi: 1000
-    # Sabit tohum — aynı komut aynı sayıyı üretir. Değiştirilirse ölçülen
-    # sayılar da değişir; iki koşu karşılaştırılacaksa tohum aynı olmalı.
-    rastgele_tohumu: 20260904
-    # Test takımında koşan küçük tur sayısı. Tam tarama araçta kalır:
-    # takımın tamamı ~30 s ve tek testin bütçesi birkaç saniyedir.
-    test_tur_sayisi: 100
-    # "Yakın tohum" ilkesinde çözücüye verilen başlangıcın hedef duruştan
-    # eklem başına sapması. İnce yaklaşma anını temsil eder: kol hedefin
-    # yakınındadır. Sıfır verilemez — o, cevabı çözücüye söylemek olur.
-    yakin_tohum_gurultusu_rad: 0.10
-    # Kabul eşikleri. ÖNCE ÖLÇÜLDÜ, sonra yazıldı — tersi, sonradan ölçüme
-    # uydurulacak bir sayı uydurmak olurdu. Görevleri "çözücü iyi mi" demek
-    # değil, BOZULMAYI yakalamaktır.
+  # Acceptance test of PROJECT.md §8 step 2: back calculation error of the solver at
+  # poses known to be reachable. Tool: app/measure_kinematics.py
+  verification:
+    round_count: 1000
+    # Fixed seed: the same command produces the same numbers. Changing it changes
+    # the measured numbers; two runs to be compared need the same seed.
+    random_seed: 20260904
+    # Small round count run in the test suite. The full sweep stays in the tool: the
+    # whole suite is about 30 s and the budget of one test is a few seconds.
+    test_round_count: 100
+    # Per joint offset of the starting point from the target posture under the "near
+    # seed" policy. It stands for the moment of fine approach: the arm is near the
+    # target. Zero is not allowed, that would tell the solver the answer.
+    near_seed_noise_rad: 0.10
+    # Acceptance thresholds. Measured first, written afterwards; the other way round
+    # would be inventing a number to be fitted to the measurement later. Their job is
+    # not to say "is the solver good" but to catch degradation.
     #
-    # 2026-09-05'te YENİ KOLLA (kapalı form IK) YENİDEN ÖLÇÜLDÜ ve
-    # sıkılaştırıldı. 4 tohum x 1000 tur x 2 ilke = 8000 hedef:
-    #     çözümsüz            0 / 8000        (her tohumda, her ilkede)
-    #     konum en kötü       7e-5 mm  (7e-8 m)
-    #     yönelim en kötü     7e-4 mrad (7e-7 rad)
-    #     duruş sıçraması     0 rad    (her turda)
+    # Measured again and tightened on 2026-09-05 with the new arm (closed form IK).
+    # 4 seeds x 1000 rounds x 2 policies = 8000 targets:
+    #     unsolved            0 / 8000        (every seed, every policy)
+    #     worst position      7e-5 mm  (7e-8 m)
+    #     worst orientation   7e-4 mrad (7e-7 rad)
+    #     posture jump        0 rad    (every round)
     #
-    # ÖNCEKİ SAYILAR (KUKA iiwa + PyBullet sayısal çözücüsü) ARTIK GEÇMİŞTİR
-    # ve kaydı §3 içindir: uzak tohum %47.5 çözümsüz, konum en kötü 1.28 mm.
-    # Aradaki fark çözücü sınıfındandır, kol kalitesinden değil.
+    # The earlier numbers (KUKA iiwa + PyBullet numerical solver) are history now and
+    # their record is for §3: far seed 47.5% unsolved, worst position 1.28 mm. The
+    # difference comes from the solver class, not the quality of the arm.
     #
-    # DURUŞ SIÇRAMASININ SIFIR ÇIKMASININ SEBEBİ ÖLÇÜLMEDİ, TÜRETİLDİ:
-    # j3'ün limit aralığı [0.5516, 2.7887] tamamen pozitiftir, yani dirsek
-    # aşağı dalı (q3 < 0) hiçbir zaman limitlerin içine düşmez. Poz verilince
-    # duruş tek türlüdür ve çözücü soğuk tohumdan da aynı duruşu bulur.
-    # j3 limiti negatife açılırsa bu sayı sıfır kalmaz ve kalmamalıdır.
-    esikler:
-      # İki ilkenin eşikleri AYNI ve bu bilinçli: kapalı formda tohum
-      # çözümün VARLIĞINI etkilemiyor (ölçüldü, ikisi de 0). Ayrı satırlar
-      # duruyor çünkü 6. eksen eklendiğinde duruş tek türlü olmaktan çıkar
-      # ve tohum yeniden belirleyici olur.
+    # Why the posture jump is zero was derived, not measured: the limit range of j3,
+    # [0.5516, 2.7887], is entirely positive, so the elbow down branch (q3 < 0) never
+    # falls inside the limits. Given a pose the posture is unique and the solver
+    # finds the same one from a cold seed. If the j3 limit is opened to negative
+    # values this number will not stay zero, and should not.
+    thresholds:
+      # The thresholds of the two policies are the same on purpose: in closed form the
+      # seed does not affect whether a solution exists (measured, both 0). The rows
+      # stay separate because adding a 6th axis ends the uniqueness of posture and the
+      # seed becomes decisive again.
       #
-      # Kol başlangıç duruşunda, hedefle ilgisi yok: soğuk başlangıç.
-      uzak_tohum:
-        azami_konum_sapmasi_m: 0.000001
-        azami_yonelim_sapmasi_rad: 0.00001
-        # SIFIR, gevşetilmiş bir sayı değil. Hedefler erişilebilir olduğu
-        # BİLİNEN duruşlardan ileri kinematikle üretiliyor; kapalı form
-        # bunların hepsini bulmak zorundadır. Bir tanesi bile çözümsüz
-        # çıkarsa çözücü bozulmuş demektir, hedef zorlaşmış değil.
-        azami_cozumsuz_orani: 0.0
-      # Kol hedefin yakınında: ince yaklaşma anı, çalışan sistemin hâli.
-      yakin_tohum:
-        azami_konum_sapmasi_m: 0.000001
-        azami_yonelim_sapmasi_rad: 0.00001
-        azami_cozumsuz_orani: 0.0
+      # Arm in the home posture, unrelated to the target: cold start.
+      far_seed:
+        max_position_error_m: 0.000001
+        max_orientation_error_rad: 0.00001
+        # Zero is not a relaxed number. The targets are produced by forward kinematics
+        # from postures known to be reachable; the closed form has to find all of them.
+        # A single unsolved one means the solver is broken, not that the target got harder.
+        max_unsolved_ratio: 0.0
+      # Arm near the target: the moment of fine approach, the state of a working system.
+      near_seed:
+        max_position_error_m: 0.000001
+        max_orientation_error_rad: 0.00001
+        max_unsolved_ratio: 0.0

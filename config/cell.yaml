@@ -1,1075 +1,1098 @@
-# Hücre yerleşimi. Her kurulumda değişir (PROJE.md §4).
-# Birimler: metre ve radyan. Tüm pozlar aksi belirtilmedikçe dünya çerçevesinde.
+# Cell layout. Changes with every installation (PROJECT.md §4).
+# Units: metres and radians. All poses are in the world frame unless stated otherwise.
 
-# Üst katmanların hangi uygulamanın yükleneceğini seçtiği tek yer.
-# Gerçek kol geldiğinde yalnız bu iki satır değişir; kod değişmez.
-surucu:
-  tip: sim
-kamera_surucusu:
-  # sim    -> sanal kamera (varsayilan; testler ve simulasyon bunu kullanir)
-  # telefon -> USB ile baglanan Android telefon, IP Webcam akisi (driver/telefon_kamera.py)
-  tip: sim
+# The one place where the upper layers choose which implementation is loaded.
+# When the real arm arrives only these two lines change; the code does not.
+driver:
+  kind: sim
+camera_driver:
+  # sim   -> virtual camera (default; tests and simulation use this)
+  # phone -> Android phone connected over USB, IP Webcam stream (driver/phone_camera.py)
+  kind: sim
 
-  # Yalniz tip: telefon iken okunur. Akis USB kablosundan gecer:
-  #   adb forward tcp:8080 tcp:8080   (telefonda IP Webcam "Start server")
-  # Mac Wi-Fi'ye bagli olmak zorunda degil; adres hep localhost.
-  telefon:
-    akis_url: http://localhost:8080/video
+  # Read only when kind: phone. The stream goes through the USB cable:
+  #   adb forward tcp:8080 tcp:8080   (press "Start server" in IP Webcam on the phone)
+  # The Mac does not have to be on Wi-Fi; the address is always localhost.
+  phone:
+    stream_url: http://localhost:8080/video
 
-    # Akisin ilk kareyi vermesi icin beklenen azami sure.
-    acilis_zaman_asimi_s: 5.0
-    # kare_al() cagrildiginda son kare bundan eskiyse akis durmus sayilir ve
-    # hata verilir. 30 fps'te kareler 0.033 s arayla gelir; 2 s = ~60 kare kaybi,
-    # yani bu bir takilma degil kopmadir. Eski kareyi "taze" diye vermektense hata.
-    kare_zaman_asimi_s: 2.0
-    # Akis koparsa arka plan okuyucu bu araliklarla yeniden dener.
-    yeniden_baglanma_araligi_s: 1.0
+    # Longest time to wait for the stream to deliver its first frame.
+    open_timeout_s: 5.0
+    # If the last frame is older than this when capture_frame() is called, the stream
+    # counts as stalled and an error is raised. At 30 fps frames arrive 0.033 s apart;
+    # 2 s is about 60 lost frames, so this is a break, not a hiccup. An error is better
+    # than handing out an old frame as "fresh".
+    frame_timeout_s: 2.0
+    # If the stream breaks, the background reader retries at this interval.
+    reconnect_interval_s: 1.0
 
-    # Goruntunun saat yonunde donme acisi: 0, 90, 180 ya da 270. Telefon
-    # yan tutuluyorsa (ya da uygulama dikey yayin veriyorsa) burada duzeltilir;
-    # ust katmanlar hep dik goruntu gorur. Ic kalibrasyon DONDURULMUS goruntu
-    # uzerinde yapilir, yani bu deger degisirse kalibrasyon yenilenir.
-    dondurme_derece: 0
+    # Clockwise rotation of the image: 0, 90, 180 or 270. If the phone is held on its
+    # side (or the app streams in portrait) it is corrected here; the upper layers
+    # always see an upright image. Intrinsic calibration is done on the rotated image,
+    # so when this value changes the calibration has to be redone.
+    rotation_deg: 0
 
-    # Kalibrasyon dosyalari (config/calib/). Dosya yoksa ic_parametreler() /
-    # poz_al_dunyada() "kalibrasyon yok" hatasi verir; sanal kamera
-    # parametreleri ASLA yerine kullanilmaz.
-    ic_dosyasi: telefon_ic.yaml
-    poz_dosyasi: telefon_poz.yaml
+    # Calibration files (config/calib/). If a file is missing, intrinsics_of() and
+    # get_pose_in_world() raise a "no calibration" error; the virtual camera
+    # parameters are never used in their place.
+    intrinsics_file: phone_intrinsics.yaml
+    pose_file: phone_pose.yaml
 
-# Flanşa takılı olan alet. HÜCRENİN bilgisidir, robotun değil: aynı kola
-# yarın vantuz ya da tutkal memesi takılacak ve robot.yaml değişmeyecek.
-# common/fabrika.py okur ve sürücüye yalnız TCP ofsetini bildirir.
-# Bu satır silinirse TCP flanşla çakışır (çıplak flanş).
-alet:
-  tanim_dosyasi: tools/vidalama_ucu.yaml
+# The tool mounted on the flange. This is knowledge of the cell, not of the robot:
+# tomorrow the same arm carries a suction cup or a glue nozzle and robot.yaml does
+# not change. common/factory.py reads it and tells the driver only the TCP offset.
+# If this line is removed the TCP coincides with the flange (bare flange).
+tool:
+  definition_file: tools/screwdriver_tip.yaml
 
-simulasyon:
+simulation:
   gui: true
-  # Sim zamanı duvar saatine yaklaştırılsın mı (GUI için evet, testlerde hayır).
-  gercek_zamanli: true
-  sim_adim_s: 0.004166667  # 1/240 s
-  # Bir yoklamada atılabilecek azami sim adımı. Bilgisayar yetişemediğinde
-  # simülasyon yavaşlar; sınır olmazsa yakalama çabası kısır döngüye girer.
-  azami_yakalama_adimi: 40
-  yercekimi_m_s2: [0.0, 0.0, -9.81]
-  # GUI penceresinin başlangıç bakış açısı.
-  gorunum:
-    mesafe_m: 0.9
+  # Should sim time be brought close to wall clock (yes for the GUI, no in tests).
+  real_time: true
+  sim_step_s: 0.004166667  # 1/240 s
+  # Largest number of sim steps taken in one poll. When the computer cannot keep up
+  # the simulation slows down; without a limit the effort to catch up would turn
+  # into a vicious circle.
+  max_catchup_steps: 40
+  gravity_m_s2: [0.0, 0.0, -9.81]
+  # Starting viewpoint of the GUI window.
+  view:
+    distance_m: 0.9
     yaw_rad: 0.9
     pitch_rad: -0.6
-    odak_m: [0.18, 0.0, 0.36]
+    focus_m: [0.18, 0.0, 0.36]
 
-hucre:
-  # Aynı süreçte İKİNCİ bir kol bağlantısı açılırsa ne olsun.
+cell:
+  # What happens if a second arm connection is opened in the same process.
   #
-  # false (bugünkü): uyarı loglanır, bağlantı açılır.
-  # true:            SurucuHatasi ile reddedilir.
+  # false (today): a warning is logged and the connection is opened.
+  # true:          it is rejected with DriverError.
   #
-  # GERÇEK HÜCREDE TEK KOL VAR ve simülasyon bunu gizliyor: her
-  # `BulletClient` kendi evrenini açtığı için iki sürücü de sorunsuz
-  # çalışıyor (sim/pybullet_driver.py:109). Gerçek sürücüde (Faz 15) aynı
-  # seri port ya çakışır ya ikincisini reddeder.
+  # A real cell has one arm and the simulation hides this: every `BulletClient`
+  # opens its own world, so two drivers run without trouble
+  # (sim/pybullet_driver.py, connect). With a real driver (phase 15) the same serial
+  # port either collides or the second one is refused.
   #
-  # VARSAYILAN NEDEN HÂLÂ false: panel→öğretme yolu bugün fiilen iki
-  # bağlantı açıyor (app/panel.py kendi kolunu bırakmadan öğretme
-  # penceresini açıyor). Bunu şimdi kırmak, birazdan doğru kılınacak bir
-  # değişmezi erken dayatmak olurdu. Qt paneli bırak/tut el değiştirmesini
-  # getirince true'ya çevrilecek.
+  # Why the default is still false: the panel to teaching path actually opens two
+  # connections today (app/panel.py opens the teaching window without releasing its
+  # own arm). Breaking that now would impose too early an invariant that is about to
+  # become true. It will be switched to true when the Qt panel brings the hand over
+  # between release and hold.
   #
-  # KAYIT SÜREÇ İÇİDİR: çocuk sürecin bağlantısını göremez. Süreçler arası
-  # sahiplik ayrı bir mekanizmanın işi (driver/base.py).
-  tek_kol_baglantisi: false
+  # The registry is per process: it cannot see the connection of a child process.
+  # Ownership across processes is the job of a separate mechanism (driver/base.py).
+  single_arm_connection: false
 
-  # Parçanın üzerine konduğu yüzeyin dünyadaki yüksekliği. HÜCRENİN bilgisidir,
-  # parçanın değil: aynı plaka başka yükseklikteki bir masaya konabilir. Bu
-  # yüzden config/parts/*.yaml içinde DEĞİL burada durur.
+  # Height in the world of the surface the part is put on. This is knowledge of the
+  # cell, not of the part: the same plate can be put on a table of another height.
+  # That is why it lives here and not in config/parts/*.yaml.
   #
-  # İki yerden okunur ve ikisi de aynı sayıyı görmek zorundadır:
-  #   sim/sahne.py            parçayı bu yüksekliğe koyar
-  #   vision/plaka_dedektoru  ışını bu düzlemle keser (piksel -> dünya)
+  # It is read in two places and both have to see the same number:
+  #   sim/scene.py            puts the part at this height
+  #   vision/plate_detector   intersects the ray with this plane (pixel -> world)
   #
-  # Aşağıdaki 'masa' kutusunun üst yüzeyiyle aynı olmalıdır (konum_m[2] +
-  # boyut_m[2]/2). Aynı sayı iki yerde durduğu için tests/test_dedektor.py
-  # bunu doğrular: masa yükseltilip burası unutulursa dedektörün ışını yanlış
-  # düzlemle keser ve BÜTÜN delik konumları sessizce kayar.
-  calisma_yuzeyi_yuksekligi_m: 0.30
+  # It has to equal the top surface of the 'table' box below (position_m[2] +
+  # size_m[2]/2). Since the same number lives in two places tests/test_detector.py
+  # checks it: if the table is raised and this is forgotten, the detector's ray cuts
+  # the wrong plane and every hole position shifts silently.
+  work_surface_height_m: 0.30
 
-  zemin:
-    kaynak: pybullet_data
-    yol: plane.urdf
+  ground:
+    source: pybullet_data
+    path: plane.urdf
 
-  # ROBOT ÇALIŞMA YÜZEYİNE MONTE, ZEMİNE DEĞİL. 2026-09-05'te (Faz 8)
-  # değişti ve ölçülmüş bir gerekçesi var: aynı görev, robot zeminde
-  # duruyorken 0.988 m erişim istiyor, çalışma yüzeyine monte edilince
-  # 0.614 m (tam boy plaka) / 0.376 m (küçük plaka). Yani eski 0.93-0.99 m
-  # rakamının 1.6 katı görevden değil, kolun masaya uzanmasından geliyordu.
-  # Türetme: app/tasarim_turet.py.
-  robot_tabani_dunyada:
-    konum_m: [0.0, 0.0, 0.30]
+  # The robot is mounted on the work surface, not on the floor. This changed on
+  # 2026-09-05 (phase 8) and has a measured reason: the same task asks for 0.988 m of
+  # reach with the robot standing on the floor, and 0.614 m (full size plate) /
+  # 0.376 m (small plate) when it is mounted on the work surface. So a factor of 1.6
+  # in the old 0.93-0.99 m figure came not from the task but from the arm reaching
+  # down to the table. Derivation: app/derive_design.py.
+  robot_base_in_world:
+    position_m: [0.0, 0.0, 0.30]
     rpy_rad: [0.0, 0.0, 0.0]
 
-    # Robot BU mobilyaya cıvatalıdır. Sürücü, kaide sütunu ile bu kutu
-    # arasındaki çarpışmayı kapatır (sim/pybullet_driver.py,
-    # _civatali_temaslari_ele) — cıvatalı bağlantı bir temas çifti değildir.
+    # The robot is bolted to this piece of furniture. The driver switches off the
+    # collision between the pedestal column and this box (sim/pybullet_driver.py,
+    # _filter_bolted_contacts): a bolted joint is not a contact pair.
     #
-    # ÖLÇÜLEREK BULUNDU (2026-09-06, Faz 10 adım 1c) ve bulunana kadar
-    # bambaşka bir şey sanıldı. PyBullet, URDF silindirlerine 1 mm marj
-    # koyuyor; kaide sütunu bir silindir olduğu için robot, cıvatalandığı
-    # masaya SÜREKLİ 1 mm gömülü duruyordu. Temasın kuvveti sıfır görünür ama
-    # kalıcı temas kısıtı motor kısıtlarıyla aynı çözücüde çözülür ve
-    # çözücünün artığını büyütür — artık ise flanştaki YÜKLE ölçeklenir.
+    # Found by measurement (2026-09-06, phase 10 step 1c), and until found it was
+    # taken for something quite different. PyBullet puts a 1 mm margin on URDF
+    # cylinders; since the pedestal column is a cylinder, the robot stood permanently
+    # 1 mm sunk into the table it is bolted to. The contact force looks like zero, but
+    # a permanent contact constraint is solved in the same solver as the motor
+    # constraints and enlarges the solver's residual, and the residual scales with the
+    # load on the flange.
     #
-    # Kamera braketi (0.08 kg) eklenince artık varış toleransını aştı:
-    #     masa sahnede, süzgeç yok  -> j4 hedefin 71.87 mrad gerisinde,
-    #                                  uçta 9.7 mm, 9 inişin 6'sı düşüyor
-    #     link_1 <-> masa süzüldü   -> 0.00 mrad, 0.000 mm
-    # Kolun kamerasını taşıyamadığı sanılmıştı; hiçbir eklem doymuyordu
-    # (en yüksek %52.5), kazancı 4 katına çıkarmak ve süreyi 4 katına
-    # uzatmak da düzeltmiyordu. Sebep tork değil, modelleme hatasıydı.
+    # Once the camera bracket (0.08 kg) was added it exceeded the arrival tolerance:
+    #     table in the scene, no filter  -> j4 71.87 mrad behind the target,
+    #                                       9.7 mm at the tip, 6 of 9 descents fail
+    #     link_1 <-> table filtered      -> 0.00 mrad, 0.000 mm
+    # The arm was thought unable to carry its camera; no joint saturated (highest
+    # 52.5%), and quadrupling the gain or the time did not fix it either. The cause
+    # was a modelling error, not torque.
     #
-    # Süzülecek uzuvlar ELLE YAZILMAZ: sürücü başlangıç duruşunda bu kutuya
-    # değen uzuvları tarayıp süzer ve hangilerini süzdüğünü loga yazar.
-    monte_edildigi_kutu: masa
+    # The links to filter are not written by hand: in the home posture the driver scans
+    # the links touching this box, filters them and logs which ones.
+    mounted_on_box: table
 
-  # Sahnedeki kutular. Şimdilik yalnız masa; parça ve tepsi sonraki fazda.
-  kutular:
-    # Masa artık HEM robotu HEM parçayı taşıyor: robot tabanı da bu yüzeye
-    # civatalı (hucre.robot_tabani_dunyada z = 0.30). Ölçüsü, tabanın
-    # arkasından (x = -0.15) plakanın gezinme alanının ötesine (x = 0.45)
-    # kadar uzanacak biçimde seçildi.
-    - ad: masa
-      boyut_m: [0.60, 0.50, 0.30]   # tam boy (yarısı değil)
-      poz_dunyada:
-        konum_m: [0.15, 0.0, 0.15]  # merkez; üst yüzey z = 0.30
+  # Boxes in the scene. For now only the table; part and tray come in a later phase.
+  boxes:
+    # The table now carries both the robot and the part: the robot base is bolted to
+    # this surface too (cell.robot_base_in_world z = 0.30). Its size was chosen to
+    # reach from behind the base (x = -0.15) to beyond the wander area of the plate
+    # (x = 0.45).
+    - name: table
+      size_m: [0.60, 0.50, 0.30]   # full size (not half)
+      pose_in_world:
+        position_m: [0.15, 0.0, 0.15]  # centre; top surface z = 0.30
         rpy_rad: [0.0, 0.0, 0.0]
-      renk_rgba: [0.55, 0.45, 0.35, 1.0]
+      color_rgba: [0.55, 0.45, 0.35, 1.0]
 
-  # İşlenecek parça. Sürücü bu bölümü okumaz — parçayı sim/sahne.py koyar
-  # (PROJE.md §4: robot kodu hangi ürünü işlediğini bilmez). Gerçek hücrede
-  # parçayı operatör masaya koyar, bu bölümün karşılığı yoktur.
-  parca:
-    tanim_dosyasi: parts/plaka_kucuk.yaml
+  # The part to be processed. The driver does not read this section: sim/scene.py
+  # places the part (PROJECT.md §4: robot code does not know which product it
+  # processes). In a real cell the operator puts the part on the table and this
+  # section has no counterpart.
+  part:
+    definition_file: parts/plate_small.yaml
 
-    # ÖĞRETİLEN TARİFLER İÇİN SAHNE VARSAYILANLARI.
+    # Scene defaults for taught recipes.
     #
-    # app/ogretme.py'nin ürettiği tarifte 'simulasyon:' bölümü YOKTUR ve
-    # olmaması doğrudur: öğretme gerçek bir parçayı ölçer, sahne süslemesi
-    # üretmez — operatör kumpasla renk ya da kütle ölçemez. Ama sim/sahne.py
-    # bu alanları zorunlu okuduğu sürece öğretilen tarif sahnenin parçası
-    # YAPILAMIYORDU (altı alanın altısı da AyarHatasi veriyordu) ve
-    # operatörün YAML'ı elle düzenlemesi gerekiyordu. §2 madde 8'in
-    # "programcılık bilmeyen operatör" şartıyla açıkça çelişiyordu.
+    # The recipe produced by app/teach.py has no 'simulation:' section, and that is
+    # correct: teaching measures a real part and does not invent scene decoration; an
+    # operator cannot measure colour or mass with a caliper. But as long as
+    # sim/scene.py reads these fields as mandatory, a taught recipe could not become
+    # part of the scene (all six fields raised a settings error) and the operator had
+    # to edit the YAML by hand. That plainly contradicted the "operator who is not a
+    # programmer" condition of §2 item 8.
     #
-    # Burada durmalarının sebebi: bunlar parçanın değil SİMÜLATÖRÜN
-    # bilgisidir. Tarifinde kendi 'simulasyon:' bölümü olan parça (ör.
-    # plaka_kucuk) bunları görmez; kendi değeri her zaman önce gelir.
-    simulasyon_varsayilanlari:
-      govde:
-        # Plaka masadan (0.55/0.45/0.35) AÇIK olmak zorunda: dedektör plakayı
-        # Otsu ile masadan ayırıyor. Ters olsaydı kontur hiç bulunmazdı.
-        renk_rgba: [0.72, 0.73, 0.75, 1.0]
-        # 0.0 = statik gövde. Parça masaya konur, düşmez; kütle vermek
-        # yerleşimi fiziğe bırakır ve ölçümü tekrarlanamaz kılar.
-        kutle_kg: 0.0
+    # They live here because they are knowledge of the simulator, not of the part. A
+    # part whose recipe has its own 'simulation:' section (for example plate_small)
+    # does not see these; its own value always comes first.
+    simulation_defaults:
+      body:
+        # The plate has to be lighter than the table (0.55/0.45/0.35): the detector
+        # separates the plate from the table with Otsu. The other way round the contour
+        # would never be found.
+        color_rgba: [0.72, 0.73, 0.75, 1.0]
+        # 0.0 = static body. The part is placed on the table and does not fall; giving it
+        # mass would leave the placement to physics and make the measurement
+        # unrepeatable.
+        mass_kg: 0.0
 
-      delikler:
-        renk_rgba: [0.08, 0.08, 0.09, 1.0]
-        dolu_renk_rgba: [0.62, 0.52, 0.20, 1.0]
+      holes:
+        color_rgba: [0.08, 0.08, 0.09, 1.0]
+        filled_color_rgba: [0.62, 0.52, 0.20, 1.0]
 
-      # GEZİNME ARALIĞI SIFIR GENİŞLİKTE ve bu bilinçli bir seçim:
-      # öğretilen parçanın boyu önceden bilinmez, dolayısıyla zarfı da
-      # TÜRETİLEMEZ. Uydurulmuş bir aralık, büyük bir plakayı masanın ya da
-      # kadrajın dışına taşırdı. Parça nominal konuma, kameranın baktığı
-      # yere konur; yerleşim belirlenimci olur. Gezinme isteniyorsa zarf
-      # ÖLÇÜLÜR ve tarifin kendi simulasyon bölümüne yazılır.
-      # 0.182 m: taban standoff'u, kamera.sabit poz ile aynı x.
-      yerlesim:
-        rastgele:
-          x_araligi_m: [0.182, 0.182]
-          y_araligi_m: [0.0, 0.0]
+      # The wander range has zero width and that is a deliberate choice: the size of a
+      # taught part is not known beforehand, so its envelope cannot be derived either.
+      # An invented range would push a large plate off the table or out of frame. The
+      # part is placed at the nominal position, where the camera looks, so the placement
+      # is deterministic. If wandering is wanted the envelope is measured and written
+      # into the recipe's own simulation section.
+      # 0.182 m: the base standoff, same x as camera.fixed.
+      placement:
+        random:
+          x_range_m: [0.182, 0.182]
+          y_range_m: [0.0, 0.0]
 
-# Görüntü almadan önce kolun gideceği pozlar. Sanayideki "önce git, sonra bak"
-# kalıbı: kol bilinen bir poza yerleşir, kamera oradan bakar.
-tarama:
-  # Varıştan sonra titreşim sönümü için bekleme.
-  # Simülasyonda 0: bitti_mi() zaten tüm eklem hızlarının sukunet_hiz_esigi_rad_s
-  # altına inmesini şart koşuyor, yani sönümlenme tolerans kontrolünde
-  # hâllediliyor. Ayrıca simülasyonda esneme ve boşluk modellenmiyor
-  # (PROJE.md §8), sönecek bir titreşim yok.
-  # GERÇEK DONANIMDA BU DEĞER SIFIR BIRAKILMAZ: basılmış kol duruş anında
-  # salınır ve bulanık kare hassasiyeti doğrudan yer.
-  bekleme_s: 0.0
+# Poses the arm goes to before taking an image. The industrial "go first, look
+# afterwards" pattern: the arm settles into a known pose and the camera looks from
+# there.
+scan:
+  # Wait after arrival for vibration to die out.
+  # 0 in simulation: is_done() already requires all joint speeds to fall below
+  # settle_speed_threshold_rad_s, so damping is handled in the tolerance check. The
+  # simulation also models no flexing or backlash (PROJECT.md §8), so there is no
+  # vibration to die out.
+  # On real hardware this value is not left at zero: a printed arm oscillates as it
+  # stops and blurred frames hit accuracy directly.
+  wait_s: 0.0
 
-  # POZLAR ROBOT TABANI ÇERÇEVESİNDEDİR, dünya çerçevesinde değil. Eskiden
-  # ayrım görünmüyordu çünkü taban dünya başlangıcındaydı; artık taban
-  # çalışma yüzeyine monte (z = 0.30) ve iki çerçeve çakışmıyor.
-  # Buradaki z = 0 çalışma yüzeyidir; kamera yüksekliği z + 0.06'dır.
+  # The poses are in the robot base frame, not the world frame. This difference used
+  # to be invisible because the base was at the world origin; now the base is mounted
+  # on the work surface (z = 0.30) and the two frames do not coincide. Here z = 0 is
+  # the work surface; the camera height is z + 0.06.
   #
-  # Pozlar UÇ NOKTANIN (TCP) pozudur. Kamera alet ekseninde DEĞİL, flanş
-  # çerçevesinde +x yönünde 0.07 m yanda (kamera.ucta.ofset_flans_cercevesinde)
-  # ve flanş yüzünde (z=0). Alet 0.06 m ileri uzandığı için:
-  #     kamera = TCP + (0.07*cos(yaw), 0.07*sin(yaw), 0.06)
+  # The poses are poses of the tip (TCP). The camera is not on the tool axis: it is
+  # 0.07 m to the side in the +x direction of the flange frame
+  # (camera.on_tip.offset_in_flange_frame) and on the flange face (z=0). Since the
+  # tool extends 0.06 m forward:
+  #     camera = TCP + (0.07*cos(yaw), 0.07*sin(yaw), 0.06)
   #
-  # POZLAR 2026-09-05'te YENİ KOL İÇİN SIFIRDAN TÜRETİLDİ (Faz 8). Eskileri
-  # KUKA iiwa'ya ve robotun zeminde durduğu yerleşime aitti; taşınamazlardı.
+  # The poses were derived from scratch for the new arm on 2026-09-05 (phase 8). The
+  # old ones belonged to the KUKA iiwa and to the layout with the robot on the floor;
+  # they could not be carried over.
   #
-  # Türetme, eskisiyle AYNI ÜÇ ÖLÇÜTÜ birden uyguluyor:
-  #   1. kol oraya fiilen gidebiliyor mu (kapalı form IK + eklem limitleri)
-  #   2. kamera gövdesi kola değiyor mu (29x29x55 mm kutu, PyBullet ile ölçüldü)
-  #   3. yerleşim zarfının köşelerinde en dar kenar payı kaç piksel
+  # The derivation applies the same three criteria as before, all together:
+  #   1. can the arm actually go there (closed form IK + joint limits)
+  #   2. does the camera body touch the arm (29x29x55 mm box, measured with PyBullet)
+  #   3. what is the tightest edge margin in pixels at the corners of the placement
+  #      envelope
   #
-  # 24 yaw x 3 yükseklik tarandı, 27 aday üç ölçütü de geçti. Seçilenler:
-  #     tarama_merkez  yaw    0d  d=0.250 m  boşluk +26.5 mm  pay 93.7 px
-  #     tarama_yan     yaw  +75d  d=0.270 m  boşluk +26.5 mm  pay 89.0 px
-  #     tarama_carpik  yaw  -75d  d=0.270 m  boşluk +26.5 mm  pay 89.0 px
+  # 24 yaws x 3 heights were swept and 27 candidates passed all three criteria. The
+  # chosen ones:
+  #     scan_center  yaw    0d  d=0.250 m  clearance +26.5 mm  margin 93.7 px
+  #     scan_side    yaw  +75d  d=0.270 m  clearance +26.5 mm  margin 89.0 px
+  #     scan_tilted  yaw  -75d  d=0.270 m  clearance +26.5 mm  margin 89.0 px
   #
-  # ÖLÇEK 0.542 / 0.586 / 0.586 mm/piksel. Eski kolda 0.781 / 0.963 / 1.006
-  # idi, yani görüntü 1.4-1.7 KAT İYİLEŞTİ. Sebep parçanın küçülmesi: aynı
-  # delik örüntüsü daha yakından bakılarak görülüyor. Tespit sapmasının
-  # (mm cinsinden) benzer oranda düşmesi BEKLENİR ve §3'te sınanacak — düşmezse
-  # değişen tek şey ölçek olmadığı için başka bir şey kaymış demektir.
+  # The scale is 0.542 / 0.586 / 0.586 mm/pixel. On the old arm it was
+  # 0.781 / 0.963 / 1.006, so the image improved by a factor of 1.4-1.7. The reason
+  # is the smaller part: the same hole pattern is seen from closer. The detection
+  # error (in mm) is expected to drop by a similar ratio and will be tested in §3; if
+  # it does not, then the scale is not the only thing that changed and something else
+  # has shifted.
   #
-  # YAW ÇEŞİTLİLİĞİ ARTTI: eskiden 75 derece yayılıyordu, şimdi 150 derece.
-  # Amaç aynı: dedektör tek bir bakış geometrisine göre ayarlanmış olmasın.
+  # Yaw variety increased: it used to spread over 75 degrees, now over 150. The aim
+  # is the same: the detector should not be tuned to a single viewing geometry.
   #
-  # ÇÖZÜMSÜZ BÖLGE ÖLÇÜLDÜ ve kolun gerçeğidir: yaw 135d..225d arasında çözüm
-  # YOK. O yaw'larda TCP, kameranın yerini korumak için tabanın arkasına
-  # kaymak zorunda kalıyor ve j2 limitine dayanıyor. Hata değil, çalışma
-  # alanının sınırı; 5 eksenle de 6 eksenle de aynı olurdu.
-  pozlar:
-    - ad: tarama_merkez
-      konum_m: [0.112, 0.0, 0.190]
-      rpy_rad: [3.14159265, 0.0, 0.0]              # yaw 0 derece
+  # The unsolvable region was measured and is how the arm is: between yaw 135d and
+  # 225d there is no solution. At those yaws the TCP has to slide behind the base to
+  # keep the camera in place and j2 hits its limit. It is not a fault but the edge of
+  # the working area, and it would be the same with 5 axes or with 6.
+  poses:
+    - name: scan_center
+      position_m: [0.112, 0.0, 0.190]
+      rpy_rad: [3.14159265, 0.0, 0.0]              # yaw 0 degrees
 
-    - ad: tarama_yan
-      konum_m: [0.1638830, -0.0676148, 0.210]
-      rpy_rad: [3.14159265, 0.0, 1.30899694]       # yaw +75 derece
+    - name: scan_side
+      position_m: [0.1638830, -0.0676148, 0.210]
+      rpy_rad: [3.14159265, 0.0, 1.30899694]       # yaw +75 degrees
 
-    - ad: tarama_carpik
-      konum_m: [0.1638830, 0.0676148, 0.210]
-      rpy_rad: [3.14159265, 0.0, -1.30899694]      # yaw -75 derece
+    - name: scan_tilted
+      position_m: [0.1638830, 0.0676148, 0.210]
+      rpy_rad: [3.14159265, 0.0, -1.30899694]      # yaw -75 degrees
 
-kamera:
-  ad: hucre_kamerasi
+camera:
+  name: cell_camera
 
-  # mod: sabit -> dünyada verilen pozda durur
-  # mod: ucta  -> kola bağlıdır, her karede uç pozunu takip eder
-  mod: ucta
+  # mode: fixed  -> stays at the pose given in the world
+  # mode: on_tip -> attached to the arm, follows the tip pose in every frame
+  mode: on_tip
 
-  # Kamera çerçevesi OpenCV düzenindedir: +Z bakış yönü, +X sağa, +Y aşağı.
-  sabit:
-    poz_dunyada:
-      konum_m: [0.182, 0.0, 0.70]
-      rpy_rad: [3.14159265, 0.0, 0.0]   # +Z ekseni aşağı bakar
+  # The camera frame follows the OpenCV convention: +Z viewing direction, +X right,
+  # +Y down.
+  fixed:
+    pose_in_world:
+      position_m: [0.182, 0.0, 0.70]
+      rpy_rad: [3.14159265, 0.0, 0.0]   # +Z axis looks down
 
-  # Ofset, uç noktaya (TCP) göre uç çerçevesinde verilir. Sıfır ofset =
-  # kamera tam ucun üzerinde ve uç ekseni boyunca bakıyor; uç aşağı
-  # baktığında kamera da aşağı bakar, yani kolun altını görür.
-  # Gerçek kamera gövdesi ucun biraz gerisine monte edilecekse yalnız
-  # buradaki konum değişir, kod değişmez.
-  ucta:
-    # Kamera flanşın YANINA, tool ekseninden 0.10 m radyal uzağa monte edilir.
-    # Eksenel olarak ucun 6 cm gerisindedir (uç çerçevesi bakış yönünde +z
-    # olduğu için geri almak -z demektir).
+  # The offset is given in the tip frame relative to the tip point (TCP). Zero offset
+  # means the camera sits exactly on the tip and looks along the tip axis; when the
+  # tip points down the camera looks down too, that is it sees the underside of the
+  # arm. If the real camera body is mounted slightly behind the tip, only the
+  # position here changes, the code does not.
+  on_tip:
+    # The camera is mounted to the side of the flange, 0.10 m radially away from the
+    # tool axis. Axially it is 6 cm behind the tip (the tip frame has +z along the
+    # viewing direction, so going back means -z).
     #
-    # YANAL OFSET NEDEN VAR — bu bir yazılım ayarı değil, montaj gerçeği:
-    # ofset [0, 0, -0.06] iken kamera tam flanş yüzündeydi, yani bilek
-    # gövdesinin İÇİNDE. Gerçek hücrede oraya kamera monte edilemez; metalin
-    # içinde durabilen tek şey yazılımda bir noktadır.
+    # Why the lateral offset exists: this is a mounting fact, not a software setting.
+    # With offset [0, 0, -0.06] the camera was right on the flange face, that is
+    # inside the wrist body. A camera cannot be mounted there in a real cell; the only
+    # thing that can sit inside metal is a point in software.
     #
-    # 0.10 m ÖLÇÜLDÜ, seçilmedi. Kamera gövdesi 29x29x55 mm'lik bir kutu
-    # olarak modellenip dört duruşta (başlangıç + üç tarama pozu) kola olan
-    # en yakın mesafesi PyBullet ile ölçüldü. Radyal mesafeye göre en kötü
-    # durum boşluğu:
-    #     40 mm -> -28.4 mm (bilek gövdesinin içinde)
-    #     70 mm ->  -3.4 mm (hâlâ değiyor)
-    #     80 mm ->  +6.4 mm (değmiyor ama braket sığmaz)
-    #     90 mm -> +16.2 mm (gövde yarı genişliğinden az pay)
-    #    100 mm -> +24.4 mm  <- seçilen
-    # Engel flanş (link_7) değil BİLEK GÖVDESİDİR (link_6); flanş yarıçapı
-    # küçük, gövde geniş.
+    # 0.10 m was measured, not chosen. The camera body was modelled as a 29x29x55 mm
+    # box and its closest distance to the arm was measured with PyBullet in four
+    # postures (home + three scan poses). Worst case clearance by radial distance:
+    #     40 mm -> -28.4 mm (inside the wrist body)
+    #     70 mm ->  -3.4 mm (still touching)
+    #     80 mm ->  +6.4 mm (not touching but the bracket does not fit)
+    #     90 mm -> +16.2 mm (less than half the body width of margin)
+    #    100 mm -> +24.4 mm  <- chosen
+    # The obstacle is not the flange (link_7) but the wrist body (link_6); the flange
+    # radius is small, the body wide.
     #
-    # RADYAL YÖN DE ÖLÇÜLDÜ. Bilek gövdesi tool ekseni etrafında simetrik,
-    # ona olan boşluk yönden bağımsız (+16..+18 mm). Ama ÖN KOL (link_5)
-    # bilek büküldükçe braketin üstüne kapanıyor: 90 mm yarıçapta braket
-    # açısı 135 derecede boşluk -31.7 mm'ye düşüyor. Alet çerçevesinde +x
-    # (0 derece) dört duruşun dördünde de ön koldan uzak kalan tek yön.
+    # The radial direction was measured too. The wrist body is symmetric about the tool
+    # axis, and the clearance to it does not depend on direction (+16..+18 mm). But the
+    # forearm (link_5) closes over the bracket as the wrist bends: at 90 mm radius and
+    # a bracket angle of 135 degrees the clearance drops to -31.7 mm. +x (0 degrees) in
+    # the tool frame is the only direction that stays away from the forearm in all four
+    # postures.
     #
-    # BEDELİ VAR: kamera artık tool ekseninde değil, TCP görüntünün
-    # merkezinde görünmez. Eye-in-hand kurulumlarda olağandır; tarama pozları
-    # bu ofsete göre yeniden türetildi (aşağıya bakınız).
-    # OFSET ARTIK FLANŞA GÖRE, TCP'YE GÖRE DEĞİL (2026-09-05, Faz 8).
-    # Braket flanşa cıvatalanır; uçtaki alet değiştiğinde kamera kıpırdamaz.
-    # Eski hâlinde "tornavida ucunu 60 mm'den 200 mm'ye çıkar" gibi bir ayar
-    # değişikliği kamerayı da 140 mm oynatıyordu — gerçekte braket yerinde
-    # dururken. Anahtar adı da o yüzden değişti; eski adı okuyan kod kalırsa
-    # ayar eksik hatası verir, sessizce yanlış yere bakmaz.
+    # It has a cost: the camera is no longer on the tool axis, so the TCP does not show
+    # at the centre of the image. This is usual in eye-in-hand setups; the scan poses
+    # were derived again for this offset (see below).
+    # The offset is now relative to the flange, not the TCP (2026-09-05, phase 8). The
+    # bracket is bolted to the flange; when the tool on the tip changes the camera does
+    # not move. In the old form a settings change like "raise the screwdriver tip from
+    # 60 mm to 200 mm" also moved the camera by 140 mm, while in reality the bracket
+    # stays where it is. The key name changed for that reason too; if code that reads
+    # the old name is left, it raises a missing setting error and does not silently
+    # look at the wrong place.
     #
-    # z = 0: kamera flanş YÜZÜNDE. Alet 60 mm ileri uzandığı için kamera
-    # TCP'nin 60 mm gerisindedir — tasarım türetmesinin varsaydığı düzen
-    # (kol_tasarimi.yaml, kamera_braketi.eksenel_geri_m).
+    # z = 0: the camera is on the flange face. Since the tool extends 60 mm forward the
+    # camera is 60 mm behind the TCP, the arrangement the design derivation assumed
+    # (arm_design.yaml, camera_bracket.axial_back_m).
     #
-    # 0.07 m yanal yarıçap ÖLÇÜLDÜ, seçilmedi. Kamera gövdesi 29x29x55 mm
-    # kutu olarak modellenip beş duruşta kola en yakın mesafesi tarandı:
+    # The 0.07 m lateral radius was measured, not chosen. The camera body was modelled
+    # as a 29x29x55 mm box and its closest distance to the arm swept in five postures:
     #   50 mm +6.5 · 60 mm +16.5 · 70 mm +26.5 · 80 mm +36.5 mm
-    # Engel 80 mm'ye kadar BİLEĞİN KENDİ TÜPÜ (link_5), ötesinde ön kol.
-    # Ayrıntı ve gerekçe: config/kol_tasarimi.yaml, kamera_braketi.
-    ofset_flans_cercevesinde:
-      konum_m: [0.07, 0.0, 0.0]
+    # Up to 80 mm the obstacle is the wrist's own tube (link_5), beyond that the
+    # forearm. Details and reasoning: config/arm_design.yaml, camera_bracket.
+    offset_in_flange_frame:
+      position_m: [0.07, 0.0, 0.0]
       rpy_rad: [0.0, 0.0, 0.0]
 
-  # Asal noktanın ideal merkezden kayması (piksel, [u, v]).
-  # ÖLÇÜLEN DEĞER, keyfi değil: bilinen dünya noktaları modelle piksele
-  # düşürülüp render'daki gerçek yerleriyle karşılaştırıldı (üç ayrı tarama
-  # pozu, 120 örnek): du = 0.00 ± 0.07, dv = -0.99 ± 0.07 piksel.
-  # Yalnız dikeyde ve tam bir piksel olması, OpenGL'in alttan-yukarı satır
-  # düzenini yukarıdan-aşağı çevirirken oluşan birden-kaymanın imzasıdır.
-  # Gerçek kamerada bu değer kalibrasyondan gelir ve doğrudan cx/cy içinde
-  # erir. Oluşturucu 'opengl'e çevrilirse yeniden ölçülmelidir.
-  asal_nokta_kaymasi_piksel: [0.0, -1.0]
+  # Shift of the principal point from the ideal centre (pixels, [u, v]).
+  # Measured value, not arbitrary: known world points were projected to pixels with
+  # the model and compared with their real places in the render (three separate scan
+  # poses, 120 samples): du = 0.00 ± 0.07, dv = -0.99 ± 0.07 pixels. That it is only
+  # vertical and exactly one pixel is the signature of the one pixel offset that
+  # appears when OpenGL's bottom-up row order is flipped to top-down. In a real
+  # camera this value comes from calibration and melts straight into cx/cy. If the
+  # renderer is switched to 'opengl' it has to be measured again.
+  principal_point_offset_px: [0.0, -1.0]
 
-  cozunurluk:
-    genislik: 640
-    yukseklik: 480
-  gorus_acisi_dikey_derece: 55.0
-  yakin_duzlem_m: 0.05
-  uzak_duzlem_m: 3.5
-  # tiny -> yazılım oluşturucu (macOS'ta güvenli), opengl -> donanım
-  olusturucu: tiny
-  derinlik_ver: true
+  resolution:
+    width: 640
+    height: 480
+  vertical_fov_deg: 55.0
+  near_plane_m: 0.05
+  far_plane_m: 3.5
+  # tiny -> software renderer (safe on macOS), opengl -> hardware
+  renderer: tiny
+  with_depth: true
 
-# Kalibrasyon (PROJE.md §9). Gerçek hücrede operatör basılı bir satranç
-# tahtasını masaya koyar; simülasyonda sim/sahne.py prosedürel üretir.
-# app/kalibrasyon_ic.py iki ortamda da AYNI kodu koşar.
-kalibrasyon:
-  ic:
-    # cv2.findChessboardCorners'ın beklediği İÇ KÖŞE sayısı (sutun, satir).
-    # Kare sayısı bunun bir fazlasıdır: 9x6 iç köşe = 10x7 kare.
-    # Asimetrik seçilir (9 != 6): kare bir tahtanın 90 derece dönmüş hâli
-    # ayırt edilemez ve köşe sırası koşudan koşuya değişebilir.
-    ic_kose: [9, 6]
+# Calibration (PROJECT.md §9). In a real cell the operator puts a printed chessboard
+# on the table; in simulation sim/scene.py generates it procedurally.
+# app/calibrate_intrinsics.py runs the same code in both environments.
+calibration:
+  intrinsics:
+    # Number of inner corners cv2.findChessboardCorners expects (columns, rows). The
+    # square count is one more than this: 9x6 inner corners = 10x7 squares.
+    # It is chosen asymmetric (9 != 6): a board rotated by 90 degrees cannot be told
+    # apart from a square one, and the order of the corners can change from run to run.
+    inner_corners: [9, 6]
 
-    # Tek karenin kenarı. Kalibrasyonun TEK referans uzunluğu budur; yanlışsa
-    # bütün ölçek yanlış olur. Gerçek tahtada basılan değer buraya yazılır ve
-    # kumpasla doğrulanır — yazıcılar %1-2 ölçek hatası yapabilir.
-    # Küçük makinede tahta da küçülür: 9x6 iç köşe x 12.5 mm = 112x75 mm,
-    # yani plakayla aynı mertebede ve aynı bakış mesafesinden görülüyor.
-    kare_m: 0.0125
+    # Edge of a single square. This is the only reference length of the calibration; if
+    # it is wrong the whole scale is wrong. On a real board the printed value is written
+    # here and checked with a caliper: printers can make a 1-2% scale error.
+    # On the small machine the board shrinks too: 9x6 inner corners x 12.5 mm =
+    # 112x75 mm, the same order as the plate and seen from the same viewing distance.
+    square_m: 0.0125
 
-    # Tahtanın masadaki yeri. Tarama pozlarının baktığı bölgeye konur.
-    poz_dunyada:
-      konum_m: [0.182, 0.0, 0.302]
+    # Position of the board on the table. Put in the region the scan poses look at.
+    pose_in_world:
+      position_m: [0.182, 0.0, 0.302]
       rpy_rad: [0.0, 0.0, 0.0]
 
-    # Sahne görünümü (yalnız simülasyon).
-    taban_kalinligi_m: 0.004
-    kare_kabartmasi_m: 0.0002
-    acik_renk_rgba: [0.95, 0.95, 0.95, 1.0]
-    koyu_renk_rgba: [0.05, 0.05, 0.05, 1.0]
+    # Scene appearance (simulation only).
+    base_thickness_m: 0.004
+    square_relief_m: 0.0002
+    light_color_rgba: [0.95, 0.95, 0.95, 1.0]
+    dark_color_rgba: [0.05, 0.05, 0.05, 1.0]
 
-    # Kameranın tahtayı göreceği pozlar. Kalibrasyon KÖTÜ ŞARTLANMIŞ bir
-    # problemdir: bütün kareler aynı mesafeden ve dik alınırsa odak uzaklığı
-    # ile mesafe birbirine karışır, çözüm ayrışmaz. Bu yüzden hem mesafe hem
-    # eğim hem de azimut değiştirilir.
+    # Poses from which the camera sees the board. Calibration is an ill-conditioned
+    # problem: if all frames are taken from the same distance and square on, focal
+    # length and distance get mixed up and the solution does not separate. That is why
+    # distance, tilt and azimuth are all varied.
     #
-    # POZLAR 2026-09-05'te (Faz 8) YENİDEN TÜRETİLDİ. Eskiden kamera,
-    # tahtanın üstündeki bir küre parçasına rastgele dağıtılıyor ve rolü
-    # keyfi bırakılıyordu; 7 eksenli KUKA iiwa'da bu işe yarıyordu.
-    # KENDİ KOLUMUZDA 24 POZUN 24'Ü DE ERİŞİLEMEZ ÇIKTI ve kalibrasyon
-    # sıfır kare topladı. Sebep 5 eksenin yapısal sınırıdır: alet ekseni
-    # ve flanş, J1'in belirlediği düşey düzlemin İÇİNDE olmak zorunda
-    # (kinematics/analitik.py). Kamera flanşın 70 mm yanında olduğu için
-    # "tahtaya bak" ile "flanş düzlemde kalsın" tek bir denklemdir; bilek
-    # dönüşü q5 o denklemden ÇÖZÜLÜR, seçilmez
-    # (app/kalibrasyon_ic.py, bilek_donusu_rad).
+    # The poses were derived again on 2026-09-05 (phase 8). Before, the camera was
+    # scattered randomly over a spherical cap above the board and its role was left
+    # arbitrary; on the 7 axis KUKA iiwa that worked. On our own arm 24 OF 24 POSES
+    # TURNED OUT UNREACHABLE and calibration collected zero frames. The cause is the
+    # structural limit of 5 axes: the tool axis and the flange have to lie inside the
+    # vertical plane set by J1 (kinematics/analytic.py). Since the camera is 70 mm to
+    # the side of the flange, "look at the board" and "keep the flange in the plane"
+    # are a single equation; the wrist turn q5 is solved from that equation, not chosen
+    # (app/calibrate_intrinsics.py, wrist_turn_rad).
     #
-    # Üç serbest parametre artık kolun kendi parametreleridir.
-    pozlar:
-      # 24'ten 32'ye ÇIKARILDI (2026-09-05). Ölçüldü — 3 tohum x 3 poz
-      # sayısı, en kötü el-göz açı hatası:
-      #     16 poz -> 2.788 mrad   (eşik 4.0'a %30 pay)
-      #     24 poz -> 3.573 mrad   (%11 pay — dar)
-      #     32 poz -> 1.227 mrad   (%69 pay)  <- seçilen
-      # Köşe gürültüsü (0.374 piksel) ortalamayla düşüyor; bedeli tarama
-      # süresidir ve gerçek hücrede operatörün tahtayı koyma süresinin
-      # yanında ihmal edilebilir.
-      sayi: 32
+    # The three free parameters are now parameters of the arm itself.
+    poses:
+      # Raised from 24 to 32 (2026-09-05). Measured, 3 seeds x 3 pose counts, worst
+      # hand-eye angle error:
+      #     16 poses -> 2.788 mrad   (30% margin to the 4.0 threshold)
+      #     24 poses -> 3.573 mrad   (11% margin, narrow)
+      #     32 poses -> 1.227 mrad   (69% margin)  <- chosen
+      # Corner noise (0.374 pixels) falls with averaging; the cost is scan time, which
+      # next to the time an operator takes to put the board down in a real cell is
+      # negligible.
+      count: 32
 
-      # Kameranın tahtaya BAKIŞ EKSENİ boyunca uzaklığı.
-      yukseklik_araligi_m: [0.14, 0.22]
+      # Distance of the camera from the board along the viewing axis.
+      height_range_m: [0.14, 0.22]
 
-      # ALET EKSENİNİN DÜŞEYDEN SAPMASI. 0 = kamera tam tepeden bakar,
-      # negatif = kamera tabana doğru eğilir.
+      # Deviation of the tool axis from vertical. 0 = the camera looks straight down,
+      # negative = the camera tilts towards the base.
       #
-      # ARALIK MESAFEYE BAĞLIDIR ve bu ölçülmüş bir zorunluluktur: kol
-      # uzaklaştıkça eğilebileceği açı daralıyor. Erişilebilirlik haritası
-      # (azimut ±20d içinde azimutun etkisi yok):
+      # The range depends on distance and this is a measured necessity: the further the
+      # arm reaches, the narrower the angle it can tilt through. Reachability map (within
+      # azimuth ±20d azimuth has no effect):
       #
-      #     mesafe |  -30d  -20d  -10d    0d   +10d  +20d  +30d
-      #     0.14   |   +     +     +     +     +     +/.    .
-      #     0.18   |   .     +     +     +     +      .     .
-      #     0.22   |   .     .     +     +      .     .     .
-      #     0.26   |   .     .     .     +      .     .     .
-      #     0.30   |   .     .     .     .      .     .     .
+      #     distance |  -30d  -20d  -10d    0d   +10d  +20d  +30d
+      #     0.14     |   +     +     +     +     +     +/.    .
+      #     0.18     |   .     +     +     +     +      .     .
+      #     0.22     |   .     .     +     +      .     .     .
+      #     0.26     |   .     .     .     +      .     .     .
+      #     0.30     |   .     .     .     .      .     .     .
       #
-      # Yani erişilebilir bölge DİKDÖRTGEN DEĞİL, köşegen bir bant.
-      # Sabit bir eğim aralığıyla taranınca 24 pozun 13'ü çözümsüz çıkıyordu.
-      # İki uç veriliyor, aradaki değerler mesafeye göre doğrusal biçiliyor
-      # (app/kalibrasyon_ic.py, kamera_pozlari).
+      # So the reachable region is not a rectangle but a diagonal band. Swept with a
+      # fixed tilt range, 13 of 24 poses came out unsolvable. Two ends are given and the
+      # values in between are cut linearly by distance (app/calibrate_intrinsics.py,
+      # camera_poses).
       #
-      # ÜST SINIR +20d DEĞİL +10d ve bu da ölçüldü: +20d ile 6 poz sayısı x
-      # 3 tohum = 480 pozun 1'i çözümsüz çıkıyor (n=40'ta yakın mesafe/yüksek
-      # eğim köşesine denk geliniyor). +10d ile 480/480 çözülüyor. Sınır
-      # haritanın kenarına değil, kenarın berisine konur.
-      egim_araligi_yakin_rad: [-0.5236, 0.1745]   # -30d .. +10d  (mesafe 0.14)
-      egim_araligi_uzak_rad: [-0.1745, 0.0]       # -10d ..   0d  (mesafe 0.22)
+      # The upper limit is +10d, not +20d, and this was measured too: with +20d, 1 of
+      # 480 poses (6 pose counts x 3 seeds, at n=40 it hits the near distance / high
+      # tilt corner) comes out unsolvable. With +10d 480/480 are solved. The limit is put
+      # short of the edge of the map, not on it.
+      near_tilt_range_rad: [-0.5236, 0.1745]   # -30d .. +10d  (distance 0.14)
+      far_tilt_range_rad: [-0.1745, 0.0]       # -10d ..   0d  (distance 0.22)
 
-      # KOL DÜZLEMİNİN AZİMUTU (q1). Aralık ÖLÇÜLDÜ, seçilmedi: kısıtın
-      # çözülebilmesi için |sin q1| <= braket_yaricapi / tahta_uzakligi
-      # = 0.07 / 0.182, yani |q1| <= 22.6 derece. Tarandı ve doğrulandı —
-      # ±25 ve ±30 derecede kısıt çözümsüz, ±20'ye kadar çözüm var.
-      # 0.35 rad = 20.1 derece, sınırın hemen berisi.
-      azimut_araligi_rad: [-0.35, 0.35]
+      # Azimuth of the arm plane (q1). The range was measured, not chosen: for the
+      # constraint to be solvable |sin q1| <= bracket_radius / board_distance
+      # = 0.07 / 0.182, that is |q1| <= 22.6 degrees. Swept and verified: at ±25 and ±30
+      # degrees the constraint is unsolvable, up to ±20 there is a solution.
+      # 0.35 rad = 20.1 degrees, just short of the limit.
+      azimuth_range_rad: [-0.35, 0.35]
 
-      rastgele_tohumu: 20260904
+      random_seed: 20260904
 
-    # Distorsiyon modeli. ÖLÇÜLDÜ: k3 serbest bırakılınca yüksek dereceli
-    # terim köşe gürültüsünü emiyor ve katsayılar şişiyor — simülasyonda
-    # gerçek distorsiyon SIFIR olmasına rağmen |k|max 0.29 çıktı. k3 sabit
-    # tutulunca 0.028'e iniyor. Geniş açılı lens takılırsa yeniden değerlendirilir.
+    # Distortion model. Measured: when k3 is left free the high order term absorbs
+    # corner noise and the coefficients balloon: |k|max came out 0.29 although the real
+    # distortion in simulation is zero. With k3 fixed it drops to 0.028. To be
+    # reconsidered if a wide angle lens is fitted.
     model:
-      k3_sabit: true
-      # Teğetsel distorsiyon sensör-lens eğikliğinden gelir ve GERÇEKTİR;
-      # simülasyonda sıfır diye sıfırlamak, aracı gerçek kamerada kör eder.
-      teget_sifir: false
+      fix_k3: true
+      # Tangential distortion comes from sensor-lens tilt and is real; zeroing it
+      # because it is zero in simulation would blind the tool on a real camera.
+      zero_tangential: false
 
-    # Kabul eşikleri. ÖLÇÜLDÜKTEN sonra dolduruldu.
+    # Acceptance thresholds. Filled in after measuring.
     #
-    # ÖLÇÜM 2026-09-05'te (Faz 8) YENİDEN YAPILDI: pozlar 5 eksenin kısıtına
-    # göre sıfırdan türetilince toplanan kare sayısı 0'dan 32'ye çıktı.
-    # Ondan önceki bütün sayılar 7 eksenli KUKA iiwa'ya aitti ve
-    # taşınamazlardı — o pozlarda kendi kolumuz TEK KARE bile toplayamıyordu.
+    # The measurement was redone on 2026-09-05 (phase 8): once the poses were derived
+    # from scratch for the 5 axis constraint, the number of collected frames went from
+    # 0 to 32. All earlier numbers belonged to the 7 axis KUKA iiwa and could not be
+    # carried over: on those poses our own arm could not collect a single frame.
     #
-    # Yeni ölçüm (32 poz / 32 kare, k3 sabit, ayardaki tohum):
-    #     fx hatası %0.071 · fy %0.086
-    #     cx hatası 0.06 px · cy 0.57 px
-    #     |k|max 0.0104 · artık 0.261 piksel
-    #     erişilemeyen poz 0 · tahtayı göremeyen 0
+    # New measurement (32 poses / 32 frames, k3 fixed, seed from settings):
+    #     fx error 0.071% · fy 0.086%
+    #     cx error 0.06 px · cy 0.57 px
+    #     |k|max 0.0104 · residual 0.261 pixels
+    #     unreachable poses 0 · board not seen 0
     #
-    # DAYANIKLILIK DA ÖLÇÜLDÜ (3 tohum x 3 poz sayısı = 9 koşu), en kötüler:
-    #     fx %0.302 · cx 1.82 px · |k|max 0.0370 · artık 0.261 px
-    # Yani eşikler tek bir şanslı koşuya değil, dağılımın kuyruğuna göre
-    # de geçerli.
+    # Robustness was measured too (3 seeds x 3 pose counts = 9 runs), worst values:
+    #     fx 0.302% · cx 1.82 px · |k|max 0.0370 · residual 0.261 px
+    # So the thresholds hold not for a single lucky run but for the tail of the
+    # distribution too.
     #
-    # Köşe gürültü tabanı 0.374 piksel (iç parametreler gerçeğe sabitlenip
-    # ölçüldü); bu taban oluşturucunun kenar kırıklığından gelir ve
-    # çözünürlük 4 katına çıkarılınca değişmiyor. Eşikler ölçülenin
-    # birkaç katı: amaç "iyi mi" demek değil, bozulmayı yakalamak.
-    esikler:
-      azami_odak_hatasi_yuzde: 0.5
-      azami_asal_nokta_hatasi_piksel: 3.0
-      azami_uydurma_distorsiyonu: 0.10
-      azami_artik_piksel: 0.6
-      asgari_kare: 10
+    # The corner noise floor is 0.374 pixels (measured with the intrinsics pinned to
+    # the truth); it comes from edge roughness of the renderer and does not change when
+    # the resolution is quadrupled. The thresholds are a few times the measured value:
+    # the aim is not to say "is it good" but to catch degradation.
+    thresholds:
+      max_focal_error_percent: 0.5
+      max_principal_point_error_px: 3.0
+      max_phantom_distortion: 0.10
+      max_residual_px: 0.6
+      min_frames: 10
 
-  # Seans başı kalibrasyon kontrolü — PROJE.md §9 (app/kalibrasyon_kontrol.py).
+  # Start of session calibration check, PROJECT.md §9 (app/calibration_check.py).
   #
-  #   "Her seans başında 60 saniyelik kalibrasyon kontrol rutini çalıştırılır:
-  #    sabit işaretlere git, sapmayı ekrana yaz. Sapma büyümüşse mekanik
-  #    oynamıştır — yazılımda hata aranmaz."
+  #   "At the start of every session a 60 second calibration check routine is run:
+  #    go to fixed marks, print the deviation on screen. If the deviation has grown
+  #    the mechanics have moved: do not look for a software error."
   #
-  # Kontrol bir KALİTE ölçütü değil bir DEĞİŞİM ölçütüdür: "iyi mi" değil,
-  # "dün neredeyse bugün de orada mı" sorusunu sorar.
-  kontrol:
-    # §9'un şartı. Aşılırsa kontrol yine geçerlidir ama loga uyarı düşer ve
-    # panelde süre bütçenin yanında görünür — şart tutmadıysa görülsün.
-    butce_s: 60.0
+  # The check is not a quality criterion but a change criterion: it asks not "is it
+  # good" but "is it still where it was yesterday".
+  check:
+    # The condition of §9. If exceeded the check is still valid but a warning goes to
+    # the log and the panel shows the time next to the budget: if the condition did not
+    # hold, it should be seen.
+    budget_s: 60.0
 
-    # Referans üretilirken kalibrasyon pozlarından kaç tanesi kullanılacak.
-    # HANGİLERİ olduğu burada yazmaz: referans dosyası (config/calib/
-    # kontrol_referansi.yaml) o günkü pozları KAYDEDER ve kontrol aynı
-    # yerlerden bakar. Başka bir açıdan ölçülen sapma kaymayı değil bakış
-    # geometrisini gösterirdi.
+    # How many of the calibration poses are used when the reference is produced.
+    # Which ones is not written here: the reference file (config/calib/
+    # check_reference.yaml) records that day's poses and the check looks from the same
+    # places. A deviation measured from another angle would show the viewing geometry,
+    # not the drift.
     #
-    # SAYI ÖLÇÜLEREK SEÇİLDİ (2026-09-06, Faz 11):
-    #   6 poz -> 5.86 s (poz başına 0.98 s), bütçenin %10'u
-    # Bütçe 32 pozun hepsine yeterdi (~31 s) ama fazlası bir şey kazandırmıyor:
-    # ölçüldü, braket 10 mrad döndürüldüğünde altı pozun sapması
-    # 0.543-0.583 mm arasında, yani %7'lik bir yayılma. Pozlar tahtaya benzer
-    # mesafeden baktığı için çeşitlilik burada bilgi eklemiyor.
-    # Kalan %90 GERÇEK KOL İÇİN pay: orada duruş salınımı ve kamera pozlama
-    # süresi var, simülasyonda ikisi de yok.
-    poz_sayisi: 6
+    # The number was chosen by measurement (2026-09-06, phase 11):
+    #   6 poses -> 5.86 s (0.98 s per pose), 10% of the budget
+    # The budget would have been enough for all 32 poses (~31 s) but more gains
+    # nothing: measured, with the bracket rotated by 10 mrad the deviation of the six
+    # poses is between 0.543 and 0.583 mm, a spread of 7%. Since the poses look at the
+    # board from similar distances, variety adds no information here.
+    # The remaining 90% is margin for the real arm: there stopping oscillation and
+    # camera exposure time exist, in simulation neither does.
+    pose_count: 6
 
-    # Kaç pozda işaret görülemezse kontrol "ölçemedim" der. Görülemeyen poz
-    # tek başına arıza değildir (gölge, parlama); hepsinin görülememesi ise
-    # ölçüm yapılmadığı anlamına gelir ve "geçti" denmemeli.
-    asgari_poz: 3
+    # In how many poses the mark may be unseen before the check says "could not
+    # measure". A single unseen pose is not a fault on its own (shadow, glare); if all
+    # are unseen, no measurement was made and it must not say "passed".
+    min_poses: 3
 
-    # EŞİK UYDURULMAZ: el-göz kalibrasyonunun KENDİ ölçülmüş saçılmasının
-    # katıdır ve o sayı referans dosyasında durur. Ölçüm gürültüsünün altında
-    # bir eşik her seans yanlış alarm verirdi; çok üstündeki bir eşik ise
-    # gerçek kaymayı kaçırırdı.
+    # The threshold is not invented: it is a multiple of the hand-eye calibration's own
+    # measured spread, and that number is in the reference file. A threshold below the
+    # measurement noise would raise a false alarm every session; one far above it would
+    # miss real drift.
     #
-    # KONTROLÜN YAKALADIĞI DOĞRULANDI (2026-09-06, Faz 11). Braketin oynaması
-    # el_goz.yaml'daki ölçülmüş ofset kaydırılarak taklit edildi:
+    # That the check catches was verified (2026-09-06, phase 11). A moving bracket was
+    # imitated by shifting the measured offset in hand_eye.yaml:
     #
-    #     kaydırma    kontrolün ölçtüğü    sonuç
-    #     0.00 mm     0.000 mm             geçti
-    #     1.00 mm     1.000 mm             geçti   (eşiğin altında)
-    #     3.00 mm     3.000 mm             SAPMA BÜYÜDÜ
-    #     5.00 mm     5.000 mm             SAPMA BÜYÜDÜ
+    #     shift      measured by check    result
+    #     0.00 mm    0.000 mm             passed
+    #     1.00 mm    1.000 mm             passed   (below the threshold)
+    #     3.00 mm    3.000 mm             DEVIATION GREW
+    #     5.00 mm    5.000 mm             DEVIATION GREW
     #
-    # Yani ölçüm doğrusal ve yansız: enjekte edilen kayma birebir geri okunuyor.
-    # Dönme için de ölçüldü: 10 mrad -> 0.570 mm, 50 mrad -> 2.852 mm.
+    # So the measurement is linear and unbiased: the injected shift is read back
+    # exactly. Measured for rotation too: 10 mrad -> 0.570 mm, 50 mrad -> 2.852 mm.
     #
-    # BU EŞİĞİN BİLİNEN SINIRI: kat 3.0 ve o günkü saçılma 0.707 mm ile eşik
-    # 2.12 mm çıkıyor. Yani 2 mm'lik bir kayma FARK EDİLMEDEN geçer ve §3'ün
-    # 3.0 mm'lik sapma bütçesinin üçte ikisini yer. Katı düşürmek yanlış alarm
-    # riskini artırır ve doğru değeri SİMÜLASYON SÖYLEYEMEZ: buradaki kontrolün
-    # kendi tekrarlanabilirliği 0.000 mm (belirlenimci sahne), gerçek hücrede
-    # olmayacak. Kat, gerçek kolda kontrol arka arkaya koşulup kendi
-    # saçılması ölçüldüğünde yeniden türetilecek (§9, Faz 16).
-    esik_kati: 3.0
+    # The known limit of this threshold: with factor 3.0 and that day's spread of
+    # 0.707 mm the threshold comes out 2.12 mm. So a 2 mm shift passes unnoticed and
+    # eats two thirds of the 3.0 mm deviation budget of §3. Lowering the factor raises
+    # the risk of false alarms, and the simulation cannot tell the right value: the
+    # check's own repeatability here is 0.000 mm (deterministic scene), which a real
+    # cell will not have. The factor will be derived again when the check has been run
+    # back to back on the real arm and its own spread measured (§9, phase 16).
+    threshold_factor: 3.0
 
-  # El-göz: kameranın uç çerçevesindeki pozu (app/kalibrasyon_elgoz.py).
-  # Aynı tarama ve aynı tahta kullanılır; ayrı poz listesi yoktur.
-  el_goz:
-    # Kabul eşikleri. ÖLÇÜLDÜKTEN sonra yazıldı.
+  # Hand-eye: pose of the camera in the tip frame (app/calibrate_hand_eye.py).
+  # The same scan and the same board are used; there is no separate pose list.
+  hand_eye:
+    # Acceptance thresholds. Written after measuring.
     #
-    # ZİNCİR 2026-09-05'te DÜZELTİLDİ (Faz 8): el-göz artık FLANŞ pozunu
-    # kullanıyor, TCP'yi değil. Braket flanşa cıvatalıdır; TCP verilince
-    # çözüm kameranın TCP'ye göre pozu oluyordu ve buradaki tasarım değeriyle
-    # (flanş çerçevesinde) karşılaştırılamıyordu — fark tam alet boyudur (60 mm).
+    # The chain was corrected on 2026-09-05 (phase 8): hand-eye now uses the flange
+    # pose, not the TCP. The bracket is bolted to the flange; when the TCP was given the
+    # solution became the pose of the camera relative to the TCP and could not be
+    # compared with the design value here (in the flange frame): the difference is
+    # exactly the tool length (60 mm).
     #
-    # Yeni ölçüm (32 kare, iç parametreler GERÇEK):
-    #     konum hatası 0.204 mm · açı 1.055 mrad · saçılma 1.390 mm
-    #     ölçülen ofset [0.070069, -0.000013, -0.000192]
-    #     tasarım       [0.07,      0.0,        0.0     ]
-    # Yani 70 mm'lik gerçek bir yanal ofset 0.2 mm hatayla geri bulunuyor.
+    # New measurement (32 frames, intrinsics real):
+    #     position error 0.204 mm · angle 1.055 mrad · spread 1.390 mm
+    #     measured offset [0.070069, -0.000013, -0.000192]
+    #     design          [0.07,      0.0,        0.0     ]
+    # So a real lateral offset of 70 mm is found again with a 0.2 mm error.
     #
-    # POZ SAYISINA DUYARLILIK ÖLÇÜLDÜ (3 tohum), en kötü açı hatası:
-    #     16 poz -> 2.788 mrad · 24 poz -> 3.573 mrad · 32 poz -> 1.227 mrad
-    # 24 pozda eşiğe pay yalnız %11 kalıyordu; poz sayısı bu yüzden 32'ye
-    # çıkarıldı (yukarıya bakınız). Hatanın kökü köşe gürültüsüdür
-    # (0.374 piksel) ve ortalamayla düşer — daha iyi iç parametreyle değil.
+    # Sensitivity to the number of poses was measured (3 seeds), worst angle error:
+    #     16 poses -> 2.788 mrad · 24 poses -> 3.573 mrad · 32 poses -> 1.227 mrad
+    # At 24 poses only 11% margin to the threshold remained; the pose count was raised
+    # to 32 for that reason (see above). The root of the error is corner noise
+    # (0.374 pixels) and it falls with averaging, not with better intrinsics.
     #
-    # Eşikler GERÇEK iç parametre yoluna göredir; test o yolu koşar çünkü
-    # kalibrasyon dosyası makineye özeldir ve depoda yoktur.
-    esikler:
-      azami_konum_hatasi_mm: 1.2
-      azami_aci_hatasi_mrad: 4.0
-      azami_saclima_mm: 4.0
-      asgari_kare: 10
+    # The thresholds are for the real intrinsics path; the test runs that path because
+    # the calibration file is specific to the machine and is not in the repository.
+    thresholds:
+      max_position_error_mm: 1.2
+      max_angle_error_mrad: 4.0
+      max_spread_mm: 4.0
+      min_frames: 10
 
 demo:
-  pencere_adi: sanal kamera
-  cikis_tuslari: [q, esc]
-  poz_bekleme_s: 0.4
-  # Her poz için: ad + tip (eklem | poz | dogrusal) + hedef.
-  # Uygulama kodunda tek bir koordinat yoktur; hepsi burada.
+  window_name: virtual camera
+  exit_keys: [q, esc]
+  pose_wait_s: 0.4
+  # For each pose: name + kind (joint | pose | linear) + target.
+  # There is not a single coordinate in the application code; they are all here.
   #
-  # POZLAR ROBOT TABANI ÇERÇEVESİNDEDİR. Eskiden bu ayrım görünmüyordu çünkü
-  # taban dünya başlangıcındaydı; artık taban çalışma yüzeyine monte
-  # (z = 0.30) ve iki çerçeve çakışmıyor. Buradaki z = 0 çalışma yüzeyidir.
+  # The poses are in the robot base frame. This used to be invisible because the base
+  # was at the world origin; now the base is mounted on the work surface (z = 0.30)
+  # and the two frames do not coincide. Here z = 0 is the work surface.
   #
-  # 2026-09-05'te yeni kol için yeniden yazıldı ve her biri kapalı form ters
-  # kinematikle çözülebildiği DOĞRULANARAK yazıldı (Faz 8).
-  pozlar:
-    - ad: bekleme
-      tip: eklem
-      eklem_acilari_rad: [0.0, 0.6981, 1.3963, 1.0472, 0.0]
+  # Rewritten for the new arm on 2026-09-05, and each one written after VERIFYING
+  # that closed form inverse kinematics can solve it (phase 8).
+  poses:
+    - name: waiting
+      kind: joint
+      joint_angles_rad: [0.0, 0.6981, 1.3963, 1.0472, 0.0]
 
-    - ad: masa_ustu
-      tip: poz
-      konum_m: [0.182, 0.0, 0.12]
+    - name: above_table
+      kind: pose
+      position_m: [0.182, 0.0, 0.12]
       rpy_rad: [3.14159265, 0.0, 0.0]
 
-    # Uç, kolun uzanma yönüyle hizalanır: yaw = atan2(-0.05, 0.182).
-    # Keyfi değil — yaw hizalanmazsa J5 gereksiz yere aralığının ucuna gider
-    # (kinematics/analitik.py, flanştaki sabit Rz(pi) notu).
-    - ad: delik_ustu
-      tip: poz
-      konum_m: [0.182, -0.05, 0.10]
+    # The tip is aligned with the direction the arm reaches: yaw = atan2(-0.05, 0.182).
+    # Not arbitrary: without aligning yaw, J5 goes needlessly to the end of its range
+    # (kinematics/analytic.py, the note on the fixed Rz(pi) in the flange).
+    - name: above_hole
+      kind: pose
+      position_m: [0.182, -0.05, 0.10]
       rpy_rad: [3.14159265, 0.0, -0.2681]
 
-    - ad: inis
-      tip: dogrusal
-      konum_m: [0.182, -0.05, 0.006]
+    - name: descent
+      kind: linear
+      position_m: [0.182, -0.05, 0.006]
       rpy_rad: [3.14159265, 0.0, -0.2681]
 
-    - ad: kalkis
-      tip: dogrusal
-      konum_m: [0.182, -0.05, 0.10]
+    - name: retract
+      kind: linear
+      position_m: [0.182, -0.05, 0.10]
       rpy_rad: [3.14159265, 0.0, -0.2681]
 
-    - ad: ikinci_delik
-      tip: poz
-      konum_m: [0.182, 0.05, 0.10]
+    - name: second_hole
+      kind: pose
+      position_m: [0.182, 0.05, 0.10]
       rpy_rad: [3.14159265, 0.0, 0.2681]
 
-    - ad: geri_bekleme
-      tip: eklem
-      eklem_acilari_rad: [0.0, 0.6981, 1.3963, 1.0472, 0.0]
+    - name: back_to_waiting
+      kind: joint
+      joint_angles_rad: [0.0, 0.6981, 1.3963, 1.0472, 0.0]
 
-# Operatör ekranı (PROJE.md §2 madde 7). Akış app/panel.py'de, çizim
-# app/ekran.py'de (Faz 11'de ayrıldılar).
+# Operator panel (PROJECT.md §2 item 7). The flow is in app/panel.py, the drawing in
+# app/screen.py (split in phase 11).
 #
-# Ekran YALNIZ gerçek hücrede de elde edilebilen sayıları gösterir. Toplam
-# sapma (ucun gerçek delik merkezinden uzaklığı) burada YOKTUR: o sayı
-# sim/sahne.py'den gelir ve gerçek hücrede karşılığı yoktur. Ekrandaki sapma
-# komutlanan hedef ile ucun fiilen vardığı yer arasındaki farktır — kol
-# bileşeni — ve gerçek kolda eklem geri beslemesiyle de ölçülebilir.
+# The screen shows only numbers that can also be had in a real cell. The total
+# error (distance of the tip from the true hole centre) is not here: that number
+# comes from sim/scene.py and has no counterpart in a real cell. The error on
+# screen is the difference between the commanded target and where the tip actually
+# arrived, the arm component, and on a real arm it can be measured from joint
+# feedback too.
 operator:
-  pencere_adi: operator ekrani
+  window_name: operator screen
 
-  # Kalite denetimi penceresi (Faz 20, arayuz/denetim_penceresi.py).
-  denetim:
-    pencere_adi: Operatör ekranı
-    # Bantta pencere adının üstünde duran hücre adı.
-    hucre_adi: Vidalama hücresi 1
-    # Bantta "Mod" alanının değeri. Bu pencerede kol HAREKET ETMEZ
-    # (yetenek/denetim.py); operatör bunu ekranda görmeli.
-    mod_adi: Denetim · kol sabit
-    # Parça tanıt sekmesi açıkken aynı alanda yazan metin: orada kol ölçüm için hareket eder.
-    ogretme_mod_adi: Tanıtma · kol hareketli
-    # Açılış boyutu: 10" endüstriyel dokunmatik panellerin yaygın
-    # çözünürlüğü 1280x800. Operatörün gerçek ekranı ÖLÇÜLMEDİ; pencere
-    # yeniden boyutlanabilir ve kamera alanı esner.
-    acilis_boyutu_px: [1280, 800]
-    # Sağ sütunun (kalite sonucu, delik tablosu, kusurlar) genişliği.
-    # Kamera soldaki esneyen alanı alır.
-    sag_sutun_px: 470
-    # Olaylar sayfasında tutulan en çok satır; aşılınca en eskisi silinir
-    # (kayıt bellekte durur, sınırsız büyürse uzun vardiyada şişerdi).
-    olay_azami_adet: 500
+  # Quality inspection window (phase 20, ui/inspection_window.py).
+  inspection:
+    window_name: Operator panel
+    # Cell name above the window name in the band.
+    cell_name: Screwdriving cell 1
+    # Value of the "Mode" field in the band. In this window the arm does not move
+    # (skills/inspection.py); the operator should see that on screen.
+    mode_name: Inspection · arm still
+    # Text in the same field while the Teach part tab is open: there the arm moves to
+    # measure.
+    teaching_mode_name: Teaching · arm moving
+    # Opening size: the common resolution of 10" industrial touch panels is 1280x800.
+    # The operator's real screen was not measured; the window can be resized and the
+    # camera area stretches.
+    startup_size_px: [1280, 800]
+    # Width of the right column (quality result, hole table, defects). The camera takes
+    # the stretching area on the left.
+    right_column_px: 470
+    # Most rows kept on the events page; when exceeded the oldest is dropped (the log
+    # stays in memory, and if it grew without limit it would bloat over a long shift).
+    max_event_count: 500
 
-  # ENDÜSTRİYEL PANEL TASARIM SİSTEMİ (Faz 20, 2026-11-23). Denetim penceresi
-  # bunu kullanır (`arayuz/bicim.py: hmi_qss`). Öğretme penceresi eski
-  # `qt.renkler` paletinde kalıyor; taşınması Q8'in işi.
+  # Industrial panel design system (phase 20, 2026-11-23). The inspection window uses
+  # it (`ui/formatting.py: hmi_qss`). The teaching window stays on the old `qt.colors`
+  # palette; moving it is the job of Q8 (the item of the teaching window design
+  # review).
   #
-  # İLKE: renk DURUM anlatır, süs değildir. Normal çalışma nötr tonlarla
-  # çizilir; kırmızı ve sarı yalnız operatörün dikkatini istediğimiz yerde.
-  # Gölge, gradient, saydamlık yok; paneller yüzey tonu ve ince çizgiyle
-  # ayrılır. Tema seçimi `qt.tema`dan gelir (aynı çözücü, `bicim.tema_sec`).
+  # Principle: colour tells state, it is not decoration. Normal operation is drawn in
+  # neutral tones; red and yellow only where we want the operator's attention. No
+  # shadow, gradient or transparency; panels are separated by surface tone and a thin
+  # line. Theme choice comes from `qt.theme` (the same resolver,
+  # `formatting.select_theme`).
   hmi:
-    # Alt gezintide görünen sayfalar, bu sırayla. Yeni sayfa = bir sınıf
-    # (arayuz/hmi_kabuk.py: Sayfa) + `arayuz/denetim_penceresi.py: _SAYFALAR`a
-    # bir satır + buraya bir ad. Çalışmayan sayfa için düğme KONMAZ.
-    sayfalar: [denetim, ogretme, olaylar]
-    yazi:
-      # Dosyalar depoda (OFL lisansı yanında); bilgisayara kurulum gerekmez.
-      # Yol DEPO KÖKÜNE göredir ve kod onu MUTLAK yola çevirir: Qt göreli
-      # yolu SESSİZCE reddediyor (ölçüldü, 2026-11-23: addApplicationFont -1
-      # döndü ve Qt uyarmadan sistem yazısına geçti).
-      dizin: assets/fonts
-      dosyalar:
+    # Pages shown in the bottom navigation, in this order. A new page is a class
+    # (ui/hmi_shell.py: Page) + one line in the `builders` of the inspection window
+    # (ui/inspection_window.py) + one name here. No button is put for a page that does
+    # not work.
+    pages: [inspection, teaching, events]
+    font:
+      # The files are in the repository (with the OFL licence next to them); nothing needs
+      # installing on the computer. The path is relative to the repository root and the
+      # code turns it into an absolute path: Qt silently rejects a relative path
+      # (measured, 2026-11-23: addApplicationFont returned -1 and Qt fell back to the
+      # system font without a warning).
+      directory: assets/fonts
+      files:
         - IBMPlexSans-Regular.ttf
         - IBMPlexSans-Medium.ttf
         - IBMPlexSans-SemiBold.ttf
         - IBMPlexMono-Regular.ttf
         - IBMPlexMono-Medium.ttf
-      ana: IBM Plex Sans
-      teknik: IBM Plex Mono
-      # Ekranda kullanılan ağırlıklar. Açılışta HER BİRİ gerçek bir yüze
-      # eşleşmek zorunda, yoksa pencere açılmaz (`arayuz/yazi.py`).
-      # Mono'nun 600'ü YOK: istenseydi Qt sessizce 500'e düşerdi (ölçüldü).
-      agirliklar:
-        ana: [400, 500, 600]
-        teknik: [400, 500]
-      # Yazı boyutları, piksel. Hiyerarşi boyuttan çok ağırlık ve renkle
-      # kurulur; en büyük yazı (kalite sonucu) 24 px.
-      boyut_px:
-        govde: 14
-        kucuk: 12
-        baslik: 13
-        deger: 15
-        # Kalite panelindeki büyük ölçü değerleri (mono, mavi).
-        buyuk: 26
-        dugme: 15
-        durum: 20
-        hukum: 24
-    olcu:
-      aralik_px: 6
-      kose_px: 2
-      bant_px: 64
-      # Alt gezinti çubuğu: ikon + etiket düğmeleri ve sağda eylem bölgesi.
-      gezinti_px: 64
-      # Panellerin üstündeki mavi çizgi.
-      panel_cizgi_px: 3
-      panel_baslik_px: 32
-      tablo_satir_px: 32
-      # Satırlar kalan yüksekliği doldurur ama bu değeri geçmez: 46 px'ten
-      # yüksek satırda 13 px'lik sayı ile satır sınırı arasındaki boşluk
-      # "gevşek" görünüyor (gerçek ekran görüntüsünden).
-      tablo_satir_azami_px: 46
-      # Kontrol tuşlarının yüksekliği. `qt.dokunma_hedefi_px` (48) bir
-      # TABANDIR; ana tuşlar onun üstünde, çünkü operatör onlara parçayı
-      # tutarken, bakmadan basar.
-      dugme_px: 56
-      # Tuş ve durum lambasının kenarı. Lamba, düğmenin o an ne anlama
-      # geldiğini renkten ayrı bir işaretle de söyler (yanık / sönük).
-      lamba_px: 10
-      durum_alani_px: 232
-    # İki palet AYNI anahtarları taşır ve her metin/zemin çifti WCAG AA'yı
-    # (4.5:1) geçmek zorundadır (`tests/test_bicim.py`).
-    renkler:
-      acik:
-        zemin: "#dfe3e7"          # pencere zemini, panellerin arası
+      sans: IBM Plex Sans
+      mono: IBM Plex Mono
+      # Weights used on screen. At start-up each one has to match a real face or the
+      # window does not open (`ui/fonts.py`). Mono has no 600: had it been asked for, Qt
+      # would silently have dropped to 500 (measured).
+      weights:
+        sans: [400, 500, 600]
+        mono: [400, 500]
+      # Text sizes, pixels. The hierarchy is built more by weight and colour than by size;
+      # the largest text (the quality result) is 24 px.
+      size_px:
+        body: 14
+        small: 12
+        title: 13
+        value: 15
+        # Large measured values in the quality panel (mono, blue).
+        large: 26
+        button: 15
+        status: 20
+        verdict: 24
+    dimensions:
+      spacing_px: 6
+      corner_px: 2
+      bar_px: 64
+      # Bottom navigation bar: icon + label buttons and the action area on the right.
+      nav_px: 64
+      # Blue line above the panels.
+      panel_line_px: 3
+      panel_header_px: 32
+      table_row_px: 32
+      # Rows fill the remaining height but do not go past this value: in a row taller than
+      # 46 px the gap between the 13 px number and the row border looks "loose" (from a
+      # real screenshot).
+      max_table_row_px: 46
+      # Height of the control buttons. `qt.touch_target_px` (48) is a floor; the main
+      # buttons are above it because the operator presses them without looking while
+      # holding the part.
+      button_px: 56
+      # Edge of the button and of the status lamp. The lamp tells what the button means
+      # at the moment with a sign separate from colour (lit / unlit).
+      lamp_px: 10
+      status_area_px: 232
+    # The two palettes carry the same keys and every text/ground pair has to pass WCAG
+    # AA (4.5:1) (`tests/test_formatting.py`).
+    colors:
+      light:
+        ground: "#dfe3e7"          # window ground, between the panels
         panel: "#f5f6f8"
-        panel_baslik: "#eceff2"
-        yukseltilmis: "#ffffff"   # tuş yüzü
-        cizgi: "#b9c1ca"
-        cizgi_ince: "#d9dee3"
-        # TUŞ VE SEÇİCİ ÇERÇEVESİ ayrı renk: panel çizgileri bilerek soluk
-        # (1.68:1) ama parmakla basılan yerin sınırı WCAG 1.4.11'in 3:1'ini
-        # geçmeli. Her yüzeyde (beyaz tuş yüzü, panel, pencere zemini) ölçüldü.
-        kontrol_cizgi: "#6f7c8b"
-        yazi: "#121820"
-        yazi_ikincil: "#48525e"
-        yazi_soluk: "#7a848f"     # devre dışı; okunması beklenmeyen
-        vurgu: "#1f56a3"          # birincil eylem ve seçim
-        vurgu_koyu: "#17427f"
-        vurgu_metin: "#1f56a3"    # büyük ölçü değerleri, seçili gezinti
-        secili_zemin: "#dbe6f5"   # seçili gezinti düğmesinin zemini
-        secili_yazi: "#1a4a8c"
-        vurgu_yazi: "#ffffff"
-        bant: "#f3f4f6"           # üst bant ve alt gezinti
-        bant_ayirici: "#d3d8de"
-        bant_yazi: "#121820"
-        bant_ikincil: "#48525e"
-        kamera: "#0d1115"
-        kamera_baslik: "#151b21"
-        kamera_yazi: "#b4bfca"
-        bosta: "#4b5764"          # makine durumu: hazır, bağlanıyor
-        calisiyor: "#1f56a3"
-        iyi: "#17784b"
-        kotu: "#c22a1d"
-        dikkat: "#e6a700"
-        durum_yazi: "#ffffff"     # bosta/calisiyor/iyi/kotu üstünde
-        dikkat_ust_yazi: "#171100"  # sarı üstünde koyu yazı
-        iyi_metin: "#136a41"
-        kotu_metin: "#a3200f"
-        dikkat_metin: "#6a4c00"
-        iyi_zemin: "#e0f0e6"
-        kotu_zemin: "#f8e0dc"
-        dikkat_zemin: "#fbefc8"
-        lamba_kapali: "#a8b0b9"
-      # KOYU TEMA ARDUVAZ TONLU, siyah değil (2026-11-23): zemin ile paneller
-      # arasında gözle ayırt edilir ama sert olmayan bir basamak var; en koyu
-      # yer kamera görüntüsü, tıpkı gerçek endüstriyel panellerde olduğu gibi
-      # (görüntü çevresini sönük gösterip parçaya odaklatır).
-      koyu:
-        zemin: "#141b24"          # panellerin arası
+        panel_header: "#eceff2"
+        raised: "#ffffff"   # button face
+        line: "#b9c1ca"
+        line_thin: "#d9dee3"
+        # Button and selector border has its own colour: panel lines are faint on purpose
+        # (1.68:1) but the edge of what is pressed with a finger has to pass the 3:1 of WCAG
+        # 1.4.11. Measured on every surface (white button face, panel, window ground).
+        control_line: "#6f7c8b"
+        text: "#121820"
+        text_secondary: "#48525e"
+        text_faint: "#7a848f"     # disabled; not expected to be read
+        accent: "#1f56a3"          # primary action and selection
+        accent_dark: "#17427f"
+        accent_text: "#1f56a3"    # large measured values, selected navigation
+        selected_ground: "#dbe6f5"   # ground of the selected navigation button
+        selected_text: "#1a4a8c"
+        on_accent: "#ffffff"
+        bar: "#f3f4f6"           # top band and bottom navigation
+        bar_separator: "#d3d8de"
+        bar_text: "#121820"
+        bar_secondary: "#48525e"
+        camera: "#0d1115"
+        camera_header: "#151b21"
+        camera_text: "#b4bfca"
+        idle: "#4b5764"          # machine state: ready, connecting
+        running: "#1f56a3"
+        good: "#17784b"
+        bad: "#c22a1d"
+        caution: "#e6a700"
+        on_status: "#ffffff"     # on idle/running/good/bad
+        on_caution: "#171100"  # dark text on yellow
+        good_text: "#136a41"
+        bad_text: "#a3200f"
+        caution_text: "#6a4c00"
+        good_ground: "#e0f0e6"
+        bad_ground: "#f8e0dc"
+        caution_ground: "#fbefc8"
+        lamp_off: "#a8b0b9"
+      # The dark theme is slate toned, not black (2026-11-23): there is a step between
+      # ground and panels that the eye can tell apart without being harsh; the darkest
+      # place is the camera image, just like on real industrial panels (it makes the
+      # surroundings of the image look dim and keeps focus on the part).
+      dark:
+        ground: "#141b24"          # between the panels
         panel: "#212b37"
-        panel_baslik: "#2a3644"
-        yukseltilmis: "#324050"   # tuş yüzü
-        cizgi: "#47566a"
-        cizgi_ince: "#323f4e"
-        kontrol_cizgi: "#7f8fa3"
-        yazi: "#e9eef3"
-        yazi_ikincil: "#adbac8"
-        yazi_soluk: "#74828f"
-        vurgu: "#2d72ba"
-        vurgu_koyu: "#245c9a"
-        vurgu_metin: "#86b9f0"
-        secili_zemin: "#243a56"
-        secili_yazi: "#b4d4f7"
-        vurgu_yazi: "#ffffff"
-        bant: "#1a232d"
-        bant_ayirici: "#2c3948"
-        bant_yazi: "#e9eef3"
-        bant_ikincil: "#a3b1bf"
-        kamera: "#0c1015"
-        kamera_baslik: "#161d24"
-        kamera_yazi: "#b4c0cc"
-        bosta: "#5b6b7b"
-        calisiyor: "#2d72ba"
-        iyi: "#1b7d4f"
-        kotu: "#c93126"
-        dikkat: "#e6a700"
-        durum_yazi: "#ffffff"
-        dikkat_ust_yazi: "#171100"
-        iyi_metin: "#63d69c"
-        kotu_metin: "#ff9a8e"
-        dikkat_metin: "#f6cc5a"
-        iyi_zemin: "#1b3d2f"
-        kotu_zemin: "#442421"
-        dikkat_zemin: "#443612"
-        lamba_kapali: "#56626f"
+        panel_header: "#2a3644"
+        raised: "#324050"   # button face
+        line: "#47566a"
+        line_thin: "#323f4e"
+        control_line: "#7f8fa3"
+        text: "#e9eef3"
+        text_secondary: "#adbac8"
+        text_faint: "#74828f"
+        accent: "#2d72ba"
+        accent_dark: "#245c9a"
+        accent_text: "#86b9f0"
+        selected_ground: "#243a56"
+        selected_text: "#b4d4f7"
+        on_accent: "#ffffff"
+        bar: "#1a232d"
+        bar_separator: "#2c3948"
+        bar_text: "#e9eef3"
+        bar_secondary: "#a3b1bf"
+        camera: "#0c1015"
+        camera_header: "#161d24"
+        camera_text: "#b4c0cc"
+        idle: "#5b6b7b"
+        running: "#2d72ba"
+        good: "#1b7d4f"
+        bad: "#c93126"
+        caution: "#e6a700"
+        on_status: "#ffffff"
+        on_caution: "#171100"
+        good_text: "#63d69c"
+        bad_text: "#ff9a8e"
+        caution_text: "#f6cc5a"
+        good_ground: "#1b3d2f"
+        bad_ground: "#442421"
+        caution_ground: "#443612"
+        lamp_off: "#56626f"
 
-  # `cikis_tuslari` BURADAN SİLİNDİ (2026-10-20). Okuyanı yoktu — ölçüldü:
-  # depoda `operator.cikis_tuslari` okuyan tek satır bile yok, yalnız
-  # `demo.cikis_tuslari` okunuyor (app/demo.py:58). Üstelik aşağıdaki
-  # `tuslar.cik`i tekrarlıyordu, yani iki yerde iki ayrı doğru vardı.
-  # Okunmayan ayar, davranış hakkında YANLIŞ BEYANDIR: panelin çıkış
-  # tuşunu buradan değiştirmeye çalışan biri hiçbir etki görmezdi.
+  # `exit_keys` was REMOVED FROM HERE (2026-10-20). Nothing read it, and that was
+  # measured: there is not a single line in the repository reading
+  # `operator.exit_keys`; only `demo.exit_keys` is read (app/demo.py). On top of that
+  # it repeated `keys.quit` below, so there were two separate truths in two places.
+  # A setting that is not read is a false statement about behaviour: someone trying to
+  # change the panel's exit key here would see no effect.
 
-  # Panelin tuşları (app/panel.py, Faz 11). Kodda tuş sabiti YOKTUR.
+  # Keys of the panel (app/panel.py, phase 11). There is no key constant in code.
   #
-  # duraklat ile durdur AYRI: duraklatma kolu durdurup devam etmeyi bekler
-  # (devam yeniden komutlar, koruma yeniden koşar), durdurma ise hareketi
-  # başarısız sayar ve aleti güvenli yüksekliğe çeker. İkisi tek tuşa
-  # bağlansaydı operatör "biraz bakayım" ile "bu işi iptal et" arasında
-  # seçim yapamazdı.
-  tuslar:
-    baslat: [s]
-    duraklat: [bosluk]
-    durdur: [d]
-    devam: [c, bosluk]
-    cik: [q, esc]
-    # Yeni parça tanıtma penceresini açar (Faz 17). YALNIZ kol DURDURULMUŞ
-    # hâldeyken kabul edilir; çevrimin ortasında bir pencere açmak kolu
-    # görmeyen bir operatör bırakırdı.
-    ogret: [t]
+  # pause and stop are separate: pausing halts the arm and waits for resume (resume
+  # commands again, the guard runs again), while stopping counts the move as failed
+  # and pulls the tool to a safe height. If both were bound to one key the operator
+  # could not choose between "let me have a look" and "cancel this job".
+  keys:
+    start: [s]
+    pause: [space]
+    stop: [d]
+    resume: [c, space]
+    quit: [q, esc]
+    # Opens the new part teaching window (phase 17). Accepted only while the arm is
+    # STOPPED; opening a window in the middle of a cycle would leave the operator
+    # without sight of the arm.
+    teach: [t]
 
-  # Bekleme döngüsünün kapıyı kaç saniyede bir yoklayacağı — DUVAR SAATİ.
-  # Operatörün parmağı duvar saatinde çalışıyor; simülasyon gerçek zamansız
-  # koşabildiği için sürücü zaman tabanı burada yanlış ölçü olurdu.
+  # How often, in seconds, the waiting loop polls the gate (wall clock). The
+  # operator's finger works on wall clock; since the simulation can run without real
+  # time, the driver's time base would be the wrong measure here.
   #
-  # BEDELİ GECİKMEDİR: tuşa basma ile kolun durması arasında en fazla bu
-  # kadar geçer. Donanımsal acil stop bu gecikmeye tabi değildir (§5, §13).
-  # cv2.waitKey(1) çağrı başına ~1 ms sürer; kısılmasaydı çevrim süresini
-  # domine ederdi (ölçüldü: kapı tur başına 1370 kez yoklanıyor).
-  yoklama_araligi_s: 0.05
+  # The cost is delay: at most this long passes between the key press and the arm
+  # stopping. The hardware emergency stop is not subject to this delay (§5, §13).
+  # cv2.waitKey(1) takes about 1 ms per call; unthrottled it would dominate the cycle
+  # time (measured: the gate is polled 1370 times per round).
+  poll_interval_s: 0.05
 
-  # YUMUŞAK DURDURMA CEVAPSIZ KALIRSA SÜREÇ ZORLA SONLANDIRILIR — bu onun
-  # bütçesi (Faz 19 Q1b, `arayuz/hucre_iscisi.py`). Çevrim ayrı süreçte
-  # koşarken operatörün "Durdur"u bir olay kuruyor; çocuk onu hareket yoklama
-  # döngüsünün içinde görüp kolu orada durduruyor ve BAĞLANTI YAŞIYOR. Bu süre
-  # dolarsa yumuşak durdurma tutmamış demektir ve `terminate()` devreye girer.
+  # If the soft stop gets no answer the process is ended by force; this is its budget
+  # (phase 19 Q1b, `ui/cell_worker.py`). While the cycle runs in a separate process,
+  # the operator's "Stop" sets an event; the child sees it inside the motion polling
+  # loop and stops the arm there, and the connection stays alive. If this time runs
+  # out the soft stop did not take hold and `terminate()` steps in.
   #
-  # Bir kalite eşiği DEĞİL. Üst sınırı belirleyen şey hareket değil KAMERA:
-  # `getCameraImage` çağrısının ORTASINDA kapı yoklanamıyor.
+  # Not a quality threshold. What sets the upper bound is not motion but the camera:
+  # the gate cannot be polled in the middle of a `getCameraImage` call.
   #
-  # DEĞER `vision.yaml`'daki `ogretme.azami_durdurma_suresi_s` İLE AYNI VE
-  # BU BİLİNÇLİ BİR KOPYA: ölçüm de aynı fizik (bkz. o dosyadaki beş ölçüm,
-  # 0.052-0.498 s, üst sınır bir kare render'ı ~0.63 s; 5.0 onun ~8 katı), ama
-  # YOLLAR AYRI. Öğretme ölçümünün bütçesini ayarlayan biri çevrimin
-  # bütçesini sessizce değiştirmemeli — tek anahtarı paylaşmak, iki yoldan
-  # birini ayarlarken diğerini görmeden oynatmak olurdu.
+  # The value is the same as `teaching.max_stop_duration_s` in `vision.yaml`, and
+  # that is a deliberate copy: the measurement is the same physics (see the five
+  # measurements in that file, 0.052-0.498 s, upper bound one frame render ~0.63 s;
+  # 5.0 is about 8 times that), but the paths are separate. Someone tuning the
+  # budget of the teaching measurement must not silently change the budget of the
+  # cycle; sharing one key would mean adjusting one of the two paths while moving the
+  # other unseen.
   #
-  # Çevrim yolunun kendi gecikmesi ÖLÇÜLÜYOR:
-  # `tests/test_hucre_iscisi.py::test_durdurma_gecikmesi_OLCULDU`.
-  azami_durdurma_suresi_s: 5.0
+  # The cycle path's own delay is measured:
+  # `tests/test_cell_worker.py::test_stop_latency_measured`.
+  max_stop_duration_s: 5.0
 
-  # Sayı panelinin genişliği. Görüntü solda, panel sağda birleştirilir.
-  panel_genisligi_px: 380
+  # Width of the number panel. The image is joined on the left, the panel on the right.
+  panel_width_px: 380
 
-  yazi:
-    olcek: 0.45
-    kalinlik: 1
-    satir_yuksekligi_px: 22
-    kenar_boslugu_px: 14
+  text:
+    scale: 0.45
+    thickness: 1
+    line_height_px: 22
+    margin_px: 14
 
-  isaret:
-    yaricap_px: 13
-    kalinlik: 2
-    # Etiketin işaret merkezine göre kayması [x, y].
-    etiket_kaymasi_px: [17, 4]
-    # Etiket metninin arkasındaki kontrast şeridinin kenar boşluğu ve
-    # koyuluğu. Şerit olmadan metin plaka/delik sınırında okunmuyordu
-    # (ölçüldü: plaka açık gri, delik koyu, hiçbir tek renk ikisinde de
-    # okunmuyor). 1.0 tamamen kapatır, 0.0 hiç çizmez.
-    etiket_dolgusu_px: 3
-    etiket_serit_saydamligi: 0.65
-    # NUMARALI ROZET (kalite denetimi, `Isaret.no`): yazılı etiket yerine
-    # halkanın sağ üstünde küçük dolu daire ve içinde delik numarası. Çap 20
-    # px: iki komşu deliğin rozeti, delik aralığından (~96 px) küçük olduğu
-    # için birbirine binemez (yazılı etiket 80 px idi ve biniyordu).
-    numara_yaricap_px: 10
-    numara_kaymasi_px: [15, -15]   # halka merkezine göre [x, y]
-    numara_yazi_olcegi: 0.5
-    numara_yazi_kalinligi: 1
+  mark:
+    radius_px: 13
+    thickness: 2
+    # Shift of the label from the centre of the mark [x, y].
+    label_offset_px: [17, 4]
+    # Margin and darkness of the contrast strip behind the label text. Without the strip
+    # the text was unreadable at the plate/hole boundary (measured: the plate is light
+    # grey, the hole dark, and no single colour is readable on both). 1.0 covers
+    # completely, 0.0 draws nothing.
+    label_padding_px: 3
+    label_strip_opacity: 0.65
+    # Numbered badge (quality inspection, `Mark.number`): in place of a written label,
+    # a small filled circle at the upper right of the ring with the hole number in it.
+    # Diameter 20 px: since the badge of two neighbouring holes is smaller than the hole
+    # spacing (~96 px) they cannot overlap (the written label was 80 px and did overlap).
+    number_radius_px: 10
+    number_offset_px: [15, -15]   # relative to the ring centre [x, y]
+    number_font_scale: 0.5
+    number_font_thickness: 1
 
-  # BGR sırası (OpenCV düzeni), RGB değil.
-  renkler:
-    arka_plan: [30, 30, 32]
-    yazi: [235, 235, 235]
-    baslik: [170, 170, 170]
-    # Kol bu deliklere gidiyor.
-    hedef: [90, 220, 90]
-    # Bulundu ama atlandı; sebebi etiketinde yazılı.
-    atlanan: [70, 200, 255]
-    # Modelde var, görüntüde YOK. Çarpı ile çizilir: dolu bir işaret
-    # "oraya baktık ve gördük" izlenimi verirdi, oysa tam tersi.
-    eksik: [200, 130, 255]
-    # Görüntüde var, modelde yok: yansıma, çapak, yabancı cisim.
-    eslesmeyen: [80, 80, 240]
-    uyari: [80, 80, 240]
+  # BGR order (OpenCV layout), not RGB.
+  colors:
+    background: [30, 30, 32]
+    text: [235, 235, 235]
+    title: [170, 170, 170]
+    # The arm goes to these holes.
+    target: [90, 220, 90]
+    # Found but skipped; the reason is written on its label.
+    skipped: [70, 200, 255]
+    # In the model, NOT in the image. Drawn with a cross: a filled mark would give the
+    # impression "we looked there and saw it", when it is the opposite.
+    missing: [200, 130, 255]
+    # In the image, not in the model: reflection, burr, foreign object.
+    unmatched: [80, 80, 240]
+    warning: [80, 80, 240]
 
-    # --- kalite denetimi (Faz 20) --- BGR
-    # Yeşil sağlam, kırmızı kusurlu, sarı emin değilim. Kırmızı ile yeşil
-    # renk körlüğünde ayrışmaz; bu yüzden kusurlu delik ayrıca ETİKETİNDE
-    # sebebini taşır ve "yok" çarpıyla çizilir (renge güvenilmiyor).
-    kalite_tamam: [90, 200, 90]
-    kalite_kusur: [60, 60, 235]
-    kalite_belirsiz: [60, 200, 255]
-    kalite_yok: [60, 60, 235]
-    # Numara rozetinin çerçevesi ve rakam renkleri (koyu/açık rakam, zemin
-    # parlaklığına göre seçilir: vision/cizim.py `_numara_ciz`).
-    numara_cerceve: [20, 20, 22]
-    numara_koyu: [20, 20, 22]
-    numara_acik: [255, 255, 255]
+    # --- quality inspection (phase 20) --- BGR
+    # Green is good, red defective, yellow not sure. Red and green cannot be told apart
+    # in colour blindness; that is why a defective hole also carries its reason on its
+    # label and "missing" is drawn with a cross (colour is not relied on).
+    quality_ok: [90, 200, 90]
+    quality_defect: [60, 60, 235]
+    quality_uncertain: [60, 200, 255]
+    quality_none: [60, 60, 235]
+    # Border and digit colours of the number badge (dark/light digit, chosen by ground
+    # brightness: vision/drawing.py `_draw_number`).
+    number_border: [20, 20, 22]
+    number_dark: [20, 20, 22]
+    number_light: [255, 255, 255]
 
-    # --- önizleme (Faz 18 PR 4) ---
-    # Bu iki sınıf YALNIZ öğretme önizlemesinde çizilir. Çevrimin ekranında
-    # anlamları yoktur: orada model bellidir, hedef seçilmiştir, delik
-    # "aday" değil "hedef/atlanan/eksik"tir.
+    # --- preview (phase 18 PR 4) ---
+    # These two classes are drawn only in the teaching preview. They have no meaning on
+    # the cycle screen: there the model is known, the target is selected, and a hole is
+    # not a "candidate" but "target/skipped/missing".
     #
-    # Plaka konturu: dedektörün "aradığım şeyi burada buldum" dediği yer.
-    # Gri tonu bilinçli — konturun kendisi bir karar değil, deliklerin
-    # içinde durduğu çerçevedir; işaretlerin dikkatini çalmamalı.
-    plaka: [200, 200, 200]
-    # Ölçümde kullanılacak delik adayı. Sarı, çevrim ekranındaki
-    # hedef/atlanan/eksik renklerinin hiçbiriyle karışmıyor.
-    aday: [60, 220, 220]
+    # Plate contour: where the detector says "I found what I am looking for". The grey
+    # tone is deliberate: the contour itself is not a decision but the frame the holes
+    # stand in; it should not steal the attention of the marks.
+    plate: [200, 200, 200]
+    # Hole candidate to be used in the measurement. Yellow, it is confused with none of
+    # the target/skipped/missing colours of the cycle screen.
+    candidate: [60, 220, 220]
 
-  # Öğretme penceresinin (Qt) çizim renkleri — AYRI BLOK, ayrı düzen.
+  # Drawing colours of the teaching window (Qt), a SEPARATE BLOCK with a separate
+  # layout.
   #
-  # Yukarıdaki `renkler` BGR üçlüsüdür ve cv2 içindir. Qt `QColor` ise RGB
-  # bekler; aynı bloğa koymak iki düzeni karıştırmak olurdu ve karışması
-  # hiçbir testin yakalamadığı, her ekran görüntüsünün gösterdiği bir hata
-  # üretir (kırmızı ile mavi yer değiştirir). Hex dizgi, çünkü Qt'nin
-  # doğal biçimi o.
+  # The `colors` above is a BGR triple and is for cv2. Qt `QColor` expects RGB; putting
+  # them in the same block would mix two layouts, and the mix-up produces an error no
+  # test catches and every screenshot shows (red and blue swap places). Hex strings,
+  # because that is Qt's natural form.
   #
-  # 2026-09-23'e kadar bu üç renk ogretme_penceresi.py'ye GÖMÜLÜYDÜ —
-  # docs/CODING_RULES.md'nin "kodda sabit sayı olmaz" kuralının ihlali.
-  # Qt PANELİ (Faz 19). cv2 panelinin ayarları yukarıda duruyor ve
-  # SİLİNMİYOR: `--kaydet` yolu onlarla çalışıyor ve Q7'ye kadar da öyle
-  # kalacak. Burası pencereye ait olan, cv2'de karşılığı OLMAYAN kısım.
+  # Until 2026-09-23 these three colours were embedded in teaching_window.py, which
+  # violated the "no numeric constants in code" rule of docs/CODING_RULES.md.
+  # The Qt panel (phase 19). The settings of the cv2 panel stay above and are not
+  # removed: the `--save` path works with them and will stay so until Q7. This is the
+  # part that belongs to the window and has no counterpart in cv2.
   #
-  # `pencere_adi` BURAYA TEKRARLANMADI — `operator.pencere_adi` zaten var ve
-  # Qt penceresi onu okuyor. Tekrarlamak, ayar dosyasına bakan birine iki
-  # ayrı doğru göstermek olurdu; depo bu kalıbı `cikis_tuslari`nı silerken
-  # bir kez reddetti (yukarıdaki yorum).
+  # `window_name` was not repeated here: `operator.window_name` already exists and the
+  # Qt window reads it. Repeating it would show someone looking at the settings file
+  # two separate truths; the repository rejected this pattern once when removing
+  # `exit_keys` (the comment above).
   #
-  # `cevap_yoklama_s` DA EKLENMEDİ: operatörün cevabını bekleyen döngü
-  # `operator.yoklama_araligi_s`i kullanıyor (yetenek/kapi.py:270-286) ve
-  # ikinci bir yoklama anahtarının bugün TÜKETİCİSİ YOK. Okunmayan ayar,
-  # davranış hakkında yanlış beyandır.
+  # `answer_poll_s` was not added either: the loop waiting for the operator's answer
+  # uses `operator.poll_interval_s` (skills/gate.py), and a second polling key has no
+  # consumer today. A setting that is not read is a false statement about behaviour.
   qt:
-    # DOKUNMA HEDEFİ. 44 px Apple HIG, 48 dp Android; aralığın ÜSTÜ alınıyor
-    # çünkü eldivenli parmak ÖLÇÜLMEDİ ve büyükten küçüğe inmek tersinden
-    # ucuz: küçük hedef, operatörün ıskaladığı dokunuş demek ve bunun bedeli
-    # hareket eden bir kolun yanında ödenir. Hedef cihaz (tablet mi, dokunmatik
-    # panel mi) belirlendiğinde ÖLÇÜLEREK düşürülür.
-    dokunma_hedefi_px: 48
+    # Touch target. 44 px Apple HIG, 48 dp Android; the top of the range is taken
+    # because gloved fingers were not measured and going from large to small is cheaper
+    # than the reverse: a small target means touches the operator misses, and the price
+    # is paid next to a moving arm. It will be lowered by measurement once the target
+    # device (a tablet or a touch panel) is decided.
+    touch_target_px: 48
 
-    # Aşağıdaki üçü ÖĞRETME PENCERESİNDEN ÇIKARILDI, seçilmedi: bugün
-    # `arayuz/ogretme_penceresi.py`'nin gömülü stylesheet'inde bu değerler
-    # koşuyor (yazı 14px, düğme dolgusu 11px 26px, giriş dolgusu 7px).
-    # Buraya taşınmaları bir tercih değil, aynı sayının ayara çıkması.
-    yazi_boyutu_px: 14
-    baslik_boyutu_px: 24
-    dugme_dolgusu_px: [11, 26]
-    giris_dolgusu_px: 7
-    kenar_yaricapi_px: 4
+    # The following three were taken from the teaching window, not chosen: today these
+    # values run in the embedded stylesheet of `ui/teaching_window.py` (font 14px,
+    # button padding 11px 26px, input padding 7px). Moving them here is not a choice but
+    # the same number coming out into settings.
+    font_size_px: 14
+    title_size_px: 24
+    button_padding_px: [11, 26]
+    input_padding_px: 7
+    corner_radius_px: 4
 
-    # CANLI VİDEO YOK ve bu ölçülmüş bir karar: cv2 paneli de hareket
-    # sırasında yalnız durum şeridini yeniliyordu, çünkü bir kare render'ı
-    # 565 ms sürüyor (PROJE.md §8) ve panel çizimi 0.66 ms. Saniyede 25 kare
-    # istemek, çevrimi kameraya kilitlemek olurdu. Ayarda duruyor ki karar
-    # gömülü değil GÖZDEN GEÇİRİLEBİLİR olsun.
-    canli_kare: false
+    # There is no live video, and this is a measured decision: the cv2 panel also
+    # refreshed only the status strip during motion, because one frame render takes
+    # 565 ms (PROJECT.md §8) and drawing the panel 0.66 ms. Asking for 25 frames a second
+    # would lock the cycle to the camera. It stays in settings so that the decision is
+    # open to review and not embedded.
+    live_frame: false
 
-    # `sistem`, `koyu` ya da `acik`. `sistem` işletim sisteminin tercihini
-    # sorar; sorulamadığında `koyu`ya düşer ve gerekçesi `arayuz/bicim.py`'de
-    # yazılı (hücre aydınlatması kontrollü, parlak ekran kamerayı etkiler).
-    tema: sistem
+    # `system`, `dark` or `light`. `system` asks for the operating system's preference;
+    # when that cannot be asked it falls back to `dark`, with the reason written in
+    # `ui/formatting.py` (cell lighting is controlled, a bright screen affects the
+    # camera).
+    theme: system
 
-    renkler:
-      # KOYU PALET ÇIKARILDI, SEÇİLMEDİ: bu on iki değer bugün öğretme
-      # penceresinde koşuyor (`ogretme_penceresi.py`, gömülü `_BICIM`).
-      # Q3'ün işi onları ayara çıkarmak; renk seçmek değil.
-      koyu:
-        zemin: "#14181d"          # pencere zemini
-        yuzey: "#1b2027"          # giriş alanı / tablo zemini
-        yuzey_yukseltilmis: "#232a33"  # düğme, tablo başlığı
-        yuzey_vurgulu: "#2b333d"  # düğme üzerine gelince
-        cerceve: "#2b323b"        # kenarlar ve ayırıcılar
-        yazi: "#e6e9ee"
-        yazi_ikincil: "#9aa4b2"   # açıklama ve grup başlıkları
-        yazi_soluk: "#6b7280"     # devre dışı düğme
-        birincil: "#1f6feb"       # "istenen yol" — bu ekranda mavi bu demek
-        # Birincil düğmenin yazısı (Faz 20). `yazi` (#e6e9ee) mavi zeminde
-        # 4.2:1'de kalıyordu; beyaz 4.63:1 verir ve AA sınırını geçer.
-        birincil_yazi: "#ffffff"
-        odak: "#4ea1ff"           # odaklanmış girişin çerçevesi
-        uyari: "#ffcc66"
-        hata: "#ff8a7a"
-        basari: "#6fd08c"         # kalite denetimi: GEÇTİ (Faz 20)
+    colors:
+      # The dark palette was taken out, not chosen: these twelve values run today in the
+      # teaching window (embedded `_STYLE` in `teaching_window.py`). The job of Q3 is to
+      # move them into settings, not to pick colours.
+      dark:
+        ground: "#14181d"          # window ground
+        surface: "#1b2027"          # input field / table ground
+        surface_raised: "#232a33"  # button, table header
+        surface_highlight: "#2b333d"  # on button hover
+        border: "#2b323b"        # borders and separators
+        text: "#e6e9ee"
+        text_secondary: "#9aa4b2"   # descriptions and group headings
+        text_faint: "#6b7280"     # disabled button
+        primary: "#1f6feb"       # "the wanted path": on this screen blue means this
+        # Text of the primary button (phase 20). `text` (#e6e9ee) stayed at 4.2:1 on the
+        # blue ground; white gives 4.63:1 and passes the AA limit.
+        on_primary: "#ffffff"
+        focus: "#4ea1ff"           # border of the focused input
+        warning: "#ffcc66"
+        error: "#ff8a7a"
+        success: "#6fd08c"         # quality inspection: PASS (phase 20)
 
-      # AÇIK PALET TÜRETİLDİ ve ölçütü SAYIYLA sabitlendi: her metin/zemin
-      # çifti için WCAG 2.1 kontrast oranı hesaplanıyor ve AA sınırının
-      # (4.5:1) üstünde olmak zorunda — `tests/test_bicim.py`. "Göze hoş
-      # geldi" bir ölçüt değil; hücrede ekrana tepeden ışık düşüyor.
+      # The light palette was derived and its criterion pinned with a NUMBER: for every
+      # text/ground pair the WCAG 2.1 contrast ratio is computed and has to be above the
+      # AA limit (4.5:1), `tests/test_formatting.py`. "It looked pleasant" is not a
+      # criterion; in the cell light falls on the screen from above.
       #
-      # Hücre aydınlatması kontrollü olduğu için VARSAYILAN KOYU kalıyor;
-      # açık tema, panelin aydınlık bir atölyede ya da projeksiyonda
-      # okunması gereken durum için var.
-      acik:
-        zemin: "#f5f7fa"
-        yuzey: "#ffffff"
-        yuzey_yukseltilmis: "#e8ecf1"
-        yuzey_vurgulu: "#dde3ea"
-        # ÇERÇEVE AÇIK TEMADA KOYU: giriş alanının beyaz dolgusu sayfa
-        # zemininden yalnız 1.07:1 ayrılıyor (ölçüldü), yani alanın NEREDE
-        # olduğunu söyleyen tek şey çerçeve. WCAG 2.1 (1.4.11) bileşen
-        # sınırı için 3:1 istiyor; bu renk zemine 3.27:1, beyaza 3.51:1
-        # veriyor. İlk denenen "#c2cad4" 1.54:1'de kalıyordu ve test onu
-        # reddetti (tests/test_bicim.py).
-        cerceve: "#7d8a9c"
-        yazi: "#16191d"
-        yazi_ikincil: "#4a5563"
-        yazi_soluk: "#6b7280"
-        birincil: "#0a53c4"
-        # BİRİNCİL DÜĞMENİN YAZISI AÇIK TEMADA BEYAZ: koyu `yazi` (#16191d)
-        # mavi zeminde okunmuyordu (görüntüden görüldü; Faz 20).
-        birincil_yazi: "#ffffff"
-        odak: "#0a53c4"
-        uyari: "#8a5a00"
-        hata: "#b3261e"
-        basari: "#146c2e"         # kalite denetimi: GEÇTİ (Faz 20)
+      # Since cell lighting is controlled, the default stays dark; the light theme exists
+      # for the case where the panel has to be read in a bright workshop or on a
+      # projector.
+      light:
+        ground: "#f5f7fa"
+        surface: "#ffffff"
+        surface_raised: "#e8ecf1"
+        surface_highlight: "#dde3ea"
+        # The border is dark in the light theme: the white fill of an input field separates
+        # from the page ground by only 1.07:1 (measured), so the only thing telling where
+        # the field is, is the border. WCAG 2.1 (1.4.11) asks 3:1 for a component boundary;
+        # this colour gives 3.27:1 against the ground and 3.51:1 against white. The first
+        # one tried, "#c2cad4", stayed at 1.54:1 and the test rejected it
+        # (tests/test_formatting.py).
+        border: "#7d8a9c"
+        text: "#16191d"
+        text_secondary: "#4a5563"
+        text_faint: "#6b7280"
+        primary: "#0a53c4"
+        # The text of the primary button is white in the light theme: the dark `text`
+        # (#16191d) was unreadable on the blue ground (seen from the image; phase 20).
+        on_primary: "#ffffff"
+        focus: "#0a53c4"
+        warning: "#8a5a00"
+        error: "#b3261e"
+        success: "#146c2e"         # quality inspection: PASS (phase 20)
 
-  ogretme:
-    renkler:
-      # Çizim ve görüntü alanının zemini. Pencerenin koyu temasıyla aynı.
-      arka_plan: "#1b1f24"
-      # Ölçülen plakanın sınırı — bir karar değil, çerçeve.
-      plaka_kenari: "#7d8794"
-      # Ölçülen delikler. Mavi; operatörün asıl baktığı şey.
-      delik: "#4ea1ff"
-      # Simetri uyarısında çizilen GÖLGE: örüntünün 180° dönmüş hâli
-      # (Faz 18 PR 5). Kesikli çiziliyor ve ölçülen deliklerin renginden
-      # AYRI olmak zorunda — aynı renk olsaydı operatör iki kümeyi
-      # ayıramaz, "on iki delik var" sanırdı.
-      simetri_golgesi: "#ffb454"
-      # Tabloda ya da çizimde seçili delik. Beyaz; iki renkten de ayrı,
-      # çünkü seçim bir ÖLÇÜM değil bir DURUM.
-      secim: "#ffffff"
+  teaching:
+    colors:
+      # Ground of the drawing and image area. Same as the dark theme of the window.
+      background: "#1b1f24"
+      # Border of the measured plate: not a decision, a frame.
+      plate_edge: "#7d8794"
+      # Measured holes. Blue; what the operator actually looks at.
+      hole: "#4ea1ff"
+      # The SHADOW drawn in the symmetry warning: the pattern turned by 180° (phase 18
+      # PR 5). It is drawn dashed and has to be SEPARATE from the colour of the measured
+      # holes: in the same colour the operator could not tell the two sets apart and would
+      # think "there are twelve holes".
+      symmetry_shadow: "#ffb454"
+      # Selected hole in the table or the drawing. White; separate from both colours,
+      # because selection is a state, not a measurement.
+      selection: "#ffffff"
 
 log:
-  seviye: INFO
-  # pid ALANI ŞART (Faz 18 PR 6f): öğretme penceresi ile ölçüm süreci AYNI
-  # dosyaya yazıyor (common/log.py) ve hangi satırı hangi sürecin yazdığı
-  # ancak buradan okunur.
-  bicim: "%(asctime)s %(levelname)s pid=%(process)d %(name)s %(message)s"
-  zaman_bicimi: "%Y-%m-%d %H:%M:%S"
+  level: INFO
+  # The pid field is required (phase 18 PR 6f): the teaching window and the
+  # measurement process write to the same file (common/log.py), and which process
+  # wrote which line can only be read from here.
+  format: "%(asctime)s %(levelname)s pid=%(process)d %(name)s %(message)s"
+  time_format: "%Y-%m-%d %H:%M:%S"
 
-  # Kalıcı denetim izi. Terminal kapanınca "dün gece hangi delik neden
-  # atlandı" sorusunun cevabı kaybolmamalı; endüstriyel hücrede zorunlu.
-  dosya:
-    # Kapatılabilir olması ölçüm koşuları içindir: log altyapısının hiçbir
-    # sayıyı değiştirmediği, bunu kapatıp §3 rakamlarının aynı çıktığı
-    # gösterilerek kanıtlanır (PR 4'te doygunluk_esigi ile yapılanın aynısı).
-    acik: true
-    # Depo köküne göre çözülür (common/log.LOG_KOKU); mutlak yol da yazılabilir.
-    dizin: logs
-    # GÜNLÜK dosya. Ad tarihten türediği için iki süreç aynı anda dosya
-    # döndürmeye kalkmaz -- rotasyon yarışı diye bir şey olmaz.
-    ad_bicimi: "%Y-%m-%d"
-    # Bundan eski log dosyaları açılışta silinir. Yaş, dosya adından değil
-    # son yazma zamanından okunur (gerekçe: common/log._eskileri_sil).
-    saklama_gun: 30
+  # Persistent audit trail. When the terminal closes the answer to "last night which
+  # hole was skipped and why" must not be lost; mandatory in an industrial cell.
+  file:
+    # It can be switched off for measurement runs: that the logging infrastructure
+    # changes no number is proven by switching it off and showing that the figures of §3
+    # come out the same (the same as what was done with the saturation threshold in
+    # PR 4).
+    enabled: true
+    # Resolved against the repository root (common/log.LOG_ROOT); an absolute path may
+    # be written too.
+    directory: logs
+    # Daily file. Since the name derives from the date, two processes never try to
+    # rotate the file at the same time: there is no such thing as a rotation race.
+    name_format: "%Y-%m-%d"
+    # Log files older than this are deleted at start-up. The age is read from the last
+    # write time, not from the file name (reason: common/log._delete_old).
+    retention_days: 30

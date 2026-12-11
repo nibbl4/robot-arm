@@ -1,0 +1,118 @@
+# Regression tests, PROJECT.md §8 step 7.
+#
+# "They run automatically on every change." As long as the tests are run by hand,
+# this is the first thing lost as the team grows.
+#
+# Runs on pushes and pull requests to main; §12 says "every piece of work gets its
+# own branch and merges through a PR", so the real gate is the PR run.
+
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+
+    # Job level limit: step limits were not enough, and this was measured.
+    #
+    # 2026-10-22: the run hung in the "System libraries" (apt-get) step and stayed
+    # "in_progress" for 4 hours 30 minutes. The previous run of the same branch had
+    # finished green in 7m33s, so the cause was the runner or apt, not the code.
+    #
+    # The `timeout-minutes` below only covered the lint/test/measurement steps; the
+    # apt, pip and setup steps were bare and fell under GitHub's default (6 hours). The
+    # warning "a hung job keeps running silently, nobody notices and minutes are
+    # wasted" was written below, but it protected only one step.
+    #
+    # 45 was chosen, not invented: the step budgets add up to 35 min (5+25+5), setup
+    # takes about 3 min as measured, and the longest green run so far is 7m33s. 45 does
+    # not cut a legitimate run, and ends a hung job in 45 minutes instead of 6 hours.
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # Python 3.9: the same family as the local 3.9.6 (§14). The version decision comes
+      # from pybullet not building with 3.14; running CI on another version would split
+      # what is tested from what is used.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.9"
+          cache: pip
+
+      # requirements.txt pins opencv-python, not the headless build, and `import cv2`
+      # opens libGL. The tests use no GUI (cv2.imshow only in app/demo.py) but the library
+      # still has to load. The package is called libglib2.0-0t64 on Ubuntu 24.04 and
+      # libglib2.0-0 on 22.04.
+      #
+      # Qt (PySide6-Essentials, phase 17) looks for libEGL, xkbcommon and dbus at start-up,
+      # even on the offscreen platform. Without them `import PySide6.QtWidgets` raises
+      # ImportError and the interface tests would be skipped silently in CI (the tests are
+      # guarded with skipif), so a green run would prove nothing.
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgl1 libglib2.0-0t64 \
+            || sudo apt-get install -y libgl1 libglib2.0-0
+          sudo apt-get install -y libegl1 libxkbcommon0 libdbus-1-3
+
+      # On Linux pybullet 3.2.7 has a cp39 manylinux wheel, no build. The CFLAGS
+      # workaround of macOS is not needed here.
+      - name: Dependencies
+        run: pip install -r requirements.txt
+
+      # timeout-minutes is required: this step once hung for 20 minutes and GitHub's
+      # default limit is 6 hours. A hung job keeps running silently, nobody notices and
+      # minutes are wasted.
+      #
+      # timeout -s ABRT: when the limit is reached it sends SIGABRT, and since
+      # PYTHONFAULTHANDLER is on, Python prints the stack trace of every thread. Saying
+      # "it hung" is not enough, it has to say where; if the step is killed when its time
+      # runs out that information is never obtained. The limit has to be smaller than the
+      # step limit, otherwise it is cut before the trace is printed.
+      # This step once hung for 20 minutes: TinyRenderer locked up in getCameraImage while
+      # the camera was inside a link mesh. The cause was a mounting error in the settings
+      # and it was fixed (cell.yaml, the camera offset is now 0.10 m to the side of the
+      # flange). The stack trace path stays anyway: if the freeze silently comes back it
+      # has to say where it is.
+      # Lint runs before the tests: it takes seconds and reports things like an undefined
+      # name or an unused import without waiting for the 65 second suite. The rule set and
+      # the line-length reasoning are in pyproject.toml.
+      - name: Lint (ruff)
+        timeout-minutes: 5
+        run: ruff check .
+
+      - name: Tests
+        timeout-minutes: 25
+        env:
+          PYTHONFAULTHANDLER: "1"
+          # Qt runs without a screen. Without this variable PySide6 looks for the xcb plugin
+          # and, since the runner has no display, tests that create a window fail. That the
+          # interface tests run as they should is checked separately: tests/test_teaching_ui.py
+          # skips when Qt is missing, but in CI it must not skip.
+          QT_QPA_PLATFORM: offscreen
+        run: timeout -s ABRT 480 pytest tests/ -v --durations=20
+
+      # The §3 measurement, for the record, not for the gate. The gate is already above:
+      # tests/test_measurement.py runs the same tool and checks the exit code.
+      #
+      # The only job of this step is to put the number into the log. pytest swallows the
+      # output, so when a test was green nowhere could one see what the measured error
+      # was: "it passed" and "by how much" are different questions.
+      #
+      # The concrete need: the limits in config/regression.yaml were measured on macOS and
+      # set with a margin of about 1.6, and how much of that margin the Linux difference
+      # takes up was not known. This step tells it on every run; if the difference grows
+      # it is written into §3 and the limit is not loosened silently.
+      #
+      # 10 rounds were chosen: detection is deterministic (§3, "Regression armour"), so
+      # the round count decides how much of the tail is sampled, not the mean. The cost is
+      # a few seconds.
+      - name: §3 measurement (record)
+        timeout-minutes: 5
+        run: python app/measure_detection.py --rounds 10

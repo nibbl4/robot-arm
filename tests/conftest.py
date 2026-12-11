@@ -1,8 +1,8 @@
-"""Bütün testlerin paylaştığı kurulum.
+"""Setup shared by all tests.
 
-Faz 18 PR 6g'ye kadar depoda conftest YOKTU ve sonucu görünüyordu: hücre
-ayarını "penceresiz, gerçek zamansız" hâle getiren blok dokuz test
-dosyasında on bir kez kopyalanmıştı.
+Until phase 18 PR 6g the repository had no conftest, and it showed: the block that
+makes the cell settings windowless and not real time had been copied eleven times
+across nine test files.
 """
 
 from __future__ import annotations
@@ -11,61 +11,59 @@ import copy
 
 import pytest
 
-from common import ayarlar
-from common import log as loglama
+from common import log, settings
 
 
 @pytest.fixture(scope="module")
 def robot_cfg() -> dict:
-    return ayarlar.yukle("robot.yaml")
+    return settings.load("robot.yaml")
 
 
 @pytest.fixture(scope="module")
-def hucre_ayari():
-    """Çağrıldıkça TAZE bir hücre ayarı üreten fabrika.
+def cell_setting():
+    """Factory producing a fresh cell setting on every call.
 
-    Varyant isteyen dosyalar (`test_dedektor.py` uçta kamera,
-    `test_projeksiyon.py` sabit kamera) bunu çağırıp kendi kopyalarını
-    değiştirir; ortak fixture'ın örneğini ezmezler.
+    Files that want a variant (`test_detector.py` with the camera on the arm,
+    `test_projection.py` with a fixed camera) call this and change their own copy;
+    they do not overwrite the instance of the shared fixture.
 
-    `deepcopy` gerekiyor mu? Bugün `ayarlar.yukle` her çağrıda dosyayı
-    yeniden okuyor, yani teknik olarak gerekmiyor. Yine de duruyor:
-    `test_carpisma.py` ve `test_koruma.py` kopyalamadan değiştiriyordu ve
-    bir gün `yukle`'ye önbellek eklenirse o iki dosya diğer testlerin
-    ayarını sessizce kirletirdi.
+    Is `deepcopy` needed? Today `settings.load` re reads the file on every call, so
+    technically not. It stays all the same: `test_collision.py` and `test_guard.py`
+    modified without copying, and if a cache were added to `load` one day, those two
+    files would silently pollute the settings of the other tests.
     """
 
-    def uret() -> dict:
-        cfg = copy.deepcopy(ayarlar.yukle("cell.yaml"))
-        # Pencere açılmaz, gerçek zaman beklenmez: yüz turu duvar saatine
-        # yaslanarak beklemenin testte anlamı yok.
-        cfg["simulasyon"]["gui"] = False
-        cfg["simulasyon"]["gercek_zamanli"] = False
+    def generate() -> dict:
+        cfg = copy.deepcopy(settings.load("cell.yaml"))
+        # No window is opened and real time is not waited for: waiting out a hundred
+        # rounds on the wall clock has no meaning in a test.
+        cfg["simulation"]["gui"] = False
+        cfg["simulation"]["real_time"] = False
         return cfg
 
-    return uret
+    return generate
 
 
 @pytest.fixture(scope="module")
-def hucre_cfg(hucre_ayari) -> dict:
-    """Penceresiz, gerçek zamansız hücre ayarı — dokuz dosyanın ortak hâli."""
-    return hucre_ayari()
+def cell_cfg(cell_setting) -> dict:
+    """Windowless, not real time cell setting: the common form of nine files."""
+    return cell_setting()
 
 
 @pytest.fixture(scope="session", autouse=True)
-def log_izolasyonu(tmp_path_factory):
-    """Test koşusu DEPOYA log yazmaz.
+def log_isolation(tmp_path_factory):
+    """A test run writes no log into the repository.
 
-    `common/log.kur` artık dosyaya da yazıyor (Faz 18 PR 6f) ve üç test
-    gerçek giriş noktalarını çağırıyor (`tests/test_olcum.py`,
-    `test_ekran.py`, `test_senaryo.py` -> `main()`). Bu fixture olmasaydı
-    her test koşusu depo kökünde `logs/` üretirdi.
+    `common/log.setup` now writes to a file too (phase 18 PR 6f), and three tests
+    call the real entry points (`tests/test_measurement.py`, `test_screen.py`,
+    `test_scenario.py` -> `main()`). Without this fixture every test run would
+    produce `logs/` in the repository root.
 
-    OTURUM KAPSAMI ŞART: modül kapsamlı fixture'lar fonksiyon kapsamlı
-    olanlardan ÖNCE kurulur, yani fonksiyon kapsamlı bir yama geç kalabilir.
-    Oturum kapsamı her şeyden önce yerine oturur.
+    Session scope is required: module scoped fixtures are set up before function
+    scoped ones, so a function scoped patch can be too late. Session scope is in
+    place before everything.
     """
-    eski_kok = loglama.LOG_KOKU
-    loglama.LOG_KOKU = tmp_path_factory.mktemp("log")
+    old_root = log.LOG_ROOT
+    log.LOG_ROOT = tmp_path_factory.mktemp("log")
     yield
-    loglama.LOG_KOKU = eski_kok
+    log.LOG_ROOT = old_root

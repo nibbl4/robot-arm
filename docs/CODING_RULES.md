@@ -11,7 +11,7 @@ Docker.
 ## Configuration
 
 No numeric constants in code. Every tunable value lives in a YAML file under
-`config/`, including test thresholds (`config/regresyon.yaml`).
+`config/`, including test thresholds (`config/regression.yaml`).
 
 ## Units and frames
 
@@ -19,7 +19,7 @@ Metres and radians everywhere in code and configuration. The operator interface
 converts to millimetres and degrees at the presentation layer only.
 
 Every coordinate carries its frame in its name, for example
-`parca_pozu_kamerada` (part pose in the camera frame).
+`part_pose_in_camera` (part pose in the camera frame).
 
 ## Layering
 
@@ -34,9 +34,8 @@ Structured logging instead of `print`.
 
 ## Language
 
-Identifiers and comments in the code are Turkish, and new code follows the same
-convention so that the codebase stays consistent. Documentation is written in
-English.
+Identifiers, comments, log events, user interface text and documentation are
+all written in English.
 
 Keep prose plain: state the measurement and the reason, without decorative
 emphasis.

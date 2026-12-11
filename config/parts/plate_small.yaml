@@ -1,0 +1,82 @@
+# The drilled plate of the small machine: config/parts/plate.yaml at 0.50 scale.
+#
+# It is a separate file because plate.yaml stays and has to. Keeping both parts
+# keeps measurements comparable; deleting one would have left the phase 8
+# question "did the arm change or the part" without an answer.
+#
+# The 0.50 scale was derived, not picked (app/derive_design.py):
+#   scale  hole spacing  camera distance  required reach
+#    1.00    80/70 mm        0.489 m         0.546 m
+#    0.60    48/42 mm        0.293 m         0.375 m
+#    0.50    40/35 mm        0.244 m         0.338 m   <- chosen
+#    0.43    34/30 mm        0.210 m         0.313 m
+# Reach is not an input, it is the output of this table. 0.50 is the row closest
+# to the agreed "small machine" target (0.34 m).
+#
+# Two things do not scale, and both are physical:
+#   - hole diameter 12 mm: screws do not shrink
+#   - body thickness 6 mm: sheet thickness does not shrink
+# What scales: plate outline, hole spacing, placement wander range.
+
+part:
+  name: drilled_plate_small
+
+  body:
+    # x and y at 0.50 scale; z is physical and does not scale.
+    size_m: [0.12, 0.08, 0.006]
+
+  holes:
+    # Not scaled: screw size is physical (so is the error budget of PROJECT.md §3).
+    diameter_m: 0.012
+    depth_m: 0.004
+    filled_protrusion_m: 0.002
+
+    grid:
+      row: 2
+      col: 3
+      row_spacing_m: 0.040    # 0.080 x 0.50
+      col_spacing_m: 0.035    # 0.070 x 0.50
+
+    default_kind: screw
+
+    # Type definitions. "target" means the arm visits the hole. This is decided
+    # here, not in the detector: the detector measures, and which hole to visit is
+    # knowledge of the part recipe. A pin hole and a screw hole look alike.
+    kinds:
+      screw:  {target: true}
+      pin:   {target: false}
+      through: {target: false}
+
+    # Same as plate.yaml: (0,0) is a pin hole. The arm does not go there.
+    special_kinds:
+      - row_col: [0, 0]
+        kind: pin
+
+    extra_holes: []
+
+  # Feed direction knowledge that breaks the 180° symmetry ambiguity. Does not
+  # depend on scale.
+  orientation_prior:
+    yaw_range_rad: [-0.5, 0.5]
+
+
+# --- Everything below belongs to the simulation ------------------------------
+simulation:
+  body:
+    color_rgba: [0.72, 0.73, 0.75, 1.0]
+    mass_kg: 0.0
+
+  holes:
+    color_rgba: [0.08, 0.08, 0.09, 1.0]
+    filled_color_rgba: [0.62, 0.52, 0.20, 1.0]
+    filled_ones:
+      - [0, 1]
+      - [1, 2]
+
+  # Wander range at 0.50 scale (0.12x0.18 -> 0.06x0.09). The centre of the
+  # envelope comes from the new layout in cell.yaml; the range is written for it.
+  placement:
+    random:
+      x_range_m: [0.152, 0.212]    # centre 0.182 (base standoff), width 0.06
+      y_range_m: [-0.045, 0.045]   # width 0.09
+    seed: 20260817

@@ -1,1 +1,1 @@
-"""tests paketi."""
+"""The test suite."""
