@@ -119,5 +119,5 @@ Built with Python, OpenCV, NumPy, PyBullet and PySide6.
 ## Further reading
 
 - [docs/CODING_RULES.md](docs/CODING_RULES.md): conventions used in the code
-- [docs/PROJECT.md](docs/PROJECT.md): full project log
+- [docs/PROJECT.md](docs/PROJECT.md): project handbook, an index of the section files in `docs/project/`
 - [docs/MECHANICS.md](docs/MECHANICS.md): mechanical and electronics design
